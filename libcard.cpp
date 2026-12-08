@@ -530,7 +530,7 @@ LUA_FUNCTION(IsCode, nonempty_lua_range<uint32_t> codes) {
 	lua_pushbool(L, found);
 	return 1;
 }
-LUA_FUNCTION(IsSummonCode, card* scard, uint64_t sumtype, std::optional<playerid_none_t> playerid, nonempty_lua_range<uint32_t> summon_codes) {
+LUA_FUNCTION(IsSummonCode, std::optional<card*> scard, uint64_t sumtype, std::optional<playerid_none_t> playerid, nonempty_lua_range<uint32_t> summon_codes) {
 	effect_set eset;
 	std::set<uint32_t> codes;
 	self->filter_effect(EFFECT_ADD_CODE, &eset, FALSE);
@@ -544,7 +544,7 @@ LUA_FUNCTION(IsSummonCode, card* scard, uint64_t sumtype, std::optional<playerid
 	for (const auto& peff : eset) {
 		if (!peff->operation)
 			continue;
-		pduel->lua->add_param<LuaParam::CARD>(scard);
+		pduel->lua->add_param<LuaParam::CARD>(scard.value_or(nullptr));
 		pduel->lua->add_param<LuaParam::INT>(sumtype);
 		pduel->lua->add_param<LuaParam::INT>(playerid.value_or(PLAYER_NONE));
 		pduel->lua->add_param<LuaParam::EFFECT>(pduel->game_field->core.reason_effect);
