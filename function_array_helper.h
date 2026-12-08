@@ -248,24 +248,24 @@ static inline decltype(auto) parse_arguments_tuple(lua_State* L) {
 	return parse_helper<tuple>(L, std::make_index_sequence<std::tuple_size_v<tuple>>{});
 }
 
+inline auto PERFORM_VISIT(lua_State* L, const scriptlib::LuaRet& ret) {
+	Assume(!ret.valueless_by_exception());
+	return std::visit(
+		[&](auto val) -> int {
+			if constexpr(std::is_same_v<int, decltype(val)>)
+				return val;
+			else if constexpr(std::is_same_v<const char*, decltype(val)>)
+				return luaL_error(L, val);
+			else
+				return val(L);
+		},
+		ret
+	);
+}
+
 } // namespace Detail
 } // namespace LUA_NAMESPACE
 } // namespace
-
-#define PERFORM_VISIT(ret) do { \
-		Assume(!ret.valueless_by_exception()); \
-		return std::visit( \
-			[&](auto val) -> int { \
-				if constexpr(std::is_same_v<int, decltype(val)>) \
-					return val; \
-				else if constexpr(std::is_same_v<const char*, decltype(val)>) \
-					return luaL_error(L, val); \
-				else \
-					return val(L); \
-			}, \
-			ret \
-		); \
-	} while(0)
 
 #if NEEDS_VARIADIC_OVERLOADING
 
@@ -367,22 +367,19 @@ static int call_lua_function(lua_State* L) {
 	using namespace scriptlib;
 	using namespace LUA_NAMESPACE;
 	using lua_function_arguments = typename[:cur_element.lua_arguments:];
+	auto* function_ptr = [:cur_element.obj:];
 	if constexpr(cur_element.max_number_of_arguments == 0) {
-		auto ret = [:cur_element.obj:](L, duel::from(L));
-		PERFORM_VISIT(ret);
+		return Detail::PERFORM_VISIT(L, function_ptr(L, duel::from(L)));
 	} else {
 		static constexpr int required_args = static_cast<int>(cur_element.max_number_of_arguments) - Detail::count_trailing_optionals<lua_function_arguments>();
-		auto ret = [&]() -> LuaRet {
-			if constexpr(required_args > 0)
-				check_param_count_unsafe(L, required_args);
-			return std::apply([:cur_element.obj:],
-				std::tuple_cat(
-					std::make_tuple(L, duel::from(L)),
-					Detail::parse_arguments_tuple<lua_function_arguments>(L)
-				)
-			);
-		}();
-		PERFORM_VISIT(ret);
+		if constexpr(required_args > 0)
+			check_param_count_unsafe(L, required_args);
+		return Detail::PERFORM_VISIT(L, std::apply(function_ptr,
+			std::tuple_cat(
+				std::make_tuple(L, duel::from(L)),
+				Detail::parse_arguments_tuple<lua_function_arguments>(L)
+			)
+		));
 	}
 }
 
@@ -431,14 +428,14 @@ static consteval auto get_lua_functions() {
 		return std::make_pair(define_static_array(res), real_functions);
 	}();
 	std::inplace_vector<luaL_Reg, real_functions + 1> ret_array{};
+	using namespace LUA_NAMESPACE;
     template for (constexpr auto pair : std::views::enumerate(lua_symbols)) {
 		constexpr auto obj = std::get<1>(pair);
 		const auto& identifier = obj.lua_name;
 		if constexpr(obj.existing) {
 			static constexpr auto* func = obj.existing;
 			ret_array.push_back(luaL_Reg{identifier, [](lua_State* L) -> int {
-				scriptlib::LuaRet ret = func(L);
-				PERFORM_VISIT(ret);
+				return Detail::PERFORM_VISIT(L, func(L));
 			}});
 		} else if constexpr(obj.alias) {
 			ret_array.push_back(luaL_Reg{identifier, ret_array.back().func}); // if this fail, an alias was declared withuout a prior function being declared
@@ -500,21 +497,17 @@ static int call_lua_function(lua_State* L) {
 			return prev_function_ptr(L);
 	}
 	if constexpr(max_number_of_arguments == 0) {
-		auto ret = function_ptr(L, duel::from(L));
-		PERFORM_VISIT(ret);
+		return Detail::PERFORM_VISIT(L, function_ptr(L, duel::from(L)));
 	} else {
 		static constexpr int required_args = static_cast<int>(max_number_of_arguments) - Detail::count_trailing_optionals<lua_function_arguments>();
-		auto ret = [&]() -> LuaRet {
-			if constexpr(required_args > 0)
-				check_param_count_unsafe(L, required_args);
-			return std::apply(function_ptr,
-				std::tuple_cat(
-					std::make_tuple(L, duel::from(L)),
-					Detail::parse_arguments_tuple<lua_function_arguments>(L)
-				)
-			);
-		}();
-		PERFORM_VISIT(ret);
+		if constexpr(required_args > 0)
+			check_param_count_unsafe(L, required_args);
+		return Detail::PERFORM_VISIT(L, std::apply(function_ptr,
+			std::tuple_cat(
+				std::make_tuple(L, duel::from(L)),
+				Detail::parse_arguments_tuple<lua_function_arguments>(L)
+			)
+		));
 	}
 }
 
@@ -537,8 +530,7 @@ template<> \
 struct Detail::LuaFunction<COUNTER - Detail::COUNTER_OFFSET> { \
 	TAG_STRUCT_NO_ARGS(name, COUNTER) \
 	static int func(lua_State* L) { \
-		LuaRet ret = __VA_ARGS__ (L); \
-		PERFORM_VISIT(ret); \
+		return Detail::PERFORM_VISIT(L, __VA_ARGS__ (L)); \
 	} \
 	static constexpr luaL_Reg elem{lua_name,func}; \
 }
