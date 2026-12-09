@@ -97,6 +97,9 @@ pub struct StateData {
     /// Non-zero while a script is being loaded; actions are forbidden then.
     /// Upstream: `interpreter::no_action`.
     pub(super) no_action: std::cell::Cell<u32>,
+    /// The Lua thread that is running now (a native's thread while one runs, else the main
+    /// state). Core-initiated calls use it, so they nest inside native calls.
+    pub(super) current: std::cell::Cell<Option<std::ptr::NonNull<ffi::lua_State>>>,
     /// The context currently lent to natives. See `context.rs`.
     pub(super) context: std::cell::Cell<Option<super::context::Lent>>,
 }
@@ -137,6 +140,23 @@ impl Cx<'_> {
             std::ptr::copy_nonoverlapping(p.cast::<u8>(), b.as_mut_ptr(), PAYLOAD);
             decode(b)
         }
+    }
+}
+
+/// Pushes an object's userdata (strong if available, else via the weak table), or nil.
+///
+/// # Safety
+/// `l` must be a valid state with room for 2 more stack slots, whose weak table is `weak_table`.
+pub(super) unsafe fn push_object_raw(l: *mut ffi::lua_State, weak_table: i32, h: &ObjHandle) {
+    if h.strong != 0 {
+        ffi::lua_rawgeti(l, ffi::LUA_REGISTRYINDEX, i64::from(h.strong));
+    } else if h.weak != 0 {
+        ffi::lua_rawgeti(l, ffi::LUA_REGISTRYINDEX, i64::from(weak_table));
+        ffi::lua_rawgeti(l, -1, i64::from(h.weak));
+        ffi::lua_rotate(l, -2, 1);
+        ffi::lua_settop(l, -2);
+    } else {
+        ffi::lua_pushnil(l);
     }
 }
 
@@ -259,19 +279,9 @@ impl State {
     /// Pushes an object's userdata (strong if available, else via the weak table), or nil.
     /// Upstream: `interpreter::pushobject`.
     pub fn push_object(&mut self, h: &ObjHandle) {
-        // SAFETY: valid state; exactly one value is pushed.
-        unsafe {
-            if h.strong != 0 {
-                ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(h.strong));
-            } else if h.weak != 0 {
-                ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(self.data.weak_table));
-                ffi::lua_rawgeti(self.l, -1, i64::from(h.weak));
-                ffi::lua_rotate(self.l, -2, 1);
-                ffi::lua_settop(self.l, -2);
-            } else {
-                ffi::lua_pushnil(self.l);
-            }
-        }
+        let weak_table = self.data.weak_table;
+        // SAFETY: valid state owned by `self`; exactly one value is pushed.
+        unsafe { push_object_raw(self.l, weak_table, h) }
     }
 
     /// Adds a core-side owner; pins a weak object with a strong reference on the first one.

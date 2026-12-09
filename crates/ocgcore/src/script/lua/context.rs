@@ -20,6 +20,12 @@ pub(super) struct Lent {
     type_id: TypeId,
 }
 
+impl Lent {
+    pub(super) fn new(ptr: *mut c_void, type_id: TypeId) -> Self {
+        Self { ptr, type_id }
+    }
+}
+
 impl State {
     /// Runs `f` with `ctx` lent to every native function called during it.
     ///
@@ -210,6 +216,10 @@ pub trait DuelAccess {
     /// # Errors
     /// A message when the registration is not supported yet.
     fn register_effect(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId) -> Result<u32, String>;
+    /// The effects of `code` that apply to the card, sorted by id. Upstream: `card::filter_effect`.
+    fn filter_effect(&mut self, card: crate::ids::CardId, code: u32) -> Vec<crate::ids::EffectId>;
+    /// The Lua object of an effect.
+    fn effect_handle(&self, effect: crate::ids::EffectId) -> super::ObjHandle;
     /// A card; `None` for an unknown card.
     fn card(&self, card: crate::ids::CardId) -> Option<&crate::card::Card>;
     /// The Lua object of a card.

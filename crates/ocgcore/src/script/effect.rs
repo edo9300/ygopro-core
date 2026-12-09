@@ -55,6 +55,8 @@ pub struct EffectData {
     pub card_type: u32,
     /// Upstream: `label`.
     pub label: Vec<i64>,
+    /// Upstream: `status` (`EFFECT_STATUS_*`).
+    pub status: u16,
     /// Upstream: `owner`.
     pub owner: Option<CardId>,
     /// The effect's Lua object.
@@ -86,6 +88,7 @@ impl EffectData {
             handler: None,
             card_type: 0,
             label: Vec::new(),
+            status: 0,
             owner,
             lua: ObjHandle::default(),
         }

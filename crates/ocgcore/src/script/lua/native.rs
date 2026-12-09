@@ -228,12 +228,16 @@ unsafe fn run(l: *mut ffi::lua_State, f: NativeFn) -> c_int {
     // Everything owning Rust data lives inside this block and is dropped before we leave it.
     let outcome: Result<(Flow, i32), String> = {
         let mut cx = Cx { l, _state: std::marker::PhantomData, pushed: 0, overflowed: false };
-        match catch_unwind(AssertUnwindSafe(|| f(&mut cx))) {
+        // core-initiated calls made while this native runs use this thread
+        let previous = cx.data().current.replace(std::ptr::NonNull::new(l));
+        let outcome = match catch_unwind(AssertUnwindSafe(|| f(&mut cx))) {
             Ok(Ok(_)) if cx.overflowed => Err("stack overflow".to_owned()),
             Ok(Ok(flow)) => Ok((flow, cx.pushed)),
             Ok(Err(e)) => Err(e.0),
             Err(_) => Err("panic in native function".to_owned()),
-        }
+        };
+        cx.data().current.set(previous);
+        outcome
     };
     match outcome {
         Ok((Flow::Return, n)) => n,

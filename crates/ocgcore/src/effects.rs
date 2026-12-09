@@ -80,7 +80,7 @@ fn ty(x: u64) -> u16 {
 }
 
 /// Upstream: `effect::in_range(card*)`.
-fn in_range(e: &EffectData, card: &Card, overlay_target: bool) -> bool {
+pub(crate) fn in_range(e: &EffectData, card: &Card, overlay_target: bool) -> bool {
     if e.kind & ty(c::EFFECT_TYPE_XMATERIAL) != 0 {
         return overlay_target;
     }
@@ -89,7 +89,7 @@ fn in_range(e: &EffectData, card: &Card, overlay_target: bool) -> bool {
         real &= !(c::LOCATION_MMZONE | c::LOCATION_EMZONE);
         real |= c::LOCATION_MZONE;
     }
-    u64::from(card.location) & real != 0
+    card.is_location(u16::try_from(real).expect("range fits u16"))
 }
 
 impl<H: Host> Duel<H> {
@@ -334,7 +334,7 @@ impl<H: Host> Duel<H> {
         let effect_handle = e.lua.clone();
         let card_handle = card.map(|c| self.cards[c.0 as usize].lua.clone());
         let mut errors = Vec::new();
-        let out = self.run_script(|lua| {
+        let out = self.with_lua(|lua| {
             let mut params = Vec::new();
             // upstream pushes the effect to the front: (effect, card, extra...)
             params.push(crate::script::lua::Param::Object(&effect_handle));

@@ -7,6 +7,7 @@
 mod ffi;
 mod context;
 mod call;
+mod handle;
 mod convert;
 mod loader;
 mod native;
@@ -17,6 +18,7 @@ pub use convert::FromLuaInt;
 pub use objects::{ObjHandle, ObjKind, ObjRef};
 pub use typed::{FromLua, IntoLua, Variadic};
 pub use call::Param;
+pub use handle::LuaRef;
 pub use context::{DuelAccess, DuelHandle};
 pub use native::{Cx, Flow, NativeFn, ScriptError};
 
@@ -101,6 +103,7 @@ impl State {
         // (fields drop after `Drop::drop`, which closes Lua first).
         unsafe { *ffi::extraspace(l).cast::<*const objects::StateData>() = &raw const *state.data };
         state.data.weak_table = state.create_weak_table();
+        state.data.current.set(std::ptr::NonNull::new(l));
         state
     }
 

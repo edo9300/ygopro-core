@@ -95,12 +95,36 @@ fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:IsHasEffect(code, check_player = PLAYER_NONE)`: every effect of that code that applies
+/// to the card, or nil. The per-player count-limit filter is not ported, so a `check_player`
+/// other than `PLAYER_NONE` is refused.
+fn is_has_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let code = u32::from_lua(cx, 2)?;
+    let check_player = Option::<u8>::from_lua(cx, 3)?.unwrap_or(2);
+    if check_player != 2 {
+        return Err(ScriptError::new("IsHasEffect with a check player is not supported yet"));
+    }
+    let duel = cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))?;
+    let effects = duel.filter_effect(card, code);
+    let handles: Vec<_> = effects.into_iter().map(|e| duel.effect_handle(e)).collect();
+    if handles.is_empty() {
+        cx.push_nil();
+    }
+    for h in &handles {
+        cx.push_object(h);
+    }
+    Ok(Flow::Return)
+}
+
 /// Registers the `Card` table (the functions ported so far).
 pub fn register(state: &mut State) {
     state.register_library(
         "Card",
         &[
             ("RegisterEffect", register_effect),
+            ("IsHasEffect", is_has_effect),
             ("GetCode", get_code),
             ("GetOriginalCode", get_original_code),
             ("GetType", get_type),

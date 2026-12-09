@@ -162,6 +162,13 @@ impl<H: Host> DuelBuilder<H> {
         if self.seed == [0; 4] {
             return Err(BuildError::NullSeed);
         }
+        let mut lua = crate::script::lua::State::new();
+        lua.install_object_tables();
+        crate::script::debug::register(&mut lua);
+        crate::script::group::register(&mut lua);
+        crate::script::effect::register(&mut lua);
+        crate::script::card::register(&mut lua);
+        let lua_ref = lua.handle();
         let mut duel = Duel {
             host: self.host,
             rng: Xoshiro256StarStar::new(self.seed),
@@ -181,17 +188,11 @@ impl<H: Host> DuelBuilder<H> {
             out: Vec::new(),
             returns: Vec::new(),
             return_cards: crate::processor::ReturnCards::default(),
-            lua: None,
+            lua: Some(lua),
+            lua_ref,
             groups: Vec::new(),
             effects: Vec::new(),
         };
-        let mut lua = crate::script::lua::State::new();
-        lua.install_object_tables();
-        crate::script::debug::register(&mut lua);
-        crate::script::group::register(&mut lua);
-        crate::script::effect::register(&mut lua);
-        crate::script::card::register(&mut lua);
-        duel.lua = Some(lua);
         for card in self.cards {
             duel.new_card(card)?;
         }
@@ -231,6 +232,8 @@ pub struct Duel<H: Host> {
     pub(crate) return_cards: crate::processor::ReturnCards,
     /// The script interpreter. Upstream: `duel::lua`.
     pub(crate) lua: Option<crate::script::lua::State>,
+    /// Valid for the duel's whole life; usable while `lua` is taken out.
+    pub(crate) lua_ref: crate::script::lua::LuaRef,
     /// Script groups by id. Upstream: `duel::groups`.
     pub(crate) groups: Vec<crate::script::GroupData>,
     /// Script effects by id. Upstream: `duel::effects`.
@@ -274,6 +277,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn register_effect(&mut self, card: CardId, effect: crate::ids::EffectId) -> Result<u32, String> {
         self.card_add_effect(card, effect)
+    }
+
+    fn filter_effect(&mut self, card: CardId, code: u32) -> Vec<crate::ids::EffectId> {
+        self.card_filter_effect(card, code, true)
+    }
+
+    fn effect_handle(&self, effect: crate::ids::EffectId) -> crate::script::lua::ObjHandle {
+        self.effects.get(effect.0 as usize).map(|e| e.lua.clone()).unwrap_or_default()
     }
 
     fn card(&self, card: CardId) -> Option<&Card> {
@@ -355,6 +366,18 @@ impl<H: Host> Duel<H> {
         for e in errors.into_inner() {
             self.host.log(LogKind::Error, &e);
         }
+    }
+
+    /// Runs `f` with a reference for core-initiated Lua calls. Works both at the top level
+    /// (the duel is lent for the duration) and re-entrantly from inside a native function (the
+    /// duel is already lent, and the call runs on the thread that is running).
+    pub(crate) fn with_lua<R>(&mut self, f: impl FnOnce(&crate::script::lua::LuaRef) -> R) -> R {
+        let lua = self.lua.as_ref().map(crate::script::lua::State::handle).unwrap_or(self.lua_ref);
+        if lua.is_lent() {
+            return f(&lua);
+        }
+        let mut handle = crate::script::lua::DuelHandle::new(self);
+        lua.lend(&mut handle, || f(&lua))
     }
 
     pub(crate) fn lua_mut(&mut self) -> &mut crate::script::lua::State {
@@ -921,6 +944,46 @@ mod tests {
         assert_eq!(d.effect_get_values(EffectId(1), Some(CardId(0)), &[4]), [8, 9]);
         assert_eq!(d.effect_get_value(EffectId(1), None, &[4]), -1, "the effect-less overload passes no card");
         assert_eq!(d.effect_get_value(EffectId(2), Some(CardId(0)), &[]), 0, "a failing function reads as 0");
+    }
+
+    #[test]
+    fn filter_effect_applies_availability_range_condition_and_target_rules() {
+        let place = |code, loc: Location, seq, pos| NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code,
+            location: loc, sequence: seq, position: pos,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4])
+            .card(place(1, Location::MZONE, 0, Position::FACEUP_ATTACK))
+            .card(place(2, Location::MZONE, 1, Position::FACEDOWN_DEFENSE))
+            .card(place(3, Location::HAND, 0, Position::FACEDOWN)).build().unwrap();
+        for (i, h) in d.cards.iter().map(|c| c.lua.clone()).collect::<Vec<_>>().iter().enumerate() {
+            d.lua_mut().set_global_object(&format!("c{i}"), h);
+        }
+        let src = b"
+            -- a single effect with a condition that flips with a global
+            ok = true
+            s1 = Effect.CreateEffect(c0); s1:SetType(1); s1:SetCode(500); s1:SetCondition(function() return ok end); c0:RegisterEffect(s1)
+            -- a single-range effect: only while c1 is in the monster zone and face-up
+            s2 = Effect.CreateEffect(c1); s2:SetType(1); s2:SetCode(500); s2:SetProperty(0x20000); s2:SetRange(0x4); c1:RegisterEffect(s2)
+            -- a field effect on c0 that targets monsters of its controller whose target function says yes
+            f1 = Effect.CreateEffect(c0); f1:SetType(2); f1:SetCode(500); f1:SetRange(0x4); f1:SetTargetRange(0x4, 0)
+            f1:SetTarget(function(e, c) return c == c0 end); c0:RegisterEffect(f1)
+            r0 = {c0:IsHasEffect(500)}; n0 = #r0
+            r1 = {c1:IsHasEffect(500)}; n1 = #r1
+            ok = false
+            r0b = {c0:IsHasEffect(500)}; n0b = #r0b
+            r2 = c2:IsHasEffect(500)
+            none = (c0:IsHasEffect(501) == nil) and 1 or 0";
+        assert!(d.load_script("=t", src));
+        let g = |d: &mut Duel<NoHost>, n: &str| d.script_global_integer(n);
+        // c0 sees s1 (condition true) and f1 (targets it); c1 is face-down so its single-range effect is off
+        assert_eq!(g(&mut d, "n0"), Some(2));
+        assert_eq!(g(&mut d, "n1"), Some(0));
+        // with the condition false only the field effect remains
+        assert_eq!(g(&mut d, "n0b"), Some(1));
+        assert_eq!(g(&mut d, "none"), Some(1));
+        assert!(d.load_script("=u", b"x = (r2 == nil) and 1 or 0"));
+        assert_eq!(g(&mut d, "x"), Some(1));
     }
 
     #[test]

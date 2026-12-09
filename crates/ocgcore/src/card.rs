@@ -283,6 +283,21 @@ impl Card {
         w.u8(self.controller.map_or(2, Player::id)).u8(self.location).u32(self.sequence).u32(self.position);
     }
 
+    /// Upstream: `card_state::is_location(uint16_t)`: the plain location bits plus the symbolic
+    /// zones (main/extra monster zone, spell/trap zone, field zone). The pendulum zone is not
+    /// tracked yet, so `LOCATION_PZONE` never matches.
+    pub(crate) fn is_location(&self, loc: u16) -> bool {
+        let loc = u64::from(loc);
+        if u64::from(self.location) & (loc & 0xff) != 0 {
+            return true;
+        }
+        let (l, seq) = (u64::from(self.location), self.sequence);
+        (loc & c::LOCATION_EMZONE != 0 && l == c::LOCATION_MZONE && seq >= 5)
+            || (loc & c::LOCATION_MMZONE != 0 && l == c::LOCATION_MZONE && seq < 5)
+            || (loc & c::LOCATION_STZONE != 0 && l == c::LOCATION_SZONE && seq < 5)
+            || (loc & c::LOCATION_FZONE != 0 && l == c::LOCATION_SZONE && seq == 5)
+    }
+
     pub(crate) fn is_in_mzone(&self) -> bool {
         self.location == LOCATION_MZONE
     }

@@ -1,0 +1,259 @@
+//! Effect availability, targeting and filtering. Upstream: `effect::is_available`,
+//! `effect::is_target`, `card::is_affect_by_effect`, `card::filter_effect`.
+//!
+//! Not modelled yet (nothing can produce them): equip, effect-target and Xyz-material effect
+//! sources, overlay targets (`get_real_handler`), and the per-card immune-effect list (so
+//! `is_immuned` is always false).
+
+use crate::api::{Duel, Host};
+use crate::effects::EffectContainer;
+use crate::ids::{CardId, EffectId};
+use crate::script::lua::Param;
+use crate::types::constants as c;
+
+mod flag {
+    pub const FIELD_ONLY: u32 = 0x0008;
+    pub const IGNORE_RANGE: u32 = 0x0020;
+    pub const ABSOLUTE_TARGET: u32 = 0x0040;
+    pub const IGNORE_IMMUNE: u32 = 0x0080;
+    pub const SET_AVAILABLE: u32 = 0x0100;
+    pub const CANNOT_NEGATE: u32 = 0x0200;
+    pub const CANNOT_DISABLE: u32 = 0x0400;
+    pub const PLAYER_TARGET: u32 = 0x0800;
+    pub const SINGLE_RANGE: u32 = 0x20000;
+    pub const SPSUM_PARAM: u32 = 0x0010_0000;
+    pub const OWNER_RELATE: u32 = 0x0100_0000;
+    pub const IMMEDIATELY_APPLY: u32 = 0x8000_0000;
+}
+const STATUS_AVAILABLE: u16 = 1;
+const PLAYER_NONE: u8 = 2;
+
+fn t(x: u64) -> u16 {
+    u16::try_from(x).expect("effect type bits fit u16")
+}
+fn st(x: u64) -> u32 {
+    u32::try_from(x).expect("status bits fit u32")
+}
+
+impl EffectContainer {
+    /// The effects stored under `code`, in container order. Upstream: `equal_range(code)`.
+    #[must_use]
+    pub fn range(&self, code: u32) -> Vec<EffectId> {
+        self.0.iter().filter(|&&(k, _)| k == code).map(|&(_, e)| e).collect()
+    }
+}
+
+impl<H: Host> Duel<H> {
+    fn eflag(&self, e: EffectId, f: u32) -> bool {
+        self.effects[e.0 as usize].flag[0] & f != 0
+    }
+
+    /// Upstream: `effect::is_can_be_forbidden`.
+    fn effect_can_be_forbidden(&self, e: EffectId) -> bool {
+        let d = &self.effects[e.0 as usize];
+        let ctr = u64::from(d.code & 0xf_0000);
+        if self.eflag(e, flag::CANNOT_DISABLE) && !self.eflag(e, flag::CANNOT_NEGATE) {
+            return false;
+        }
+        !(u64::from(d.code) == c::EFFECT_CHANGE_CODE || ctr == c::EFFECT_COUNTER_PERMIT || ctr == c::EFFECT_COUNTER_LIMIT)
+    }
+
+    /// Upstream: `effect::get_handler_player`.
+    fn effect_handler_player(&self, e: EffectId) -> u8 {
+        let d = &self.effects[e.0 as usize];
+        if d.flag[0] & flag::FIELD_ONLY != 0 {
+            return d.effect_owner;
+        }
+        d.handler.and_then(|h| self.cards[h.0 as usize].controller).map_or(PLAYER_NONE, |p| p.id())
+    }
+
+    /// Upstream: `effect::is_in_range_of_symbolic_mzone`.
+    fn effect_in_symbolic_range(&self, e: EffectId, card: CardId) -> bool {
+        let range = self.effects[e.0 as usize].range;
+        if u64::from(range) & (c::LOCATION_MMZONE | c::LOCATION_EMZONE) == 0 {
+            return true;
+        }
+        let card = &self.cards[card.0 as usize];
+        !card.is_location(t(c::LOCATION_MZONE)) || card.is_location(range)
+    }
+
+    fn effect_in_range(&self, e: EffectId, card: CardId) -> bool {
+        crate::effects::in_range(&self.effects[e.0 as usize], &self.cards[card.0 as usize], false)
+    }
+
+    /// Upstream: `interpreter::check_condition(function, n)` with `(effect, card?)` parameters.
+    fn check_function(&mut self, function: i32, effect: EffectId, card: Option<CardId>) -> bool {
+        if function == 0 {
+            return true;
+        }
+        let effect_handle = self.effects[effect.0 as usize].lua.clone();
+        let card_handle = card.map(|c| self.cards[c.0 as usize].lua.clone());
+        let mut errors = Vec::new();
+        let result = self.with_lua(|lua| {
+            let mut params = vec![Param::Object(&effect_handle)];
+            if let Some(h) = &card_handle {
+                params.push(Param::Object(h));
+            }
+            lua.call_condition(function, &params, &mut |m| errors.push(m.to_owned()))
+        });
+        for m in errors {
+            self.host_mut().log(crate::api::LogKind::Error, &m);
+        }
+        result
+    }
+
+    /// Upstream: `effect::is_available`.
+    pub(crate) fn effect_is_available(&mut self, e: EffectId) -> bool {
+        let d = &self.effects[e.0 as usize];
+        let (kind, code64) = (d.kind, u64::from(d.code));
+        if kind & t(c::EFFECT_TYPE_ACTIONS) != 0 {
+            return false;
+        }
+        let Some(handler) = d.handler else { return false };
+        let owner = d.owner.unwrap_or(handler);
+        let (hc, oc) = (&self.cards[handler.0 as usize], &self.cards[owner.0 as usize]);
+        let faceup = |card: &crate::card::Card| card.position & st(c::POS_FACEUP) != 0;
+        let has = |card: &crate::card::Card, s: u64| card.status & st(s) != 0;
+        let forbidden = self.effect_can_be_forbidden(e);
+        let (owner_relate, cannot_disable) = (self.eflag(e, flag::OWNER_RELATE), self.eflag(e, flag::CANNOT_DISABLE));
+        // the owner-related checks shared by the three type groups
+        let blocked = || {
+            (owner_relate && forbidden && has(oc, c::STATUS_FORBIDDEN))
+                || (owner == handler && forbidden && has(hc, c::STATUS_FORBIDDEN))
+                || (owner_relate && !cannot_disable && has(oc, c::STATUS_DISABLED))
+                || (owner == handler && !cannot_disable && has(hc, c::STATUS_DISABLED))
+        };
+        let (single_range, effect_enabled, immediately) = (self.eflag(e, flag::SINGLE_RANGE), has(hc, c::STATUS_EFFECT_ENABLED), self.eflag(e, flag::IMMEDIATELY_APPLY));
+        if kind & (t(c::EFFECT_TYPE_SINGLE) | t(c::EFFECT_TYPE_XMATERIAL)) != 0 && kind & t(c::EFFECT_TYPE_FIELD) == 0 {
+            if hc.controller.is_none() && code64 != c::EFFECT_ADD_SETCODE && code64 != c::EFFECT_ADD_CODE && code64 != c::EFFECT_REVIVE_LIMIT {
+                return false;
+            }
+            if !self.effect_in_symbolic_range(e, handler) {
+                return false;
+            }
+            if single_range && !self.effect_in_range(e, handler) {
+                return false;
+            }
+            if single_range && !effect_enabled && !immediately {
+                return false;
+            }
+            if single_range && u64::from(hc.location) & c::LOCATION_ONFIELD != 0 && !faceup(hc) {
+                return false;
+            }
+            if blocked() {
+                return false;
+            }
+        }
+        if kind & t(c::EFFECT_TYPE_EQUIP) != 0 {
+            if hc.controller.is_none() || blocked() {
+                return false;
+            }
+            if !self.eflag(e, 0x0100) && (!effect_enabled || !faceup(hc)) {
+                return false;
+            }
+        }
+        if kind & (t(c::EFFECT_TYPE_FIELD) | t(c::EFFECT_TYPE_TARGET)) != 0 && !self.eflag(e, flag::FIELD_ONLY) {
+            if hc.controller.is_none() {
+                return false;
+            }
+            if !self.effect_in_symbolic_range(e, handler) || !self.effect_in_range(e, handler) {
+                return false;
+            }
+            if !effect_enabled && !immediately {
+                return false;
+            }
+            if u64::from(hc.location) & c::LOCATION_ONFIELD != 0 && !faceup(hc) {
+                return false;
+            }
+            if blocked() || has(hc, c::STATUS_BATTLE_DESTROYED) {
+                return false;
+            }
+        }
+        let condition = self.effects[e.0 as usize].condition;
+        if condition == 0 {
+            return true;
+        }
+        let res = self.check_function(condition, e, None);
+        let was = self.effects[e.0 as usize].status & STATUS_AVAILABLE != 0;
+        if res {
+            if !was {
+                let id = self.field.next_field_id();
+                self.effects[e.0 as usize].id = id;
+            }
+            self.effects[e.0 as usize].status |= STATUS_AVAILABLE;
+        } else {
+            self.effects[e.0 as usize].status &= !STATUS_AVAILABLE;
+        }
+        res
+    }
+
+    /// Upstream: `effect::is_target(card*)` for a card (never null here).
+    pub(crate) fn effect_is_target(&mut self, e: EffectId, card: CardId) -> bool {
+        let (kind, tf) = (self.effects[e.0 as usize].kind, self.effects[e.0 as usize].target);
+        if kind & t(c::EFFECT_TYPE_ACTIONS) != 0 {
+            return false;
+        }
+        if kind & (t(c::EFFECT_TYPE_SINGLE) | t(c::EFFECT_TYPE_EQUIP) | t(c::EFFECT_TYPE_XMATERIAL)) != 0 && kind & t(c::EFFECT_TYPE_FIELD) == 0 {
+            return true;
+        }
+        if kind & t(c::EFFECT_TYPE_TARGET) != 0 && kind & t(c::EFFECT_TYPE_FIELD) == 0 {
+            return self.check_function(tf, e, Some(card));
+        }
+        let pc = &self.cards[card.0 as usize];
+        if !self.eflag(e, flag::SET_AVAILABLE) && u64::from(pc.location) & c::LOCATION_ONFIELD != 0 && pc.position & st(c::POS_FACEUP) == 0 {
+            return false;
+        }
+        if !self.eflag(e, flag::IGNORE_RANGE) {
+            let hidden = c::STATUS_SUMMONING | c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED | c::STATUS_SPSUMMON_STEP;
+            if pc.status & st(hidden) != 0 || self.eflag(e, flag::SPSUM_PARAM) {
+                return false;
+            }
+            let d = &self.effects[e.0 as usize];
+            let controller = pc.controller.map_or(PLAYER_NONE, |p| p.id());
+            let range = if self.eflag(e, flag::ABSOLUTE_TARGET) {
+                if controller == 0 { d.s_range } else { d.o_range }
+            } else if controller == self.effect_handler_player(e) {
+                d.s_range
+            } else {
+                d.o_range
+            };
+            if !pc.is_location(range) {
+                return false;
+            }
+        }
+        self.check_function(tf, e, Some(card))
+    }
+
+    /// Upstream: `card::is_affect_by_effect`. The immune list is not modelled, so
+    /// `effect::is_immuned` is false.
+    pub(crate) fn card_is_affected_by(&self, card: CardId, effect: Option<EffectId>) -> bool {
+        let summoning = self.cards[card.0 as usize].status & st(c::STATUS_SUMMONING) != 0;
+        if let Some(e) = effect {
+            let code = u64::from(self.effects[e.0 as usize].code);
+            if summoning && code != c::EFFECT_CANNOT_DISABLE_SUMMON && code != c::EFFECT_CANNOT_DISABLE_SPSUMMON {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Upstream: `card::filter_effect(code, eset, sort)` over the single effects and the field's
+    /// aura effects.
+    pub(crate) fn card_filter_effect(&mut self, card: CardId, code: u32, sort: bool) -> Vec<EffectId> {
+        let mut out = Vec::new();
+        for e in self.cards[card.0 as usize].effects.single.range(code) {
+            if self.effect_is_available(e) && (!self.eflag(e, flag::SINGLE_RANGE) || self.card_is_affected_by(card, Some(e))) {
+                out.push(e);
+            }
+        }
+        for e in self.field.effects.aura.range(code) {
+            if !self.eflag(e, flag::PLAYER_TARGET) && self.effect_is_available(e) && self.effect_is_target(e, card) && self.card_is_affected_by(card, Some(e)) {
+                out.push(e);
+            }
+        }
+        if sort {
+            out.sort_by_key(|e| self.effects[e.0 as usize].id);
+        }
+        out
+    }
+}
