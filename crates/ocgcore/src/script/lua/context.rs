@@ -192,6 +192,14 @@ mod tests {
 pub trait DuelAccess {
     /// Sends a line to the host log. Upstream: `duel::handle_message`.
     fn log_from_script(&mut self, message: &str);
+    /// Creates a group of these cards (kept in the C++ container order). Upstream: `new_group`.
+    fn new_group(&mut self, cards: Vec<crate::ids::CardId>) -> crate::ids::GroupId;
+    /// The cards of a group, in container order; empty for an unknown group.
+    fn group_cards(&self, group: crate::ids::GroupId) -> Vec<crate::ids::CardId>;
+    /// Records the Lua object that represents the group.
+    fn set_group_handle(&mut self, group: crate::ids::GroupId, handle: super::ObjHandle);
+    /// The Lua object of the group (no reference if unknown).
+    fn group_handle(&self, group: crate::ids::GroupId) -> super::ObjHandle;
 }
 
 /// The duel lent to native functions while a script runs ([`crate::api::Duel::run_script`]).

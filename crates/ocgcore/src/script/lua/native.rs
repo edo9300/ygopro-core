@@ -94,6 +94,13 @@ impl Cx<'_> {
         }
     }
 
+    /// Whether argument `idx` is nil (an absent argument is not nil).
+    #[must_use]
+    pub fn is_nil(&self, idx: i32) -> bool {
+        // SAFETY: valid state; `lua_type` accepts any index.
+        unsafe { ffi::lua_type(self.l, idx) == ffi::LUA_TNIL }
+    }
+
     /// Reserves room for one more result; records an overflow instead of corrupting the stack.
     fn reserve(&mut self) -> bool {
         // SAFETY: valid state; `lua_checkstack` reports failure instead of raising.

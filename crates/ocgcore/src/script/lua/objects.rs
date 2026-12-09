@@ -140,7 +140,38 @@ impl Cx<'_> {
     }
 }
 
+/// Creates an object's userdata and stores it in the registry (or the weak table).
+///
+/// # Safety
+/// `l` must be a valid state whose weak table is `weak_table`, with the object tables installed.
+unsafe fn register_raw(l: *mut ffi::lua_State, weak_table: i32, kind: ObjKind, id: u32, weak: bool) -> ObjHandle {
+    let name = CString::new(kind.table_name()).unwrap();
+    let ud = ffi::lua_newuserdatauv(l, PAYLOAD, 0);
+    std::ptr::copy_nonoverlapping(encode(ObjRef::Live(kind, id)).as_ptr(), ud.cast::<u8>(), PAYLOAD);
+    ffi::lua_getglobal(l, name.as_ptr());
+    ffi::lua_setmetatable(l, -2);
+    if weak {
+        ffi::lua_rawgeti(l, ffi::LUA_REGISTRYINDEX, i64::from(weak_table));
+        ffi::lua_rotate(l, -2, 1); // table below the userdata
+        let weak_ref = ffi::luaL_ref(l, -2);
+        ffi::lua_settop(l, -2);
+        ObjHandle { strong: 0, weak: weak_ref, pins: 0 }
+    } else {
+        let strong = ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX);
+        ObjHandle { strong, weak: 0, pins: 0 }
+    }
+}
+
 impl Cx<'_> {
+    /// Creates a script object from inside a native function (needs 3 free stack slots, which
+    /// a native always has). Upstream: `interpreter::register_obj`.
+    pub fn register_object(&mut self, kind: ObjKind, id: u32, weak: bool) -> ObjHandle {
+        let weak_table = self.data().weak_table;
+        // SAFETY: valid state; the transient pushes are balanced and fit in the slots Lua
+        // guarantees a native function (LUA_MINSTACK).
+        unsafe { register_raw(self.l, weak_table, kind, id, weak) }
+    }
+
     /// Pushes an object's userdata (or nil if it has no reference) as a result.
     /// Upstream: `interpreter::pushobject` from a native function.
     pub fn push_object(&mut self, h: &ObjHandle) {
@@ -209,24 +240,9 @@ impl State {
     /// # Panics
     /// Never in practice: the table names contain no NUL bytes.
     pub fn register_object(&mut self, kind: ObjKind, id: u32, weak: bool) -> ObjHandle {
-        let name = CString::new(kind.table_name()).unwrap();
-        // SAFETY: valid state; stack effects are balanced; the payload is fully initialised.
-        unsafe {
-            let ud = ffi::lua_newuserdatauv(self.l, PAYLOAD, 0);
-            std::ptr::copy_nonoverlapping(encode(ObjRef::Live(kind, id)).as_ptr(), ud.cast::<u8>(), PAYLOAD);
-            ffi::lua_getglobal(self.l, name.as_ptr());
-            ffi::lua_setmetatable(self.l, -2);
-            if weak {
-                ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(self.data.weak_table));
-                ffi::lua_rotate(self.l, -2, 1); // table below the userdata
-                let weak_ref = ffi::luaL_ref(self.l, -2);
-                ffi::lua_settop(self.l, -2);
-                ObjHandle { strong: 0, weak: weak_ref, pins: 0 }
-            } else {
-                let strong = ffi::luaL_ref(self.l, ffi::LUA_REGISTRYINDEX);
-                ObjHandle { strong, weak: 0, pins: 0 }
-            }
-        }
+        let weak_table = self.data.weak_table;
+        // SAFETY: valid state owned by `self`.
+        unsafe { register_raw(self.l, weak_table, kind, id, weak) }
     }
 
     /// Stores an object's userdata in a global variable.

@@ -179,10 +179,12 @@ impl<H: Host> DuelBuilder<H> {
             returns: Vec::new(),
             return_cards: crate::processor::ReturnCards::default(),
             lua: None,
+            groups: Vec::new(),
         };
         let mut lua = crate::script::lua::State::new();
         lua.install_object_tables();
         crate::script::debug::register(&mut lua);
+        crate::script::group::register(&mut lua);
         duel.lua = Some(lua);
         for card in self.cards {
             duel.new_card(card)?;
@@ -223,11 +225,35 @@ pub struct Duel<H: Host> {
     pub(crate) return_cards: crate::processor::ReturnCards,
     /// The script interpreter. Upstream: `duel::lua`.
     pub(crate) lua: Option<crate::script::lua::State>,
+    /// Script groups by id. Upstream: `duel::groups`.
+    pub(crate) groups: Vec<crate::script::GroupData>,
 }
 
 impl<H: Host + 'static> crate::script::lua::DuelAccess for Duel<H> {
     fn log_from_script(&mut self, message: &str) {
         self.host.log(LogKind::FromScript, message);
+    }
+
+    fn new_group(&mut self, mut cards: Vec<CardId>) -> crate::ids::GroupId {
+        // The C++ container is a set: ordered, without duplicates.
+        cards.sort_unstable();
+        cards.dedup();
+        self.groups.push(crate::script::GroupData { container: cards, lua: crate::script::lua::ObjHandle::default() });
+        crate::ids::GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"))
+    }
+
+    fn group_cards(&self, group: crate::ids::GroupId) -> Vec<CardId> {
+        self.groups.get(group.0 as usize).map(|g| g.container.clone()).unwrap_or_default()
+    }
+
+    fn set_group_handle(&mut self, group: crate::ids::GroupId, handle: crate::script::lua::ObjHandle) {
+        if let Some(g) = self.groups.get_mut(group.0 as usize) {
+            g.lua = handle;
+        }
+    }
+
+    fn group_handle(&self, group: crate::ids::GroupId) -> crate::script::lua::ObjHandle {
+        self.groups.get(group.0 as usize).map(|g| g.lua.clone()).unwrap_or_default()
     }
 }
 
@@ -556,6 +582,22 @@ mod tests {
         let got = log.borrow().clone();
         assert_eq!(&got[..5], ["FromScript:a", "FromScript:7", "FromScript:nil", "FromScript:true", "FromScript:1.5"]);
         assert!(got[5].starts_with("Error:") && got[5].contains("boom"));
+    }
+
+    #[test]
+    fn groups_are_created_counted_and_cloned_from_scripts() {
+        let card = |seq| NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 1,
+            location: Location::DECK, sequence: seq, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(card(0)).card(card(1)).build().unwrap();
+        for (i, h) in d.cards.iter().map(|c| c.lua.clone()).collect::<Vec<_>>().iter().enumerate() {
+            d.lua_mut().set_global_object(&format!("c{i}"), h);
+        }
+        let src = b"g = Group.CreateGroup(c0, nil, c1, c0); n = g:GetCount(); h = g:Clone(); m = h:GetCount(); k = g:KeepAlive() == g and 1 or 0";
+        assert!(d.load_script("=t", src));
+        assert_eq!([d.script_global_integer("n"), d.script_global_integer("m"), d.script_global_integer("k")], [Some(2), Some(2), Some(1)]);
+        assert!(!d.load_script("=e", b"Group.CreateGroup(5)"));
     }
 
     #[test]
