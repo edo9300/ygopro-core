@@ -197,6 +197,22 @@ impl Processor {
     }
 }
 
+/// Upstream: `processor::action_value_t`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ActionValue {
+    pub(crate) function: i32,
+    pub(crate) amount: [u16; 2],
+}
+
+/// The slot of `ActivityType` 1..=5 (summon .. attack) and 7 (chain) in [`Core::custom_counters`].
+pub(crate) fn counter_index(activity: u8) -> Option<usize> {
+    match activity {
+        1..=5 => Some(usize::from(activity) - 1),
+        7 => Some(5),
+        _ => None,
+    }
+}
+
 /// A function limiting what may be chained. Upstream: `field::chain_limit_t`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ChainLimit {
@@ -294,6 +310,9 @@ pub(crate) struct Core {
     pub(crate) effect_count_code: std::collections::HashMap<u64, u32>,
     pub(crate) effect_count_code_duel: std::collections::HashMap<u64, u32>,
     pub(crate) effect_count_code_chain: std::collections::HashMap<u64, u32>,
+    /// Upstream: `core.summon_counter` .. `core.chain_counter`, indexed by [`counter_index`]: the custom
+    /// activity counters, as `(counter id, filter function, amount per player)` in registration order.
+    pub(crate) custom_counters: [Vec<(u32, ActionValue)>; 6],
     /// Upstream: `core.chain_limit`, `core.chain_limit_p` (the second lasts till the chain ends).
     pub(crate) chain_limit: Vec<ChainLimit>,
     pub(crate) chain_limit_p: Vec<ChainLimit>,
@@ -527,6 +546,9 @@ impl<H: Host> Duel<H> {
                 }
                 self.core.summon_count = [0; 2];
                 self.core.activity = [[0; 6]; 2];
+                for counters in &mut self.core.custom_counters {
+                    counters.iter_mut().for_each(|(_, v)| v.amount = [0; 2]);
+                }
                 self.core.extra_summon = [false; 2];
                 for p in 0..2 {
                     let pf = &self.field.players[p];

@@ -454,3 +454,11 @@ Not ported: restoring chain counters, field effects with
 and every upstream clear site (chain start, resolution, phase/battle windows, `reset_chain` for the till-end list)
 releases the function handles. Oracle scenario: a limit set from a target function stops the opponent's
 chaining quick effect, for both variants.
+
+### Custom activity counters
+`Duel.AddCustomActivityCounter` / `Duel.GetCustomActivityCount` are ported (`Core.custom_counters`, one list per
+activity kind in registration order). `check_card_counter` runs at the summon, flip summon, set, Special Summon
+(`SpSummonStep`, `SpSummon`) and attack sites that are ported; `check_chain_counter` runs in `AddChain` and
+`restore_chain_counter` when a negated link is resolved. Counters reset at the start of each turn.
+Not ported: the Special Summon sites reached only by summon procedures (`SpSummonRule`, `SpSummonProc`), the
+second attack-announce site (attack replay), and `GetActivityCount` for `ACTIVITY_CHAIN` is not defined upstream either.

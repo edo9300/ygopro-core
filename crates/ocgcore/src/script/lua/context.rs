@@ -314,6 +314,8 @@ pub trait DuelAccess {
     /// `field::is_chain_negatable`.
     fn is_chain_negatable(&mut self, chaincount: u8) -> bool;
     /// `Duel.IsChainDisablable`: always true outside chain resolution.
+    fn add_custom_counter(&mut self, id: u32, activity: u8, function: i32) -> bool;
+    fn custom_counter_value(&self, id: u32, player: u8, activity: u8) -> u16;
     fn add_chain_limit(&mut self, function: i32, till_chain_end: bool);
     fn change_chain_effect(&mut self, chaincount: u8, replacement: i32);
     fn negate_related_chain(&mut self, card: crate::ids::CardId, reset_flag: u32) -> Result<(), String>;

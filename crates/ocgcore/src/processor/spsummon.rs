@@ -219,6 +219,10 @@ impl<H: Host> Duel<H> {
                     self.core.special_summoning.push(target);
                 }
                 self.card_enable_field_effect(target, false);
+                if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
+                    let sp = self.cards[target.0 as usize].summon_player.expect("a summoned card has a summon player").id();
+                    self.check_card_counter(target, 3, sp);
+                }
                 self.move_to_field(target, sumplayer, Player::from_id(playerid).expect("a summon target player is 0 or 1"), MZONE, positions, false, zone);
                 Flow::Next
             }
@@ -319,6 +323,10 @@ impl<H: Host> Duel<H> {
                 });
                 let cards = self.groups[targets.0 as usize].container.clone();
                 for &x in &cards {
+                    if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
+                        let sp = self.cards[x.0 as usize].summon_player.expect("a summoned card has a summon player").id();
+                        self.check_card_counter(x, 3, sp);
+                    }
                     let k = &self.cards[x.0 as usize];
                     let (facedown, rp, re, sp) = (u64::from(k.position) & c::POS_FACEDOWN != 0, k.reason_player, k.reason_effect, k.summon_player);
                     if !facedown {

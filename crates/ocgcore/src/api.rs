@@ -776,6 +776,21 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn add_custom_counter(&mut self, id: u32, activity: u8, function: i32) -> bool {
+        let Some(slot) = crate::processor::counter_index(activity) else { return false };
+        let counters = &mut self.core.custom_counters[slot];
+        if counters.iter().any(|(i, _)| *i == id) {
+            return false;
+        }
+        counters.push((id, crate::processor::ActionValue { function, amount: [0; 2] }));
+        true
+    }
+
+    fn custom_counter_value(&self, id: u32, player: u8, activity: u8) -> u16 {
+        let Some(slot) = crate::processor::counter_index(activity) else { return 0 };
+        self.core.custom_counters[slot].iter().find(|(i, _)| *i == id).map_or(0, |(_, v)| v.amount[usize::from(player & 1)])
+    }
+
     fn add_chain_limit(&mut self, function: i32, till_chain_end: bool) {
         let limit = crate::processor::ChainLimit { function, player: self.core.reason_player };
         if till_chain_end {

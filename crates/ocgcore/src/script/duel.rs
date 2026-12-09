@@ -39,6 +39,38 @@ fn change_chain_operation(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.AddCustomActivityCounter(id, activity, filter)`.
+fn add_custom_activity_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(3)?;
+    if !cx.is_function(3) {
+        return Err(cx.param_error_for(3, "Function"));
+    }
+    let id = u32::from_lua(cx, 1)?;
+    let activity = u8::from_lua(cx, 2)?;
+    if activity == 6 || activity > 7 {
+        return Err(ScriptError::new("Passed invalid ACTIVITY counter."));
+    }
+    let f = cx.function_ref(3).unwrap_or(0);
+    if !duel(cx)?.add_custom_counter(id, activity, f) {
+        cx.release_ref(f);
+    }
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetCustomActivityCount(id, player, activity)`.
+fn get_custom_activity_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(3)?;
+    let id = u32::from_lua(cx, 1)?;
+    let player = u8::from_lua(cx, 2)?;
+    let activity = u8::from_lua(cx, 3)?;
+    if activity == 6 || activity > 7 || activity == 0 {
+        return Err(ScriptError::new("Passed invalid ACTIVITY counter."));
+    }
+    let v = duel(cx)?.custom_counter_value(id, player, activity);
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
+
 /// `Duel.SetChainLimit(function)` and `Duel.SetChainLimitTillChainEnd(function)`.
 fn chain_limit_native(cx: &mut Cx<'_>, till_chain_end: bool) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -1199,6 +1231,8 @@ pub fn register(state: &mut State) {
             ("IsChainDisablable", is_chain_disablable),
             ("ChangeChainOperation", change_chain_operation),
             ("SetChainLimit", set_chain_limit),
+            ("AddCustomActivityCounter", add_custom_activity_counter),
+            ("GetCustomActivityCount", get_custom_activity_count),
             ("SetChainLimitTillChainEnd", set_chain_limit_till_chain_end),
             ("NegateRelatedChain", negate_related_chain),
             ("GetOperatedGroup", get_operated_group),

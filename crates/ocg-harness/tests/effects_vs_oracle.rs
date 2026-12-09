@@ -1966,3 +1966,33 @@ fn chain_limits_block_the_opponents_chaining() {
     chain_limit_variant("chain limit", "Duel.SetChainLimit", &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)]);
     chain_limit_variant("chain limit till end", "Duel.SetChainLimitTillChainEnd", &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)]);
 }
+
+#[test]
+fn custom_activity_counters_count_summons_and_chain_links() {
+    let script: &'static str = "function s.initial_effect(c)
+  Duel.AddCustomActivityCounter(1001, ACTIVITY_SUMMON, function(c) return false end)
+  Duel.AddCustomActivityCounter(1002, ACTIVITY_NORMALSUMMON, function(c) return true end)
+  Duel.AddCustomActivityCounter(1003, ACTIVITY_CHAIN, function(re, tp, cid) return false end)
+  local f = Effect.CreateEffect(c)
+  f:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS)
+  f:SetCode(EVENT_SUMMON_SUCCESS)
+  f:SetOperation(function(e, tp) Debug.Message('counts', Duel.GetCustomActivityCount(1001, 0, ACTIVITY_SUMMON), Duel.GetCustomActivityCount(1001, 1, ACTIVITY_SUMMON), Duel.GetCustomActivityCount(1002, 0, ACTIVITY_NORMALSUMMON), Duel.GetCustomActivityCount(1003, 0, ACTIVITY_CHAIN)) end)
+  c:RegisterEffect(f)
+end";
+    run(&Scenario {
+        name: "custom counters summon",
+        script,
+        cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }],
+        responses: &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x3c],
+        activations: None, draws: (0, 0),
+    });
+    let script: &'static str = "function s.initial_effect(c)
+  Duel.AddCustomActivityCounter(1001, ACTIVITY_CHAIN, function(re, tp, cid) return false end)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Debug.Message('resolved', Duel.GetCustomActivityCount(1001, 0, ACTIVITY_CHAIN), Duel.GetCustomActivityCount(1001, 1, ACTIVITY_CHAIN)) end)
+  c:RegisterEffect(e1)
+end";
+    run(&Scenario { name: "custom counters chain", script, cards: &[MZONE0], responses: &[resp(5), resp(-1), resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) });
+}

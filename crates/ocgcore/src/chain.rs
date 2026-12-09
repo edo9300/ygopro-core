@@ -433,6 +433,57 @@ impl<H: Host> Duel<H> {
         false
     }
 
+    /// Upstream: `field::check_card_counter(card, ..)`: a custom counter of `activity` that is still 0
+    /// for `player` becomes 1 once its filter refuses the card.
+    pub(crate) fn check_card_counter(&mut self, card: CardId, activity: u8, player: u8) {
+        self.check_card_counter_group(&[card], activity, player);
+    }
+
+    /// Upstream: `field::check_card_counter(group, ..)`: one refused card is enough.
+    pub(crate) fn check_card_counter_group(&mut self, cards: &[CardId], activity: u8, player: u8) {
+        let Some(slot) = crate::processor::counter_index(activity) else { return };
+        for i in 0..self.core.custom_counters[slot].len() {
+            let (function, amount) = {
+                let v = &self.core.custom_counters[slot][i].1;
+                (v.function, v.amount[usize::from(player)])
+            };
+            if amount != 0 {
+                continue;
+            }
+            for &card in cards {
+                if !self.check_condition_args(function, &[crate::effects::CArg::Card(card)]) {
+                    self.core.custom_counters[slot][i].1.amount[usize::from(player)] += 1;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Upstream: `field::check_chain_counter`: the ids of the chain counters this activation raised.
+    pub(crate) fn check_chain_counter(&mut self, effect: EffectId, player: u8, chain_count: u8) -> Option<Vec<u32>> {
+        let slot = crate::processor::counter_index(7).expect("the chain slot exists");
+        let mut raised: Option<Vec<u32>> = None;
+        for i in 0..self.core.custom_counters[slot].len() {
+            let (id, function) = (self.core.custom_counters[slot][i].0, self.core.custom_counters[slot][i].1.function);
+            let args = [crate::effects::CArg::Effect(Some(effect)), crate::effects::CArg::Int(i64::from(player)), crate::effects::CArg::Int(i64::from(chain_count))];
+            if !self.check_condition_args(function, &args) {
+                self.core.custom_counters[slot][i].1.amount[usize::from(player)] += 1;
+                raised.get_or_insert_with(Vec::new).push(id);
+            }
+        }
+        raised
+    }
+
+    /// Upstream: `field::restore_chain_counter`.
+    pub(crate) fn restore_chain_counter(&mut self, player: u8, counters: &[u32]) {
+        let slot = crate::processor::counter_index(7).expect("the chain slot exists");
+        for id in counters {
+            if let Some((_, v)) = self.core.custom_counters[slot].iter_mut().find(|(i, _)| i == id) {
+                v.amount[usize::from(player)] = v.amount[usize::from(player)].wrapping_sub(1);
+            }
+        }
+    }
+
     /// The `for(ch_lim : core.chain_limit) release_function_handle; core.chain_limit.clear()` of upstream.
     pub(crate) fn clear_chain_limit(&mut self) {
         let limits = std::mem::take(&mut self.core.chain_limit);
@@ -1533,9 +1584,10 @@ impl<H: Host> Duel<H> {
                 if u64::from(self.cards[handler.0 as usize].location) == c::LOCATION_HAND {
                     clit.flag |= CHAIN_HAND_EFFECT;
                 }
-                let (id, player) = (clit.chain_id, clit.triggering_player);
+                let (id, player, count) = (clit.chain_id, clit.triggering_player, clit.chain_count);
                 self.core.current_chain.push(clit);
-                // `check_chain_counter`: chain counters are not ported, so none is applied.
+                let counters = self.check_chain_counter(e, player, count);
+                self.core.current_chain.last_mut().expect("just pushed").applied_chain_counters = counters;
                 let (flags, ecode) = (self.effects[e.0 as usize].flag[0], self.effects[e.0 as usize].code);
                 if flags & eflag::FIELD_ONLY == 0 && (kind & 0x2a0 == 0 || (u64::from(ecode) & 0xffff_f000) == c::EVENT_PHASE) {
                     self.cards[handler.0 as usize].relate_effect.insert((e, id));
@@ -1694,7 +1746,9 @@ impl<H: Host> Duel<H> {
                     if flag & eflag::COUNT_LIMIT != 0 && u64::from(count_flag) & c::EFFECT_COUNT_CODE_OATH != 0 {
                         self.dec_effect_code(count_code, count_flag, hopt, cait.triggering_player);
                     }
-                    assert!(cait.applied_chain_counters.is_none(), "restoring chain counters is not ported yet");
+                    if let Some(counters) = self.core.current_chain.last_mut().and_then(|ch| ch.applied_chain_counters.take()) {
+                        self.restore_chain_counter(cait.triggering_player, &counters);
+                    }
                     let chaincount = u32::from(cait.chain_count);
                     let chaining = c::EVENT_CHAINING as u32;
                     self.core.new_fchain.retain(|ch| !(ch.evt.event_code == chaining && ch.evt.event_value == chaincount));
@@ -1704,7 +1758,7 @@ impl<H: Host> Duel<H> {
                     self.process_instant_event();
                     return Flow::Jump(9);
                 }
-                assert!(cait.applied_chain_counters.is_none(), "chain counters are not ported yet");
+                self.core.current_chain.last_mut().expect("solving a chain").applied_chain_counters = None;
                 self.release_oath_relation(e);
                 self.break_effect(true);
                 self.core.chain_solving = true;

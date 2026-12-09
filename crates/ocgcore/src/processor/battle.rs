@@ -397,6 +397,8 @@ impl<H: Host> Duel<H> {
             7 => {
                 self.core.phase_action = true;
                 self.core.activity[self.infos.turn_player as usize][super::ACT_ATTACK] += 1;
+                let attacker = self.core.attacker.expect("an attacker is selected");
+                self.check_card_counter(attacker, 5, self.infos.turn_player as u8);
                 Flow::Next
             }
             8 => {

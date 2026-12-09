@@ -135,6 +135,8 @@ impl<H: Host> Duel<H> {
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                     self.core.activity[p][super::ACT_SUMMON] += 1;
                     self.core.activity[p][super::ACT_NORMALSUMMON] += 1;
+                    self.check_card_counter(target, 1, p as u8);
+                    self.check_card_counter(target, 2, p as u8);
                 }
                 let card = &mut self.cards[target.0 as usize];
                 card.reason = c::REASON_SUMMON as u32;
@@ -180,6 +182,8 @@ impl<H: Host> Duel<H> {
                 if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                     self.core.activity[p][super::ACT_SUMMON] += 1;
                     self.core.activity[p][super::ACT_NORMALSUMMON] += 1;
+                    self.check_card_counter(target, 1, p as u8);
+                    self.check_card_counter(target, 2, p as u8);
                 }
                 self.raise_single_event(target, None, c::EVENT_SUMMON_SUCCESS as u32, None, 0, player.id(), player.id(), 0);
                 self.process_single_event();
@@ -249,6 +253,7 @@ impl<H: Host> Duel<H> {
             10 => {
                 self.core.phase_action = true;
                 self.core.activity[p][super::ACT_NORMALSUMMON] += 1;
+                self.check_card_counter(target, 2, p as u8);
                 let card = &mut self.cards[target.0 as usize];
                 card.status |= c::STATUS_SUMMON_TURN as u32;
                 card.summon_player = Some(player);
@@ -286,6 +291,7 @@ impl<H: Host> Duel<H> {
                 self.core.phase_action = true;
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                     self.core.activity[p][super::ACT_FLIPSUMMON] += 1;
+                    self.check_card_counter(target, 4, p as u8);
                 }
                 let fieldid = self.field.next_field_id();
                 let card = &mut self.cards[target.0 as usize];
@@ -315,6 +321,7 @@ impl<H: Host> Duel<H> {
             4 => {
                 if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                     self.core.activity[p][super::ACT_FLIPSUMMON] += 1;
+                    self.check_card_counter(target, 4, p as u8);
                 }
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_FLIPSUMMONED as u8);
