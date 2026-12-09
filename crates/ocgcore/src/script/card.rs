@@ -108,6 +108,93 @@ macro_rules! test_with {
     };
 }
 
+/// Whether any value in the table or argument list from index 2 equals `val` (nil entries are
+/// skipped; the search stops at the first match). Upstream: `is_prop` / `lua_find_in_table_or_in_stack`.
+fn find_value(cx: &mut Cx<'_>, val: u32) -> Result<bool, ScriptError> {
+    let mut found = false;
+    cx.for_each_table_or_stack(2, |cx| {
+        if found || cx.is_nil(-1) {
+            return Ok(());
+        }
+        found = u32::from_lua(cx, -1)? == val;
+        Ok(())
+    })?;
+    Ok(found)
+}
+
+/// A predicate over "one of these values" arguments; `$val` is computed from the card.
+macro_rules! prop_test {
+    ($name:ident, |$c:ident| $val:expr) => {
+        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+            let id = CardId::from_lua(cx, 1)?;
+            cx.check_count(2)?;
+            let $c = card_of(cx, id)?;
+            let val: u32 = $val;
+            let r = find_value(cx, val)?;
+            cx.push_boolean(r);
+            Ok(Flow::Return)
+        }
+    };
+}
+
+prop_test!(is_code, |k| k.code());
+prop_test!(is_level, |k| k.level());
+prop_test!(is_rank, |k| k.rank());
+prop_test!(is_link, |k| k.link());
+prop_test!(is_original_code, |k| {
+    let d = k.data();
+    let dif = i64::from(d.code) - i64::from(d.alias);
+    if d.alias != 0 && dif > -10 && dif < 10 { d.alias } else { d.code }
+});
+
+/// Attack and defense checks are false for non-monsters.
+macro_rules! stat_prop_test {
+    ($name:ident, $value:expr, $link_excluded:expr) => {
+        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+            let id = CardId::from_lua(cx, 1)?;
+            cx.check_count(2)?;
+            let k = card_of(cx, id)?;
+            let monster = k.data().card_type & c::TYPE_MONSTER as u32 != 0;
+            let excluded = $link_excluded && k.data().card_type & c::TYPE_LINK as u32 != 0;
+            if !monster || excluded {
+                cx.push_boolean(false);
+                return Ok(Flow::Return);
+            }
+            let val = $value(k) as u32;
+            let r = find_value(cx, val)?;
+            cx.push_boolean(r);
+            Ok(Flow::Return)
+        }
+    };
+}
+stat_prop_test!(is_attack, |k: &Card| k.attack(), false);
+stat_prop_test!(is_defense, |k: &Card| k.defense(), true);
+
+/// The summon-context-free form of a type-like predicate: the extra summon arguments are refused.
+macro_rules! summon_test {
+    ($name:ident, $t:ty, |$c:ident, $v:ident| $body:expr) => {
+        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+            let id = CardId::from_lua(cx, 1)?;
+            cx.check_count(2)?;
+            if cx.arg_count() > 2 {
+                return Err(ScriptError::new("summon-context arguments are not supported yet"));
+            }
+            let $v = <$t as FromLua>::from_lua(cx, 2)?;
+            let $c = card_of(cx, id)?;
+            let r: bool = $body;
+            cx.push_boolean(r);
+            Ok(Flow::Return)
+        }
+    };
+}
+summon_test!(is_type, u32, |k, v| k.card_type() & v != 0);
+summon_test!(is_race, u64, |k, v| k.race() & v != 0);
+summon_test!(is_attribute, u32, |k, v| k.attribute() & v != 0);
+
+test_with!(is_original_type, u32, |k, v| k.data().card_type & v != 0);
+test_with!(is_original_race, u64, |k, v| !has_status(k, c::STATUS_NO_LEVEL) && k.data().race & v != 0);
+test_with!(is_original_attribute, u32, |k, v| !has_status(k, c::STATUS_NO_LEVEL) && k.data().attribute & v != 0);
+
 /// A predicate on the card with no arguments.
 macro_rules! test {
     ($name:ident, |$c:ident| $body:expr) => {
@@ -230,6 +317,19 @@ pub fn register(state: &mut State) {
             ("GetPosition", get_position),
             ("GetPreviousPosition", get_previous_position),
             ("GetLocation", get_location),
+            ("IsCode", is_code),
+            ("IsLevel", is_level),
+            ("IsRank", is_rank),
+            ("IsLink", is_link),
+            ("IsOriginalCode", is_original_code),
+            ("IsAttack", is_attack),
+            ("IsDefense", is_defense),
+            ("IsType", is_type),
+            ("IsRace", is_race),
+            ("IsAttribute", is_attribute),
+            ("IsOriginalType", is_original_type),
+            ("IsOriginalRace", is_original_race),
+            ("IsOriginalAttribute", is_original_attribute),
             ("GetOriginalAttribute", get_original_attribute),
             ("GetOriginalRace", get_original_race),
             ("GetOriginalLevel", get_original_level),

@@ -854,6 +854,37 @@ mod tests {
     }
 
     #[test]
+    fn card_property_predicates() {
+        struct Data;
+        impl Host for Data {
+            fn card_data(&mut self, code: u32) -> Option<CardData> {
+                Some(CardData { code, card_type: 0x21, level: 4, attribute: 0x10, race: 0x20, attack: 1800, defense: 1000, ..CardData::default() })
+            }
+            fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+                None
+            }
+        }
+        let card = NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 77,
+            location: Location::HAND, sequence: 0, position: Position::FACEUP_ATTACK,
+        };
+        let mut d = Duel::builder(Data).seed([1, 2, 3, 4]).card(card).build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        let src = b"local function b(x) return x and 1 or 0 end
+            code1 = b(c0:IsCode(1, 77)); code2 = b(c0:IsCode({5, 6}, nil)); code3 = b(c0:IsCode(5, nil, 77))
+            lv1 = b(c0:IsLevel(4)); lv2 = b(c0:IsLevel(3, 5)); rk = b(c0:IsRank(4))
+            atk1 = b(c0:IsAttack(1800)); atk2 = b(c0:IsAttack(1000)); df = b(c0:IsDefense(1000))
+            ty1 = b(c0:IsType(0x1)); ty2 = b(c0:IsType(0x2)); ra = b(c0:IsRace(0x20)); at = b(c0:IsAttribute(0x20))
+            oc = b(c0:IsOriginalCode(77)); ot = b(c0:IsOriginalType(0x20)); orc = b(c0:IsOriginalRace(0x20)); oat = b(c0:IsOriginalAttribute(0x10))";
+        assert!(d.load_script("=t", src));
+        let names = ["code1", "code2", "code3", "lv1", "lv2", "rk", "atk1", "atk2", "df", "ty1", "ty2", "ra", "at", "oc", "ot", "orc", "oat"];
+        let got: Vec<_> = names.iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1].map(Some));
+        assert!(!d.load_script("=e", b"c0:IsType(1, c0, 0)"));
+    }
+
+    #[test]
     fn effects_register_on_cards_and_the_field() {
         let place = |code, loc: Location, seq| NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code,
