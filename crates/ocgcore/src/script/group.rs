@@ -91,6 +91,105 @@ fn cards_of(cx: &mut Cx<'_>, arg: &CardOrGroup) -> Result<Vec<CardId>, ScriptErr
     })
 }
 
+/// The cards of `g` without the exception (a card or group, or nothing) at argument `idx`.
+fn without_exception(cx: &mut Cx<'_>, g: GroupId, idx: i32) -> Result<Vec<CardId>, ScriptError> {
+    let mut cards = duel(cx)?.group_cards(g);
+    if !cx.is_nil(idx) {
+        let ex = cards_of_arg(cx, idx)?;
+        cards.retain(|c| !ex.contains(c));
+    }
+    Ok(cards)
+}
+
+fn cards_of_arg(cx: &mut Cx<'_>, idx: i32) -> Result<Vec<CardId>, ScriptError> {
+    let arg = card_or_group(cx, idx)?;
+    cards_of(cx, &arg)
+}
+
+/// Runs the filter at argument 2 over `cards` with the extra arguments from `first_extra`.
+fn matching(cx: &mut Cx<'_>, cards: &[CardId], first_extra: i32, stop_at: Option<usize>) -> Result<Vec<CardId>, ScriptError> {
+    if !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "function"));
+    }
+    let extra = (cx.arg_count() - first_extra + 1).max(0);
+    let mut found = Vec::new();
+    for &c in cards {
+        let h = duel(cx)?.card_handle(c);
+        match cx.check_matching(2, &h, first_extra, extra) {
+            Ok(true) => {
+                found.push(c);
+                if stop_at.is_some_and(|n| found.len() >= n) {
+                    break;
+                }
+            }
+            Ok(false) => {}
+            Err(msg) => duel(cx)?.log_from_script(&msg),
+        }
+    }
+    Ok(found)
+}
+
+/// `Group:Filter(f, exception, ...)`: a new group of the matching cards.
+fn filter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    if !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "function"));
+    }
+    let cards = without_exception(cx, g, 3)?;
+    let found = matching(cx, &cards, 4, None)?;
+    let id = duel(cx)?.new_group(found);
+    push_group(cx, id)?;
+    Ok(Flow::Return)
+}
+
+/// `Group:FilterCount(f, exception, ...)`.
+fn filter_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    if !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "function"));
+    }
+    let cards = without_exception(cx, g, 3)?;
+    let n = matching(cx, &cards, 4, None)?.len();
+    cx.push_integer(i64::try_from(n).unwrap_or(i64::MAX));
+    Ok(Flow::Return)
+}
+
+/// `Group:IsExists(f, count, exception, ...)`.
+fn is_exists(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(4)?;
+    if !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "function"));
+    }
+    let count = u16::from_lua(cx, 3)? as usize;
+    let cards = without_exception(cx, g, 4)?;
+    let n = matching(cx, &cards, 5, Some(count.max(1)))?.len();
+    cx.push_boolean(n >= count);
+    Ok(Flow::Return)
+}
+
+/// `Group:Clear()`: empties the group in place and returns it.
+fn clear(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    let data = group(cx, g)?;
+    data.iterator_dirty = true;
+    data.container.clear();
+    push_self(cx, g)
+}
+
+/// `Group:Includes(other)`: whether every card of `other` is in this group.
+fn includes(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let other = GroupId::from_lua(cx, 2)?;
+    let mine = duel(cx)?.group_cards(g);
+    let theirs = duel(cx)?.group_cards(other);
+    cx.push_boolean(theirs.iter().all(|c| mine.contains(c)));
+    Ok(Flow::Return)
+}
+
 /// `Group:AddCard(card_or_group)` / `Group:Merge`: adds in place and returns the group.
 fn add_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
@@ -234,6 +333,11 @@ pub fn register(state: &mut State) {
             ("TakeatPos", take_at_pos),
             ("IsContains", is_contains),
             ("Equal", equal),
+            ("Filter", filter),
+            ("FilterCount", filter_count),
+            ("IsExists", is_exists),
+            ("Clear", clear),
+            ("Includes", includes),
             ("__len", get_count_lua),
             ("__eq", size_eq),
             ("__lt", size_lt),

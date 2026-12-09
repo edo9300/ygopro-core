@@ -192,6 +192,46 @@ impl Cx<'_> {
         unsafe { register_raw(self.l, weak_table, kind, id, weak) }
     }
 
+    /// Calls the function at argument `findex` with `card` followed by copies of the `extra`
+    /// arguments starting at `extra_from`, with actions forbidden, and returns the truthiness of
+    /// its result. A failing call returns the error text instead. Upstream:
+    /// `interpreter::check_matching`.
+    pub fn check_matching(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32) -> Result<bool, String> {
+        if !self.reserve_slots(extra + 3) {
+            return Ok(false);
+        }
+        // SAFETY: valid state; slots reserved for the function, the card and the extras; the
+        // protected call leaves one result or one error value, which is popped before returning.
+        unsafe {
+            ffi::lua_pushvalue(self.l, findex);
+        }
+        self.push_object(card);
+        // the pcall below consumes the card again, so it does not count as a result
+        self.pushed -= 1;
+        let depth = &self.data().no_action;
+        depth.set(depth.get() + 1);
+        // SAFETY: as above.
+        let outcome = unsafe {
+            for i in 0..extra {
+                ffi::lua_pushvalue(self.l, extra_from + i);
+            }
+            let ok = ffi::lua_pcallk(self.l, 1 + extra, 1, 0, 0, None) == ffi::LUA_OK;
+            let result = if ok {
+                ffi::lua_toboolean(self.l, -1) != 0
+            } else {
+                false
+            };
+            let mut len = 0usize;
+            let p = ffi::lua_tolstring(self.l, -1, &raw mut len);
+            let text = if ok || p.is_null() { String::new() } else { String::from_utf8_lossy(std::slice::from_raw_parts(p.cast::<u8>(), len)).into_owned() };
+            ffi::lua_settop(self.l, -2);
+            if ok { Ok(result) } else { Err(text) }
+        };
+        let depth = &self.data().no_action;
+        depth.set(depth.get() - 1);
+        outcome
+    }
+
     /// Pushes an object's userdata (or nil if it has no reference) as a result.
     /// Upstream: `interpreter::pushobject` from a native function.
     pub fn push_object(&mut self, h: &ObjHandle) {

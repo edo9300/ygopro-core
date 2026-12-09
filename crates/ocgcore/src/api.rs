@@ -1088,6 +1088,35 @@ mod tests {
     }
 
     #[test]
+    fn group_filters_clear_and_includes() {
+        let mk = |seq| NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 1,
+            location: Location::DECK, sequence: seq, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(mk(0)).card(mk(1)).card(mk(2)).build().unwrap();
+        for i in 0..3 {
+            let h = d.cards[i].lua.clone();
+            d.lua_mut().set_global_object(&format!("c{i}"), &h);
+        }
+        let src = b"g = Group.FromCards(c0, c1, c2)
+            local function is(c, want) return c == want end
+            f1 = g:Filter(is, nil, c1):GetCount()
+            f2 = g:FilterCount(function(c) return c ~= c0 end, nil)
+            f3 = g:FilterCount(function(c) return true end, c2)
+            ex1 = g:IsExists(is, 1, nil, c2) and 1 or 0
+            ex2 = g:IsExists(is, 2, nil, c2) and 1 or 0
+            ex3 = g:IsExists(is, 1, c2, c2) and 1 or 0
+            inc1 = g:Includes(Group.FromCards(c0, c1)) and 1 or 0
+            inc2 = Group.FromCards(c0):Includes(g) and 1 or 0
+            bad = g:Filter(function(c) error('boom') end, nil):GetCount()
+            g:Clear(); cleared = g:GetCount()";
+        assert!(d.load_script("=t", src));
+        let names = ["f1", "f2", "f3", "ex1", "ex2", "ex3", "inc1", "inc2", "bad", "cleared"];
+        let got: Vec<_> = names.iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [1, 2, 2, 1, 0, 0, 1, 0, 0, 0].map(Some));
+    }
+
+    #[test]
     fn every_card_gets_a_lua_object() {
         let mut d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])
