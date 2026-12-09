@@ -166,6 +166,12 @@ impl OracleLib {
     /// Creates a duel backed by `corpus`; returns the creation status code and the duel if any.
     #[must_use]
     pub fn create_duel<'a>(&'a self, corpus: &'a Corpus, seed: [u64; 4], flags: u64) -> (i32, Option<Duel<'a>>) {
+        self.create_duel_with(corpus, seed, flags, [(8000, 5, 1); 2])
+    }
+
+    /// Like [`Self::create_duel`] with `(life points, starting draw, draw per turn)` per team.
+    #[must_use]
+    pub fn create_duel_with<'a>(&'a self, corpus: &'a Corpus, seed: [u64; 4], flags: u64, teams: [(u32, u32, u32); 2]) -> (i32, Option<Duel<'a>>) {
         // SAFETY: symbol signature matches ocgapi.h; the pointer is copied out of the Symbol
         // and stays valid while `self` (the loaded library) lives.
         let load_script: LoadScriptFn = unsafe { *self.0.get::<LoadScriptFn>(b"OCG_LoadScript").unwrap() };
@@ -174,9 +180,10 @@ impl OracleLib {
             setcodes: RefCell::new(Vec::new()), logs: RefCell::new(Vec::new()), missing: RefCell::new(Vec::new()),
         });
         let cp: *mut c_void = std::ptr::addr_of!(*ctx).cast_mut().cast();
-        let p = RawPlayer { starting_lp: 8000, starting_draw_count: 5, draw_count_per_turn: 1 };
+        let raw = |(lp, start, per_turn): (u32, u32, u32)| RawPlayer { starting_lp: lp, starting_draw_count: start, draw_count_per_turn: per_turn };
+        let (p1, p2) = (raw(teams[0]), raw(teams[1]));
         let opts = RawOptions {
-            seed, flags, team1: p, team2: p,
+            seed, flags, team1: p1, team2: p2,
             card_reader, payload1: cp, script_reader, payload2: cp,
             log_handler, payload3: cp, card_reader_done, payload4: cp,
             enable_unsafe_libraries: 0,

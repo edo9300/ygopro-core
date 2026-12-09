@@ -5,8 +5,10 @@
 
 pub mod api;
 pub mod card;
-mod field;
+pub(crate) mod field;
 pub mod message;
+mod processor;
+pub use processor::Status;
 pub mod rng;
 pub mod script;
 pub mod types;

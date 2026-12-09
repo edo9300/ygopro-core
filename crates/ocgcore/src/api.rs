@@ -171,6 +171,11 @@ impl<H: Host> DuelBuilder<H> {
                 options: self.flags,
             },
             started: false,
+            proc: crate::processor::Processor::default(),
+            infos: crate::processor::Infos::default(),
+            core: crate::processor::Core::default(),
+            out: Vec::new(),
+            returns: Vec::new(),
         };
         for card in self.cards {
             duel.new_card(card)?;
@@ -194,10 +199,17 @@ pub enum Step {
 pub struct Duel<H: Host> {
     host: H,
     rng: Xoshiro256StarStar,
-    players: [PlayerConfig; 2],
-    cards: Vec<Card>,
-    field: Field,
-    started: bool,
+    pub(crate) players: [PlayerConfig; 2],
+    pub(crate) cards: Vec<Card>,
+    pub(crate) field: Field,
+    pub(crate) started: bool,
+    pub(crate) proc: crate::processor::Processor,
+    pub(crate) infos: crate::processor::Infos,
+    pub(crate) core: crate::processor::Core,
+    /// Framed messages not yet taken. Upstream: `duel::buff`.
+    pub(crate) out: Vec<u8>,
+    /// The latest response. Upstream: `field::returns`.
+    pub(crate) returns: Vec<u8>,
 }
 
 impl<H: Host> Duel<H> {

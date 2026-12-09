@@ -1,0 +1,667 @@
+//! The processor: a stack of units, each a small step machine.
+//!
+//! Upstream: `field::process()` (`processor_visit.cpp`) and the handlers in `processor.cpp`,
+//! `operations.cpp`, `playerop.cpp`. Step numbers are kept as in the C++ so that traces can be
+//! compared.
+//!
+//! Only the effect-free path exists so far: event raising is elided (no effects can exist, see
+//! `BuildError::ScriptedCard`), so units whose only job is to look for triggered effects
+//! (`PointEvent`, `PhaseEvent`, `RefreshRelay`, `Adjust`) are not emplaced.
+
+// The generated constants are `u64`; the values used here are small flags and message ids that
+// fit the narrower wire fields they are written to.
+#![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+
+use std::collections::VecDeque;
+
+use crate::api::{Duel, Host};
+use crate::card::CardId;
+use crate::field::{HAND, MZONE};
+use crate::types::constants as c;
+use crate::types::Player;
+use crate::wire::{push_frame, Writer};
+
+/// `TIMING_*` hint bits. Upstream: `field.h`.
+mod timing {
+    pub const DRAW_PHASE: u32 = 0x1;
+    pub const STANDBY_PHASE: u32 = 0x2;
+    pub const BATTLE_START: u32 = 0x8;
+    pub const BATTLE_END: u32 = 0x10;
+    pub const END_PHASE: u32 = 0x20;
+    pub const DAMAGE_STEP: u32 = 0x2000;
+    pub const DAMAGE_CAL: u32 = 0x4000;
+    pub const DRAW: u32 = 0x10000;
+    pub const TOHAND: u32 = 0x20_0000;
+}
+
+/// What `Duel::process` reports. Upstream: `OCG_DuelStatus`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    /// The duel is over.
+    End,
+    /// A prompt was produced; call `respond`, then `process` again.
+    Awaiting,
+    /// More work is queued; messages may have been produced.
+    Continue,
+}
+
+/// One processor unit. Upstream: the `Processors::*` types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unit {
+    Startup,
+    Turn { turn_player: Player },
+    Draw { player: Player, count: u32, reason: u32 },
+    IdleCommand,
+    SelectIdleCmd { player: Player },
+    PhaseEvent { phase: u32, is_opponent: bool, priority_passed: bool },
+    PointEvent { skip_trigger: bool, skip_freechain: bool, skip_new: bool },
+    QuickEffect { skip_freechain: bool, priority_player: Player, is_opponent: bool },
+    SelectChain { player: Player, spe_count: u8, forced: bool },
+}
+
+impl Unit {
+    /// Upstream: `needs_answer`.
+    fn needs_answer(self) -> bool {
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. })
+    }
+}
+
+/// What a handler decided. Upstream: the `bool` the handlers return.
+enum Flow {
+    /// Unit finished (`TRUE`): pop it.
+    Done,
+    /// Run the next step next time (`FALSE`).
+    Next,
+    /// `arg.step = n; return FALSE`: the step after `n` runs next time.
+    Jump(u16),
+    /// `arg.step = Processors::restart; return FALSE`: step 0 runs next time.
+    Restart,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Frame {
+    unit: Unit,
+    step: u16,
+}
+
+/// The unit stack. Upstream: `processor::units` / `subunits`.
+#[derive(Debug, Default)]
+pub(crate) struct Processor {
+    units: VecDeque<Frame>,
+    /// Units emplaced during the current step; spliced in front at the start of the next one.
+    subunits: Vec<Frame>,
+    awaiting: Option<Player>,
+}
+
+impl Processor {
+    /// Upstream: `field::emplace_process`.
+    pub(crate) fn emplace(&mut self, unit: Unit) {
+        self.subunits.push(Frame { unit, step: 0 });
+    }
+}
+
+/// Turn/phase bookkeeping. Upstream: `field::infos`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Infos {
+    pub(crate) turn_id: u32,
+    pub(crate) turn_player: Player,
+    pub(crate) phase: u32,
+    pub(crate) can_shuffle: bool,
+}
+
+impl Default for Infos {
+    fn default() -> Self {
+        Self { turn_id: 0, turn_player: Player::One, phase: 0, can_shuffle: true }
+    }
+}
+
+/// The parts of `processor` the supported units read. Upstream: `field::core`.
+#[derive(Debug, Default)]
+pub(crate) struct Core {
+    pub(crate) summon_count: [u32; 2],
+    pub(crate) extra_summon: [bool; 2],
+    pub(crate) to_bp: bool,
+    pub(crate) to_ep: bool,
+    /// Upstream: `core.hint_timing`.
+    pub(crate) hint_timing: [u32; 2],
+    pub(crate) hand_adjusted: bool,
+    pub(crate) current_player: Option<Player>,
+    /// Upstream: `infos.priorities`.
+    pub(crate) priorities: [bool; 2],
+    pub(crate) summonable: Vec<CardId>,
+    pub(crate) msetable: Vec<CardId>,
+    pub(crate) ssetable: Vec<CardId>,
+}
+
+/// Appends one framed message. Upstream: `duel::new_message` + `generate_buffer`.
+fn emit(out: &mut Vec<u8>, build: impl FnOnce(&mut Writer)) {
+    let mut w = Writer::new();
+    build(&mut w);
+    push_frame(out, &w.finish());
+}
+
+impl<H: Host> Duel<H> {
+    /// Queues the startup sequence. Upstream: `OCG_StartDuel`.
+    pub fn start(&mut self) {
+        self.started = true;
+        self.proc.emplace(Unit::Startup);
+    }
+
+    /// Runs the duel until it has output or needs input. Upstream: `OCG_DuelProcess`.
+    pub fn process(&mut self) -> Status {
+        self.out.clear();
+        loop {
+            let status = self.process_once();
+            if !(self.out.is_empty() && status == Status::Continue) {
+                return status;
+            }
+        }
+    }
+
+    /// The framed messages produced so far, which are cleared. Upstream: `OCG_DuelGetMessage`.
+    pub fn take_messages(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.out)
+    }
+
+    /// Upstream: `field::process()`.
+    fn process_once(&mut self) -> Status {
+        let sub = std::mem::take(&mut self.proc.subunits);
+        for frame in sub.into_iter().rev() {
+            self.proc.units.push_front(frame);
+        }
+        let Some(&Frame { mut unit, step }) = self.proc.units.front() else { return Status::End };
+        let flow = self.run(&mut unit, step);
+        let front = self.proc.units.front_mut().expect("front unit is still there: handlers only emplace into subunits");
+        front.unit = unit;
+        match flow {
+            Flow::Done => {
+                self.proc.units.pop_front();
+                Status::Continue
+            }
+            Flow::Next | Flow::Jump(_) | Flow::Restart => {
+                front.step = match flow {
+                    Flow::Jump(n) => n.wrapping_add(1),
+                    Flow::Restart => 0,
+                    _ => step + 1,
+                };
+                if unit.needs_answer() {
+                    Status::Awaiting
+                } else {
+                    Status::Continue
+                }
+            }
+        }
+    }
+
+    /// Stores the answer to the pending prompt. Upstream: `OCG_DuelSetResponse`.
+    pub fn respond(&mut self, bytes: &[u8]) {
+        self.returns = bytes.to_vec();
+    }
+
+    /// `returns.at<int32_t>(0)`. The C++ reads past a short buffer (undefined); this reads zeros.
+    fn returns_i32(&self) -> i32 {
+        let mut b = [0u8; 4];
+        let n = self.returns.len().min(4);
+        b[..n].copy_from_slice(&self.returns[..n]);
+        i32::from_le_bytes(b)
+    }
+
+    fn set_returns_i32(&mut self, v: i32) {
+        self.returns = v.to_le_bytes().to_vec();
+    }
+
+    fn run(&mut self, unit: &mut Unit, step: u16) -> Flow {
+        match *unit {
+            Unit::Startup => self.startup(step),
+            Unit::Turn { turn_player } => self.turn(turn_player, step),
+            Unit::Draw { player, count, reason } => self.draw(player, count, reason, step),
+            Unit::IdleCommand => self.idle_command(step),
+            Unit::SelectIdleCmd { player } => self.select_idle_cmd(player, step),
+            Unit::PhaseEvent { phase, ref mut is_opponent, ref mut priority_passed } => self.phase_event(phase, is_opponent, priority_passed, step),
+            Unit::PointEvent { skip_trigger, skip_freechain, .. } => self.point_event(skip_trigger, skip_freechain, step),
+            Unit::QuickEffect { skip_freechain, priority_player, ref mut is_opponent } => self.quick_effect(skip_freechain, priority_player, is_opponent, step),
+            Unit::SelectChain { player, spe_count, forced } => self.select_chain(player, spe_count, forced, step),
+        }
+    }
+
+    /// Upstream: `field::process(Processors::Startup&)`.
+    fn startup(&mut self, step: u16) -> Flow {
+        match step {
+            // step 0 only raises EVENT_STARTUP, which nothing can listen to yet
+            0 => Flow::Next,
+            1 => {
+                for player in [Player::One, Player::Two] {
+                    let count = self.players[usize::from(player.id())].starting_draw;
+                    if count > 0 {
+                        // `draw(nullptr, REASON_RULE, PLAYER_NONE, p, count)`
+                        self.proc.emplace(Unit::Draw { player, count, reason: c::REASON_RULE as u32 });
+                    }
+                }
+                self.proc.emplace(Unit::Turn { turn_player: Player::One });
+                Flow::Done
+            }
+            _ => Flow::Done,
+        }
+    }
+
+    /// Upstream: `field::process(Processors::Turn&)`, steps up to the Main Phase 1 prompt.
+    fn turn(&mut self, turn_player: Player, step: u16) -> Flow {
+        match step {
+            0 => {
+                // Pre Draw: per-turn counters reset; nothing is on the field to clear yet.
+                self.core.summon_count = [0; 2];
+                self.core.extra_summon = [false; 2];
+                for p in 0..2 {
+                    let pf = &self.field.players[p];
+                    let on_field: Vec<CardId> = pf.mzone.iter().chain(pf.szone.iter()).flatten().copied().collect();
+                    for id in on_field {
+                        let card = &mut self.cards[id.0 as usize];
+                        card.status &= !(c::STATUS_SUMMON_TURN | c::STATUS_FLIP_SUMMON_TURN | c::STATUS_SPSUMMON_TURN | c::STATUS_SET_TURN | c::STATUS_FORM_CHANGED) as u32;
+                    }
+                }
+                Flow::Next
+            }
+            1 => {
+                self.infos.turn_id += 1;
+                self.infos.turn_player = turn_player;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_NEW_TURN as u8).u8(turn_player.id());
+                });
+                self.infos.phase = c::PHASE_DRAW as u32;
+                Flow::Next
+            }
+            2 => {
+                let phase = self.infos.phase as u16;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
+                });
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(turn_player.id()).u64(27);
+                });
+                Flow::Next
+            }
+            3 => {
+                if self.field.is_flag(c::DUEL_1ST_TURN_DRAW) || self.infos.turn_id > 1 {
+                    let hand = self.field.players[usize::from(turn_player.id())].hand.len() as u32;
+                    let mut count = self.players[usize::from(turn_player.id())].draw_per_turn;
+                    if count > 0 && self.field.is_flag(c::DUEL_DRAW_UNTIL_5) {
+                        count = 5u32.saturating_sub(hand).max(count);
+                    }
+                    if count > 0 {
+                        self.proc.emplace(Unit::Draw { player: turn_player, count, reason: c::REASON_RULE as u32 });
+                        self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                    }
+                }
+                self.proc.emplace(Unit::PhaseEvent { phase: c::PHASE_DRAW as u32, is_opponent: false, priority_passed: false });
+                Flow::Next
+            }
+            4 => Flow::Next, // EVENT_PHASE_PRESTART was removed upstream
+            5 => {
+                self.infos.phase = c::PHASE_STANDBY as u32;
+                if self.field.is_flag(c::DUEL_NO_STANDBY_PHASE) {
+                    return Flow::Jump(6);
+                }
+                let phase = self.infos.phase as u16;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
+                });
+                Flow::Next
+            }
+            6 => {
+                // The PointEvent is only emplaced when the last instant event is not the
+                // standby phase start, which step 5 just raised; so only the PhaseEvent remains.
+                self.proc.emplace(Unit::PhaseEvent { phase: c::PHASE_STANDBY as u32, is_opponent: false, priority_passed: false });
+                Flow::Next
+            }
+            7 => {
+                self.infos.phase = c::PHASE_MAIN1 as u32;
+                Flow::Next
+            }
+            8 => Flow::Next,
+            9 => {
+                let phase = self.infos.phase as u16;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
+                });
+                self.proc.emplace(Unit::IdleCommand);
+                Flow::Next
+            }
+            _ => unimplemented!("Turn step {step}: battle phase onward is not ported yet"),
+        }
+    }
+
+    /// Upstream: `field::process(Processors::Draw&)` with no effects (steps 0 and 1).
+    fn draw(&mut self, player: Player, count: u32, reason: u32, step: u16) -> Flow {
+        if step != 0 {
+            return Flow::Done;
+        }
+        if count == 0 {
+            return Flow::Done;
+        }
+        let p = usize::from(player.id());
+        let mut drawn: Vec<CardId> = Vec::new();
+        for _ in 0..count {
+            let Some(id) = self.field.players[p].main.pop() else {
+                // `core.overdraw[playerid] = true`; the deck-out loss is decided by Adjust (not ported)
+                break;
+            };
+            let card = &mut self.cards[id.0 as usize];
+            card.controller = None;
+            card.reason = reason | c::REASON_DRAW as u32;
+            card.location = 0;
+            let placed = self.field.add_card(&mut self.cards, player, id, HAND, 0);
+            debug_assert!(placed);
+            self.cards[id.0 as usize].position = c::POS_FACEDOWN as u32;
+            drawn.push(id);
+        }
+        self.core.hint_timing[p] |= timing::DRAW | timing::TOHAND;
+        if !drawn.is_empty() {
+            let cards = &self.cards;
+            let n = drawn.len() as u32;
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_DRAW as u8).u8(player.id()).u32(n);
+                for id in &drawn {
+                    let card = &cards[id.0 as usize];
+                    w.u32(card.data.code).u32(card.position);
+                }
+            });
+        }
+        // step 1 only publishes `operated_set` and the count
+        Flow::Next
+    }
+
+    /// Upstream: `field::process(Processors::IdleCommand&)` step 0, effect-free.
+    fn idle_command(&mut self, step: u16) -> Flow {
+        match step {
+            0 => {
+                let tp = self.infos.turn_player;
+                self.core.to_bp = !(!self.field.is_flag(c::DUEL_ATTACK_FIRST_TURN) && self.infos.turn_id == 1
+                    || self.infos.phase == c::PHASE_MAIN2 as u32);
+                self.core.to_ep = true;
+                let hand = self.field.players[usize::from(tp.id())].hand.clone();
+                self.core.summonable = hand.iter().copied().filter(|&id| self.is_can_be_summoned(id, tp)).collect();
+                // Cards on the field that can be summoned again (Gemini) need effects.
+                self.core.msetable = hand.iter().copied().filter(|&id| self.is_setable_mzone(id, tp)).collect();
+                self.core.ssetable = hand.iter().copied().filter(|&id| self.is_setable_szone(id, tp)).collect();
+                self.proc.emplace(Unit::SelectIdleCmd { player: tp });
+                Flow::Next
+            }
+            _ => unimplemented!("IdleCommand step {step}: responses are not ported yet"),
+        }
+    }
+
+    /// Upstream: `field::process(Processors::SelectIdleCmd&)` step 0.
+    fn select_idle_cmd(&mut self, player: Player, step: u16) -> Flow {
+        assert!(step == 0, "idle command responses are not ported yet");
+        let info = |cards: &[crate::card::Card], id: CardId, w: &mut Writer| {
+            let card = &cards[id.0 as usize];
+            w.u32(card.data.code).u8(card.controller.map_or(2, Player::id)).u8(card.location);
+            w.u32(card.sequence);
+        };
+        let (summon, mset, sset) = (self.core.summonable.clone(), self.core.msetable.clone(), self.core.ssetable.clone());
+        let cards = &self.cards;
+        let to_bp = self.infos.phase == c::PHASE_MAIN1 as u32 && self.core.to_bp;
+        let to_ep = self.core.to_ep;
+        let shuffle = self.infos.can_shuffle && self.field.players[usize::from(player.id())].hand.len() > 1;
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_SELECT_IDLECMD as u8).u8(player.id());
+            w.u32(summon.len() as u32);
+            for &id in &summon {
+                info(cards, id, w);
+            }
+            w.u32(0); // special summons: need effects
+            w.u32(0); // repositionable: nothing on the field yet
+            w.u32(mset.len() as u32);
+            for &id in &mset {
+                info(cards, id, w);
+            }
+            w.u32(sset.len() as u32);
+            for &id in &sset {
+                info(cards, id, w);
+            }
+            w.u32(0); // activations: need effects
+            w.u8(u8::from(to_bp)).u8(u8::from(to_ep)).u8(u8::from(shuffle));
+        });
+        self.proc.awaiting = Some(player);
+        Flow::Next
+    }
+
+    /// Upstream: `field::process(Processors::PhaseEvent&)`, effect-free: both players pass.
+    fn phase_event(&mut self, phase: u32, is_opponent: &mut bool, priority_passed: &mut bool, step: u16) -> Flow {
+        match step {
+            0 => {
+                if !self.core.hand_adjusted {
+                    self.core.hint_timing[usize::from(self.infos.turn_player.id())] = match phase as u64 {
+                        c::PHASE_DRAW => timing::DRAW_PHASE,
+                        c::PHASE_STANDBY => timing::STANDBY_PHASE,
+                        c::PHASE_BATTLE_START => timing::BATTLE_START,
+                        c::PHASE_BATTLE => timing::BATTLE_END,
+                        _ => timing::END_PHASE,
+                    };
+                }
+                // nothing can be activated: `returns = -1; step = 1`
+                self.set_returns_i32(-1);
+                Flow::Jump(1)
+            }
+            2 => {
+                if self.returns_i32() == -1 {
+                    if *priority_passed {
+                        return Flow::Jump(19);
+                    }
+                    *priority_passed = true;
+                    *is_opponent = !*is_opponent;
+                    return Flow::Restart;
+                }
+                unreachable!("an activation needs effects")
+            }
+            20 => {
+                assert!(phase as u64 != c::PHASE_END, "end phase hand limit is not ported yet");
+                Flow::Jump(24)
+            }
+            25 => {
+                self.core.hint_timing[usize::from(self.infos.turn_player.id())] = 0;
+                Flow::Next
+            }
+            26 => Flow::Done,
+            _ => Flow::Next,
+        }
+    }
+
+    /// Upstream: `field::process(Processors::PointEvent&)`, effect-free.
+    fn point_event(&mut self, skip_trigger: bool, skip_freechain: bool, step: u16) -> Flow {
+        match step {
+            0 => {
+                if skip_trigger {
+                    return Flow::Jump(7);
+                }
+                self.core.current_player = Some(self.infos.turn_player);
+                Flow::Jump(1)
+            }
+            2 => {
+                self.set_returns_i32(-1); // no forced triggers
+                Flow::Next
+            }
+            3 => {
+                self.core.current_player = Some(self.infos.turn_player);
+                Flow::Next
+            }
+            4 => {
+                self.set_returns_i32(-2); // no optional triggers
+                Flow::Jump(5)
+            }
+            6 => {
+                self.core.current_player = Some(self.infos.turn_player);
+                Flow::Jump(6)
+            }
+            9 => {
+                self.core.priorities = [false; 2];
+                if !self.core.hand_adjusted {
+                    let tp = self.infos.turn_player;
+                    let priority_player = if self.field.is_flag(c::DUEL_INVERTED_QUICK_PRIORITY) { tp.opponent() } else { tp };
+                    self.proc.emplace(Unit::QuickEffect { skip_freechain, priority_player, is_opponent: false });
+                }
+                Flow::Next
+            }
+            10 => {
+                self.set_returns_i32(0);
+                Flow::Done
+            }
+            // steps 1, 5, 7, 8 only look at effects (the obsolete-ignition ruling needs ignition effects)
+            _ => Flow::Next,
+        }
+    }
+
+    /// Upstream: `field::process(Processors::QuickEffect&)`, effect-free.
+    fn quick_effect(&mut self, skip_freechain: bool, priority: Player, _is_opponent: &mut bool, step: u16) -> Flow {
+        match step {
+            0 => {
+                self.set_returns_i32(-1); // no quick forced chains
+                Flow::Next
+            }
+            1 => Flow::Next, // returns == -1 with no quick_f_chain and no new chains
+            2 => {
+                self.proc.emplace(Unit::SelectChain { player: priority, spe_count: 0, forced: false });
+                Flow::Next
+            }
+            3 => {
+                self.core.priorities[usize::from(priority.id())] = true;
+                if !self.core.priorities[0] || !self.core.priorities[1] {
+                    // `QuickEffect(Step{1}, skip_freechain, 1 - priority)`
+                    self.proc.subunits.push(Frame { unit: Unit::QuickEffect { skip_freechain, priority_player: priority.opponent(), is_opponent: false }, step: 1 });
+                } else {
+                    self.core.hint_timing[0] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
+                    self.core.hint_timing[1] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
+                }
+                Flow::Done
+            }
+            _ => Flow::Done,
+        }
+    }
+
+    /// Upstream: `field::process(Processors::SelectChain&)`; the option list is always empty.
+    fn select_chain(&mut self, player: Player, spe_count: u8, forced: bool, step: u16) -> Flow {
+        if step == 0 {
+            self.set_returns_i32(-1);
+            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+                return Flow::Done;
+            }
+            let timing = self.core.hint_timing;
+            let p = usize::from(player.id());
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_SELECT_CHAIN as u8).u8(player.id()).u8(spe_count).u8(u8::from(forced));
+                w.u32(timing[p]).u32(timing[1 - p]).u32(0);
+            });
+            Flow::Next
+        } else if !forced && self.returns_i32() == -1 {
+            Flow::Done
+        } else {
+            // every index is out of range for an empty option list
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_RETRY as u8);
+            });
+            Flow::Next
+        }
+    }
+
+    // ---- effect-free rules used by the idle command ----
+
+    /// Upstream: `card::is_summonable_card` without effects.
+    fn is_summonable_card(&self, id: CardId) -> bool {
+        let t = self.cards[id.0 as usize].data.card_type as u64;
+        t & c::TYPE_MONSTER != 0
+            && t & (c::TYPE_RITUAL | c::TYPE_SPSUMMON | c::TYPE_FUSION | c::TYPE_SYNCHRO | c::TYPE_XYZ | c::TYPE_LINK | c::TYPE_TOKEN | c::TYPE_TRAPMONSTER) == 0
+    }
+
+    /// `get_summon_count_limit` without effects. Upstream: `field::get_summon_count_limit`.
+    fn summon_count_limit(&self) -> u32 {
+        if self.field.is_flag(c::DUEL_UNLIMITED_SUMMONS) { i32::MAX as u32 - 100 } else { 1 }
+    }
+
+    /// Tributes needed for an ordinary Summon/Set: `(min, max)`. Upstream: `card::get_summon_tribute_count`.
+    fn tribute_count(&self, id: CardId) -> (u32, u32) {
+        match self.cards[id.0 as usize].level() {
+            0..=4 => (0, 0),
+            5..=6 => (1, 1),
+            _ => (2, 2),
+        }
+    }
+
+    /// Upstream: `field::check_tribute` without effects: only the summoner's own monsters can be
+    /// tributes (no `EFFECT_EXTRA_RELEASE*`, double or triple tributes), all zones are allowed.
+    fn check_tribute(&self, player: Player, min: u32, max: u32) -> bool {
+        let pf = &self.field.players[usize::from(player.id())];
+        let tributes = pf.mzone.iter().flatten().count() as i32;
+        let (min, mut max) = (min as i32, (max as i32).min(tributes));
+        if min > max {
+            return false;
+        }
+        let mut ct = 5 - ((pf.disabled_location | pf.used_location) & 0x1f).count_ones() as i32;
+        if ct <= 0 && max <= 0 {
+            return false;
+        }
+        for (seq, slot) in pf.mzone.iter().enumerate() {
+            if slot.is_some() && seq < 5 {
+                ct += 1;
+            }
+        }
+        if ct <= 0 {
+            return false;
+        }
+        // `get_mzone_limit`
+        let mut used = (pf.used_location & 0x1f).count_ones() as i32;
+        let mut zones = 5;
+        if self.field.is_flag(c::DUEL_EMZONE) {
+            zones = 7;
+            used += i32::from(pf.mzone[5].is_some()) + i32::from(pf.mzone[6].is_some());
+        }
+        let fcount = zones - used;
+        if tributes < -fcount + 1 {
+            return false;
+        }
+        max = max.max(0);
+        max >= -fcount + 1
+    }
+
+    /// Upstream: `card::is_can_be_summoned(playerid, FALSE, nullptr, 0)` without effects.
+    fn is_can_be_summoned(&self, id: CardId, player: Player) -> bool {
+        if !self.is_summonable_card(id) {
+            return false;
+        }
+        let p = usize::from(player.id());
+        if !self.core.extra_summon[p] && self.core.summon_count[p] >= self.summon_count_limit() {
+            return false;
+        }
+        if self.cards[id.0 as usize].location == MZONE {
+            return false; // a Gemini summon needs EFFECT_GEMINI_SUMMONABLE
+        }
+        let (min, max) = self.tribute_count(id);
+        self.check_tribute(player, min, max)
+    }
+
+    /// Upstream: `card::is_setable_mzone(playerid, FALSE, nullptr, 0)` without effects.
+    fn is_setable_mzone(&self, id: CardId, player: Player) -> bool {
+        if !self.is_summonable_card(id) || self.cards[id.0 as usize].location == MZONE {
+            return false;
+        }
+        let p = usize::from(player.id());
+        if !self.core.extra_summon[p] && self.core.summon_count[p] >= self.summon_count_limit() {
+            return false;
+        }
+        let (min, max) = self.tribute_count(id);
+        self.check_tribute(player, min, max)
+    }
+
+    /// Upstream: `card::is_setable_szone(playerid, FALSE)` without effects.
+    fn is_setable_szone(&self, id: CardId, player: Player) -> bool {
+        let t = u64::from(self.cards[id.0 as usize].data.card_type);
+        if t & c::TYPE_FIELD == 0 {
+            let pf = &self.field.players[usize::from(player.id())];
+            let used = ((pf.disabled_location | pf.used_location) >> 8) & 0x1f;
+            if 5 - used.count_ones() <= 0 {
+                return false;
+            }
+        }
+        // a monster needs EFFECT_MONSTER_SSET
+        t & c::TYPE_MONSTER == 0
+    }
+}

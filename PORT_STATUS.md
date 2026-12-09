@@ -24,6 +24,7 @@ tools/check_constants.sh                 # all generated constants vs the C++ co
 | Lua sandbox: which globals/libs exist, members of string/table/math | `sandbox_globals_match_the_oracle` |
 | Message framing/decoding on real oracle output (lossless) | `oracle_is_deterministic_for_a_seed` |
 | Starting-state queries: 400 random script-free cards over DECK/HAND/MZONE/SZONE/GRAVE/REMOVED/EXTRA, card/location/field queries, 3 flag sets (672 buffers) byte-identical | `starting_state_queries_match_the_oracle` |
+| The opening: Startup, initial draws, Turn 1 to Main Phase 1, draw/standby phases (7 flag sets x 15 random effect-free decks), the chain windows after draws, and the `SELECT_IDLECMD` content (summon/set lists), call by call; plus field/hand queries at the first idle prompt | `the_opening_up_to_the_first_prompt_matches_the_oracle` |
 | Oracle determinism across processes (ASLR on): 3 seed sets x 4 processes give identical transcript hashes | `oracle_transcripts_are_identical_across_processes` (`oracle_run` bin) |
 
 ## Harness (oracle side)
@@ -48,8 +49,10 @@ tools/check_constants.sh                 # all generated constants vs the C++ co
 
 ## Not started
 
-Data model (Phase 3), processor / state machine (Phases 5-8), the 636 script functions,
-`Duel::advance` (is `todo!()`), responses, `Core` impl for the Rust duel, trace patch.
+Effects, groups, chains (Phases 3-4, 7), most of the processor (Phases 5-8: only Startup, Turn up to
+Main 1, Draw, PhaseEvent/PointEvent/QuickEffect/SelectChain and SelectIdleCmd's prompt exist; they are
+the effect-free paths), answering `SELECT_IDLECMD`, the 636 script functions, typed `Duel::advance`
+(is `todo!()`; the byte-level `start`/`process`/`respond`/`take_messages` API is what the harness uses), `Core` impl for the Rust duel, trace patch.
 Done so far in the data model: `Card` (effect-free getters), `Field` placement (`add_card`, sequences,
 zone conflicts), `Duel::new_card` + card/location/field queries. Scripted cards are rejected
 (`BuildError::ScriptedCard`, alias-aware via `card::script_code`) until effects exist.
