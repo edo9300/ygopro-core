@@ -357,3 +357,24 @@ end",
         activations: Some(0),
     });
 }
+
+const OPP_MZONE: Card = Card { team: 1, code: 0, location: 0x04, sequence: 0, position: 0x1 };
+
+#[test]
+fn turn_two_activations_use_the_other_player() {
+    // 7 ends the turn; the second player then gets the idle prompt and activates
+    run(&Scenario {
+        name: "turn two",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetCost(function(e, tp, eg, ep, ev, re, r, rp, chk) Debug.Message('cost', tp, ep, rp, chk) return true end)
+  e1:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[OPP_MZONE],
+        responses: &[resp(7), resp(-1), resp(5), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
+        activations: None,
+    });
+}
