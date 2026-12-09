@@ -144,6 +144,19 @@ impl Cx<'_> {
         })
     }
 
+    /// Pushes the value stored under a registry reference, or nil for reference 0.
+    /// Upstream: `interpreter::pushobject(L, int32_t)`.
+    pub fn push_ref(&mut self, reference: i32) {
+        if reference == 0 || !self.reserve() {
+            if reference == 0 {
+                self.push_nil();
+            }
+            return;
+        }
+        // SAFETY: valid state; one slot reserved.
+        unsafe { ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(reference)) };
+    }
+
     /// Pushes the value stored under a registry reference as a result, or nil if it is not an
     /// object or a table (the reference may hold a value that was overwritten).
     pub fn push_ref_object_or_table(&mut self, reference: i32) {

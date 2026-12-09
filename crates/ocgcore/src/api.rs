@@ -1027,6 +1027,27 @@ mod tests {
     }
 
     #[test]
+    fn effect_function_getters_return_what_was_set() {
+        let card = NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 1,
+            location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(card).build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        let src = b"e = Effect.CreateEffect(c0)
+            none = (e:GetCondition() == nil and e:GetOperation() == nil) and 1 or 0
+            local f = function() return true end
+            e:SetCondition(f); e:SetOperation(f)
+            same = (e:GetCondition() == f and e:GetOperation() == f) and 1 or 0
+            e:SetValue(7); v = e:GetValue()
+            e:SetProperty(0x2); e:SetValue(f); vf = (e:GetValue() == f) and 1 or 0";
+        assert!(d.load_script("=t", src));
+        let got: Vec<_> = ["none", "same", "v", "vf"].iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [1, 1, 7, 1].map(Some));
+    }
+
+    #[test]
     fn every_card_gets_a_lua_object() {
         let mut d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])

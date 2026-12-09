@@ -387,6 +387,34 @@ fn get_label_object(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 getter!(get_description, |e| e.description as i64);
 
+macro_rules! ref_getter {
+    ($name:ident, $field:ident) => {
+        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+            let id = EffectId::from_lua(cx, 1)?;
+            let r = effect(cx, id)?.$field;
+            cx.push_ref(r);
+            Ok(Flow::Return)
+        }
+    };
+}
+ref_getter!(get_condition, condition);
+ref_getter!(get_target, target);
+ref_getter!(get_cost, cost);
+ref_getter!(get_operation, operation);
+
+/// `Effect:GetValue()`: the function when `EFFECT_FLAG_FUNC_VALUE` is set, else the integer.
+fn get_value(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let e = effect(cx, id)?;
+    let (func, v) = (e.flag[0] & FLAG_FUNC_VALUE != 0, e.value);
+    if func {
+        cx.push_ref(v);
+    } else {
+        cx.push_integer(i64::from(v));
+    }
+    Ok(Flow::Return)
+}
+
 getter!(get_category, |e| e.category as i64);
 getter!(get_field_id, |e| e.id);
 
@@ -501,6 +529,11 @@ pub fn register(state: &mut State) {
             ("GetDescription", get_description),
             ("SetLabel", set_label),
             ("GetLabel", get_label),
+            ("GetCondition", get_condition),
+            ("GetTarget", get_target),
+            ("GetCost", get_cost),
+            ("GetOperation", get_operation),
+            ("GetValue", get_value),
             ("GetCategory", get_category),
             ("GetFieldID", get_field_id),
             ("GetHintTiming", get_hint_timing),
