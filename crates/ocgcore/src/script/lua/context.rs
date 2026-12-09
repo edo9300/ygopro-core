@@ -322,6 +322,8 @@ pub trait DuelAccess {
     fn remove_cards(&mut self, cards: Vec<crate::ids::CardId>);
     fn random_in_range(&mut self, lo: i32, hi: i32) -> i32;
     fn location_useable(&self, player: u8, location: u8, sequence: u32) -> bool;
+    /// `Group:RandomSelect`: draws from the duel RNG and emits `MSG_RANDOM_SELECTED`.
+    fn random_select(&mut self, player: u8, cards: &[crate::ids::CardId], count: usize) -> Vec<crate::ids::CardId>;
     fn discard_deck(&mut self, player: u8, count: u16, reason: u32);
     fn shuffle(&mut self, player: u8, location: u8);
     fn release_cards(&mut self, cards: Vec<crate::ids::CardId>, reason: u32, reason_player: Option<u8>);

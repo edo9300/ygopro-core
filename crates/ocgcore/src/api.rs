@@ -834,6 +834,33 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         crate::types::Player::from_id(player).is_some_and(|p| self.field.is_location_useable(p, location, sequence))
     }
 
+    fn random_select(&mut self, player: u8, cards: &[CardId], count: usize) -> Vec<CardId> {
+        use crate::types::constants as c;
+        let count = count.min(cards.len());
+        if count == 0 {
+            return Vec::new();
+        }
+        let mut picked: Vec<CardId> = if count == cards.len() {
+            cards.to_vec()
+        } else {
+            let mut set = std::collections::BTreeSet::new();
+            while set.len() < count {
+                let i = self.rng.next_in_range(0, i32::try_from(cards.len() - 1).expect("small"));
+                set.insert(cards[usize::try_from(i).expect("in range")]);
+            }
+            set.into_iter().collect()
+        };
+        picked.sort_unstable();
+        let infos: Vec<_> = picked.iter().map(|id| self.cards[id.0 as usize].clone()).collect();
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(c::MSG_RANDOM_SELECTED as u8).u8(player).u32(infos.len() as u32);
+            for k in &infos {
+                k.write_info_location(w);
+            }
+        });
+        picked
+    }
+
     fn discard_deck(&mut self, player: u8, count: u16, reason: u32) {
         let player = crate::types::Player::from_id(player).expect("a deck owner is 0 or 1");
         self.proc.emplace(crate::processor::Unit::DiscardDeck { player, count, reason });

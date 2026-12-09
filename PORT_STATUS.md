@@ -503,3 +503,19 @@ dropping a card off the field. Sending to the field through `Duel.Sendto` is a n
 `Duel.CheckLocation`, `Duel.GetPlayersCount` (always 1). `Card:GetCardID` and `Duel.GetCardFromCardID` are not ported:
 upstream assigns `cardid` lazily when a card's Lua object is first pushed (`interpreter.cpp:160`), which the
 Rust arena order does not reproduce.
+
+### Group selection natives, and the native backlog (measured against `corpus/CardScripts`, 23 029 scripts)
+`Group:Select`, `FilterSelect`, `RandomSelect` (RNG draws and `MSG_RANDOM_SELECTED` as upstream) and `GetClassCount` are
+ported and oracle-checked (select, cancel, random).
+
+Registered-versus-declared counts (names in `script/names.rs` versus `("Name", fn)` registrations):
+Duel 92/242, Card 90/265, Effect 51/60, Group 38/51, Debug 2/13. Ordered by the number of corpus scripts that use them,
+the biggest unregistered natives are:
+- Duel: `HintSelection` (2449 scripts), `SetPossibleOperationInfo` (1493), `DiscardHand` (798), `GetMZoneCount` (630),
+  `GetLocationCountFromEx` (597), `Equip` (512), `IsPlayerCanSpecialSummonMonster` (504), `SSet` (492), `PayLPCost` (424),
+  `CreateToken` (415), `IsPlayerCanDiscardDeck` (385), `Overlay` (382), `MoveToField` (365), `SelectOption` (330).
+- Card: `EnableReviveLimit` (3772), `IsAbleToGraveAsCost` (1252), `IsRelateToBattle` (981), `IsAbleToRemoveAsCost` (812),
+  `GetBattleTarget` (767), `IsAbleToDeck` (745), `IsDestructable` (635), `IsImmuneToEffect` (592),
+  `IsCanBeEffectTarget` (581), `GetEquipTarget` (542), `IsSSetable` (495), `CompleteProcedure` (397), `AddCounter` (369).
+- Group: `SelectUnselect`, `CheckWithSumEqual`/`SelectWithSumEqual`, `GetBinClassCount`, `GetClass`, `...SumGreater`.
+- Effect: `IsActiveType` (323), `IsActivated` (165), `IsActivatable` (54).

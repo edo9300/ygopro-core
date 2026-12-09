@@ -2141,3 +2141,30 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn group_select_filter_select_random_select_and_class_count() {
+    run(&Scenario {
+        name: "group select",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, LOCATION_MZONE)
+    Debug.Message('classes', g:GetClassCount(Card.GetCode), g:GetClassCount(function(c, k) return c:GetControler() * k end, 5))
+    local g1 = g:Select(tp, 1, 2, nil)
+    Debug.Message('picked', g1:GetCount())
+    local g2 = g:FilterSelect(tp, function(c, a) Debug.Message('filter', a) return true end, 0, 1, true, g1:GetFirst(), 9)
+    Debug.Message('second', g2 == nil, g2 and g2:GetCount())
+    local g3 = g:RandomSelect(tp, 1)
+    Debug.Message('random', g3:GetCount(), g3:GetFirst():GetControler(), g:RandomSelect(tp, 5):GetCount(), g:RandomSelect(tp, 0):GetCount())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE1, OPP_MZONE],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: Some(1), draws: (0, 0),
+    });
+}

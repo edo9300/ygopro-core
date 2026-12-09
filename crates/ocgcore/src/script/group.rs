@@ -108,14 +108,19 @@ fn cards_of_arg(cx: &mut Cx<'_>, idx: i32) -> Result<Vec<CardId>, ScriptError> {
 
 /// Runs the filter at argument 2 over `cards` with the extra arguments from `first_extra`.
 fn matching(cx: &mut Cx<'_>, cards: &[CardId], first_extra: i32, stop_at: Option<usize>) -> Result<Vec<CardId>, ScriptError> {
-    if !cx.is_function(2) {
-        return Err(cx.param_error_for(2, "Function"));
+    matching_at(cx, 2, cards, first_extra, stop_at)
+}
+
+/// [`matching`] with the filter at argument `filter` (`Group:FilterSelect` takes it third).
+fn matching_at(cx: &mut Cx<'_>, filter: i32, cards: &[CardId], first_extra: i32, stop_at: Option<usize>) -> Result<Vec<CardId>, ScriptError> {
+    if !cx.is_function(filter) {
+        return Err(cx.param_error_for(filter, "Function"));
     }
     let extra = (cx.arg_count() - first_extra + 1).max(0);
     let mut found = Vec::new();
     for &c in cards {
         let h = duel(cx)?.card_handle(c);
-        match cx.check_matching(2, &h, first_extra, extra) {
+        match cx.check_matching(filter, &h, first_extra, extra) {
             Ok(true) => {
                 found.push(c);
                 if stop_at.is_some_and(|n| found.len() >= n) {
@@ -195,6 +200,77 @@ fn operation_values(cx: &mut Cx<'_>, g: GroupId) -> Result<Vec<(CardId, i64)>, S
         out.push((c, v));
     }
     Ok(out)
+}
+
+/// `Group:GetClassCount(f, ...)`: how many distinct values the filter returns.
+fn get_class_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let values: std::collections::BTreeSet<i64> = operation_values(cx, g)?.into_iter().map(|(_, v)| v).collect();
+    cx.push_integer(i64::try_from(values.len()).unwrap_or(i64::MAX));
+    Ok(Flow::Return)
+}
+
+/// The continuation of `Group:Select` and `Group:FilterSelect` (`push_return_cards`).
+fn select_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let (canceled, list) = duel(cx)?.return_cards();
+    let cancelable = (cx.is_boolean(5) && bool::from_lua(cx, 5).unwrap_or(false)) || (cx.is_boolean(6) && bool::from_lua(cx, 6).unwrap_or(false));
+    if canceled && cancelable {
+        cx.push_nil();
+    } else {
+        let id = duel(cx)?.new_group(if canceled { Vec::new() } else { list });
+        push_group(cx, id)?;
+    }
+    Ok(Flow::Return)
+}
+
+/// `Group:Select(player, min, max[, cancelable], exception)`.
+fn select(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(5)?;
+    let (cancelable, lastarg) = if cx.is_boolean(5) { (bool::from_lua(cx, 5)?, 6) } else { (false, 5) };
+    let cards = without_exception(cx, g, lastarg)?;
+    let player = u8::from_lua(cx, 2)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let (min, max) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
+    duel(cx)?.start_select_cards(player, cancelable, min, max, cards);
+    Ok(Flow::YieldThen(select_done))
+}
+
+/// `Group:FilterSelect(player, f, min, max[, cancelable], exception, ...)`.
+fn filter_select(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(6)?;
+    if !cx.is_function(3) {
+        return Err(cx.param_error_for(3, "Function"));
+    }
+    let (cancelable, lastarg) = if cx.is_boolean(6) { (bool::from_lua(cx, 6)?, 7) } else { (false, 6) };
+    let cards = without_exception(cx, g, lastarg)?;
+    let player = u8::from_lua(cx, 2)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let (min, max) = (u16::from_lua(cx, 4)?, u16::from_lua(cx, 5)?);
+    let found = matching_at(cx, 3, &cards, lastarg + 1, None)?;
+    duel(cx)?.start_select_cards(player, cancelable, min, max, found);
+    Ok(Flow::YieldThen(select_done))
+}
+
+/// `Group:RandomSelect(player, count)`.
+fn random_select(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let player = u8::from_lua(cx, 2)?;
+    let count = u32::from_lua(cx, 3)? as usize;
+    let cards = duel(cx)?.group_cards(g);
+    let picked = duel(cx)?.random_select(player, &cards, count);
+    let id = duel(cx)?.new_group(picked);
+    push_group(cx, id)?;
+    Ok(Flow::Return)
 }
 
 /// `Group:GetSum(f, ...)`.
@@ -541,6 +617,10 @@ pub fn register(state: &mut State) {
             ("Equal", equal),
             ("Filter", filter),
             ("FilterCount", filter_count),
+            ("GetClassCount", get_class_count),
+            ("Select", select),
+            ("FilterSelect", filter_select),
+            ("RandomSelect", random_select),
             ("IsExists", is_exists),
             ("Clear", clear),
             ("GetSum", get_sum),
