@@ -2086,7 +2086,7 @@ fn discarding_and_shuffling_the_deck() {
   e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('to grave', tp, r, rp) end)
   c:RegisterEffect(e2)
 end",
-        cards: &[MZONE0, deck(1, 0), deck(0, 1), deck(1, 2)],
+        cards: &[MZONE0, deck(1, 0), deck(1, 0), deck(0, 0)],
         responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b],
         activations: None, draws: (0, 0),
