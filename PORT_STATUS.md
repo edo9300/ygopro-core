@@ -367,3 +367,14 @@ GetReleaseGroup (23), GetActivityCount, GetFlagEffect, IsAbleToRemove/Hand, IsAb
 - `Duel.IsAbleToEnterBP`.
 Next on the probe list: GetFusionMaterial (47), AddCustomActivityCounter (37), GetReleaseGroup (23),
 Duel.Damage/Recover, GetPlayerEffect.
+
+## Damage, recover and player-effect queries
+
+`Duel.Damage` / `Duel.Recover` (non-step form; `Unit::LpChange`, raises EVENT_DAMAGE/EVENT_RECOVER,
+global continuous effects on those events admitted); REVERSE/REFLECT/CHANGE_DAMAGE, REVERSE_RECOVER and
+CANNOT_LOSE_LP assert as unported; the `is_step` form errors. `Duel.IsPlayerAffectedByEffect` and
+`Duel.GetPlayerEffect` return effect objects. All have oracle scenarios.
+
+Next large slice: `Duel.SpecialSummon` (+ `SpecialSummonStep/Complete`, EVENT_SPSUMMON_SUCCESS,
+ACTIVITY_SPSUMMON, FORCE_SPSUMMON_POSITION), then GetFusionMaterial / GetReleaseGroup, custom
+activity counters, quick effects, single/delayed triggers, negation, hardening, `Core`.
