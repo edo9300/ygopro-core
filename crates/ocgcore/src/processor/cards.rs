@@ -141,12 +141,12 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::send_to(card_set, ..., LOCATION_GRAVE, ...)` for rule moves.
-    pub(super) fn send_to_grave(&mut self, mut targets: Vec<CardId>, reason: u32, reason_player: Player, playerid: Option<Player>) {
+    pub(crate) fn send_to_grave(&mut self, mut targets: Vec<CardId>, reason: u32, reason_player: Option<Player>, playerid: Option<Player>) {
         targets.sort_unstable();
         for &id in &targets {
             let card = &mut self.cards[id.0 as usize];
             card.reason = reason;
-            card.reason_player = Some(reason_player);
+            card.reason_player = reason_player;
             let owner = playerid.unwrap_or(card.owner);
             card.sendto = SendToParam { player: Some(owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
         }

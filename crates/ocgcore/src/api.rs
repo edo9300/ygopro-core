@@ -632,8 +632,19 @@ impl<H: Host> Duel<H> {
         let player = Player::from_id(team)?;
         let id = self.field_card(player, u8::try_from(location).ok()?, sequence)?;
         let mut w = Writer::new();
-        self.cards[id.0 as usize].write_infos(flags, &mut w);
+        let related = self.is_related_to_chains(id);
+        self.cards[id.0 as usize].write_infos(flags, related, &mut w);
         Some(w.finish())
+    }
+
+    /// Upstream: `card::is_related_to_chains`: the card is `STATUS_CHAINING` and a chain link it
+    /// owns still relates to it.
+    fn is_related_to_chains(&self, id: CardId) -> bool {
+        let card = &self.cards[id.0 as usize];
+        card.status & c::STATUS_CHAINING as u32 != 0
+            && self.core.current_chain.iter().any(|ch| {
+                self.effects[ch.triggering_effect.0 as usize].handler == Some(id) && card.relate_effect.iter().any(|&(e, _)| e == ch.triggering_effect)
+            })
     }
 
     /// Query every card in a location. Upstream: `OCG_DuelQueryLocation`.
@@ -654,7 +665,7 @@ impl<H: Host> Duel<H> {
         } else if let Ok(loc) = u8::try_from(location) {
             let pf = &self.field.players[usize::from(player.id())];
             let mut one = |slot: Option<CardId>| match slot {
-                Some(id) => self.cards[id.0 as usize].write_infos(flags, &mut body),
+                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), &mut body),
                 None => {
                     body.i16(0);
                 }

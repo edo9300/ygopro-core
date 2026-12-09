@@ -109,6 +109,7 @@ impl Core {
     pub(crate) fn new() -> Self {
         Self {
             reason_player: crate::chain::PLAYER_NONE,
+            is_activated_effect: false,
             nil_event: crate::chain::TEvent { event_player: crate::chain::PLAYER_NONE, reason_player: crate::chain::PLAYER_NONE, ..Default::default() },
             ..Self::default()
         }
@@ -242,6 +243,8 @@ pub(crate) struct Core {
     pub(crate) shuffle_check_was_disabled: Vec<bool>,
     /// Upstream: `field::nil_event`, a persistent event the idle and phase code mutate.
     pub(crate) nil_event: crate::chain::TEvent,
+    /// Upstream: `Processors::AddChain::is_activated_effect`, kept here because the unit has no fields.
+    pub(crate) is_activated_effect: bool,
     /// Upstream: `core.new_fchain`, `new_ochain` and their `_s` (sorted for the window) and `_h`
     /// (non-public) variants.
     pub(crate) new_fchain: Vec<crate::chain::Chain>,
@@ -691,12 +694,19 @@ impl<H: Host> Duel<H> {
                     let fe = &self.field.effects;
                     let free = c::EVENT_FREE_CHAIN as u32;
                     assert!(
-                        fe.activate.range(free).is_empty() && fe.quick_o.range(free).is_empty() && fe.continuous.range(free).is_empty(),
-                        "free-chain activate, quick and continuous effects are not ported yet"
+                        fe.quick_o.range(free).is_empty() && fe.continuous.range(free).is_empty(),
+                        "free-chain quick and continuous effects are not ported yet"
                     );
                 }
                 self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
                 let nil_event = self.core.nil_event.clone();
+                let activates: Vec<crate::ids::EffectId> = self.field.effects.activate.range(c::EVENT_FREE_CHAIN as u32);
+                for e in activates {
+                    self.effect_set_activate_location(e);
+                    if self.effect_is_activateable(e, tp.id(), &nil_event, [false; 5]) {
+                        self.core.select_chains.push(crate::chain::Chain::new(e));
+                    }
+                }
                 let ignition: Vec<crate::ids::EffectId> = self.field.effects.ignition.0.iter().map(|&(_, e)| e).collect();
                 for e in ignition {
                     self.effect_set_activate_location(e);
@@ -962,7 +972,7 @@ impl<H: Host> Duel<H> {
                 let tp = self.infos.turn_player;
                 if !self.return_cards.list.is_empty() {
                     let list = self.return_cards.list.clone();
-                    self.send_to_grave(list, (c::REASON_RULE | c::REASON_DISCARD | c::REASON_ADJUST) as u32, tp, None);
+                    self.send_to_grave(list, (c::REASON_RULE | c::REASON_DISCARD | c::REASON_ADJUST) as u32, Some(tp), None);
                 }
                 Flow::Next
             }

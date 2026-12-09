@@ -22,7 +22,7 @@ macro_rules! u32c {
     )*};
 }
 u32c!(
-    TYPE_MONSTER, TYPE_XYZ, TYPE_LINK, TYPE_FUSION, TYPE_PENDULUM, STATUS_NO_LEVEL, STATUS_CHAINING,
+    TYPE_MONSTER, TYPE_XYZ, TYPE_LINK, TYPE_FUSION, TYPE_PENDULUM, STATUS_NO_LEVEL,
     POS_FACEUP, POS_FACEDOWN, POS_ATTACK, QUERY_CODE, QUERY_POSITION, QUERY_ALIAS, QUERY_TYPE, QUERY_LEVEL,
     QUERY_RANK, QUERY_ATTRIBUTE, QUERY_RACE, QUERY_ATTACK, QUERY_DEFENSE, QUERY_BASE_ATTACK, QUERY_BASE_DEFENSE,
     QUERY_REASON, QUERY_REASON_CARD, QUERY_EQUIP_CARD, QUERY_TARGET_CARD, QUERY_OVERLAY_CARD, QUERY_COUNTERS,
@@ -246,15 +246,15 @@ impl Card {
     }
 
     /// Upstream: the `is_public` expression in `card::get_infos` with no effects.
-    fn is_public(&self) -> bool {
-        self.position & POS_FACEUP != 0 || self.status & STATUS_CHAINING != 0
+    fn is_public(&self, related_to_chains: bool) -> bool {
+        self.position & POS_FACEUP != 0 || related_to_chains
     }
 
     /// Encodes the card for a query. Upstream: `card::get_infos`.
     ///
     /// Each requested field is `u16 size, u32 flag, value`; `IS_PUBLIC` and the terminating
     /// `QUERY_END` are always written.
-    pub(crate) fn write_infos(&self, flags: u32, w: &mut Writer) {
+    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, w: &mut Writer) {
         let field32 = |w: &mut Writer, flag: u32, v: u32| {
             if flags & flag != 0 {
                 w.u16(8).u32(flag).u32(v);
@@ -294,7 +294,7 @@ impl Card {
         }
         field32(w, QUERY_STATUS, self.status);
         // Always written (the C++ has a "to remove once servers are updated" hack for this).
-        w.u16(5).u32(QUERY_IS_PUBLIC).u8(u8::from(self.is_public()));
+        w.u16(5).u32(QUERY_IS_PUBLIC).u8(u8::from(self.is_public(related_to_chains)));
         field32(w, QUERY_LSCALE, self.left_scale());
         field32(w, QUERY_RSCALE, self.right_scale());
         if flags & QUERY_LINK != 0 {
@@ -388,7 +388,7 @@ mod tests {
     #[test]
     fn query_always_ends_with_public_and_end_markers() {
         let mut w = Writer::new();
-        card(TYPE_MONSTER, 4).write_infos(0, &mut w);
+        card(TYPE_MONSTER, 4).write_infos(0, false, &mut w);
         // IS_PUBLIC (u16 5, u32 flag, u8) then QUERY_END (u16 4, u32 flag)
         assert_eq!(w.finish().len(), 7 + 6);
     }

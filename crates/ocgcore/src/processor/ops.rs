@@ -54,7 +54,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::move_to_field` for the zones used so far.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn move_to_field(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32) {
+    pub(crate) fn move_to_field(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32) {
         if positions == 0 {
             return;
         }
@@ -139,7 +139,7 @@ impl<H: Host> Duel<H> {
                     if let Some(old) = self.field.players[usize::from(player.id())].szone[5] {
                         assert!(!self.field.is_flag(c::DUEL_1_FACEUP_FIELD), "destroying the old Field Spell is not ported yet");
                         let controller = self.cards[old.0 as usize].controller.expect("on the field");
-                        self.send_to_grave(vec![old], c::REASON_RULE as u32, controller, None);
+                        self.send_to_grave(vec![old], c::REASON_RULE as u32, Some(controller), None);
                         self.adjust_all();
                     }
                     // the zone is fixed (step 1 uses sequence 5): no count, no prompt

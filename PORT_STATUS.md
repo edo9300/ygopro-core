@@ -153,3 +153,24 @@ Already ported: `IsExistingMatchingCard`, `GetLocationCount`, `GetMatchingGroup`
 `EFFECT_TYPE_ACTIVATE` effect with operation info and targets, so the next slice is: `EFFECT_TYPE_ACTIVATE` in
 `AddChain`/`is_activateable`, chain targets and operation info, `SelectTarget`/`SelectMatchingCard`, then the
 sendto/destroy operations, then `Duel.RegisterEffect` and global effects (unblocks real `utility.lua`).
+
+## EFFECT_TYPE_ACTIVATE: Normal Spells from the hand or set in the Spell/Trap Zone
+
+- `effect_is_activateable` has the `EFFECT_TYPE_ACTIVATE` branch (`activate_card_checks`: controller, Damage Step
+  phases, Spell/Trap Zone count via `useable_count_other`, hand / set-turn `EFFECT_*_ACT_IN_*` ecodes, forbidden,
+  `EFFECT_CANNOT_TRIGGER`). The idle command lists `activate` effects on `EVENT_FREE_CHAIN`.
+- `AddChain` steps 0/1/2/10/11 are ported: the activation sub-routine, `STATUS_ACT_FROM_HAND`, `change_position`
+  (set card) or `move_to_field` into the Spell/Trap Zone (`MSG_SELECT_PLACE`), `set_triggering_state` after the move.
+  `SolveChain` enables the field effect, step 8 registers the card in `leave_confirmed`, step 11 sends it to the
+  Graveyard (`send_to_grave` now takes an optional reason player, `None` = `PLAYER_NONE`).
+- `is_public` in queries now follows `card::is_related_to_chains` (a chain link that relates to the card), not just
+  `STATUS_CHAINING`; this was a bug the first activation scenario exposed.
+- Admitted: Normal Spells only (card type exactly `TYPE_SPELL`), no flag2 bits. Their speed is 1, so `is_chainable`
+  refuses them; that is why the free-chain, phase and event windows can keep ignoring the `activate` registry.
+  Quick-Play, Traps, Field, Equip, Continuous, Pendulum cards, `EFFECT_FLAG_LIMIT_ZONE`, `get_cteffect` are not
+  ported (each is asserted or refused).
+- Oracle scenarios (byte-identical, log lines and state): hand activation with condition/cost/target/operation, a
+  set spell flipped by activating, false condition, false cost, full Spell/Trap Zones, a face-up spell, an
+  operation error.
+- Next: chain targets and operation info (`SetOperationInfo`, `SelectTarget`, `GetFirstTarget`), `SelectMatchingCard`,
+  `Hint`, sendto/destroy operations, then `Duel.RegisterEffect` and global effects.

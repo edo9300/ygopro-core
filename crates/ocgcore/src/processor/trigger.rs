@@ -474,8 +474,8 @@ impl<H: Host> Duel<H> {
             2 => {
                 let fe = &self.field.effects;
                 assert!(
-                    fe.activate.is_empty() && fe.quick_o.is_empty() && self.core.delayed_quick.is_empty() && self.core.ignition_priority_chains.is_empty() && self.core.new_ochain_h.is_empty(),
-                    "activate and quick effects are not ported yet"
+                    fe.quick_o.is_empty() && self.core.delayed_quick.is_empty() && self.core.ignition_priority_chains.is_empty() && self.core.new_ochain_h.is_empty(),
+                    "quick effects are not ported yet (activate effects are Normal Spells, which are never chainable)"
                 );
                 let p = usize::from(priority.id());
                 self.core.spe_effect[p] = i32::try_from(self.core.select_chains.len()).expect("small");

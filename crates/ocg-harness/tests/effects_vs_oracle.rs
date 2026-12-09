@@ -61,7 +61,13 @@ fn run(s: &Scenario) {
     let base = Corpus::load(&[&cdb], vec![cs.clone(), cs.join("official"), cs.join("unofficial")]).unwrap();
     let mut monsters: Vec<u32> = base.codes().filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ == 0x21 && r.level == 4 && r.attack == 1000)).collect();
     monsters.sort_unstable();
-    let (card, filler) = (monsters[0], monsters[1]);
+    let (mut card, filler) = (monsters[0], monsters[1]);
+    // a script that registers an `EFFECT_TYPE_ACTIVATE` effect needs a card that can be activated
+    if s.script.contains("EFFECT_TYPE_ACTIVATE") {
+        let mut spells: Vec<u32> = base.codes().filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ == 0x2)).collect();
+        spells.sort_unstable();
+        card = spells[0];
+    }
     let corpus = base.with_card_scripts_hidden().with_script(&format!("c{card}.lua"), &format!("local s = self_table\n{}", s.script));
     let flags = 0x100_0000u64; // DUEL_NO_HAND_LIMIT
     let seed = [7u64, 2, 3, 4];
@@ -601,4 +607,116 @@ fn a_trigger_whose_operation_draws_retriggers_until_the_deck_is_empty() {
 #[test]
 fn the_opponent_can_accept_their_optional_trigger() {
     optional_trigger("opponent accepts", &[MZONE0, OPP_MZONE, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)]);
+}
+
+const NORMAL_SPELL_DRAW: &str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetCondition(function(e, tp) Debug.Message('condition', tp) return true end)
+  e1:SetCost(function(e, tp, eg, ep, ev, re, r, rp, chk) Debug.Message('cost', tp, chk) return true end)
+  e1:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk) Debug.Message('target', tp, chk) return true end)
+  e1:SetOperation(function(e, tp) Debug.Message('operation', tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+  c:RegisterEffect(e1)
+end";
+
+const SPELL_HAND: Card = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
+
+#[test]
+fn normal_spell_activated_from_the_hand() {
+    run(&Scenario {
+        name: "normal spell",
+        script: NORMAL_SPELL_DRAW,
+        cards: &[SPELL_HAND],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x46, 0x47, 0x49, 0x4a, 0x5a],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+const SPELL_SET: Card = Card { team: 0, code: 0, location: 0x08, sequence: 0, position: 0x8 };
+
+#[test]
+fn set_normal_spell_is_flipped_by_activating_it() {
+    run(&Scenario {
+        name: "set spell",
+        script: NORMAL_SPELL_DRAW,
+        cards: &[SPELL_SET],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x46, 0x47, 0x49, 0x4a, 0x5a, 0x35],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+const FALSE_CONDITION_SPELL: &str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetCondition(function(e, tp) Debug.Message('condition', tp) return false end)
+  e1:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+  c:RegisterEffect(e1)
+end";
+
+#[test]
+fn spell_with_a_false_condition_is_not_offered() {
+    run(&Scenario { name: "spell condition false", script: FALSE_CONDITION_SPELL, cards: &[SPELL_HAND], responses: &[resp(7)], expect: &[0x0b], activations: Some(0), draws: (0, 0) });
+}
+
+#[test]
+fn spell_is_not_offered_when_the_spell_zones_are_full() {
+    let mut cards = vec![SPELL_HAND];
+    for sequence in 0..5 {
+        cards.push(Card { team: 0, code: 1, location: 0x08, sequence, position: 0x8 });
+    }
+    let cards: &'static [Card] = Box::leak(cards.into_boxed_slice());
+    run(&Scenario { name: "spell zones full", script: NORMAL_SPELL_DRAW, cards, responses: &[resp(7)], expect: &[0x0b], activations: Some(0), draws: (0, 0) });
+}
+
+#[test]
+fn face_up_spell_on_the_field_is_not_offered() {
+    run(&Scenario {
+        name: "face-up spell",
+        script: NORMAL_SPELL_DRAW,
+        cards: &[Card { team: 0, code: 0, location: 0x08, sequence: 0, position: 0x1 }],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(0), draws: (0, 0),
+    });
+}
+
+#[test]
+fn spell_cost_false_at_check_is_not_offered() {
+    run(&Scenario {
+        name: "spell cost false",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetCost(function(e, tp, eg, ep, ev, re, r, rp, chk) Debug.Message('cost', chk) if chk == 0 then return false end end)
+  e1:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(0), draws: (0, 0),
+    });
+}
+
+#[test]
+fn spell_whose_operation_errors_still_goes_to_the_graveyard() {
+    run(&Scenario {
+        name: "spell operation error",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp) local x = nil; x.y = 1 end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(5), vec![0, 0x08, 2], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x46, 0x47, 0x49, 0x4a],
+        activations: Some(1), draws: (0, 0),
+    });
 }
