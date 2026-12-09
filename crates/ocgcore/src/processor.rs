@@ -78,6 +78,7 @@ pub(crate) enum Unit {
     PointEvent { skip_trigger: bool, skip_freechain: bool, skip_new: bool },
     QuickEffect { skip_freechain: bool, priority_player: Player, is_opponent: bool },
     SelectChain { player: Player, spe_count: u8, forced: bool },
+    SelectEffectYesNo { player: Player, description: u64, card: CardId },
     FlipSummon { player: Player, target: CardId },
     ChangePos { target: CardId, npos: u32, valid: bool },
     SummonRule { player: Player, target: CardId, zone: u32 },
@@ -120,6 +121,7 @@ impl Unit {
         match self {
             Self::SelectIdleCmd { player }
             | Self::SelectChain { player, .. }
+            | Self::SelectEffectYesNo { player, .. }
             | Self::SelectPlace { player, .. }
             | Self::SelectPosition { player, .. }
             | Self::SelectCard { player, .. }
@@ -131,7 +133,7 @@ impl Unit {
 
     /// Upstream: `needs_answer`.
     fn needs_answer(&self) -> bool {
-        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
     }
 }
 
@@ -385,6 +387,7 @@ impl<H: Host> Duel<H> {
             Unit::PointEvent { skip_trigger, skip_freechain, skip_new } => self.point_event(*skip_trigger, *skip_freechain, *skip_new, step),
             Unit::QuickEffect { skip_freechain, priority_player, is_opponent } => self.quick_effect(*skip_freechain, *priority_player, is_opponent, step),
             Unit::SelectChain { player, spe_count, forced } => self.select_chain(*player, *spe_count, *forced, step),
+            Unit::SelectEffectYesNo { player, description, card } => self.select_effect_yes_no(*player, *description, *card, step),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
             Unit::ChangePos { target, npos, valid } => self.change_pos(*target, *npos, valid, step),
             Unit::SummonRule { player, target, zone } => self.summon_rule(*player, *target, *zone, step),

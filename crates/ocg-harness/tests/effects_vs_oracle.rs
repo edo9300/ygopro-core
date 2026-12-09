@@ -450,3 +450,38 @@ fn the_second_forced_trigger_can_be_chained_first() {
         activations: Some(2),
     });
 }
+
+const OPTIONAL_TRIGGER_SCRIPT: &str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_O) e2:SetCode(EVENT_DRAW) e2:SetRange(LOCATION_MZONE)
+  e2:SetCondition(function(e, tp) Debug.Message('condition', tp, e:GetHandler():GetSequence()) return true end)
+  e2:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk) Debug.Message('target', tp, chk) return true end)
+  e2:SetOperation(function(e, tp) Debug.Message('operation', tp, e:GetHandler():GetSequence()) end)
+  c:RegisterEffect(e2)
+end";
+
+fn optional_trigger(name: &'static str, cards: &'static [Card], responses: &[Vec<u8>]) {
+    run(&Scenario { name, script: OPTIONAL_TRIGGER_SCRIPT, cards, responses, expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a], activations: None });
+}
+
+const DECK0: Card = Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 };
+const DECK1: Card = Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 };
+
+#[test]
+fn an_optional_trigger_asks_yes_or_no() {
+    optional_trigger("optional trigger yes", &[MZONE0, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+}
+
+#[test]
+fn declining_an_optional_trigger_skips_it() {
+    optional_trigger("optional trigger no", &[MZONE0, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(0)]);
+}
+
+#[test]
+fn two_optional_triggers_offer_a_chain_selection() {
+    optional_trigger("two optional triggers", &[MZONE0, MZONE1, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(0), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)]);
+}

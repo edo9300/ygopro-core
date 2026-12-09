@@ -437,8 +437,8 @@ impl<H: Host> Duel<H> {
         let shape = if kind & c::EFFECT_TYPE_IGNITION != 0 {
             kind & !(c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
         } else {
-            // a forced field trigger on `EVENT_DRAW`, whose only raise site (`Draw`) is ported
-            kind & c::EFFECT_TYPE_TRIGGER_F != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && u64::from(d.code) == c::EVENT_DRAW
+            // a field trigger on `EVENT_DRAW`, whose only raise site (`Draw`) is ported
+            kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && u64::from(d.code) == c::EVENT_DRAW
         };
         shape
             && d.flag[0] & (eflag::COUNT_LIMIT | eflag::CARD_TARGET | eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::DELAY | eflag::SINGLE_RANGE) == 0

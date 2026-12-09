@@ -331,8 +331,12 @@ impl<H: Host> Duel<H> {
                     self.core.new_ochain_h.clear();
                 }
                 self.segoc_first_trigger();
-                assert!(!(self.core.select_chains.len() == 1 && self.core.current_chain.is_empty()), "SelectEffectYesNo for a lone optional trigger is not ported yet");
                 let player = self.core.current_player.expect("a current player");
+                if self.core.select_chains.len() == 1 && self.core.current_chain.is_empty() {
+                    let handler = self.handler_of(self.core.select_chains[0].triggering_effect);
+                    self.proc.emplace(Unit::SelectEffectYesNo { player, description: 221, card: handler });
+                    return Flow::Next;
+                }
                 self.proc.emplace(Unit::SelectChain { player, spe_count: 0x7f, forced: false });
                 Flow::Jump(5)
             }
@@ -568,6 +572,34 @@ impl<H: Host> Duel<H> {
                 return Flow::Done;
             }
             if usize::try_from(ret).map_or(true, |i| i >= self.core.select_chains.len()) {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_RETRY as u8);
+                });
+                return Flow::Next;
+            }
+            Flow::Done
+        }
+    }
+
+    /// Upstream: `field::process(Processors::SelectEffectYesNo&)`.
+    pub(super) fn select_effect_yes_no(&mut self, player: Player, description: u64, card: CardId, step: u16) -> Flow {
+        if step == 0 {
+            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+                self.set_returns_i32(1);
+                return Flow::Done;
+            }
+            let k = &self.cards[card.0 as usize];
+            let code = k.data.code;
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_SELECT_EFFECTYN as u8).u8(player.id()).u32(code);
+                k.write_info_location(w);
+                w.u64(description);
+            });
+            self.set_returns_i32(-1);
+            Flow::Next
+        } else {
+            let ret = self.returns_i32();
+            if ret != 0 && ret != 1 {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
