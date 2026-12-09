@@ -251,10 +251,10 @@ static inline decltype(auto) parse_arguments_tuple(lua_State* L) {
 inline auto PERFORM_VISIT(lua_State* L, const scriptlib::LuaRet& ret) {
 	Assume(!ret.valueless_by_exception());
 	return std::visit(
-		[&](auto val) -> int {
-			if constexpr(std::is_same_v<int, decltype(val)>)
+		[L](const auto& val) -> int {
+			if constexpr(std::is_same_v<const int&, decltype(val)>)
 				return val;
-			else if constexpr(std::is_same_v<const char*, decltype(val)>)
+			else if constexpr(std::is_same_v<const char* const&, decltype(val)>)
 				return luaL_error(L, val);
 			else
 				return val(L);
