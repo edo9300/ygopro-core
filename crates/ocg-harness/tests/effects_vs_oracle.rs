@@ -1669,3 +1669,44 @@ fn a_delayed_single_trigger_runs_when_its_card_is_summoned() {
     summon_trigger_scenario("single trigger f delay", "EFFECT_TYPE_TRIGGER_F", "e:SetProperty(EFFECT_FLAG_DELAY)", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
     summon_trigger_scenario("single trigger o delay", "EFFECT_TYPE_TRIGGER_O", "e:SetProperty(EFFECT_FLAG_DELAY)", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)]);
 }
+
+fn to_grave_trigger_scenario(name: &'static str, event: &'static str, trigger_type: &'static str, property: &'static str, responses: &[Vec<u8>]) {
+    let script: &'static str = Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Debug.Message('sending', Duel.SendtoGrave(e:GetHandler(), REASON_EFFECT)) end)
+  c:RegisterEffect(e1)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_SINGLE+{trigger_type})
+  e:SetCode({event})
+  {property}
+  e:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('grave', tp, ep, ev, r, rp, e:GetHandler():GetLocation()) end)
+  c:RegisterEffect(e)
+end"
+        )
+        .into_boxed_str(),
+    );
+    run(&Scenario {
+        name,
+        script,
+        cards: &[MZONE0],
+        responses,
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn a_to_grave_trigger_runs_after_its_card_is_sent_by_an_effect() {
+    let act = resp(5);
+    for event in ["EVENT_TO_GRAVE", "EVENT_LEAVE_FIELD", "EVENT_MOVE"] {
+        let name: &'static str = Box::leak(format!("{event} f").into_boxed_str());
+        to_grave_trigger_scenario(name, event, "EFFECT_TYPE_TRIGGER_F", "", &[act.clone(), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+        let name: &'static str = Box::leak(format!("{event} f delay").into_boxed_str());
+        to_grave_trigger_scenario(name, event, "EFFECT_TYPE_TRIGGER_F", "e:SetProperty(EFFECT_FLAG_DELAY)", &[act.clone(), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+        let name: &'static str = Box::leak(format!("{event} o delay").into_boxed_str());
+        to_grave_trigger_scenario(name, event, "EFFECT_TYPE_TRIGGER_O", "e:SetProperty(EFFECT_FLAG_DELAY)", &[act.clone(), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    }
+}
