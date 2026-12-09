@@ -50,24 +50,6 @@ impl<H: Host> Duel<H> {
         if step == 0 {
             return Flow::Next;
         }
-        // step 12: hand cards are face-down unless public; a face-up card that is not public
-        // asks for a shuffle of that hand
-        for p in 0..2usize {
-            let hand = self.field.players[p].hand.clone();
-            for id in hand {
-                let public = self.card_is_affected_by_effect(id, c::EFFECT_PUBLIC as u32).is_some();
-                if !public && self.cards[id.0 as usize].position & c::POS_FACEUP as u32 != 0 {
-                    self.core.shuffle_hand_check[p] = true;
-                }
-                self.cards[id.0 as usize].position = if public { c::POS_FACEUP as u32 } else { c::POS_FACEDOWN as u32 };
-            }
-        }
-        let tp = usize::from(self.infos.turn_player.id());
-        for p in [tp, 1 - tp] {
-            if self.core.shuffle_hand_check[p] {
-                self.shuffle_hand(crate::types::Player::from_id(p as u8).expect("a player index"));
-            }
-        }
         let (lp0, lp1) = (self.field.players[0].lp, self.field.players[1].lp);
         let [od0, od1] = self.core.overdraw;
         let mut win: Option<(u8, u8)> = None; // (winner, reason); 2 is "nobody" (a draw)
@@ -94,6 +76,24 @@ impl<H: Host> Duel<H> {
                 w.u8(c::MSG_WIN as u8).u8(winner).u8(reason);
             });
             self.core.overdraw = [false; 2];
+        }
+        // step 12: hand cards are face-down unless public; a face-up card that is not public
+        // asks for a shuffle of that hand
+        for p in 0..2usize {
+            let hand = self.field.players[p].hand.clone();
+            for id in hand {
+                let public = self.card_is_affected_by_effect(id, c::EFFECT_PUBLIC as u32).is_some();
+                if !public && self.cards[id.0 as usize].position & c::POS_FACEUP as u32 != 0 {
+                    self.core.shuffle_hand_check[p] = true;
+                }
+                self.cards[id.0 as usize].position = if public { c::POS_FACEUP as u32 } else { c::POS_FACEDOWN as u32 };
+            }
+        }
+        let tp = usize::from(self.infos.turn_player.id());
+        for p in [tp, 1 - tp] {
+            if self.core.shuffle_hand_check[p] {
+                self.shuffle_hand(crate::types::Player::from_id(p as u8).expect("a player index"));
+            }
         }
         Flow::Done
     }

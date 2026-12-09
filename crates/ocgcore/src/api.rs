@@ -1125,10 +1125,11 @@ mod tests {
         assert_eq!(d.cards[0].status & u32::try_from(c::STATUS_INITIALIZING).unwrap(), 0);
         let got = log.borrow().clone();
         assert_eq!(got[0], "FromScript:1000");
-        assert!(got[1].contains("broken"), "{got:?}");
+        assert!(got[1].contains("stack traceback"), "{got:?}");
+        assert!(got[2].contains("broken"), "{got:?}");
         // c4000 has no script but is an effect monster: the missing initial_effect is reported
-        assert!(got[2].contains("c4000.initial_effect"), "{got:?}");
-        assert_eq!(got.len(), 3, "the normal monster 3000 has no script and logs nothing: {got:?}");
+        assert!(got[3].contains("c4000.initial_effect"), "{got:?}");
+        assert_eq!(got.len(), 4, "the normal monster 3000 has no script and logs nothing: {got:?}");
         // a duel with registered effects must not be processed by the effect-free processor
         d.start();
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| d.process())).is_err();

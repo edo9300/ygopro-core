@@ -337,9 +337,23 @@ fn drawing_from_an_empty_deck_loses() {
   e1:SetOperation(function(e, tp) Debug.Message('drew', Duel.Draw(tp, 10, REASON_EFFECT)) end)
   c:RegisterEffect(e1)
 end",
-        cards: &[MZONE0],
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x1 }],
         responses: &flow(5),
-        expect: &[0x0b, 0x46, 0x47, 0x48, 0x5a, 0x05],
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x5a, 0x05, 0x21],
         activations: Some(1),
+    });
+}
+
+#[test]
+fn an_error_in_initial_effect_is_logged_with_its_traceback() {
+    run(&Scenario {
+        name: "initial_effect error",
+        script: "function s.initial_effect(c)
+  error('broken')
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(0),
     });
 }

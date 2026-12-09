@@ -119,5 +119,8 @@ zone conflicts), `Duel::new_card` + card/location/field queries. Scripted cards 
   writes the chain list; `Effect.CreateEffect` / `Duel.GetLocationCount` default to `core.reason_player`.
 - **Scenarios against the oracle** (`effects_vs_oracle.rs`): condition false, cost false at `chk==0`, cost/target/operation
   parameters and two yields, hand effect (hand shuffle), two effects reused in one turn, error after a yield, deck-out.
-- Still open: Adjust steps other than 11/12 and the win check; `MSG_MISSED_EFFECT`; triggers (`PointEvent`,
+- Still open: Adjust steps other than 1 (win check) and 12 (hand positions); step 11 (`EFFECT_SET_POSITION`) is not ported; `MSG_MISSED_EFFECT`; triggers (`PointEvent`,
   `QuickEffect`, `SelectChain`) are the next slice.
+- Debt: stack tracebacks reach the host as `LogKind::Error`; upstream logs them as `OCG_LOG_TYPE_FOR_DEBUG`.
+- `nil_event` is now a persistent `Core` field mutated by the phase event and the idle command; the battle-command
+  sites (`EVENT_FREE_CHAIN` at upstream 1454/1792) are not mirrored yet.

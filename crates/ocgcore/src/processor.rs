@@ -105,7 +105,11 @@ pub(crate) enum Unit {
 impl Core {
     /// A fresh `core`: no reason effect, `PLAYER_NONE` as reason player.
     pub(crate) fn new() -> Self {
-        Self { reason_player: crate::chain::PLAYER_NONE, ..Self::default() }
+        Self {
+            reason_player: crate::chain::PLAYER_NONE,
+            nil_event: crate::chain::TEvent { event_player: crate::chain::PLAYER_NONE, reason_player: crate::chain::PLAYER_NONE, ..Default::default() },
+            ..Self::default()
+        }
     }
 }
 
@@ -233,6 +237,8 @@ pub(crate) struct Core {
     pub(crate) check_level: i32,
     pub(crate) shuffle_check_disabled: bool,
     pub(crate) shuffle_check_was_disabled: Vec<bool>,
+    /// Upstream: `field::nil_event`, a persistent event the idle and phase code mutate.
+    pub(crate) nil_event: crate::chain::TEvent,
     pub(crate) shuffle_hand_check: [bool; 2],
     pub(crate) shuffle_deck_check: [bool; 2],
     /// Upstream: `core.spe_effect`.
@@ -671,9 +677,8 @@ impl<H: Host> Duel<H> {
                         "free-chain activate, quick and continuous effects are not ported yet"
                     );
                 }
-                // upstream's `nil_event`: players are PLAYER_NONE from construction, and the event player
-                // is the turn player once a phase event has been raised
-                let nil_event = crate::chain::TEvent { event_code: c::EVENT_FREE_CHAIN as u32, event_player: self.infos.turn_player.id(), reason_player: crate::chain::PLAYER_NONE, ..Default::default() };
+                self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
+                let nil_event = self.core.nil_event.clone();
                 let ignition: Vec<crate::ids::EffectId> = self.field.effects.ignition.0.iter().map(|&(_, e)| e).collect();
                 for e in ignition {
                     self.effect_set_activate_location(e);
@@ -892,6 +897,8 @@ impl<H: Host> Duel<H> {
     fn phase_event(&mut self, phase: u32, is_opponent: &mut bool, priority_passed: &mut bool, step: u16) -> Flow {
         match step {
             0 => {
+                self.core.nil_event.event_code = c::EVENT_PHASE as u32 + phase;
+                self.core.nil_event.event_player = self.infos.turn_player.id();
                 if !self.core.hand_adjusted {
                     self.core.hint_timing[usize::from(self.infos.turn_player.id())] = match phase as u64 {
                         c::PHASE_DRAW => timing::DRAW_PHASE,

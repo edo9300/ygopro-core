@@ -138,10 +138,13 @@ impl State {
             ffi::lua_rotate(self.l, -2, 1); // [f, card]
             let depth = &self.data.no_action;
             depth.set(depth.get() + 1);
-            let ok = ffi::lua_pcallk(self.l, 1, 0, 0, 0, None) == ffi::LUA_OK;
+            let ok = super::handle::pcall_traced(self.l, 1, 0);
             let depth = &self.data.no_action;
             depth.set(depth.get() - 1);
             if !ok {
+                for trace in self.data.traces.take() {
+                    log(&trace);
+                }
                 let msg = self.top_string();
                 log(&msg);
                 self.pop(1);
