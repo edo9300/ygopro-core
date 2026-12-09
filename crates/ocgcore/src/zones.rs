@@ -18,7 +18,7 @@ pub(crate) const LOCATION_REASON_TOFIELD: u32 = 1;
 
 impl<H: Host> Duel<H> {
     /// Upstream: `effect::is_target_player`.
-    fn effect_is_target_player(&self, e: EffectId, player: u8) -> bool {
+    pub(crate) fn effect_is_target_player(&self, e: EffectId, player: u8) -> bool {
         let d = &self.effects[e.0 as usize];
         if d.flag[0] & FLAG_PLAYER_TARGET == 0 {
             return false;

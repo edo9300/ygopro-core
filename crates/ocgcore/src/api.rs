@@ -309,6 +309,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.filter_player_effect(player, u64::from(code))
     }
 
+    fn player_effects_any_code(&mut self, player: u8, code: u32) -> Vec<crate::ids::EffectId> {
+        let all: Vec<(u32, crate::ids::EffectId)> = self.field.effects.aura.0.clone();
+        all.into_iter()
+            .filter(|&(k, e)| (code == 0 || k == code) && self.effect_is_target_player(e, player) && self.effect_is_available(e))
+            .map(|(_, e)| e)
+            .collect()
+    }
+
     fn remove_global_effect(&mut self, effect: crate::ids::EffectId) {
         self.field_remove_global_effect(effect);
     }

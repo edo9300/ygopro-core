@@ -1463,3 +1463,33 @@ end",
         activations: Some(1), draws: (0, 0),
     });
 }
+
+#[test]
+fn player_effect_queries_see_registered_flag_effects() {
+    run(&Scenario {
+        name: "player effects",
+        script: "function s.initial_effect(c)
+  local code = 0x10000000 + 555
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetCondition(function(e, tp) return Duel.IsPlayerAffectedByEffect(tp, code) == nil and Duel.GetPlayerEffect(tp, code) == nil end)
+  e1:SetOperation(function(e, tp)
+    Duel.RegisterFlagEffect(tp, 555, 0, 0, 1)
+    Duel.RegisterFlagEffect(tp, 555, 0, 0, 1)
+  end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_IGNITION) e2:SetRange(LOCATION_MZONE)
+  e2:SetCondition(function(e, tp)
+    return Duel.IsPlayerAffectedByEffect(tp, code) ~= nil and select('#', Duel.GetPlayerEffect(tp, code)) == 2
+      and Duel.GetPlayerEffect(1 - tp, code) == nil and Duel.IsPlayerAffectedByEffect(3, code) == nil
+  end)
+  e2:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e2)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
+        expect: &[0x0b, 0x46],
+        activations: Some(1), draws: (0, 0),
+    });
+}

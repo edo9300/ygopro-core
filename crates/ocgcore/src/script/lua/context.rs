@@ -282,6 +282,8 @@ pub trait DuelAccess {
     fn card_able_to(&mut self, card: crate::ids::CardId, to: SendTo, player: Option<u8>, pos: u32) -> Option<bool>;
     /// `filter_player_effect` for one code (player flag effects).
     fn player_effects_with_code(&mut self, player: u8, code: u32) -> Vec<crate::ids::EffectId>;
+    /// `field::get_player_effect`: every available aura effect for the player (any code when 0).
+    fn player_effects_any_code(&mut self, player: u8, code: u32) -> Vec<crate::ids::EffectId>;
     /// `field::remove_effect` for a field-only effect.
     fn remove_global_effect(&mut self, effect: crate::ids::EffectId);
     /// `Duel.GetActivityCount` for one activity type; `None` for an invalid one.

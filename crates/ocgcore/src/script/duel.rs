@@ -216,6 +216,46 @@ fn recover(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     lp_change_native(cx, true)
 }
 
+/// `Duel.IsPlayerAffectedByEffect(player, code)`: the first such effect, or nil.
+fn is_player_affected_by_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        cx.push_nil();
+        return Ok(Flow::Return);
+    }
+    let code = u32::from_lua(cx, 2)?;
+    let d = duel(cx)?;
+    let first = d.player_effects_with_code(p, code).first().copied();
+    let handle = match first {
+        Some(e) => duel(cx)?.effect_handle(e),
+        None => crate::script::lua::ObjHandle::default(),
+    };
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetPlayerEffect(player[, code = 0])`: every such effect, or nil.
+fn get_player_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        cx.push_nil();
+        return Ok(Flow::Return);
+    }
+    let code = <Option<u32>>::from_lua(cx, 2)?.unwrap_or(0);
+    let effects = duel(cx)?.player_effects_any_code(p, code);
+    if effects.is_empty() {
+        cx.push_nil();
+        return Ok(Flow::Return);
+    }
+    for e in effects {
+        let handle = duel(cx)?.effect_handle(e);
+        cx.push_object(&handle);
+    }
+    Ok(Flow::Return)
+}
+
 /// `Duel.RegisterEffect(effect, player)`: players other than 0 and 1 are ignored.
 fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -1022,6 +1062,8 @@ pub fn register(state: &mut State) {
             ("LoadScript", load_script),
             ("GetLP", get_lp),
             ("CheckLPCost", check_lp_cost),
+            ("IsPlayerAffectedByEffect", is_player_affected_by_effect),
+            ("GetPlayerEffect", get_player_effect),
             ("Damage", damage),
             ("Recover", recover),
             ("IsAbleToEnterBP", is_able_to_enter_bp),
