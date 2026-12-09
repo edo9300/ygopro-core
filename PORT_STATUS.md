@@ -187,7 +187,13 @@ sendto/destroy operations, then `Duel.RegisterEffect` and global effects (unbloc
 - Operation infos are stored; their only consumers upstream (special summon counters under
   `DUEL_CANNOT_SUMMON_OATH_OLD` / `DUEL_SPSUMMON_ONCE_OLD_NEGATE`) assert when those flags are set.
 - Debts: the groups made for operation infos are strongly registered and never freed; targets of continuous effects
-  and `get_chain` for continuous chains are not ported; `Duel.GetChainInfo`, `SetPossibleOperationInfo` and
-  `GetTargetCards` are still stubs.
+  and `get_chain` for continuous chains are not ported; `SetPossibleOperationInfo` and `GetTargetCards` are still stubs.
 - Next: `GetChainInfo`, then sendto / destroy / special summon operations, `ConfirmCards`, `SelectYesNo`,
   `BreakEffect`, `Duel.RegisterEffect`.
+
+- `Duel.GetChainInfo` is ported for every flag whose value is tracked (the card snapshot in `chain.state`); the
+  summon-location/type, set codes, link and scale flags record an unported call. `chain_set_triggering_state` now
+  takes `&mut self` and reads the card's effective code, type, level, stats.
+- Bug found by `chain_ids_follow_the_shared_field_id_counter`: `Duel::new_card` only set `STATUS_EFFECT_ENABLED`
+  instead of calling `enable_field_effect(true)`, so effect ids were not renumbered and every later chain id was
+  off by the number of in-range effects. Fixed.

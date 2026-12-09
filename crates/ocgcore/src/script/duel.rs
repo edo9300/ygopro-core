@@ -501,6 +501,40 @@ fn set_target_param(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.GetChainInfo(chain, info...)`.
+fn get_chain_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::script::lua::{ChainInfo, ObjKind};
+    cx.check_count(1)?;
+    let ct = u8::from_lua(cx, 1)?;
+    if !duel(cx)?.chain_exists(u32::from(ct)) {
+        return Ok(Flow::Return);
+    }
+    for flag in cx.integer_list(2) {
+        match duel(cx)?.chain_info(ct, flag) {
+            ChainInfo::Int(v) => cx.push_integer(v),
+            ChainInfo::Effect(Some(e)) => {
+                let h = duel(cx)?.effect_handle(e);
+                cx.push_object(&h);
+            }
+            ChainInfo::Group(Some(g)) => {
+                let mut h = duel(cx)?.group_handle(g);
+                if h.strong == 0 && h.weak == 0 {
+                    h = cx.register_object(ObjKind::Group, g.0, false);
+                    duel(cx)?.set_group_handle(g, h.clone());
+                }
+                cx.push_object(&h);
+            }
+            ChainInfo::Effect(None) | ChainInfo::Group(None) => cx.push_nil(),
+            ChainInfo::Unsupported => {
+                duel(cx)?.note_unported("Duel.GetChainInfo");
+                cx.push_nil();
+            }
+            ChainInfo::Invalid => return Err(ScriptError::new("Passed invalid CHAININFO flag.")),
+        }
+    }
+    Ok(Flow::Return)
+}
+
 /// `Duel.Hint(type, player, description)`.
 fn hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
@@ -614,6 +648,7 @@ pub fn register(state: &mut State) {
             ("GetFieldCard", get_field_card),
             ("Draw", draw),
             ("Hint", hint),
+            ("GetChainInfo", get_chain_info),
             ("GetFirstTarget", get_first_target),
             ("SetTargetCard", set_target_card),
             ("SetTargetPlayer", set_target_player),

@@ -74,6 +74,21 @@ pub(crate) struct OpTarget {
     pub(crate) op_param: i32,
 }
 
+/// The card state a chain link remembers. Upstream: `chain::triggering_state` (the parts
+/// `Duel.GetChainInfo` can report today).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TriggeringState {
+    pub(crate) code: u32,
+    pub(crate) code2: u32,
+    pub(crate) card_type: u32,
+    pub(crate) level: u32,
+    pub(crate) rank: u32,
+    pub(crate) attribute: u32,
+    pub(crate) race: u64,
+    pub(crate) attack: i32,
+    pub(crate) defense: i32,
+}
+
 /// An effect on (or about to be put on) the chain. Upstream: `struct chain`.
 #[derive(Debug, Clone)]
 pub(crate) struct Chain {
@@ -98,6 +113,7 @@ pub(crate) struct Chain {
     pub(crate) disable_reason: Option<EffectId>,
     pub(crate) applied_chain_counters: Option<Vec<u32>>,
     pub(crate) opinfos: HashMap<u64, OpTarget>,
+    pub(crate) state: TriggeringState,
 }
 
 impl Chain {
@@ -125,6 +141,7 @@ impl Chain {
             disable_reason: None,
             applied_chain_counters: None,
             opinfos: HashMap::new(),
+            state: TriggeringState::default(),
         }
     }
 }
@@ -237,7 +254,18 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `chain::set_triggering_state`, for the part later code reads (the cached
     /// code/type/stat snapshot used by `Duel.GetChainInfo` is not kept yet).
-    pub(crate) fn chain_set_triggering_state(&self, ch: &mut Chain, card: CardId) {
+    pub(crate) fn chain_set_triggering_state(&mut self, ch: &mut Chain, card: CardId) {
+        ch.state = TriggeringState {
+            code: self.card_get_code(card),
+            code2: self.card_get_another_code(card),
+            card_type: self.card_get_type(card),
+            level: self.card_get_level(card),
+            rank: self.card_get_rank(card),
+            attribute: self.card_get_attribute(card),
+            race: self.card_get_race(card),
+            attack: self.card_get_attack(card),
+            defense: self.card_get_defense(card),
+        };
         let k = &self.cards[card.0 as usize];
         ch.triggering_controler = k.controller.map_or(PLAYER_NONE, |p| p.id());
         ch.triggering_location = u16::from(k.location);

@@ -820,3 +820,49 @@ end",
         activations: Some(1), draws: (0, 0),
     });
 }
+
+#[test]
+fn chain_info_reports_the_link_and_the_triggering_card() {
+    run(&Scenario {
+        name: "chain info",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local function show(label, ...) Debug.Message(label, ...) end
+    show('basic', Duel.GetChainInfo(0, CHAININFO_TRIGGERING_PLAYER, CHAININFO_TRIGGERING_CONTROLER, CHAININFO_TRIGGERING_LOCATION, CHAININFO_TRIGGERING_SEQUENCE, CHAININFO_TRIGGERING_POSITION))
+    show('symbolic', Duel.GetChainInfo(1, CHAININFO_TRIGGERING_LOCATION_SYMBOLIC, CHAININFO_TRIGGERING_SEQUENCE_SYMBOLIC))
+    show('card', Duel.GetChainInfo(0, {CHAININFO_TRIGGERING_CODE, CHAININFO_TRIGGERING_CODE2, CHAININFO_TRIGGERING_TYPE, CHAININFO_TRIGGERING_LEVEL, CHAININFO_TRIGGERING_RANK, CHAININFO_TRIGGERING_ATTRIBUTE, CHAININFO_TRIGGERING_RACE, CHAININFO_TRIGGERING_ATTACK, CHAININFO_TRIGGERING_DEFENSE, CHAININFO_TRIGGERING_STATUS}))
+    show('misc', Duel.GetChainInfo(0, CHAININFO_TARGET_CARDS, CHAININFO_TARGET_PLAYER, CHAININFO_TARGET_PARAM, CHAININFO_DISABLE_REASON, CHAININFO_DISABLE_PLAYER, CHAININFO_TYPE, CHAININFO_EXTTYPE))
+    local re = Duel.GetChainInfo(0, CHAININFO_TRIGGERING_EFFECT)
+    show('effect', re == e)
+    show('chain id', Duel.GetChainInfo(0, CHAININFO_CHAIN_ID) > 0)
+    show('none', Duel.GetChainInfo(5, CHAININFO_CHAIN_ID))
+    Duel.Draw(tp, 1, REASON_EFFECT)
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x49],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn chain_ids_follow_the_shared_field_id_counter() {
+    run(&Scenario {
+        name: "chain id ignition",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Debug.Message('id', Duel.GetChainInfo(0, CHAININFO_CHAIN_ID), e:GetFieldID(), e:GetHandler():GetFieldID()) end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0],
+        responses: &flow(5),
+        expect: &[0x0b, 0x46],
+        activations: Some(1), draws: (0, 0),
+    });
+}

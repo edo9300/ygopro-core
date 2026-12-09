@@ -448,6 +448,59 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         k.relate_effect.contains(&(ch.triggering_effect, ch.chain_id))
     }
 
+    fn chain_info(&mut self, chain_count: u8, flag: i64) -> crate::script::lua::ChainInfo {
+        use crate::script::lua::ChainInfo as I;
+        use crate::types::constants as c;
+        let Some(i) = self.chain_index(u32::from(chain_count)) else { return I::Invalid };
+        let ch = &self.core.current_chain[i];
+        let loc = u64::from(ch.triggering_location);
+        let card_type = u64::from(self.effects[ch.triggering_effect.0 as usize].card_type);
+        let st = &ch.state;
+        match flag {
+            1 => I::Effect(Some(ch.triggering_effect)),
+            2 => I::Int(i64::from(ch.triggering_player)),
+            3 => I::Int(i64::from(ch.triggering_controler)),
+            4 => I::Int((loc & !(c::LOCATION_STZONE | c::LOCATION_MMZONE | c::LOCATION_EMZONE)) as i64),
+            5 => I::Int((loc & !(c::LOCATION_MZONE | c::LOCATION_SZONE)) as i64),
+            6 => I::Int(i64::from(ch.triggering_sequence)),
+            7 => {
+                if self.field.is_flag(c::DUEL_3_COLUMNS_FIELD) || loc & c::LOCATION_PZONE != 0 {
+                    I::Unsupported
+                } else if loc & c::LOCATION_FZONE != 0 {
+                    I::Int(0)
+                } else if loc & c::LOCATION_EMZONE != 0 {
+                    I::Int(i64::from(ch.triggering_sequence) - 5)
+                } else {
+                    I::Int(i64::from(ch.triggering_sequence))
+                }
+            }
+            8 => I::Group(ch.target_cards),
+            9 => I::Int(i64::from(ch.target_player)),
+            10 => I::Int(i64::from(ch.target_param)),
+            11 => I::Effect(ch.disable_reason),
+            12 => I::Int(i64::from(ch.disable_player)),
+            13 => I::Int(i64::from(ch.chain_id)),
+            14 => {
+                let t = card_type & (c::TYPE_MONSTER | c::TYPE_SPELL | c::TYPE_TRAP);
+                I::Int(if t == c::TYPE_TRAP | c::TYPE_MONSTER { c::TYPE_MONSTER as i64 } else { t as i64 })
+            }
+            15 => I::Int(card_type as i64),
+            16 => I::Int(i64::from(ch.triggering_position)),
+            17 => I::Int(i64::from(st.code)),
+            18 => I::Int(i64::from(st.code2)),
+            19 => I::Int(i64::from(st.card_type)),
+            20 => I::Int(i64::from(st.level)),
+            21 => I::Int(i64::from(st.rank)),
+            22 => I::Int(i64::from(st.attribute)),
+            23 => I::Int(st.race as i64),
+            24 => I::Int(i64::from(st.attack)),
+            25 => I::Int(i64::from(st.defense)),
+            26 => I::Int(i64::from(ch.triggering_status)),
+            27..=33 => I::Unsupported,
+            _ => I::Invalid,
+        }
+    }
+
     fn current_chain_count(&self, real: bool) -> i32 {
         if real { self.core.real_chain_count } else { i32::try_from(self.core.current_chain.len()).unwrap_or(i32::MAX) }
     }
@@ -637,22 +690,18 @@ impl<H: Host> Duel<H> {
             self.run_card_script(id, script);
         }
         let placed = self.place_card(info.controller, id, loc, info.sequence);
-        let card = &mut self.cards[id.0 as usize];
-        card.position = u32::from(info.position.bits());
+        self.cards[id.0 as usize].position = u32::from(info.position.bits());
         if placed {
-            // `enable_field_effect(true)` for cards in a non-field location or faceup on the field.
-            #[allow(clippy::cast_possible_truncation)]
-            let faceup = card.position & (c::POS_FACEUP as u32) != 0;
+            // `enable_field_effect(true)` for cards in a non-field location or faceup on the field;
+            // it also renumbers the effects that are in range.
+            let faceup = self.cards[id.0 as usize].position & (c::POS_FACEUP as u32) != 0;
             if loc & field::ONFIELD == 0 || faceup {
-                #[allow(clippy::cast_possible_truncation)]
-                {
-                    card.status |= c::STATUS_EFFECT_ENABLED as u32;
-                }
+                self.card_enable_field_effect(id, true);
             }
             if loc == field::MZONE {
                 #[allow(clippy::cast_possible_truncation)]
                 {
-                    card.status |= c::STATUS_PROC_COMPLETE as u32;
+                    self.cards[id.0 as usize].status |= c::STATUS_PROC_COMPLETE as u32;
                 }
             }
         }

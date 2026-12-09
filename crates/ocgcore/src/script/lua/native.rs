@@ -58,6 +58,28 @@ impl Cx<'_> {
         unsafe { ffi::lua_gettop(self.l) }
     }
 
+    /// The integers of the table at `from`, or of the arguments from `from` up. Upstream:
+    /// `lua_iterate_table_or_stack` over integers. Call it before pushing results.
+    #[must_use]
+    pub fn integer_list(&mut self, from: i32) -> Vec<i64> {
+        let mut out = Vec::new();
+        // SAFETY: valid state; the table read pushes one value at a time and pops it again.
+        unsafe {
+            if ffi::lua_type(self.l, from) == ffi::LUA_TTABLE {
+                for i in 1..=ffi::lua_rawlen(self.l, from) {
+                    ffi::lua_rawgeti(self.l, from, i64::try_from(i).unwrap_or(i64::MAX));
+                    out.push(ffi::lua_tointegerx(self.l, -1, std::ptr::null_mut()));
+                    ffi::lua_settop(self.l, -2);
+                }
+            } else {
+                for i in from..=ffi::lua_gettop(self.l) {
+                    out.push(ffi::lua_tointegerx(self.l, i, std::ptr::null_mut()));
+                }
+            }
+        }
+        out
+    }
+
     /// Argument `idx` (1-based) as an integer, if it is a number with an integer value.
     #[must_use]
     pub fn integer(&self, idx: i32) -> Option<i64> {

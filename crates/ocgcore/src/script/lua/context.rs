@@ -206,6 +206,21 @@ pub enum Stat {
     BaseDefense,
 }
 
+/// One value `Duel.GetChainInfo` reports.
+#[derive(Debug, Clone, Copy)]
+pub enum ChainInfo {
+    /// An integer.
+    Int(i64),
+    /// An effect, or nil.
+    Effect(Option<crate::ids::EffectId>),
+    /// A group, or nil.
+    Group(Option<crate::ids::GroupId>),
+    /// A flag whose value is not tracked yet (the call is recorded as unported).
+    Unsupported,
+    /// A flag that is not a `CHAININFO_*` value.
+    Invalid,
+}
+
 /// What native functions may do to the duel that is running them. Implemented by `Duel`; the
 /// trait object keeps native functions non-generic over the host type.
 pub trait DuelAccess {
@@ -305,6 +320,8 @@ pub trait DuelAccess {
     /// `card::is_has_relation(effect*)` (`chain_count == None`: any relation of the effect) or
     /// `is_has_relation(current_chain[chain_count - 1])` (the count is clamped as upstream does).
     fn card_has_relation(&self, card: crate::ids::CardId, effect: Option<crate::ids::EffectId>, chain_count: u8) -> bool;
+    /// One `CHAININFO_*` value of `get_chain(chain_count)`.
+    fn chain_info(&mut self, chain_count: u8, flag: i64) -> ChainInfo;
     /// `core.current_chain.size()`, or `core.real_chain_count`.
     fn current_chain_count(&self, real: bool) -> i32;
     /// Records a call to an upstream script function that is not ported.

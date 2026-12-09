@@ -172,7 +172,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// The `update_triggering_state` lambda of `PointEvent` steps 2 and 4: runs at most once.
-    fn refresh_pending_trigger(&self, clit: &mut Chain, handler: CardId, updated: &mut bool) {
+    fn refresh_pending_trigger(&mut self, clit: &mut Chain, handler: CardId, updated: &mut bool) {
         if !*updated {
             *updated = true;
             self.chain_set_triggering_state(clit, handler);
