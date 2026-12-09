@@ -94,6 +94,39 @@ impl Cx<'_> {
         }
     }
 
+    /// Whether argument `idx` is a function.
+    #[must_use]
+    pub fn is_function(&self, idx: i32) -> bool {
+        // SAFETY: valid state; `lua_type` accepts any index.
+        unsafe { ffi::lua_type(self.l, idx) == ffi::LUA_TFUNCTION }
+    }
+
+    /// Stores argument `idx` in the registry and returns its reference, or `None` if it is not a
+    /// function. Upstream: `interpreter::get_function_handle`.
+    pub fn function_ref(&mut self, idx: i32) -> Option<i32> {
+        if !self.is_function(idx) || !self.reserve_slots(1) {
+            return None;
+        }
+        // SAFETY: valid state; a slot was reserved for the copy, which `luaL_ref` pops.
+        Some(unsafe {
+            ffi::lua_pushvalue(self.l, idx);
+            ffi::luaL_ref(self.l, ffi::LUA_REGISTRYINDEX)
+        })
+    }
+
+    /// Releases a reference made by [`Cx::function_ref`]. Upstream: `release_function_handle`.
+    pub fn release_ref(&mut self, handle: i32) {
+        // SAFETY: valid state; `luaL_unref` ignores `LUA_NOREF` and does not raise.
+        unsafe { ffi::luaL_unref(self.l, ffi::LUA_REGISTRYINDEX, handle) };
+    }
+
+    /// Whether argument `idx` is a boolean.
+    #[must_use]
+    pub fn is_boolean(&self, idx: i32) -> bool {
+        // SAFETY: valid state; `lua_type` accepts any index.
+        unsafe { ffi::lua_type(self.l, idx) == ffi::LUA_TBOOLEAN }
+    }
+
     /// Whether argument `idx` is nil (an absent argument is not nil).
     #[must_use]
     pub fn is_nil(&self, idx: i32) -> bool {

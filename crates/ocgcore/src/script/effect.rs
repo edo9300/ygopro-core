@@ -7,6 +7,7 @@ use crate::types::constants as c;
 
 /// `EFFECT_FLAG_ABSOLUTE_TARGET` (`effect_constants.h`).
 const FLAG_ABSOLUTE_TARGET: u32 = 0x0040;
+const FLAG_FUNC_VALUE: u32 = 0x0002;
 const PLAYER_NONE: u8 = 2;
 
 /// The data an effect carries. Upstream: `class effect` (the fields that are plain values).
@@ -32,6 +33,18 @@ pub struct EffectData {
     pub category: u64,
     /// Upstream: `description`.
     pub description: u64,
+    /// Registry references of the Lua functions; 0 for none. Upstream: `condition`, `cost`,
+    /// `target`, `operation`.
+    pub condition: i32,
+    /// See `condition`.
+    pub cost: i32,
+    /// See `condition`.
+    pub target: i32,
+    /// See `condition`.
+    pub operation: i32,
+    /// A plain value, or a registry reference when `EFFECT_FLAG_FUNC_VALUE` is set. Upstream:
+    /// `value`.
+    pub value: i32,
     /// Upstream: `owner`.
     pub owner: Option<CardId>,
     /// The effect's Lua object.
@@ -53,6 +66,11 @@ impl EffectData {
             hint_timing: [0; 2],
             category: 0,
             description: 0,
+            condition: 0,
+            cost: 0,
+            target: 0,
+            operation: 0,
+            value: 0,
             owner,
             lua: ObjHandle::default(),
         }
@@ -225,6 +243,73 @@ fn get_owner(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// A function-valued setter: the argument must be a function (`required`) or may be anything
+/// (a non-function clears the field, like `lua_get<function>` returning 0).
+macro_rules! function_setter {
+    ($name:ident, $field:ident, $required:expr) => {
+        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+            let id = EffectId::from_lua(cx, 1)?;
+            cx.check_count(2)?;
+            if $required && !cx.is_function(2) {
+                return Err(cx.param_error_for(2, "function"));
+            }
+            let new = cx.function_ref(2).unwrap_or(0);
+            let old = std::mem::replace(&mut effect(cx, id)?.$field, new);
+            cx.release_ref(old);
+            Ok(Flow::Return)
+        }
+    };
+}
+
+function_setter!(set_condition, condition, true);
+function_setter!(set_target, target, true);
+function_setter!(set_cost, cost, true);
+function_setter!(set_operation, operation, false);
+
+/// `Effect:SetValue(value)`: a function, a boolean or an integer.
+fn set_value(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let (old, was_function) = {
+        let e = effect(cx, id)?;
+        (e.value, e.flag[0] & FLAG_FUNC_VALUE != 0)
+    };
+    if old != 0 && was_function {
+        cx.release_ref(old);
+    }
+    let (value, function) = if let Some(r) = cx.function_ref(2) {
+        (r, true)
+    } else if cx.is_boolean(2) {
+        (i32::from(cx.boolean(2)?), false)
+    } else {
+        let v = i64::from_lua(cx, 2)?;
+        let Ok(v) = i32::try_from(v) else {
+            return Err(ScriptError::new("values outside the 32-bit range are not supported yet"));
+        };
+        (v, false)
+    };
+    let e = effect(cx, id)?;
+    e.value = value;
+    if function {
+        e.flag[0] |= FLAG_FUNC_VALUE;
+    } else {
+        e.flag[0] &= !FLAG_FUNC_VALUE;
+    }
+    Ok(Flow::Return)
+}
+
+/// `Effect:SetOwnerPlayer(player)`: only 0 and 1 are accepted.
+fn set_owner_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let p = u8::from_lua(cx, 2)?;
+    if p <= 1 {
+        effect(cx, id)?.effect_owner = p;
+    }
+    Ok(Flow::Return)
+}
+
+getter!(get_description, |e| e.description as i64);
+
 /// Registers the `Effect` table (the functions ported so far).
 pub fn register(state: &mut State) {
     state.register_library(
@@ -246,6 +331,13 @@ pub fn register(state: &mut State) {
             ("GetType", get_type),
             ("GetProperty", get_property),
             ("GetOwner", get_owner),
+            ("SetCondition", set_condition),
+            ("SetTarget", set_target),
+            ("SetCost", set_cost),
+            ("SetOperation", set_operation),
+            ("SetValue", set_value),
+            ("SetOwnerPlayer", set_owner_player),
+            ("GetDescription", get_description),
         ],
     );
 }

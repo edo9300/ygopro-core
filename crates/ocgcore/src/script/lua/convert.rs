@@ -62,6 +62,12 @@ impl Cx<'_> {
         Ok(())
     }
 
+    /// A "Parameter N should be T" error for callers outside the script layer.
+    #[must_use]
+    pub fn param_error_for(&self, idx: i32, expected: &str) -> ScriptError {
+        self.param_error(idx, expected)
+    }
+
     pub(super) fn param_error(&self, idx: i32, expected: &str) -> ScriptError {
         ScriptError::new(format!("Parameter {idx} should be \"{expected}\" but is \"{}\".", self.type_name(idx)))
     }

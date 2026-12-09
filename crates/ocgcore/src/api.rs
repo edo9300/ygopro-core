@@ -642,6 +642,43 @@ mod tests {
     }
 
     #[test]
+    fn function_and_value_fields_are_stored_like_the_c_core() {
+        struct Logging(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+        impl Host for Logging {
+            fn card_data(&mut self, _: u32) -> Option<CardData> {
+                None
+            }
+            fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+                None
+            }
+            fn log(&mut self, _: LogKind, m: &str) {
+                self.0.borrow_mut().push(m.to_owned());
+            }
+        }
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let card = NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 1,
+            location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(Logging(log.clone())).seed([1, 2, 3, 4]).card(card).build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c", &h);
+        assert!(d.load_script("=t", b"e = Effect.CreateEffect(c); e:SetCondition(function() end); e:SetCost(print); e:SetOperation(nil); e:SetValue(7)"));
+        let e = &d.effects[0];
+        assert!(e.condition != 0 && e.cost != 0 && e.target == 0 && e.operation == 0);
+        assert_eq!((e.value, e.flag[0] & 2), (7, 0));
+        assert!(d.load_script("=t2", b"e:SetValue(true); e2 = Effect.CreateEffect(c); e2:SetValue(function() end); e:SetOwnerPlayer(5); e:SetOwnerPlayer(1)"));
+        assert_eq!((d.effects[0].value, d.effects[0].effect_owner), (1, 1));
+        assert!(d.effects[1].value != 0 && d.effects[1].flag[0] & 2 != 0);
+        assert!(!d.load_script("=t3", b"e:SetCondition(nil)"));
+        assert!(!d.load_script("=t4", b"e:SetValue()"));
+        assert!(!d.load_script("=t5", b"e:SetValue(2^40)"));
+        let got = log.borrow().clone();
+        assert_eq!(got[0], "t3:1: Parameter 2 should be \"function\" but is \"nil\".");
+        assert_eq!(got[1], "t4:1: 2 Parameters are needed.");
+    }
+
+    #[test]
     fn every_card_gets_a_lua_object() {
         let mut d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])
