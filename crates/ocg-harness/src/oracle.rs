@@ -249,6 +249,26 @@ impl Duel<'_> {
         match r { 0 => Status::End, 1 => Status::Awaiting, _ => Status::Continue }
     }
 
+    /// Sets the response to the pending prompt (`OCG_DuelSetResponse`).
+    pub fn set_response(&mut self, bytes: &[u8]) {
+        // SAFETY: valid duel pointer; the core copies the buffer.
+        unsafe {
+            let f: Symbol<unsafe extern "C" fn(*mut c_void, *const c_void, u32)> = self.lib.0.get(b"OCG_DuelSetResponse").unwrap();
+            f(self.ptr, bytes.as_ptr().cast(), u32::try_from(bytes.len()).expect("response too large"));
+        }
+    }
+
+    /// Queries the whole field (`OCG_DuelQueryField`).
+    pub fn query_field(&mut self) -> Vec<u8> {
+        // SAFETY: the core returns a pointer valid until the next query call.
+        unsafe {
+            let f: Symbol<unsafe extern "C" fn(*mut c_void, *mut u32) -> *mut u8> = self.lib.0.get(b"OCG_DuelQueryField").unwrap();
+            let mut len = 0u32;
+            let p = f(self.ptr, &raw mut len);
+            if p.is_null() || len == 0 { Vec::new() } else { std::slice::from_raw_parts(p, len as usize).to_vec() }
+        }
+    }
+
     /// Drains the pending message buffer.
     pub fn messages(&mut self) -> Vec<u8> {
         // SAFETY: the core returns a pointer valid until the next call.

@@ -23,6 +23,16 @@ tools/check_constants.sh                 # all generated constants vs the C++ co
 | `load_script` error text, `check_action_permission` | `action_guard_message_and_load_errors_match_the_oracle` |
 | Lua sandbox: which globals/libs exist, members of string/table/math | `sandbox_globals_match_the_oracle` |
 | Message framing/decoding on real oracle output (lossless) | `oracle_is_deterministic_for_a_seed` |
+| Oracle determinism across processes (ASLR on): 3 seed sets x 4 processes give identical transcript hashes | `oracle_transcripts_are_identical_across_processes` (`oracle_run` bin) |
+
+## Harness (oracle side)
+
+- `Core` trait, prompt decoder, seeded biased `Responder` (idle, battle, place, position, card,
+  chain, yes/no), `play()` driver, vanilla-deck duel builder.
+- Vanilla duels play to `MSG_WIN` on the oracle (~500-600 responses); 25 seeds finish with no
+  `MSG_RETRY` and no logged errors. Hosts stop at `MSG_WIN`: the core keeps running turns after it.
+- Caveat: vanilla decks have no effects, so the cross-process self-check exercises few of the
+  pointer-ordered containers. Repeat it with real-effect decks before trusting it fully.
 
 ## Verified only by our own tests (not compared with the oracle)
 
@@ -53,6 +63,6 @@ Data model (Phase 3), processor / state machine (Phases 5-8), the 636 script fun
 ## Next
 
 1. Native-function contract, remaining: typed `FromLua`/`IntoLua` layer + registration macro.
-2. Harness: `Core` trait, `OCG_DuelSetResponse`, query bindings, minimal responder,
-   trace patch; vanilla duel to deck-out on the oracle, run in two processes.
+2. Harness remaining: oracle trace patch (`(unit, step)` per dispatch), location queries, real-effect
+   decks for the self-check, `Core` impl for the Rust duel.
 3. First engine target: Rust query bytes == oracle after adding decks (Phase 3 exit).
