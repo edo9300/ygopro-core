@@ -15,6 +15,8 @@ SUFFIX = re.compile(r"\b(0[xX][0-9a-fA-F]+|\d+)(?:[uU]?[lL]{0,2}|[uU])\b")
 def convert(expr):
     expr = re.sub(r"\(u?int\d+_t\)", "", expr)
     e = SUFFIX.sub(lambda m: m.group(1), expr)
+    # C octal literals (leading zero) must become Rust 0o literals.
+    e = re.sub(r"\b0([0-7]+)\b", r"0o\1", e)
     if re.search(r"[^\w\s|&~<>()+\-]", e):
         return None
     e = e.replace("~", "!")  # bitwise not in Rust is `!`

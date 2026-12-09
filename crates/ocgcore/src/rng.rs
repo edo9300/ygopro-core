@@ -1,8 +1,15 @@
 //! Deterministic random numbers, bit-for-bit compatible with the C++ core.
 //!
 //! Upstream: `RNG/Xoshiro256.hpp`, `duel::get_next_integer`.
-//! Copyright (c) 2020 Dylam De La Torre (DyXel);
+//! Copyright (c) 2020 Dylam De La Torre (`DyXel`);
 //! Copyright (c) 2020-2024 Edoardo Lolletti (edo9300).
+//!
+//! The integer casts below reproduce the C++ `static_cast`s on purpose.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap
+)]
 
 /// The xoshiro256** generator.
 ///

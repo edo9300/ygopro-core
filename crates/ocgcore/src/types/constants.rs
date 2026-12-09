@@ -192,14 +192,14 @@ pub const QUERY_COVER: u64 = 0x2000000;
 pub const QUERY_END: u64 = 0x80000000;
 
 // Link Markers
-pub const LINK_MARKER_BOTTOM_LEFT: u64 = 0001;
-pub const LINK_MARKER_BOTTOM: u64 = 0002;
-pub const LINK_MARKER_BOTTOM_RIGHT: u64 = 0004;
-pub const LINK_MARKER_LEFT: u64 = 0010;
-pub const LINK_MARKER_RIGHT: u64 = 0040;
-pub const LINK_MARKER_TOP_LEFT: u64 = 0100;
-pub const LINK_MARKER_TOP: u64 = 0200;
-pub const LINK_MARKER_TOP_RIGHT: u64 = 0400;
+pub const LINK_MARKER_BOTTOM_LEFT: u64 = 0o001;
+pub const LINK_MARKER_BOTTOM: u64 = 0o002;
+pub const LINK_MARKER_BOTTOM_RIGHT: u64 = 0o004;
+pub const LINK_MARKER_LEFT: u64 = 0o010;
+pub const LINK_MARKER_RIGHT: u64 = 0o040;
+pub const LINK_MARKER_TOP_LEFT: u64 = 0o100;
+pub const LINK_MARKER_TOP: u64 = 0o200;
+pub const LINK_MARKER_TOP_RIGHT: u64 = 0o400;
 
 // Ocgapi Messages
 pub const MSG_RETRY: u64 = 1;

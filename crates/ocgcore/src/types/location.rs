@@ -1,3 +1,6 @@
+// Constant values are single-byte masks (asserted in the tests below).
+#![allow(clippy::cast_possible_truncation)]
+
 use super::constants as c;
 use bitflags::bitflags;
 
@@ -58,5 +61,17 @@ mod tests {
         assert_eq!(Location::ONFIELD, Location::MZONE | Location::SZONE);
         assert_eq!(Position::FACEUP.bits(), 0x5);
         assert_eq!(Position::DEFENSE.bits(), 0xc);
+    }
+}
+
+#[cfg(test)]
+mod constant_tests {
+    use super::super::constants as c;
+
+    /// C octal literals must survive generation (regression: `0200` read as decimal).
+    #[test]
+    fn octal_link_markers_are_octal() {
+        assert_eq!(c::LINK_MARKER_LEFT, 8);
+        assert_eq!(c::LINK_MARKER_TOP, 128);
     }
 }
