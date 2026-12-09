@@ -457,7 +457,14 @@ impl<H: Host> Duel<H> {
         let turn_player = *turn_player_ref;
         match step {
             0 => {
-                // Pre Draw: per-turn counters reset; nothing is on the field to clear yet.
+                // Pre Draw: the effects reset since the last turn are freed (scripts still
+                // holding them see a deleted object); per-turn counters reset.
+                self.events.used_event.clear();
+                let reseted = std::mem::take(&mut self.field.effects.reseted);
+                for id in reseted {
+                    let mut handle = std::mem::take(&mut self.effects[id.0 as usize].lua);
+                    self.lua_mut().delete_object(&mut handle);
+                }
                 self.core.summon_count = [0; 2];
                 self.core.extra_summon = [false; 2];
                 for p in 0..2 {
@@ -511,6 +518,8 @@ impl<H: Host> Duel<H> {
             5 => {
                 self.infos.phase = c::PHASE_STANDBY as u32;
                 if self.field.is_flag(c::DUEL_NO_STANDBY_PHASE) {
+                    self.reset_phase(c::PHASE_STANDBY as u32);
+                    self.adjust_all();
                     return Flow::Jump(6);
                 }
                 let phase = self.infos.phase as u16;

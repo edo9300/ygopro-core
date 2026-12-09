@@ -1170,3 +1170,42 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn drawing_a_card_owned_by_the_opponent_and_same_location_moves() {
+    run(&Scenario {
+        name: "foreign draw and same-location moves",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetProperty(EFFECT_FLAG_CARD_TARGET)
+  e1:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+    if chk == 0 then return Duel.IsExistingTarget(nil, tp, 0, LOCATION_MZONE, 1, nil) end
+    Duel.SelectTarget(tp, nil, tp, 0, LOCATION_MZONE, 1, 1, nil)
+  end)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFirstTarget()
+    local function where(label) Debug.Message(label, tc:GetLocation(), tc:GetControler(), tc:GetSequence(), tc:GetPosition(), tc:GetFlagEffect(1)) end
+    tc:RegisterFlagEffect(1, RESET_EVENT + RESET_TOHAND, 0, 1)
+    Debug.Message('deck', Duel.SendtoDeck(tc, tp, 0, REASON_EFFECT))
+    where('deck top')
+    Debug.Message('deck again', Duel.SendtoDeck(tc, tp, 0, REASON_EFFECT))
+    Debug.Message('deck bottom', Duel.SendtoDeck(tc, tp, 1, REASON_EFFECT))
+    where('deck bottom')
+    Debug.Message('deck top again', Duel.SendtoDeck(tc, tp, 0, REASON_EFFECT))
+    where('deck top 2')
+    Debug.Message('draw', Duel.Draw(tp, 1, REASON_EFFECT))
+    where('drawn')
+    Debug.Message('grave', Duel.SendtoGrave(tc, REASON_EFFECT))
+    Debug.Message('grave again', Duel.SendtoGrave(tc, REASON_EFFECT))
+    where('grave')
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, OPP_MZONE],
+        responses: &[resp(5), vec![0, 0x08, 0], vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0xa0],
+        activations: None, draws: (0, 0),
+    });
+}

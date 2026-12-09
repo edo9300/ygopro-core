@@ -270,3 +270,18 @@ The port as a whole is still unfinished.
 - Reset call sites added after review: `MoveToField` step 1 (`RESET_TOFIELD`/`RESET_LEAVE`/`RESET_MSCHANGE` on the move
   and `clear_relate_effect` off the field) and `Draw` (`RESET_TOHAND`; the foreign-card hint effect, description 67, is now
   created instead of asserting). Scenario `flag reset tofield`: a Normal Summon expires the `RESET_TOFIELD` flag effect only.
+
+### Reset call-site map (upstream `reset_phase` / `reset_chain` / `reseted_effects`)
+- `reset_phase`, wired: `PhaseEvent` end (processor.cpp:563), `IdleCommand` "no chain" (1486/1491 area), Turn step 5 with
+  `DUEL_NO_STANDBY_PHASE` (3410; added now, plus `adjust_all`). `reset_chain`: `SolveChain` step 12 (865), `PointEvent`
+  (4340).
+- `reset_phase`, not wired: the battle and damage phase sites (1805, 1811, 2228, 2392, 2503, 2721, 2739, 2789-2791,
+  2825-2838, 3474-3476) belong to unported units; the effect gate refuses `RESET_PHASE` naming those phases. Turn steps
+  0/1 skip-turn and skip-phase branches (3340-3342, 3361, 3576) need `EFFECT_SKIP_*` and are not ported.
+- `reset(RESET_DISABLE, RESET_EVENT)` after summoning (operations.cpp 2305, 2403, 3219, 3448): needs negation
+  (`STATUS_DISABLED`), so it cannot fire yet. `reset(RESET_CONTROL, ...)` (1142, 1300, 1414, 1430): control-change units are
+  unported.
+- `reseted_effects`: drained in Turn step 0, which now also clears `used_event`; scripts holding a reset effect then see
+  "Attempting to access deleted object". `effect_count_code` is not ported.
+- Scenario `foreign draw and same-location moves` runs the `Draw` foreign-card hint with `RESET_TOHAND`, deck top/bottom
+  reorders, and `SendtoDeck`/`SendtoGrave` on a card already there (the oracle returns 0 for those).
