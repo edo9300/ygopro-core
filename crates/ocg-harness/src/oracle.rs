@@ -203,6 +203,13 @@ impl Duel<'_> {
         self.ctx.missing.borrow().clone()
     }
 
+    /// Runs a raw chunk of Lua in the oracle (`OCG_LoadScript`); returns the core's result.
+    pub fn exec(&mut self, source: &str, name: &str) -> bool {
+        let cname = std::ffi::CString::new(name).expect("no NUL in chunk name");
+        // SAFETY: valid duel pointer; buffers outlive the call.
+        unsafe { (self.ctx.load_script)(self.ptr, source.as_ptr().cast(), u32::try_from(source.len()).unwrap_or(u32::MAX), cname.as_ptr()) != 0 }
+    }
+
     /// Loads a script the way the host does at duel start; returns the core's result.
     pub fn load_script(&mut self, name: &str) -> bool {
         let Some(src) = self.ctx.corpus.script(name) else {

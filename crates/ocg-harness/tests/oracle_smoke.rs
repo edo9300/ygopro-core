@@ -83,3 +83,34 @@ fn oracle_is_deterministic_for_a_seed() {
         assert_eq!(m.encode(), frame);
     }
 }
+
+/// `Duel.GetLP` as the C++ does for argument handling: count check, then one int parameter.
+fn rust_getlp(cx: &mut ocgcore::script::lua::Cx<'_>) -> Result<ocgcore::script::lua::Flow, ocgcore::script::lua::ScriptError> {
+    cx.check_count(1)?;
+    let _player: u8 = cx.int(1)?;
+    cx.push_integer(0);
+    Ok(ocgcore::script::lua::Flow::Return(1))
+}
+
+#[test]
+fn parameter_errors_are_identical_in_oracle_and_rust() {
+    let Some((l, corpus)) = setup() else { return };
+    let (_, duel) = l.create_duel(&corpus, [1, 2, 3, 4], 0);
+    let mut d = duel.unwrap();
+    assert!(d.load_script("constant.lua") && d.load_script("utility.lua"));
+    let mut rust = ocgcore::script::lua::State::new();
+    rust.register("getlp", rust_getlp);
+
+    let args = ["'x'", "nil", "{}", "print", "", "1, 2", "2.5", "-0.4", "true", "0x1ff"];
+    for a in args {
+        let before = d.logs().len();
+        let oracle_ok = d.exec(&format!("Duel.GetLP({a})"), "=probe");
+        let oracle_msg = d.logs()[before..].last().cloned();
+        let rust_res = rust.exec(format!("getlp({a})").as_bytes(), "=probe");
+        match (oracle_ok, oracle_msg, rust_res) {
+            (true, _, Ok(())) => {}
+            (false, Some(om), Err(ocgcore::script::lua::LuaError::Runtime(rm))) => assert_eq!(om, rm, "argument list ({a})"),
+            (ok, msg, res) => panic!("({a}): oracle ok={ok} msg={msg:?}, rust={res:?}"),
+        }
+    }
+}

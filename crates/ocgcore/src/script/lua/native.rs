@@ -36,8 +36,8 @@ pub type NativeFn = fn(&mut Cx<'_>) -> Result<Flow, ScriptError>;
 
 /// The view of the Lua stack a native function gets. Contains no raising operations.
 pub struct Cx<'a> {
-    l: *mut ffi::lua_State,
-    _state: std::marker::PhantomData<&'a mut State>,
+    pub(super) l: *mut ffi::lua_State,
+    pub(super) _state: std::marker::PhantomData<&'a mut State>,
 }
 
 impl Cx<'_> {
@@ -87,10 +87,14 @@ unsafe extern "C-unwind" fn trampoline(l: *mut ffi::lua_State) -> c_int {
         // SAFETY: no Rust value with a destructor is live in this frame; yield is the last action.
         Ok(Flow::Yield(n)) => unsafe { ffi::lua_yieldk(l, n, 0, None) },
         Err(msg) => {
+            // Like `luaL_error`: prefix the caller's position (`chunk:line:`), then raise.
             // SAFETY: copy the message into Lua, drop our copy, then raise as the last action.
+            // `luaL_where` / `lua_concat` can only fail on out-of-memory, as `luaL_error` can.
             unsafe {
+                ffi::luaL_where(l, 1);
                 ffi::lua_pushlstring(l, msg.as_ptr().cast(), msg.len());
                 drop(msg);
+                ffi::lua_concat(l, 2);
                 ffi::lua_error(l)
             }
         }

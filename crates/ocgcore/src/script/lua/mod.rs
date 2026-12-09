@@ -5,8 +5,10 @@
 #![allow(unsafe_code)]
 
 mod ffi;
+mod convert;
 mod native;
 
+pub use convert::FromLuaInt;
 pub use native::{Cx, Flow, NativeFn, ScriptError};
 
 use std::ffi::{c_int, CStr, CString};

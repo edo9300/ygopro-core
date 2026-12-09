@@ -16,6 +16,15 @@ pub const fn upvalueindex(i: c_int) -> c_int {
     LUA_REGISTRYINDEX - i
 }
 
+pub const LUA_TNONE: c_int = -1;
+pub const LUA_TNIL: c_int = 0;
+pub const LUA_TBOOLEAN: c_int = 1;
+pub const LUA_TNUMBER: c_int = 3;
+pub const LUA_TSTRING: c_int = 4;
+pub const LUA_TTABLE: c_int = 5;
+pub const LUA_TFUNCTION: c_int = 6;
+pub const LUA_TUSERDATA: c_int = 7;
+
 pub type lua_CFunction = unsafe extern "C-unwind" fn(*mut lua_State) -> c_int;
 
 pub type lua_KFunction = unsafe extern "C-unwind" fn(*mut lua_State, c_int, isize) -> c_int;
@@ -30,6 +39,12 @@ extern "C-unwind" {
     pub fn lua_tointegerx(l: *mut lua_State, idx: c_int, isnum: *mut c_int) -> i64;
     pub fn lua_getglobal(l: *mut lua_State, name: *const c_char) -> c_int;
     pub fn lua_settop(l: *mut lua_State, idx: c_int);
+    pub fn lua_type(l: *mut lua_State, idx: c_int) -> c_int;
+    pub fn lua_isinteger(l: *mut lua_State, idx: c_int) -> c_int;
+    pub fn lua_tonumberx(l: *mut lua_State, idx: c_int, isnum: *mut c_int) -> f64;
+    pub fn lua_toboolean(l: *mut lua_State, idx: c_int) -> c_int;
+    pub fn luaL_where(l: *mut lua_State, lvl: c_int);
+    pub fn lua_concat(l: *mut lua_State, n: c_int);
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
     pub fn lua_setglobal(l: *mut lua_State, name: *const c_char);
     pub fn lua_pushcclosure(l: *mut lua_State, f: lua_CFunction, n: c_int);
