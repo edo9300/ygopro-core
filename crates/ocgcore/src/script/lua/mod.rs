@@ -7,8 +7,10 @@
 mod ffi;
 mod convert;
 mod native;
+mod objects;
 
 pub use convert::FromLuaInt;
+pub use objects::{ObjHandle, ObjKind, ObjRef};
 pub use native::{Cx, Flow, NativeFn, ScriptError};
 
 use std::ffi::{c_int, CStr, CString};
@@ -30,6 +32,8 @@ pub enum LuaError {
 /// An owned Lua state, closed on drop.
 pub struct State {
     pub(super) l: *mut ffi::lua_State,
+    /// Boxed so its address is stable; a pointer is stored in the Lua extra space.
+    pub(super) data: Box<objects::StateData>,
 }
 
 // SAFETY: a Lua state has no thread affinity as long as it is used from one thread at a time,
@@ -48,7 +52,12 @@ impl State {
         assert!(!l.is_null(), "lua: out of memory creating state");
         // SAFETY: `l` is a valid state; luaL_openlibs runs unprotected, but only allocates.
         unsafe { ffi::luaL_openlibs(l) };
-        Self { l }
+        let mut state = Self { l, data: Box::default() };
+        // SAFETY: the extra space is pointer-sized and owned by us; the box outlives the state
+        // (fields drop after `Drop::drop`, which closes Lua first).
+        unsafe { *ffi::extraspace(l).cast::<*const objects::StateData>() = &raw const *state.data };
+        state.data.weak_table = state.create_weak_table();
+        state
     }
 
     fn pop_error(&mut self, status: c_int) -> LuaError {
@@ -95,7 +104,7 @@ impl State {
         unsafe {
             ffi::lua_getglobal(self.l, cname.as_ptr());
             let mut ok = 0;
-            let v = ffi::lua_tointegerx(self.l, -1, &mut ok);
+            let v = ffi::lua_tointegerx(self.l, -1, &raw mut ok);
             ffi::lua_settop(self.l, -2);
             (ok != 0).then_some(v)
         }

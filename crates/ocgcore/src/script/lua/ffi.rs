@@ -25,6 +25,17 @@ pub const LUA_TTABLE: c_int = 5;
 pub const LUA_TFUNCTION: c_int = 6;
 pub const LUA_TUSERDATA: c_int = 7;
 
+pub const LUA_GCCOLLECT: c_int = 2;
+pub const LUA_GCSTEP: c_int = 5;
+
+/// `lua_getextraspace`: the per-thread scratch area just below the state.
+///
+/// # Safety
+/// `l` must be a valid Lua state created by this Lua build (extra space is `sizeof(void*)`).
+pub unsafe fn extraspace(l: *mut lua_State) -> *mut *mut c_void {
+    l.cast::<u8>().sub(std::mem::size_of::<*mut c_void>()).cast()
+}
+
 pub type lua_CFunction = unsafe extern "C-unwind" fn(*mut lua_State) -> c_int;
 
 pub type lua_KFunction = unsafe extern "C-unwind" fn(*mut lua_State, c_int, isize) -> c_int;
@@ -45,6 +56,16 @@ extern "C-unwind" {
     pub fn lua_toboolean(l: *mut lua_State, idx: c_int) -> c_int;
     pub fn luaL_where(l: *mut lua_State, lvl: c_int);
     pub fn lua_concat(l: *mut lua_State, n: c_int);
+    pub fn lua_newuserdatauv(l: *mut lua_State, sz: usize, nuvalue: c_int) -> *mut c_void;
+    pub fn lua_setmetatable(l: *mut lua_State, idx: c_int) -> c_int;
+    pub fn lua_rawlen(l: *mut lua_State, idx: c_int) -> u64;
+    pub fn lua_createtable(l: *mut lua_State, narr: c_int, nrec: c_int);
+    pub fn lua_setfield(l: *mut lua_State, idx: c_int, k: *const c_char);
+    pub fn lua_pushvalue(l: *mut lua_State, idx: c_int);
+    pub fn lua_pushnil(l: *mut lua_State);
+    pub fn lua_rawgeti(l: *mut lua_State, idx: c_int, n: i64) -> c_int;
+    pub fn lua_rotate(l: *mut lua_State, idx: c_int, n: c_int);
+    pub fn lua_gc(l: *mut lua_State, what: c_int, ...) -> c_int;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
     pub fn lua_setglobal(l: *mut lua_State, name: *const c_char);
     pub fn lua_pushcclosure(l: *mut lua_State, f: lua_CFunction, n: c_int);

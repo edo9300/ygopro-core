@@ -53,7 +53,7 @@ impl Cx<'_> {
     pub fn integer(&self, idx: i32) -> Option<i64> {
         let mut ok = 0;
         // SAFETY: valid state; `lua_tointegerx` does not raise and accepts any index.
-        let v = unsafe { ffi::lua_tointegerx(self.l, idx, &mut ok) };
+        let v = unsafe { ffi::lua_tointegerx(self.l, idx, &raw mut ok) };
         (ok != 0).then_some(v)
     }
 
@@ -70,7 +70,7 @@ impl Cx<'_> {
     }
 }
 
-unsafe extern "C-unwind" fn trampoline(l: *mut ffi::lua_State) -> c_int {
+pub(super) unsafe extern "C-unwind" fn trampoline(l: *mut ffi::lua_State) -> c_int {
     // SAFETY: upvalue 1 was set by `State::register` to a `NativeFn` cast to a pointer.
     let f: NativeFn = unsafe { std::mem::transmute::<*mut c_void, NativeFn>(ffi::lua_touserdata(l, ffi::upvalueindex(1))) };
     // Everything owning Rust data lives inside this block and is dropped before we leave it.
@@ -118,6 +118,9 @@ pub enum Resumed {
 
 impl State {
     /// Registers `f` as the global function `name`.
+    ///
+    /// # Panics
+    /// Panics if `name` contains a NUL byte.
     pub fn register(&mut self, name: &str, f: NativeFn) {
         let cname = CString::new(name).expect("no NUL in function name");
         // SAFETY: valid state; the closure's one upvalue is the function pointer.
@@ -151,7 +154,7 @@ impl State {
         let mut nres = 0;
         // SAFETY: valid threads; results are read before being popped.
         unsafe {
-            let st = ffi::lua_resume(co.thread, self.l, 0, &mut nres);
+            let st = ffi::lua_resume(co.thread, self.l, 0, &raw mut nres);
             if st == ffi::LUA_OK || st == ffi::LUA_YIELD {
                 let vals: Vec<i64> = (1..=nres).map(|i| ffi::lua_tointegerx(co.thread, ffi::lua_gettop(co.thread) - nres + i, std::ptr::null_mut())).collect();
                 ffi::lua_settop(co.thread, ffi::lua_gettop(co.thread) - nres);
@@ -163,7 +166,8 @@ impl State {
         }
     }
 
-    /// Releases the coroutine's registry anchor.
+    /// Releases the coroutine's registry anchor (consumes it so it cannot be resumed again).
+    #[allow(clippy::needless_pass_by_value)]
     pub fn release(&mut self, co: Coroutine) {
         // SAFETY: `anchor` came from luaL_ref on this state.
         unsafe { ffi::luaL_unref(self.l, ffi::LUA_REGISTRYINDEX, co.anchor) };

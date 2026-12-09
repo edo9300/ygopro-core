@@ -1,0 +1,414 @@
+//! Script objects (cards, effects, groups) as Lua userdata.
+//!
+//! Upstream: `interpreter::register_obj`, `register_card`, `unregister_effect`,
+//! `remove_object`, `push_weak_ref`, `pushobject`, `lua_obj::incr_ref/decr_ref`,
+//! `libgroup.cpp: __gc`.
+//!
+//! Instead of a `lua_obj*` the userdata holds an [`ObjRef`]: a kind and an id.
+//! "Deleted" is a value of the same type, so a script that kept an object the core
+//! has since destroyed sees [`ObjRef::Deleted`] rather than a dangling pointer.
+
+use super::{ffi, Cx, State};
+use std::cell::RefCell;
+use std::ffi::{c_int, c_void, CString};
+use std::rc::Rc;
+
+/// What kind of object a userdata stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ObjKind {
+    /// A card.
+    Card,
+    /// An effect.
+    Effect,
+    /// A group.
+    Group,
+}
+
+impl ObjKind {
+    /// Name of the global table used as the object's metatable (as in the C++).
+    #[must_use]
+    pub const fn table_name(self) -> &'static str {
+        match self {
+            Self::Card => "Card",
+            Self::Effect => "Effect",
+            Self::Group => "Group",
+        }
+    }
+}
+
+/// The value stored inside an object userdata.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjRef {
+    /// A live object.
+    Live(ObjKind, u32),
+    /// The object was deleted by the core. Upstream: `LuaParam::DELETED`.
+    Deleted,
+}
+
+const MAGIC: u32 = 0x4F43_4743; // "OCGC"
+const PAYLOAD: usize = 12;
+
+fn encode(r: ObjRef) -> [u8; PAYLOAD] {
+    let (tag, id) = match r {
+        ObjRef::Live(ObjKind::Card, id) => (1u32, id),
+        ObjRef::Live(ObjKind::Effect, id) => (2, id),
+        ObjRef::Live(ObjKind::Group, id) => (3, id),
+        ObjRef::Deleted => (4, 0),
+    };
+    let mut b = [0u8; PAYLOAD];
+    b[0..4].copy_from_slice(&MAGIC.to_le_bytes());
+    b[4..8].copy_from_slice(&tag.to_le_bytes());
+    b[8..12].copy_from_slice(&id.to_le_bytes());
+    b
+}
+
+fn decode(b: [u8; PAYLOAD]) -> Option<ObjRef> {
+    let word = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    if word(0) != MAGIC {
+        return None;
+    }
+    let id = word(8);
+    match word(4) {
+        1 => Some(ObjRef::Live(ObjKind::Card, id)),
+        2 => Some(ObjRef::Live(ObjKind::Effect, id)),
+        3 => Some(ObjRef::Live(ObjKind::Group, id)),
+        4 => Some(ObjRef::Deleted),
+        _ => None,
+    }
+}
+
+/// Registry handles for one object. Zero means "no reference", like the C++ `ref_handle`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ObjHandle {
+    /// Strong reference in the Lua registry (keeps the userdata alive); 0 if none.
+    pub strong: i32,
+    /// Reference in the weak-valued table (groups only); 0 if none.
+    pub weak: i32,
+    /// How many core-side owners pin the object. Upstream: `lua_obj::num_ref`.
+    pub pins: u32,
+}
+
+/// State shared between the Lua state and the Rust side, reachable from native functions
+/// through the extra space (the C++ stores the `duel*` there).
+#[derive(Debug, Default)]
+pub struct StateData {
+    /// Groups Lua's GC collected, waiting for the core to free them.
+    pub collected_groups: Rc<RefCell<Vec<u32>>>,
+    /// Registry index of the weak-valued table holding unpinned groups.
+    pub(super) weak_table: i32,
+}
+
+impl Cx<'_> {
+    /// The shared state data. Upstream: `lua_get<duel*>(L)`.
+    pub(super) fn data(&self) -> &StateData {
+        // SAFETY: `State::new` stored a pointer to its boxed `StateData` in the extra space of the
+        // main thread, and threads copy it at creation; the box outlives the Lua state.
+        unsafe { &**ffi::extraspace(self.l).cast::<*const StateData>() }
+    }
+
+    /// Reads argument `idx` as a script object, if it is one created by [`State::register_object`].
+    #[must_use]
+    pub fn object(&self, idx: i32) -> Option<ObjRef> {
+        // SAFETY: valid state. We only read the payload if the userdata is exactly our size and
+        // carries our magic, so foreign userdata (files, ...) is never misinterpreted.
+        unsafe {
+            if ffi::lua_type(self.l, idx) != ffi::LUA_TUSERDATA {
+                return None;
+            }
+            let p = ffi::lua_touserdata(self.l, idx);
+            if p.is_null() || ffi::lua_rawlen(self.l, idx) != PAYLOAD as u64 {
+                return None;
+            }
+            let mut b = [0u8; PAYLOAD];
+            std::ptr::copy_nonoverlapping(p.cast::<u8>(), b.as_mut_ptr(), PAYLOAD);
+            decode(b)
+        }
+    }
+
+    /// Type name for errors, including objects. Upstream: `get_lua_type_name` (userdata case).
+    #[must_use]
+    pub fn object_type_name(&self, idx: i32) -> &'static str {
+        match self.object(idx) {
+            Some(ObjRef::Live(k, _)) => k.table_name(),
+            Some(ObjRef::Deleted) => "Deleted",
+            None => self.type_name(idx),
+        }
+    }
+}
+
+/// `__gc` for groups: queue the id so the core can free the group.
+/// Upstream: `libgroup.cpp: __gc`.
+// The signature is fixed by `NativeFn`.
+#[allow(clippy::unnecessary_wraps)]
+fn group_gc(cx: &mut Cx<'_>) -> Result<super::Flow, super::ScriptError> {
+    if let Some(ObjRef::Live(ObjKind::Group, id)) = cx.object(1) {
+        cx.data().collected_groups.borrow_mut().push(id);
+    }
+    Ok(super::Flow::Return(0))
+}
+
+impl State {
+    /// Creates the `Card`, `Effect` and `Group` tables (metatables for objects), each with
+    /// `__index` pointing at itself, and `Group.__gc`. Script libraries add their functions later.
+    ///
+    /// # Panics
+    /// Never in practice: the table names contain no NUL bytes.
+    pub fn install_object_tables(&mut self) {
+        for kind in [ObjKind::Card, ObjKind::Effect, ObjKind::Group] {
+            let name = CString::new(kind.table_name()).unwrap();
+            // SAFETY: valid state; the stack is balanced.
+            unsafe {
+                ffi::lua_createtable(self.l, 0, 4);
+                ffi::lua_pushvalue(self.l, -1);
+                ffi::lua_setfield(self.l, -2, c"__index".as_ptr());
+                ffi::lua_setglobal(self.l, name.as_ptr());
+            }
+        }
+        self.add_native_to_table("Group", "__gc", group_gc);
+    }
+
+    /// The queue of groups collected by Lua's GC. Drain it at safe points.
+    #[must_use]
+    pub fn collected_groups(&self) -> Rc<RefCell<Vec<u32>>> {
+        Rc::clone(&self.data.collected_groups)
+    }
+
+    /// Creates the userdata for an object. Strong objects are anchored in the registry; weak ones
+    /// (groups) in the weak-valued table, so Lua may collect them once unpinned.
+    ///
+    /// Upstream: `interpreter::register_obj`.
+    ///
+    /// # Panics
+    /// Never in practice: the table names contain no NUL bytes.
+    pub fn register_object(&mut self, kind: ObjKind, id: u32, weak: bool) -> ObjHandle {
+        let name = CString::new(kind.table_name()).unwrap();
+        // SAFETY: valid state; stack effects are balanced; the payload is fully initialised.
+        unsafe {
+            let ud = ffi::lua_newuserdatauv(self.l, PAYLOAD, 0);
+            std::ptr::copy_nonoverlapping(encode(ObjRef::Live(kind, id)).as_ptr(), ud.cast::<u8>(), PAYLOAD);
+            ffi::lua_getglobal(self.l, name.as_ptr());
+            ffi::lua_setmetatable(self.l, -2);
+            if weak {
+                ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(self.data.weak_table));
+                ffi::lua_rotate(self.l, -2, 1); // table below the userdata
+                let weak_ref = ffi::luaL_ref(self.l, -2);
+                ffi::lua_settop(self.l, -2);
+                ObjHandle { strong: 0, weak: weak_ref, pins: 0 }
+            } else {
+                let strong = ffi::luaL_ref(self.l, ffi::LUA_REGISTRYINDEX);
+                ObjHandle { strong, weak: 0, pins: 0 }
+            }
+        }
+    }
+
+    /// Pushes an object's userdata (strong if available, else via the weak table), or nil.
+    /// Upstream: `interpreter::pushobject`.
+    pub fn push_object(&mut self, h: &ObjHandle) {
+        // SAFETY: valid state; exactly one value is pushed.
+        unsafe {
+            if h.strong != 0 {
+                ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(h.strong));
+            } else if h.weak != 0 {
+                ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(self.data.weak_table));
+                ffi::lua_rawgeti(self.l, -1, i64::from(h.weak));
+                ffi::lua_rotate(self.l, -2, 1);
+                ffi::lua_settop(self.l, -2);
+            } else {
+                ffi::lua_pushnil(self.l);
+            }
+        }
+    }
+
+    /// Adds a core-side owner; pins a weak object with a strong reference on the first one.
+    /// Upstream: `lua_obj::incr_ref`.
+    pub fn pin(&mut self, h: &mut ObjHandle) {
+        if h.strong == 0 {
+            self.push_object(h);
+            // SAFETY: the object is on top of the stack; luaL_ref pops it.
+            h.strong = unsafe { ffi::luaL_ref(self.l, ffi::LUA_REGISTRYINDEX) };
+        }
+        h.pins += 1;
+    }
+
+    /// Removes a core-side owner; releases the strong reference after the last one.
+    /// Upstream: `lua_obj::decr_ref`.
+    pub fn unpin(&mut self, h: &mut ObjHandle) {
+        h.pins = h.pins.saturating_sub(1);
+        if h.pins == 0 && h.strong != 0 {
+            // SAFETY: `strong` came from luaL_ref on the registry.
+            unsafe { ffi::luaL_unref(self.l, ffi::LUA_REGISTRYINDEX, h.strong) };
+            h.strong = 0;
+        }
+    }
+
+    /// Marks the object deleted in its userdata (scripts still holding it see `Deleted`) and
+    /// drops the strong reference. Upstream: `remove_object` / `unregister_effect`.
+    pub fn delete_object(&mut self, h: &mut ObjHandle) {
+        if h.strong == 0 {
+            return;
+        }
+        // SAFETY: valid state; the registry slot holds one of our userdata.
+        unsafe {
+            ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(h.strong));
+            let p = ffi::lua_touserdata(self.l, -1);
+            if !p.is_null() {
+                std::ptr::copy_nonoverlapping(encode(ObjRef::Deleted).as_ptr(), p.cast::<u8>(), PAYLOAD);
+            }
+            ffi::lua_settop(self.l, -2);
+            ffi::luaL_unref(self.l, ffi::LUA_REGISTRYINDEX, h.strong);
+        }
+        h.strong = 0;
+    }
+
+    /// Runs a garbage collection (`full`) or one step. Upstream: `interpreter::collect`.
+    pub fn collect(&mut self, full: bool) {
+        // SAFETY: valid state.
+        unsafe { ffi::lua_gc(self.l, if full { ffi::LUA_GCCOLLECT } else { ffi::LUA_GCSTEP }, 0 as c_int) };
+    }
+
+    fn add_native_to_table(&mut self, table: &str, field: &str, f: super::NativeFn) {
+        let (t, k) = (CString::new(table).unwrap(), CString::new(field).unwrap());
+        // SAFETY: valid state; balanced stack.
+        unsafe {
+            ffi::lua_getglobal(self.l, t.as_ptr());
+            ffi::lua_pushlightuserdata(self.l, f as *mut c_void);
+            ffi::lua_pushcclosure(self.l, super::native::trampoline, 1);
+            ffi::lua_setfield(self.l, -2, k.as_ptr());
+            ffi::lua_settop(self.l, -2);
+        }
+    }
+
+    pub(super) fn create_weak_table(&mut self) -> i32 {
+        // SAFETY: valid state; builds `{}` with metatable `{__mode = "v"}` and anchors it.
+        unsafe {
+            ffi::lua_createtable(self.l, 0, 0);
+            ffi::lua_createtable(self.l, 0, 1);
+            ffi::lua_pushlstring(self.l, c"v".as_ptr(), 1);
+            ffi::lua_setfield(self.l, -2, c"__mode".as_ptr());
+            ffi::lua_setmetatable(self.l, -2);
+            ffi::luaL_ref(self.l, ffi::LUA_REGISTRYINDEX)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Flow, ScriptError, State};
+    use super::*;
+
+    /// `probe(obj)` returns (kind code, id): 0 = not an object, 1..3 = card/effect/group, 4 = deleted.
+    fn probe(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        let (code, id) = match cx.object(1) {
+            None => (0, 0),
+            Some(ObjRef::Live(ObjKind::Card, id)) => (1, id),
+            Some(ObjRef::Live(ObjKind::Effect, id)) => (2, id),
+            Some(ObjRef::Live(ObjKind::Group, id)) => (3, id),
+            Some(ObjRef::Deleted) => (4, 0),
+        };
+        cx.push_integer(code);
+        cx.push_integer(i64::from(id));
+        Ok(Flow::Return(2))
+    }
+
+    fn set_global_object(s: &mut State, name: &str, h: &ObjHandle) {
+        s.push_object(h);
+        // SAFETY: test-only; the object is on top of the stack and `setglobal` pops it.
+        unsafe { ffi::lua_setglobal(s.l, CString::new(name).unwrap().as_ptr()) };
+    }
+
+    fn fresh() -> State {
+        let mut s = State::new();
+        s.install_object_tables();
+        s.register("probe", probe);
+        s
+    }
+
+    #[test]
+    fn objects_round_trip_through_lua() {
+        let mut s = fresh();
+        let card = s.register_object(ObjKind::Card, 42, false);
+        let eff = s.register_object(ObjKind::Effect, 7, false);
+        set_global_object(&mut s, "c", &card);
+        set_global_object(&mut s, "e", &eff);
+        s.exec(b"k1, i1 = probe(c); k2, i2 = probe(e); k3 = probe(5); k4 = probe(io.stdout)", "=t").unwrap();
+        let g = |s: &mut State, n| s.global_integer(n);
+        assert_eq!((g(&mut s, "k1"), g(&mut s, "i1")), (Some(1), Some(42)));
+        assert_eq!((g(&mut s, "k2"), g(&mut s, "i2")), (Some(2), Some(7)));
+        // numbers and foreign userdata (a file handle) are never mistaken for objects
+        assert_eq!((g(&mut s, "k3"), g(&mut s, "k4")), (Some(0), Some(0)));
+    }
+
+    #[test]
+    fn deleted_objects_are_visible_to_scripts_that_kept_them() {
+        let mut s = fresh();
+        let mut eff = s.register_object(ObjKind::Effect, 7, false);
+        set_global_object(&mut s, "e", &eff);
+        s.delete_object(&mut eff);
+        assert_eq!(eff.strong, 0);
+        s.exec(b"k = probe(e)", "=t").unwrap();
+        assert_eq!(s.global_integer("k"), Some(4));
+        // and the core can no longer push it
+        s.push_object(&eff);
+        // SAFETY: test-only stack inspection.
+        let is_nil = unsafe { ffi::lua_type(s.l, -1) == ffi::LUA_TNIL };
+        assert!(is_nil);
+    }
+
+    #[test]
+    fn unpinned_groups_are_collected_and_reported() {
+        let mut s = fresh();
+        let queue = s.collected_groups();
+        let g = s.register_object(ObjKind::Group, 99, true);
+        assert_eq!((g.strong, g.pins), (0, 0));
+        s.collect(true);
+        assert_eq!(*queue.borrow(), vec![99], "weak group with no owner must be collected");
+        // after collection the weak slot is empty
+        s.push_object(&g);
+        // SAFETY: test-only stack inspection.
+        assert!(unsafe { ffi::lua_type(s.l, -1) == ffi::LUA_TNIL });
+    }
+
+    #[test]
+    fn pinned_groups_survive_collection_until_unpinned() {
+        let mut s = fresh();
+        let queue = s.collected_groups();
+        let mut g = s.register_object(ObjKind::Group, 5, true);
+        s.pin(&mut g);
+        s.pin(&mut g);
+        assert_eq!(g.pins, 2);
+        s.collect(true);
+        assert!(queue.borrow().is_empty());
+        s.unpin(&mut g);
+        s.collect(true);
+        assert!(queue.borrow().is_empty(), "still pinned once");
+        s.unpin(&mut g);
+        assert_eq!(g.strong, 0);
+        s.collect(true);
+        assert_eq!(*queue.borrow(), vec![5]);
+    }
+
+    #[test]
+    fn script_held_groups_survive_without_pins() {
+        let mut s = fresh();
+        let queue = s.collected_groups();
+        let g = s.register_object(ObjKind::Group, 3, true);
+        set_global_object(&mut s, "held", &g);
+        s.collect(true);
+        assert!(queue.borrow().is_empty(), "a global keeps the group alive");
+        s.exec(b"held = nil", "=t").unwrap();
+        s.collect(true);
+        assert_eq!(*queue.borrow(), vec![3]);
+    }
+
+    #[test]
+    fn dropping_a_state_runs_gc_while_the_shared_data_is_still_alive() {
+        let queue;
+        {
+            let mut s = fresh();
+            queue = s.collected_groups();
+            let g = s.register_object(ObjKind::Group, 11, true);
+            set_global_object(&mut s, "held", &g);
+        } // lua_close runs `Group.__gc` here
+        assert_eq!(*queue.borrow(), vec![11]);
+    }
+}
