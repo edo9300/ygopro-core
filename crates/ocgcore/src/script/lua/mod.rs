@@ -10,9 +10,11 @@ mod convert;
 mod loader;
 mod native;
 mod objects;
+mod typed;
 
 pub use convert::FromLuaInt;
 pub use objects::{ObjHandle, ObjKind, ObjRef};
+pub use typed::{FromLua, IntoLua, Variadic};
 pub use native::{Cx, Flow, NativeFn, ScriptError};
 
 use std::ffi::{c_int, CStr, CString};

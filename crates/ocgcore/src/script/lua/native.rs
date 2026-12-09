@@ -95,6 +95,14 @@ impl Cx<'_> {
         }
     }
 
+    /// Pushes a boolean result.
+    pub fn push_boolean(&mut self, v: bool) {
+        if self.reserve() {
+            // SAFETY: stack space was reserved above.
+            unsafe { ffi::lua_pushboolean(self.l, c_int::from(v)) };
+        }
+    }
+
     /// Pushes `nil` as a result.
     pub fn push_nil(&mut self) {
         if self.reserve() {
