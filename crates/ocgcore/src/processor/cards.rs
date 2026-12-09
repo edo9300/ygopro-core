@@ -28,7 +28,7 @@ pub(crate) struct ReturnCards {
 
 impl<H: Host> Duel<H> {
     /// Upstream: `card::card_operation_sort`, for cards that are not overlay materials.
-    fn card_operation_less(&self, a: CardId, b: CardId) -> std::cmp::Ordering {
+    pub(super) fn card_operation_less(&self, a: CardId, b: CardId) -> std::cmp::Ordering {
         use std::cmp::Ordering;
         let (ca, cb) = (&self.cards[a.0 as usize], &self.cards[b.0 as usize]);
         let (pa, pb) = (ca.controller.map_or(2, Player::id), cb.controller.map_or(2, Player::id));
@@ -158,7 +158,7 @@ impl<H: Host> Duel<H> {
         match step {
             0 => {
                 assert!(
-                    reason & (c::REASON_RULE | c::REASON_SUMMON | c::REASON_MATERIAL) as u32 != 0,
+                    reason & (c::REASON_RULE | c::REASON_SUMMON | c::REASON_MATERIAL | c::REASON_BATTLE) as u32 != 0,
                     "effect sends need the effect checks, not ported yet"
                 );
                 Flow::Next

@@ -399,7 +399,7 @@ impl<H: Host> Duel<H> {
         #[allow(clippy::cast_possible_truncation)]
         w.u32(self.field.options as u32);
         for pf in &self.field.players {
-            w.u32(pf.lp);
+            w.u32(pf.lp as u32);
             for slot in pf.mzone.iter().map(|s| s.as_ref()).chain(pf.szone.iter().map(|s| s.as_ref())) {
                 match slot {
                     Some(id) => {

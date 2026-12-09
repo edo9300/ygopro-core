@@ -55,6 +55,9 @@ static DISCARDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::ne
 static REPLACED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static TRIBUTES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static BATTLES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static ATTACKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static BATTLE_MSGS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static DAMAGES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static SETS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 fn name(s: OStatus) -> &'static str {
@@ -117,6 +120,21 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
             panic!("{label}: messages differ at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", ob.len(), rb.len(), &ob[..ob.len().min(80)], &rb[..rb.len().min(80)]);
         }
         assert_eq!(name(os), rname, "{label}: status");
+        for f in ocgcore::wire::frames(&ob).unwrap() {
+            match f[0] {
+                111 => {
+                    BATTLE_MSGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    // a face-down target is flipped by the attack
+                }
+                91 => {
+                    DAMAGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                _ => {}
+            }
+        }
+        if ocgcore::wire::frames(&ob).unwrap().iter().any(|f| f[0] == 5) {
+            return; // MSG_WIN: the oracle keeps adjusting after it, which is not ported
+        }
         if os == OStatus::Awaiting {
             let last = ocgcore::wire::frames(&ob).unwrap().last().map(|f| f[0]);
             if last == Some(0x0b) {
@@ -210,7 +228,15 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
                 // SELECT_BATTLECMD: attacking is not ported; go to Main Phase 2 or the End Phase
                 let f = *ocgcore::wire::frames(&ob).unwrap().last().unwrap();
                 let m2_offered = f[f.len() - 2] == 1;
-                let answer: i32 = if m2_offered && call % 2 == 0 { 2 } else { 3 };
+                let attackers = u32::from_le_bytes(f[6..10].try_into().unwrap()) as usize;
+                let answer: i32 = if attackers > 0 && call % 5 != 0 {
+                    ATTACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    (((call / 3) % attackers) << 16) as i32 | 1
+                } else if m2_offered && call % 2 == 0 {
+                    2
+                } else {
+                    3
+                };
                 BATTLES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 oracle.set_response(&answer.to_le_bytes());
                 rust.respond(&answer.to_le_bytes());
@@ -281,7 +307,9 @@ fn summoning_and_setting_matches_the_oracle() {
     let tributes = TRIBUTES.load(std::sync::atomic::Ordering::Relaxed);
     eprintln!("tribute prompts compared: {tributes}");
     let battles = BATTLES.load(std::sync::atomic::Ordering::Relaxed);
-    eprintln!("battle prompts compared: {battles}");
+    eprintln!("battle prompts compared: {battles}, attacks declared: {}", ATTACKS.load(std::sync::atomic::Ordering::Relaxed));
+    eprintln!("MSG_BATTLE {} MSG_DAMAGE {}", BATTLE_MSGS.load(std::sync::atomic::Ordering::Relaxed), DAMAGES.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(ATTACKS.load(std::sync::atomic::Ordering::Relaxed) > 10, "attacks must be declared");
     assert!(battles > 10, "the Battle Phase must be entered");
     assert!(tributes > 10, "Advance Summons and Sets must be exercised");
     assert!(replaced > 0, "a Field Spell must be replaced at least once");

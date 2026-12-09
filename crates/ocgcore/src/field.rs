@@ -24,7 +24,7 @@ pub(crate) use loc::{DECK, EXTRA, GRAVE, HAND, MZONE, ONFIELD, REMOVED, SZONE};
 /// One player's side of the field. Upstream: `player_info`.
 #[derive(Debug, Clone)]
 pub(crate) struct PlayerField {
-    pub(crate) lp: u32,
+    pub(crate) lp: i32,
     pub(crate) used_location: u32,
     pub(crate) disabled_location: u32,
     pub(crate) extra_p_count: u32,
@@ -40,7 +40,7 @@ pub(crate) struct PlayerField {
 impl PlayerField {
     pub(crate) fn new(life_points: u32) -> Self {
         Self {
-            lp: life_points,
+            lp: i32::try_from(life_points).unwrap_or(i32::MAX),
             used_location: 0,
             disabled_location: 0,
             extra_p_count: 0,
