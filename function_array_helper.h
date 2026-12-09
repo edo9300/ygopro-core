@@ -429,7 +429,7 @@ static consteval auto get_lua_functions() {
 	}();
 	std::inplace_vector<luaL_Reg, real_functions + 1> ret_array{};
 	using namespace LUA_NAMESPACE;
-    template for (constexpr auto pair : std::views::enumerate(lua_symbols)) {
+	template for (constexpr auto pair : std::views::enumerate(lua_symbols)) {
 		constexpr auto obj = std::get<1>(pair);
 		const auto& identifier = obj.lua_name;
 		if constexpr(obj.existing) {
@@ -464,7 +464,7 @@ static consteval auto get_lua_functions() {
 		} else {
 			ret_array.push_back(luaL_Reg{identifier, call_lua_function<obj.f>});
 		}
-    }
+	}
 	ret_array.push_back(luaL_Reg{nullptr,nullptr});
 	return ret_array;
 }
