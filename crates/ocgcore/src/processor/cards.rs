@@ -488,34 +488,88 @@ impl<H: Host> Duel<H> {
         self.card_add_effect(card, id).expect("a hint effect is always registrable");
     }
 
-    /// Upstream: `field::release(card_set, nullptr, reason, reason_player)`.
-    pub(super) fn release(&mut self, mut targets: Vec<CardId>, reason: u32, reason_player: Player) {
+    /// Upstream: `field::release(card_set, reason_effect, reason, reason_player)`.
+    pub(crate) fn release(&mut self, mut targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Player) {
         targets.sort_unstable();
         for &id in &targets {
             let card = &mut self.cards[id.0 as usize];
+            card.temp_reason = (card.reason, card.reason_effect, card.reason_player);
             card.reason = reason;
+            card.reason_effect = reason_effect;
             card.reason_player = Some(reason_player);
             card.sendto = SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
         }
-        self.proc.emplace(Unit::Release { targets, reason, reason_player });
+        self.proc.emplace(Unit::Release { targets, reason_effect, reason, reason_player });
     }
 
-    /// Upstream: `field::process(Processors::Release&)`, effect-free.
-    pub(super) fn release_unit(&mut self, targets: &[CardId], reason: u32, reason_player: Player, step: u16) -> Flow {
-        let _ = reason_player;
+    /// Upstream: `card::is_releasable_by_summon`, `card::is_releasable_by_nonsummon`. The effects they
+    /// consult (`EFFECT_CANNOT_RELEASE`, `EFFECT_UNRELEASABLE_SUM`/`_NONSUM`, `EFFECT_TRIBUTE_LIMIT`) are
+    /// refused by the support gate, so only the card state matters.
+    fn card_is_releasable(&mut self, id: CardId, player: u8, by_summon: bool) -> bool {
+        let card = &self.cards[id.0 as usize];
+        if card.status & c::STATUS_SUMMONING as u32 != 0 || card.location & (GRAVE | crate::field::REMOVED) != 0 {
+            return false;
+        }
+        if !by_summon && card.location == HAND && u64::from(card.data.card_type) & (c::TYPE_SPELL | c::TYPE_TRAP) != 0 {
+            return false;
+        }
+        assert!(
+            self.filter_player_effect(player, c::EFFECT_CANNOT_RELEASE).is_empty()
+                && self.card_is_affected_by_effect(id, if by_summon { c::EFFECT_UNRELEASABLE_SUM } else { c::EFFECT_UNRELEASABLE_NONSUM } as u32).is_none(),
+            "release restrictions are not ported yet"
+        );
+        true
+    }
+
+    /// Upstream: `field::process(Processors::Release&)`. `EFFECT_RELEASE_REPLACE` and `EFFECT_SEND_REPLACE`
+    /// effects are refused by the support gate, so `operation_replace` finds nothing.
+    pub(super) fn release_unit(&mut self, targets: &mut Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Player, step: u16) -> Flow {
         match step {
-            2 => {
-                for &id in targets {
-                    self.cards[id.0 as usize].reason |= c::REASON_RELEASE as u32;
+            0 => {
+                let mut kept = Vec::with_capacity(targets.len());
+                for &id in targets.iter() {
+                    let (status, cur_reason) = (self.cards[id.0 as usize].status, self.cards[id.0 as usize].reason);
+                    let blocked = status & (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) as u32 != 0
+                        || (reason & c::REASON_SUMMON as u32 != 0 && !self.card_is_releasable(id, reason_player.id(), true))
+                        || (cur_reason & (c::REASON_RULE | c::REASON_SUMMON | c::REASON_COST) as u32 == 0
+                            && (!self.card_is_affected_by(id, self.cards[id.0 as usize].reason_effect) || !self.card_is_releasable(id, reason_player.id(), false)));
+                    if blocked {
+                        let card = &mut self.cards[id.0 as usize];
+                        (card.reason, card.reason_effect, card.reason_player) = card.temp_reason;
+                    } else {
+                        kept.push(id);
+                    }
                 }
+                *targets = kept;
+                Flow::Next
+            }
+            2 => {
+                if targets.is_empty() {
+                    self.set_returns_i32(0);
+                    self.core.operated_set.clear();
+                    return Flow::Done;
+                }
+                let mut cv = targets.clone();
+                cv.sort_by(|&a, &b| self.card_operation_less(a, b));
+                for id in cv {
+                    let card = &mut self.cards[id.0 as usize];
+                    if card.location & (GRAVE | crate::field::REMOVED) != 0 {
+                        (card.reason, card.reason_effect, card.reason_player) = card.temp_reason;
+                        targets.retain(|&t| t != id);
+                        continue;
+                    }
+                    card.reason |= c::REASON_RELEASE as u32;
+                }
+                self.adjust_instant();
                 Flow::Next
             }
             3 => {
-                let reason = reason | c::REASON_RELEASE as u32;
-                self.proc.emplace(Unit::send_to(targets.to_vec(), None, reason, None));
+                let sendtargets = targets.clone();
+                self.proc.emplace_at(Unit::send_to(sendtargets, reason_effect, reason | c::REASON_RELEASE as u32, Some(reason_player)), 1);
                 Flow::Next
             }
             4 => {
+                self.core.operated_set = targets.clone();
                 self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));
                 Flow::Done
             }

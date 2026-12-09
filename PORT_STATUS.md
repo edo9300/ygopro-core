@@ -470,3 +470,9 @@ still unregistered (summons by procedure, `Sendto*`, `Release`, counters, announ
 overlay, fusion/ritual/tribute material helpers, `GetControl`/`SwapControl`, `DiscardDeck`, `MoveSequence` ...);
 `GetBattledCount`, `IsAttackCostPaid`, `IsDamageCalculated` and `GetStartingHand` need state the Rust core does
 not track yet.
+
+### Release
+`Processors::Release` is ported in full (steps 0-4 as upstream, with `reason_effect`; replace effects are refused by
+the gate) and `Duel.Release` is registered. The summon-tribute path now goes through the same checks.
+Oracle scenario: releasing an opponent's monster by effect (return value, operated group, reason `0x42`, a second
+release returning 0). Release restrictions (`EFFECT_CANNOT_RELEASE`, `EFFECT_UNRELEASABLE_*`) assert if present.

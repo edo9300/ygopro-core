@@ -1189,6 +1189,17 @@ fn destroy(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.Release(cards, reason[, reason_player])`.
+fn release(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let reason = u32::from_lua(cx, 2)?;
+    let reason_player = Option::<u8>::from_lua(cx, 3)?;
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.release_cards(cards, reason, reason_player);
+    Ok(Flow::YieldThen(draw_done))
+}
+
 /// `Duel.Hint(type, player, description)`.
 fn hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
@@ -1299,6 +1310,7 @@ pub fn register(state: &mut State) {
             ("ChangeChainOperation", change_chain_operation),
             ("SetChainLimit", set_chain_limit),
             ("IsChainSolving", is_chain_solving),
+            ("Release", release),
             ("CheckPhaseActivity", check_phase_activity),
             ("GetReasonPlayer", get_reason_player),
             ("IsBattlePhase", is_battle_phase),

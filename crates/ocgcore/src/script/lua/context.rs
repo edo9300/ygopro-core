@@ -315,6 +315,7 @@ pub trait DuelAccess {
     fn is_chain_negatable(&mut self, chaincount: u8) -> bool;
     /// `Duel.IsChainDisablable`: always true outside chain resolution.
     /// `core.chain_solving`, `core.phase_action`.
+    fn release_cards(&mut self, cards: Vec<crate::ids::CardId>, reason: u32, reason_player: Option<u8>);
     fn chain_solving(&self) -> bool;
     fn phase_action(&self) -> bool;
     /// `core.attacker`, `core.attack_target`.

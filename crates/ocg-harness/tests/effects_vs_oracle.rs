@@ -2018,3 +2018,23 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn duel_release_sends_monsters_to_the_grave_as_a_cost_or_effect() {
+    run(&Scenario {
+        name: "release",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFirstMatchingCard(nil, tp, 0, LOCATION_MZONE, nil)
+    Debug.Message('release', Duel.Release(tc, REASON_EFFECT), Duel.GetOperatedGroup():GetCount(), tc:GetLocation(), tc:GetReason(), Duel.Release(tc, REASON_EFFECT))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0, OPP_MZONE],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
