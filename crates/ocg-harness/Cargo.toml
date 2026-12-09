@@ -8,3 +8,4 @@ publish = false
 
 [dependencies]
 libloading = "0.8"
+rusqlite = { version = "0.43.0", features = ["bundled"] }

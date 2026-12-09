@@ -27,3 +27,4 @@ devenv.local.yaml
 .pre-commit-config.yaml
 target/
 oracle/build/
+corpus/

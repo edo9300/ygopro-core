@@ -1,6 +1,8 @@
 //! Safe wrapper over `oracle/build/libocgcore.so` (the C++ core's C API).
 
 use libloading::{Library, Symbol};
+use crate::corpus::Corpus;
+use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::path::Path;
 
@@ -46,23 +48,62 @@ struct RawOptions {
     enable_unsafe_libraries: u8,
 }
 
-/// Card data the oracle's reader returns for every code (placeholder: a
-/// vanilla 1000/1000 normal monster) until a real card database is wired in.
-extern "C" fn card_reader(_: *mut c_void, code: u32, out: *mut RawCardData) {
-    // SAFETY: the core passes a valid, writable struct.
+type LoadScriptFn = unsafe extern "C" fn(*mut c_void, *const c_char, u32, *const c_char) -> c_int;
+
+/// State the C callbacks reach through their payload pointers.
+struct Ctx<'c> {
+    corpus: &'c Corpus,
+    load_script: LoadScriptFn,
+    /// Setcode arrays must stay alive while the core reads them.
+    setcodes: RefCell<Vec<Box<[u16]>>>,
+    logs: RefCell<Vec<String>>,
+    /// Script names requested that the corpus could not supply.
+    missing: RefCell<Vec<String>>,
+}
+
+extern "C" fn card_reader(payload: *mut c_void, code: u32, out: *mut RawCardData) {
+    // SAFETY: payload is the `Ctx` owned by the `Duel`; `out` is a valid writable struct.
     unsafe {
-        *out = RawCardData { code, typ: 0x11, level: 4, attribute: 1, race: 1, attack: 1000, defense: 1000, ..Default::default() };
+        let ctx = &*(payload.cast::<Ctx<'_>>());
+        let Some(row) = ctx.corpus.card(code) else {
+            *out = RawCardData { code, ..Default::default() };
+            return;
+        };
+        let mut sc: Vec<u16> = row.setcodes.clone();
+        sc.push(0);
+        let sc = sc.into_boxed_slice();
+        let ptr = sc.as_ptr() as usize;
+        ctx.setcodes.borrow_mut().push(sc);
+        *out = RawCardData {
+            code, alias: row.alias, setcodes: ptr, typ: row.typ, level: row.level,
+            attribute: row.attribute, race: row.race, attack: row.attack, defense: row.defense,
+            lscale: row.lscale, rscale: row.rscale, link_marker: row.link_marker,
+        };
     }
 }
 extern "C" fn card_reader_done(_: *mut c_void, _: *mut RawCardData) {}
-extern "C" fn script_reader(_: *mut c_void, _: *mut c_void, _: *const c_char) -> c_int {
-    0
+extern "C" fn script_reader(payload: *mut c_void, duel: *mut c_void, name: *const c_char) -> c_int {
+    // SAFETY: payload is the `Ctx` owned by the `Duel`; `name` is NUL-terminated.
+    unsafe {
+        let ctx = &*(payload.cast::<Ctx<'_>>());
+        let name_str = CStr::from_ptr(name).to_string_lossy().into_owned();
+        match ctx.corpus.script(&name_str) {
+            Some(src) => {
+                let len = u32::try_from(src.len()).unwrap_or(u32::MAX);
+                (ctx.load_script)(duel, src.as_ptr().cast(), len, name)
+            }
+            None => {
+                ctx.missing.borrow_mut().push(name_str);
+                0
+            }
+        }
+    }
 }
 extern "C" fn log_handler(payload: *mut c_void, msg: *const c_char, _ty: c_int) {
-    // SAFETY: payload is the `Vec<String>` owned by the `Oracle`; msg is NUL-terminated.
+    // SAFETY: payload is the `Ctx` owned by the `Duel`; msg is NUL-terminated.
     unsafe {
-        let logs = &mut *(payload.cast::<Vec<String>>());
-        logs.push(CStr::from_ptr(msg).to_string_lossy().into_owned());
+        let ctx = &*(payload.cast::<Ctx<'_>>());
+        ctx.logs.borrow_mut().push(CStr::from_ptr(msg).to_string_lossy().into_owned());
     }
 }
 
@@ -102,17 +143,22 @@ impl OracleLib {
         }
     }
 
-    /// Creates a duel; returns the creation status code and the duel if any.
+    /// Creates a duel backed by `corpus`; returns the creation status code and the duel if any.
     #[must_use]
-    pub fn create_duel(&self, seed: [u64; 4], flags: u64) -> (i32, Option<Duel<'_>>) {
-        let mut logs = Box::new(Vec::<String>::new());
+    pub fn create_duel<'a>(&'a self, corpus: &'a Corpus, seed: [u64; 4], flags: u64) -> (i32, Option<Duel<'a>>) {
+        // SAFETY: symbol signature matches ocgapi.h; the pointer is copied out of the Symbol
+        // and stays valid while `self` (the loaded library) lives.
+        let load_script: LoadScriptFn = unsafe { *self.0.get::<LoadScriptFn>(b"OCG_LoadScript").unwrap() };
+        let ctx = Box::new(Ctx {
+            corpus, load_script,
+            setcodes: RefCell::new(Vec::new()), logs: RefCell::new(Vec::new()), missing: RefCell::new(Vec::new()),
+        });
+        let cp: *mut c_void = std::ptr::addr_of!(*ctx).cast_mut().cast();
         let p = RawPlayer { starting_lp: 8000, starting_draw_count: 5, draw_count_per_turn: 1 };
         let opts = RawOptions {
             seed, flags, team1: p, team2: p,
-            card_reader, payload1: std::ptr::null_mut(),
-            script_reader, payload2: std::ptr::null_mut(),
-            log_handler, payload3: std::ptr::addr_of_mut!(*logs).cast(),
-            card_reader_done, payload4: std::ptr::null_mut(),
+            card_reader, payload1: cp, script_reader, payload2: cp,
+            log_handler, payload3: cp, card_reader_done, payload4: cp,
             enable_unsafe_libraries: 0,
         };
         let mut duel: *mut c_void = std::ptr::null_mut();
@@ -122,7 +168,7 @@ impl OracleLib {
             f(&mut duel, &opts)
         };
         if duel.is_null() { return (status, None); }
-        (status, Some(Duel { lib: self, ptr: duel, logs }))
+        (status, Some(Duel { lib: self, ptr: duel, ctx }))
     }
 }
 
@@ -130,11 +176,32 @@ impl OracleLib {
 pub struct Duel<'a> {
     lib: &'a OracleLib,
     ptr: *mut c_void,
-    /// Log lines the core emitted (boxed so its address is stable for the callback).
-    pub logs: Box<Vec<String>>,
+    ctx: Box<Ctx<'a>>,
 }
 
 impl Duel<'_> {
+    /// Log lines the core has emitted so far.
+    #[must_use]
+    pub fn logs(&self) -> Vec<String> {
+        self.ctx.logs.borrow().clone()
+    }
+
+    /// Script names the core requested that the corpus did not have.
+    #[must_use]
+    pub fn missing_scripts(&self) -> Vec<String> {
+        self.ctx.missing.borrow().clone()
+    }
+
+    /// Loads a script the way the host does at duel start; returns the core's result.
+    pub fn load_script(&mut self, name: &str) -> bool {
+        let Some(src) = self.ctx.corpus.script(name) else {
+            self.ctx.missing.borrow_mut().push(name.to_owned());
+            return false;
+        };
+        let cname = std::ffi::CString::new(name).expect("no NUL in script name");
+        // SAFETY: valid duel pointer; buffers outlive the call.
+        unsafe { (self.ctx.load_script)(self.ptr, src.as_ptr().cast(), u32::try_from(src.len()).unwrap_or(u32::MAX), cname.as_ptr()) != 0 }
+    }
     /// Runs `OCG_DuelProcess`.
     pub fn process(&mut self) -> Status {
         // SAFETY: valid duel pointer.
