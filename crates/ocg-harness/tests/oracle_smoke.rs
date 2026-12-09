@@ -101,6 +101,33 @@ fn parameter_errors_are_identical_in_oracle_and_rust() {
     let mut rust = ocgcore::script::lua::State::new();
     rust.register("getlp", rust_getlp);
 
+    // objects as arguments: the oracle's own Group/Effect objects vs ours
+    {
+        use ocgcore::script::lua::ObjKind;
+        rust.install_object_tables();
+        let g = rust.register_object(ObjKind::Group, 1, true);
+        rust.set_global_object("rg", &g);
+        let e = rust.register_object(ObjKind::Effect, 1, false);
+        rust.set_global_object("re", &e);
+        let mut dead = rust.register_object(ObjKind::Effect, 2, false);
+        rust.set_global_object("rd", &dead);
+        rust.delete_object(&mut dead);
+        assert!(d.exec("og = Group.CreateGroup(); oe = Effect.GlobalEffect(); od = Effect.GlobalEffect()", "=setup"));
+        // a deleted object needs a duel field on the oracle side, so only live ones are compared there
+        for (o, r) in [("og", "rg"), ("oe", "re")] {
+            let before = d.logs().len();
+            assert!(!d.exec(&format!("Duel.GetLP({o})"), "=probe"));
+            let om = d.logs()[before..].last().cloned().unwrap();
+            let mut rm = None;
+            assert!(!rust.load_script(format!("getlp({r})").as_bytes(), "=probe", &mut |m| rm = Some(m.to_owned())));
+            assert_eq!(Some(om), rm, "object argument {o}");
+        }
+        // our deleted marker is reported as "Deleted", as the C++ does for LuaParam::DELETED
+        let mut rm = None;
+        assert!(!rust.load_script(b"getlp(rd)", "=probe", &mut |m| rm = Some(m.to_owned())));
+        assert_eq!(rm.as_deref(), Some("probe:1: Parameter 1 should be \"Int\" but is \"Deleted\"."));
+    }
+
     let args = ["'x'", "nil", "{}", "print", "", "1, 2", "2.5", "-0.4", "true", "0x1ff"];
     for a in args {
         let before = d.logs().len();
@@ -170,5 +197,36 @@ fn sandbox_globals_match_the_oracle() {
         let mut got = None;
         assert!(!rust.load_script(code.as_bytes(), "=p", &mut |m| got = Some(m.to_owned())));
         assert_eq!(Some(oracle), got, "members of `{lib}`");
+    }
+}
+
+#[test]
+fn rng_stream_matches_the_oracle() {
+    let Some((l, corpus)) = setup() else { return };
+    let seed = [0x1234_5678_9abc_def0, 2, 3, 0xffff_ffff_ffff_fff1];
+    let (_, duel) = l.create_duel(&corpus, seed, 0);
+    let mut d = duel.unwrap();
+    let mut rng = ocgcore::rng::Xoshiro256StarStar::new(seed);
+    // (min, max) pairs, with None min meaning the one-argument form `GetRandomNumber(max)`
+    let mut calls = Vec::new();
+    for i in 0..300i32 {
+        calls.push(match i % 5 {
+            0 => (None, 1 + i),
+            1 => (Some(1), 6),
+            2 => (Some(0), 1_000_000),
+            3 => (Some(7), 7), // degenerate range
+            _ => (Some(100), 200 + i),
+        });
+    }
+    for (min, max) in calls {
+        let (src, lo) = match min {
+            None => (format!("error(tostring(Duel.GetRandomNumber({max})))"), 0),
+            Some(m) => (format!("error(tostring(Duel.GetRandomNumber({m}, {max})))"), m),
+        };
+        let before = d.logs().len();
+        assert!(!d.exec(&src, "=p"));
+        let line = d.logs()[before..].last().cloned().unwrap();
+        let got: i32 = line.rsplit(' ').next().unwrap().parse().unwrap();
+        assert_eq!(got, rng.next_in_range(lo, max), "call {src}");
     }
 }

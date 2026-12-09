@@ -9,9 +9,7 @@
 //! has since destroyed sees [`ObjRef::Deleted`] rather than a dangling pointer.
 
 use super::{ffi, Cx, State};
-use std::cell::RefCell;
 use std::ffi::{c_int, c_void, CString};
-use std::rc::Rc;
 
 /// What kind of object a userdata stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -93,7 +91,7 @@ pub struct ObjHandle {
 #[derive(Debug, Default)]
 pub struct StateData {
     /// Groups Lua's GC collected, waiting for the core to free them.
-    pub collected_groups: Rc<RefCell<Vec<u32>>>,
+    pub(super) collected_groups: std::cell::RefCell<Vec<u32>>,
     /// Registry index of the weak-valued table holding unpinned groups.
     pub(super) weak_table: i32,
     /// Non-zero while a script is being loaded; actions are forbidden then.
@@ -138,16 +136,6 @@ impl Cx<'_> {
             decode(b)
         }
     }
-
-    /// Type name for errors, including objects. Upstream: `get_lua_type_name` (userdata case).
-    #[must_use]
-    pub fn object_type_name(&self, idx: i32) -> &'static str {
-        match self.object(idx) {
-            Some(ObjRef::Live(k, _)) => k.table_name(),
-            Some(ObjRef::Deleted) => "Deleted",
-            None => self.type_name(idx),
-        }
-    }
 }
 
 /// `__gc` for groups: queue the id so the core can free the group.
@@ -181,10 +169,9 @@ impl State {
         self.add_native_to_table("Group", "__gc", group_gc);
     }
 
-    /// The queue of groups collected by Lua's GC. Drain it at safe points.
-    #[must_use]
-    pub fn collected_groups(&self) -> Rc<RefCell<Vec<u32>>> {
-        Rc::clone(&self.data.collected_groups)
+    /// Takes the ids of groups Lua's GC has collected since the last call. Drain at safe points.
+    pub fn take_collected_groups(&mut self) -> Vec<u32> {
+        std::mem::take(&mut *self.data.collected_groups.borrow_mut())
     }
 
     /// Creates the userdata for an object. Strong objects are anchored in the registry; weak ones
@@ -213,6 +200,17 @@ impl State {
                 ObjHandle { strong, weak: 0, pins: 0 }
             }
         }
+    }
+
+    /// Stores an object's userdata in a global variable.
+    ///
+    /// # Panics
+    /// Panics if `name` contains a NUL byte.
+    pub fn set_global_object(&mut self, name: &str, h: &ObjHandle) {
+        let cname = CString::new(name).expect("no NUL in global name");
+        self.push_object(h);
+        // SAFETY: valid state; the object (or nil) is on top and `lua_setglobal` pops it.
+        unsafe { ffi::lua_setglobal(self.l, cname.as_ptr()) };
     }
 
     /// Pushes an object's userdata (strong if available, else via the weak table), or nil.
@@ -380,11 +378,10 @@ mod tests {
     #[test]
     fn unpinned_groups_are_collected_and_reported() {
         let mut s = fresh();
-        let queue = s.collected_groups();
         let g = s.register_object(ObjKind::Group, 99, true);
         assert_eq!((g.strong, g.pins), (0, 0));
         s.collect(true);
-        assert_eq!(*queue.borrow(), vec![99], "weak group with no owner must be collected");
+        assert_eq!(s.take_collected_groups(), vec![99], "weak group with no owner must be collected");
         // after collection the weak slot is empty
         s.push_object(&g);
         // SAFETY: test-only stack inspection.
@@ -394,44 +391,53 @@ mod tests {
     #[test]
     fn pinned_groups_survive_collection_until_unpinned() {
         let mut s = fresh();
-        let queue = s.collected_groups();
         let mut g = s.register_object(ObjKind::Group, 5, true);
         s.pin(&mut g);
         s.pin(&mut g);
         assert_eq!(g.pins, 2);
         s.collect(true);
-        assert!(queue.borrow().is_empty());
+        assert!(s.take_collected_groups().is_empty());
         s.unpin(&mut g);
         s.collect(true);
-        assert!(queue.borrow().is_empty(), "still pinned once");
+        assert!(s.take_collected_groups().is_empty(), "still pinned once");
         s.unpin(&mut g);
         assert_eq!(g.strong, 0);
         s.collect(true);
-        assert_eq!(*queue.borrow(), vec![5]);
+        assert_eq!(s.take_collected_groups(), vec![5]);
     }
 
     #[test]
     fn script_held_groups_survive_without_pins() {
         let mut s = fresh();
-        let queue = s.collected_groups();
         let g = s.register_object(ObjKind::Group, 3, true);
         set_global_object(&mut s, "held", &g);
         s.collect(true);
-        assert!(queue.borrow().is_empty(), "a global keeps the group alive");
+        assert!(s.take_collected_groups().is_empty(), "a global keeps the group alive");
         s.exec(b"held = nil", "=t").unwrap();
         s.collect(true);
-        assert_eq!(*queue.borrow(), vec![3]);
+        assert_eq!(s.take_collected_groups(), vec![3]);
+    }
+
+    thread_local! {
+        static CLOSE_GC_TOUCHES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    fn touch(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        // reads and writes the shared data: would be a use-after-free if it were already freed
+        cx.data().collected_groups.borrow_mut().push(1);
+        CLOSE_GC_TOUCHES.with(|c| c.set(c.get() + 1));
+        Ok(Flow::Return(0))
     }
 
     #[test]
-    fn dropping_a_state_runs_gc_while_the_shared_data_is_still_alive() {
-        let queue;
+    fn natives_called_from_gc_during_close_see_live_shared_data() {
         {
             let mut s = fresh();
-            queue = s.collected_groups();
+            s.register("touch", touch);
             let g = s.register_object(ObjKind::Group, 11, true);
             set_global_object(&mut s, "held", &g);
-        } // lua_close runs `Group.__gc` here
-        assert_eq!(*queue.borrow(), vec![11]);
+            s.exec(b"holder = setmetatable({}, { __gc = function() touch() end })", "=t").unwrap();
+        } // lua_close runs both `Group.__gc` and the Lua finalizer here
+        assert_eq!(CLOSE_GC_TOUCHES.with(std::cell::Cell::get), 1);
     }
 }

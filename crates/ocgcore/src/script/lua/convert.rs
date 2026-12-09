@@ -32,7 +32,7 @@ impl Cx<'_> {
 
     /// The type name used in parameter errors. Upstream: `get_lua_type_name`.
     ///
-    /// Userdata is reported as `"unknown"` until script objects are ported.
+    /// Userdata that is not a script object is `"unknown"`.
     #[must_use]
     pub fn type_name(&self, idx: i32) -> &'static str {
         match self.raw_type(idx) {
@@ -42,6 +42,11 @@ impl Cx<'_> {
             ffi::LUA_TBOOLEAN => "boolean",
             ffi::LUA_TTABLE => "table",
             ffi::LUA_TNIL | ffi::LUA_TNONE => "nil",
+            ffi::LUA_TUSERDATA => match self.object(idx) {
+                Some(super::ObjRef::Live(kind, _)) => kind.table_name(),
+                Some(super::ObjRef::Deleted) => "Deleted",
+                None => "unknown",
+            },
             _ => "unknown",
         }
     }
