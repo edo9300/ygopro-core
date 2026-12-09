@@ -1717,10 +1717,15 @@ fn leaving_the_field_triggers_follow_the_operation_that_moves_the_card() {
     for (event, op) in [
         ("EVENT_DESTROYED", "Duel.Destroy(e:GetHandler(), REASON_EFFECT)"),
         ("EVENT_REMOVE", "Duel.Remove(e:GetHandler(), POS_FACEUP, REASON_EFFECT)"),
+        ("EVENT_TO_HAND", "Duel.SendtoHand(e:GetHandler(), nil, REASON_EFFECT)"),
+        ("EVENT_TO_DECK", "Duel.SendtoDeck(e:GetHandler(), nil, 2, REASON_EFFECT)"),
     ] {
         let name: &'static str = Box::leak(format!("{event} f").into_boxed_str());
         to_grave_trigger_scenario(name, event, op, "EFFECT_TYPE_TRIGGER_F", "", &[act.clone(), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
         let name: &'static str = Box::leak(format!("{event} o delay").into_boxed_str());
-        to_grave_trigger_scenario(name, event, op, "EFFECT_TYPE_TRIGGER_O", "e:SetProperty(EFFECT_FLAG_DELAY)", &[act.clone(), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+        // a card that went to the hand or deck is offered through SELECT_CHAIN, not the yes/no prompt
+        let hidden = event == "EVENT_TO_HAND" || event == "EVENT_TO_DECK";
+        let take = if hidden { resp(0) } else { resp(1) };
+        to_grave_trigger_scenario(name, event, op, "EFFECT_TYPE_TRIGGER_O", "e:SetProperty(EFFECT_FLAG_DELAY)", &{ let mut r = vec![act.clone(), resp(-1), resp(-1), take, resp(-1), resp(-1), resp(-1), resp(-1)]; if hidden { r.pop(); } r });
     }
 }

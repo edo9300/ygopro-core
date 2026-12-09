@@ -472,9 +472,42 @@ impl<H: Host> Duel<H> {
                 Flow::Restart
             }
             2 => {
+                // hand and deck triggers whose card has not shown itself yet
+                let hand_chains = self.core.new_ochain_h.clone();
+                for (idx, mut ch) in hand_chains.into_iter().enumerate() {
+                    let e = ch.triggering_effect;
+                    let handler = self.handler_of(e);
+                    let (kind, flags, range) = {
+                        let d = &self.effects[e.0 as usize];
+                        (u64::from(d.kind), d.flag[0], u64::from(d.range))
+                    };
+                    if flags & eflag::FIELD_ONLY == 0 && kind & c::EFFECT_TYPE_FIELD != 0 && range & c::LOCATION_HAND != 0 && u64::from(self.cards[handler.0 as usize].location) == c::LOCATION_HAND {
+                        let controller = self.controller_id(handler);
+                        if !self.has_relation(handler, &ch) && self.effect_is_condition_check(e, controller, &ch.evt) {
+                            self.create_relation(handler, &ch);
+                        }
+                        self.effect_set_activate_location(e);
+                        ch.triggering_player = controller;
+                        self.chain_set_triggering_state(&mut ch, handler);
+                        self.core.new_ochain_h[idx] = ch.clone();
+                    }
+                    let k = &self.cards[handler.0 as usize];
+                    let facedown_hand = u64::from(ch.triggering_location) == c::LOCATION_HAND && k.position & c::POS_FACEDOWN as u32 != 0;
+                    let chaining = k.status & c::STATUS_CHAINING as u32 != 0;
+                    if ch.triggering_player == priority.id()
+                        && !chaining
+                        && (facedown_hand || u64::from(ch.triggering_location) == c::LOCATION_DECK)
+                        && self.has_relation(handler, &ch)
+                        && self.effect_is_chainable(e, priority.id())
+                        && self.effect_is_activateable(e, priority.id(), &ch.evt.clone(), [true, false, false, false, false])
+                        && self.check_spself_from_hand_trigger(&ch)
+                    {
+                        self.core.select_chains.push(ch);
+                    }
+                }
                 let fe = &self.field.effects;
                 assert!(
-                    fe.quick_o.is_empty() && self.core.delayed_quick.is_empty() && self.core.ignition_priority_chains.is_empty() && self.core.new_ochain_h.is_empty(),
+                    fe.quick_o.is_empty() && self.core.delayed_quick.is_empty() && self.core.ignition_priority_chains.is_empty(),
                     "quick effects are not ported yet (activate effects are Normal Spells, which are never chainable)"
                 );
                 let p = usize::from(priority.id());

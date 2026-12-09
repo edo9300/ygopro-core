@@ -402,9 +402,9 @@ the card-owned branch of `effect::is_activateable` for continuous effects. The g
 `EVENT_SUMMON_SUCCESS`, `EVENT_FLIP_SUMMON_SUCCESS` and `EVENT_SPSUMMON_SUCCESS` (`EFFECT_FLAG_DELAY` is now admitted; the
 delayed paths were already ported and a delayed forced/optional summon trigger matches the oracle. Single
 triggers on `EVENT_TO_GRAVE`, `EVENT_LEAVE_FIELD` and `EVENT_MOVE` are admitted too, verified by a card that
-sends itself to the Graveyard (forced, delayed forced, delayed optional). `EVENT_DESTROYED` and `EVENT_REMOVE` too (Destroy/Remove scenarios).
-`EVENT_TO_HAND`/`EVENT_TO_DECK` are not: a card moved to the hand or deck queues hand triggers
-(`new_ochain_h`) whose select-chain branch is still an assertion). Normal summons now record
+sends itself to the Graveyard (forced, delayed forced, delayed optional). `EVENT_DESTROYED`, `EVENT_REMOVE`, `EVENT_TO_HAND` and `EVENT_TO_DECK` too (Destroy/Remove/SendtoHand/
+SendtoDeck scenarios). The hand/deck trigger branch of `QuickEffect` step 2 (`new_ochain_h`, offered via
+SELECT_CHAIN) is ported. Normal summons now record
 `summon.type`/`location`/`sequence`. Oracle scenarios: forced and optional single trigger plus a single
 continuous effect on a Normal Summon (event groups are nil for single events in both cores).
 Not modelled: Xyz materials' effects, `flip_delayed`, `EFFECT_DISABLE_EFFECT` on a queued trigger.
