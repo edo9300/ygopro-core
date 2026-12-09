@@ -27,6 +27,7 @@ mod timing {
     pub const STANDBY_PHASE: u32 = 0x2;
     pub const BATTLE_START: u32 = 0x8;
     pub const BATTLE_END: u32 = 0x10;
+    pub const MAIN_END: u32 = 0x4;
     pub const END_PHASE: u32 = 0x20;
     pub const DAMAGE_STEP: u32 = 0x2000;
     pub const DAMAGE_CAL: u32 = 0x4000;
@@ -51,7 +52,7 @@ pub(crate) enum Unit {
     Startup,
     Turn { turn_player: Player },
     Draw { player: Player, count: u32, reason: u32 },
-    IdleCommand,
+    IdleCommand { phase_to_change_to: u32 },
     SelectIdleCmd { player: Player },
     PhaseEvent { phase: u32, is_opponent: bool, priority_passed: bool },
     PointEvent { skip_trigger: bool, skip_freechain: bool, skip_new: bool },
@@ -213,9 +214,9 @@ impl<H: Host> Duel<H> {
     fn run(&mut self, unit: &mut Unit, step: u16) -> Flow {
         match *unit {
             Unit::Startup => self.startup(step),
-            Unit::Turn { turn_player } => self.turn(turn_player, step),
+            Unit::Turn { ref mut turn_player } => self.turn(turn_player, step),
             Unit::Draw { player, count, reason } => self.draw(player, count, reason, step),
-            Unit::IdleCommand => self.idle_command(step),
+            Unit::IdleCommand { ref mut phase_to_change_to } => self.idle_command(phase_to_change_to, step),
             Unit::SelectIdleCmd { player } => self.select_idle_cmd(player, step),
             Unit::PhaseEvent { phase, ref mut is_opponent, ref mut priority_passed } => self.phase_event(phase, is_opponent, priority_passed, step),
             Unit::PointEvent { skip_trigger, skip_freechain, .. } => self.point_event(skip_trigger, skip_freechain, step),
@@ -245,7 +246,8 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::Turn&)`, steps up to the Main Phase 1 prompt.
-    fn turn(&mut self, turn_player: Player, step: u16) -> Flow {
+    fn turn(&mut self, turn_player_ref: &mut Player, step: u16) -> Flow {
+        let turn_player = *turn_player_ref;
         match step {
             0 => {
                 // Pre Draw: per-turn counters reset; nothing is on the field to clear yet.
@@ -323,10 +325,32 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
                 });
-                self.proc.emplace(Unit::IdleCommand);
+                self.proc.emplace(Unit::IdleCommand { phase_to_change_to: 0 });
                 Flow::Next
             }
-            _ => unimplemented!("Turn step {step}: battle phase onward is not ported yet"),
+            10 => {
+                // `returns` holds the phase chosen in the idle command
+                assert!(self.returns_i32() == 7, "battle phase is not ported yet");
+                Flow::Jump(15)
+            }
+            16 => {
+                self.infos.phase = c::PHASE_END as u32;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_END as u16);
+                });
+                Flow::Next
+            }
+            17 => Flow::Next,
+            18 => {
+                self.proc.emplace(Unit::PhaseEvent { phase: c::PHASE_END as u32, is_opponent: false, priority_passed: false });
+                Flow::Next
+            }
+            19 => Flow::Next, // EVENT_TURN_END
+            20 => {
+                *turn_player_ref = turn_player.opponent();
+                Flow::Restart
+            }
+            _ => unimplemented!("Turn step {step}: battle phase and second main phase are not ported yet"),
         }
     }
 
@@ -371,7 +395,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::IdleCommand&)` step 0, effect-free.
-    fn idle_command(&mut self, step: u16) -> Flow {
+    fn idle_command(&mut self, phase_to_change_to: &mut u32, step: u16) -> Flow {
         match step {
             0 => {
                 let tp = self.infos.turn_player;
@@ -386,13 +410,58 @@ impl<H: Host> Duel<H> {
                 self.proc.emplace(Unit::SelectIdleCmd { player: tp });
                 Flow::Next
             }
-            _ => unimplemented!("IdleCommand step {step}: responses are not ported yet"),
+            1 => {
+                let choice = self.returns_i32();
+                let ctype = choice & 0xffff;
+                if ctype < 6 || ctype == 8 {
+                    unimplemented!("idle command {ctype} (summon, set, reposition, shuffle) is not ported yet");
+                }
+                // BP (6) or EP (7): the opponent gets a window first
+                let tp = self.infos.turn_player;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(tp.opponent().id()).u64(23);
+                });
+                self.core.hint_timing[usize::from(tp.id())] = timing::MAIN_END;
+                self.proc.emplace(Unit::QuickEffect { skip_freechain: false, priority_player: tp.opponent(), is_opponent: false });
+                self.core.priorities[usize::from(tp.id())] = true;
+                self.core.priorities[usize::from(tp.opponent().id())] = false;
+                *phase_to_change_to = ctype as u32;
+                Flow::Jump(9)
+            }
+            10 => Flow::Next, // no chain; reset_phase / adjust_all
+            11 => {
+                self.set_returns_i32(*phase_to_change_to as i32);
+                self.infos.can_shuffle = true;
+                Flow::Done
+            }
+            _ => unreachable!("IdleCommand step {step} needs effects or summons"),
         }
     }
 
     /// Upstream: `field::process(Processors::SelectIdleCmd&)` step 0.
     fn select_idle_cmd(&mut self, player: Player, step: u16) -> Flow {
-        assert!(step == 0, "idle command responses are not ported yet");
+        if step != 0 {
+            let r = self.returns_i32();
+            let (t, sel) = ((r & 0xffff) as u32, (r >> 16) as u32 as usize);
+            let hand = self.field.players[usize::from(player.id())].hand.len();
+            let invalid = t > 8
+                || (t == 0 && sel >= self.core.summonable.len())
+                || t == 1 // no special summons without effects
+                || t == 2 // nothing to reposition without a field
+                || (t == 3 && sel >= self.core.msetable.len())
+                || (t == 4 && sel >= self.core.ssetable.len())
+                || t == 5 // no activations without effects
+                || (t == 6 && (self.infos.phase != c::PHASE_MAIN1 as u32 || !self.core.to_bp))
+                || (t == 7 && !self.core.to_ep)
+                || (t == 8 && !(self.infos.can_shuffle && hand > 1));
+            if invalid {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_RETRY as u8);
+                });
+                return Flow::Next;
+            }
+            return Flow::Done;
+        }
         let info = |cards: &[crate::card::Card], id: CardId, w: &mut Writer| {
             let card = &cards[id.0 as usize];
             w.u32(card.data.code).u8(card.controller.map_or(2, Player::id)).u8(card.location);
@@ -455,7 +524,10 @@ impl<H: Host> Duel<H> {
                 unreachable!("an activation needs effects")
             }
             20 => {
-                assert!(phase as u64 != c::PHASE_END, "end phase hand limit is not ported yet");
+                if phase as u64 == c::PHASE_END {
+                    let hand = self.field.players[usize::from(self.infos.turn_player.id())].hand.len();
+                    assert!(hand <= 6 || self.field.is_flag(c::DUEL_NO_HAND_LIMIT), "hand limit discard is not ported yet");
+                }
                 Flow::Jump(24)
             }
             25 => {

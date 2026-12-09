@@ -21,6 +21,8 @@ fn setup() -> Option<(OracleLib, Corpus)> {
     Some((OracleLib::load(&lib).unwrap(), corpus))
 }
 
+const NO_HAND_LIMIT: u64 = 0x100_0000;
+
 fn script_free(corpus: &Corpus) -> Vec<u32> {
     let mut codes: Vec<u32> = corpus
         .codes()
@@ -41,7 +43,8 @@ fn name(s: OStatus) -> &'static str {
     }
 }
 
-fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64, start: u32, per_turn: u32) {
+fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64, start: u32, per_turn: u32, max_turns: u32) {
+    let mut turns = 0u32;
     let mut rng = Xoshiro256StarStar::new([seed, 2, 3, 4]);
     let duel_seed = [seed + 10, 2, 3, 4];
     let (status, duel) = lib.create_duel_with(corpus, duel_seed, flags, [(8000, start, per_turn); 2]);
@@ -68,9 +71,10 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
     }
     oracle.start();
     rust.start();
-    for call in 0..200 {
+    for call in 0..2000 {
         let (os, rs) = (oracle.process(), rust.process());
         let (ob, rb) = (oracle.messages(), rust.take_messages());
+        turns += u32::try_from(ocgcore::wire::frames(&ob).unwrap().iter().filter(|f| f[0] == 0x28).count()).unwrap();
         let label = format!("seed {seed} flags {flags:#x} call {call}");
         let rname = match rs {
             RStatus::End => "end",
@@ -93,14 +97,20 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
                         assert!(oracle.query_location(team, loc, 0x03ff_ffff) == rust.query_location(team, loc, 0x03ff_ffff), "{label}: team {team} loc {loc:#x} query");
                     }
                 }
-                return;
+                if turns >= max_turns {
+                    return;
+                }
+                // end the turn
+                oracle.set_response(&7i32.to_le_bytes());
+                rust.respond(&7i32.to_le_bytes());
+                continue;
             }
             assert_eq!(last, Some(0x10), "{label}: unexpected prompt");
             oracle.set_response(&(-1i32).to_le_bytes());
             rust.respond(&(-1i32).to_le_bytes());
         }
     }
-    panic!("seed {seed}: no prompt within 200 calls");
+    panic!("seed {seed}: no prompt within 2000 calls");
 }
 
 #[test]
@@ -110,9 +120,23 @@ fn the_opening_up_to_the_first_prompt_matches_the_oracle() {
     // flags: none, first-turn draw, extra monster zones, no standby phase, draw until 5, unlimited summons
     for (n, flags) in [0u64, 0x200, 0x2000, 0x10_0000, 0x80_0000 | 0x200, 0x200_0000, 0x2000 | 0x200 | 0x200_0000].into_iter().enumerate() {
         for seed in 0..15u64 {
-            check(&lib, &corpus, &codes, seed * 7 + n as u64, flags, 5, 1);
+            check(&lib, &corpus, &codes, seed * 7 + n as u64, flags, 5, 1, 1);
         }
     }
-    check(&lib, &corpus, &codes, 99, 0x200, 6, 2);
-    check(&lib, &corpus, &codes, 98, 0, 0, 1);
+    check(&lib, &corpus, &codes, 99, 0x200, 6, 2, 1);
+    check(&lib, &corpus, &codes, 98, 0, 0, 1, 1);
+}
+
+/// Ends the turn at every idle prompt for several turns. Hands stay at or below 6 cards, or the
+/// no-hand-limit rule is on, because the discard prompt is not ported yet.
+#[test]
+fn turns_ending_at_the_idle_prompt_match_the_oracle() {
+    let Some((lib, corpus)) = setup() else { return };
+    let codes = script_free(&corpus);
+    for seed in 0..10u64 {
+        check(&lib, &corpus, &codes, seed + 300, 0, 5, 1, 3);
+        check(&lib, &corpus, &codes, seed + 400, 0x200, 5, 1, 2);
+        check(&lib, &corpus, &codes, seed + 500, NO_HAND_LIMIT, 5, 1, 12);
+        check(&lib, &corpus, &codes, seed + 600, NO_HAND_LIMIT | 0x100000 | 0x4000000, 5, 2, 12);
+    }
 }
