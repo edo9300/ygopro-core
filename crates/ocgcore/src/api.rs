@@ -1146,6 +1146,27 @@ mod tests {
     }
 
     #[test]
+    fn card_predicates_read_plain_state() {
+        let card = NewCard {
+            team: Player::One, duelist: 0, controller: Player::Two, code: 1,
+            location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(card).build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        let src = b"local function b(x) return x and 1 or 0 end
+            up = b(c0:IsFaceup()); down = b(c0:IsFacedown()); def = b(c0:IsDefensePos()); atk = b(c0:IsAttackPos())
+            pos = b(c0:IsPosition(0x8)); pos2 = b(c0:IsPosition(0x1))
+            con = b(c0:IsControler(1)); con2 = b(c0:IsControler(0))
+            deck = b(c0:IsLocation(0x1)); hand = b(c0:IsLocation(0x2)); onf = b(c0:IsOnField())
+            lv = b(c0:IsLevelBelow(4)); st = b(c0:IsStatus(0x4000000)); rs = b(c0:IsReason(1))";
+        assert!(d.load_script("=t", src));
+        let names = ["up", "down", "def", "atk", "pos", "pos2", "con", "con2", "deck", "hand", "onf", "lv", "st", "rs"];
+        let got: Vec<_> = names.iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0].map(Some));
+    }
+
+    #[test]
     fn every_card_gets_a_lua_object() {
         let mut d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])
