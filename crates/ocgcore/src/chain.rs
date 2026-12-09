@@ -731,7 +731,7 @@ impl<H: Host> Duel<H> {
         // ported, or an aura whose consumers are all ported. Count limits are modelled for these (`SolveContinuous`).
         let global = d.flag[0] & eflag::FIELD_ONLY != 0;
         let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && CONTINUOUS_EVENTS.contains(&u64::from(d.code));
-        let global_aura = global && kind == c::EFFECT_TYPE_FIELD && AURA_CODES.contains(&u64::from(d.code));
+        let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
         let shape = if global { global_continuous || global_aura } else { shape };
         shape
             && d.flag[0] & (eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::DELAY | eflag::SINGLE_RANGE) == 0

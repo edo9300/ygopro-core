@@ -305,6 +305,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.field_add_effect_for(effect, player)
     }
 
+    fn player_effects_with_code(&mut self, player: u8, code: u32) -> Vec<crate::ids::EffectId> {
+        self.filter_player_effect(player, u64::from(code))
+    }
+
+    fn remove_global_effect(&mut self, effect: crate::ids::EffectId) {
+        self.field_remove_global_effect(effect);
+    }
+
     fn effect_check_count(&mut self, effect: crate::ids::EffectId, player: u8) -> bool {
         self.effect_check_count_limit(effect, player)
     }

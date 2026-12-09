@@ -1373,3 +1373,29 @@ end",
         activations: Some(1), draws: (0, 0),
     });
 }
+
+#[test]
+fn player_flag_effects_register_count_and_reset() {
+    run(&Scenario {
+        name: "player flags",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetOperation(function(e, tp)
+    Duel.RegisterFlagEffect(tp, 555, RESET_PHASE+PHASE_END, 0, 1, 7)
+    Duel.RegisterFlagEffect(tp, 555, RESET_PHASE+PHASE_END, 0, 1, 9)
+    Duel.RegisterFlagEffect(1 - tp, 555, 0, 0, 1)
+    Debug.Message('flags', Duel.GetFlagEffect(tp, 555), Duel.GetFlagEffect(1 - tp, 555), Duel.GetFlagEffectLabel(tp, 555))
+    Debug.Message('set', Duel.SetFlagEffectLabel(tp, 555, 3), Duel.SetFlagEffectLabel(tp, 556, 3), Duel.GetFlagEffectLabel(tp, 555))
+    Duel.ResetFlagEffect(1 - tp, 555)
+    Debug.Message('after', Duel.GetFlagEffect(tp, 555), Duel.GetFlagEffect(1 - tp, 555), Duel.GetFlagEffectLabel(1 - tp, 555))
+  end)
+  e:SetCondition(function(e, tp) return Duel.GetFlagEffect(tp, 555) == 0 end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), resp(7)],
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a],
+        activations: Some(1), draws: (0, 0),
+    });
+}

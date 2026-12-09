@@ -39,6 +39,128 @@ fn is_phase(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+fn player_flag_code(cx: &Cx<'_>) -> Result<u32, ScriptError> {
+    Ok((u32::from_lua(cx, 2)? & 0xfff_ffff) | 0x1000_0000)
+}
+
+/// `Duel.RegisterFlagEffect(player, code, reset, flag, count[, label])`.
+fn register_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::script::lua::ObjKind;
+    use crate::types::constants as c;
+    cx.check_count(5)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let code = player_flag_code(cx)?;
+    let mut reset = u32::from_lua(cx, 3)?;
+    let flag = u32::from_lua(cx, 4)?;
+    let mut count = u16::from_lua(cx, 5)?;
+    let label = Option::<i64>::from_lua(cx, 6)?.unwrap_or(0);
+    if count == 0 {
+        count = 1;
+    }
+    let (rp, sot) = (u32::try_from(c::RESET_PHASE).unwrap(), u32::try_from(c::RESET_SELF_TURN | c::RESET_OPPO_TURN).unwrap());
+    if reset & rp != 0 && reset & sot == 0 {
+        reset |= sot;
+    }
+    let temp = match duel(cx)?.temp_card() {
+        Some(id) => id,
+        None => {
+            let next = duel(cx)?.next_card_id();
+            let h = cx.register_object(ObjKind::Card, next.0, false);
+            duel(cx)?.add_temp_card(h)
+        }
+    };
+    let id = duel(cx)?.new_effect(temp);
+    let handle = cx.register_object(ObjKind::Effect, id.0, false);
+    let d = duel(cx)?;
+    let e = d.effect_mut(id).ok_or_else(|| ScriptError::new("Attempting to access deleted object."))?;
+    e.lua = handle.clone();
+    e.effect_owner = player;
+    e.kind = u16::try_from(c::EFFECT_TYPE_FIELD).unwrap();
+    e.code = code;
+    e.reset_flag = reset;
+    // CANNOT_DISABLE | PLAYER_TARGET | FIELD_ONLY
+    e.flag[0] = flag | 0x0400 | 0x0800 | 0x0008;
+    e.s_range = 1;
+    e.o_range = 0;
+    e.reset_count = count;
+    e.label = vec![label];
+    d.register_global_effect(id, player).map_err(ScriptError::new)?;
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetFlagEffect(player, code)`.
+fn get_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let code = player_flag_code(cx)?;
+    let n = duel(cx)?.player_effects_with_code(player, code).len();
+    cx.push_integer(i64::try_from(n).unwrap_or(i64::MAX));
+    Ok(Flow::Return)
+}
+
+/// `Duel.ResetFlagEffect(player, code)`.
+fn reset_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let code = player_flag_code(cx)?;
+    let d = duel(cx)?;
+    for e in d.player_effects_with_code(player, code) {
+        d.remove_global_effect(e);
+    }
+    Ok(Flow::Return)
+}
+
+/// `Duel.SetFlagEffectLabel(player, code, label)`.
+fn set_flag_effect_label(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(3)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let code = player_flag_code(cx)?;
+    let label = i32::from_lua(cx, 3)?;
+    let d = duel(cx)?;
+    let first = d.player_effects_with_code(player, code).first().copied();
+    if let Some(e) = first {
+        if let Some(data) = d.effect_mut(e) {
+            data.label = vec![i64::from(label)];
+        }
+    }
+    cx.push_boolean(first.is_some());
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetFlagEffectLabel(player, code)`: one label per effect, or nil.
+fn get_flag_effect_label(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let code = player_flag_code(cx)?;
+    let d = duel(cx)?;
+    let effects = d.player_effects_with_code(player, code);
+    if effects.is_empty() {
+        cx.push_nil();
+        return Ok(Flow::Return);
+    }
+    let labels: Vec<i64> = effects.into_iter().map(|e| duel(cx).ok().and_then(|d| d.effect_mut(e)).and_then(|d| d.label.first().copied()).unwrap_or(0)).collect();
+    for &l in &labels {
+        cx.push_integer(l);
+    }
+    Ok(Flow::Return)
+}
+
 /// `Duel.RegisterEffect(effect, player)`: players other than 0 and 1 are ignored.
 fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -845,6 +967,11 @@ pub fn register(state: &mut State) {
             ("LoadScript", load_script),
             ("GetLP", get_lp),
             ("CheckLPCost", check_lp_cost),
+            ("RegisterFlagEffect", register_flag_effect),
+            ("GetFlagEffect", get_flag_effect),
+            ("ResetFlagEffect", reset_flag_effect),
+            ("SetFlagEffectLabel", set_flag_effect_label),
+            ("GetFlagEffectLabel", get_flag_effect_label),
             ("IsPhase", is_phase),
             ("IsDuelType", is_duel_type),
             ("IsPlayerCanDraw", is_player_can_draw),
