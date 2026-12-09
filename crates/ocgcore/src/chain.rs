@@ -604,7 +604,11 @@ impl<H: Host> Duel<H> {
     pub(crate) fn effect_is_supported(&self, e: EffectId) -> bool {
         let d = &self.effects[e.0 as usize];
         let kind = u64::from(d.kind);
-        let shape = if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
+        // A flag effect (`Card.RegisterFlagEffect`) only carries a counter, a label and resets.
+        let flag_effect = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) & 0x1000_0000 != 0 && d.handler.is_some();
+        let shape = if flag_effect {
+            true
+        } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
             // `is_chainable` refuses it and the free-chain, phase and event windows never list it;
             // that is what lets those windows ignore the `activate` registry.
@@ -621,7 +625,20 @@ impl<H: Host> Duel<H> {
             && d.flag[0] & (eflag::COUNT_LIMIT | eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::DELAY | eflag::SINGLE_RANGE) == 0
             && d.count_code == 0
             && d.count_flag == 0
-            && d.reset_flag == 0
+            && self.reset_is_supported(d.reset_flag)
+    }
+
+    /// Whether every reset the effect asks for fires at a ported site: `RESET_PHASE` only for the
+    /// draw, standby, main and end phases (the battle phases' `reset_phase` calls are not ported
+    /// in full), `RESET_EVENT` only for events a ported operation raises (to the Graveyard, leaving
+    /// the field, turning face-down).
+    fn reset_is_supported(&self, reset_flag: u32) -> bool {
+        let flag = u64::from(reset_flag);
+        let phases = c::PHASE_DRAW | c::PHASE_STANDBY | c::PHASE_MAIN1 | c::PHASE_MAIN2 | c::PHASE_END;
+        if flag & c::RESET_PHASE != 0 && flag & 0x3ff & !phases != 0 {
+            return false;
+        }
+        true
     }
 
     // ---- events ----
@@ -1194,7 +1211,7 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_CHAIN_END as u8);
                 });
-                assert!(self.field.effects.cheff.is_empty(), "RESET_CHAIN effects are not ported yet");
+                self.reset_chain();
                 Flow::Next
             }
             13 => {

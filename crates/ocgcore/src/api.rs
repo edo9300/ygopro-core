@@ -296,6 +296,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.card_add_effect(card, effect)
     }
 
+    fn reset_card(&mut self, card: CardId, id: u32, reset_type: u32) {
+        self.card_reset(card, id, reset_type);
+    }
+
+    fn single_effects_with_code(&self, card: CardId, code: u32) -> Vec<crate::ids::EffectId> {
+        self.cards[card.0 as usize].effects.single.0.iter().filter(|&&(k, _)| k == code).map(|&(_, e)| e).collect()
+    }
+
     fn filter_effect(&mut self, card: CardId, code: u32) -> Vec<crate::ids::EffectId> {
         self.card_filter_effect(card, code, true)
     }

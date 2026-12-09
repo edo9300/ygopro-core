@@ -834,6 +834,7 @@ impl<H: Host> Duel<H> {
                 Flow::Restart
             }
             10 => {
+                self.reset_phase(self.infos.phase);
                 self.adjust_all(); // no chain
                 Flow::Next
             }
@@ -992,6 +993,7 @@ impl<H: Host> Duel<H> {
             }
             25 => {
                 self.core.hint_timing[usize::from(self.infos.turn_player.id())] = 0;
+                self.reset_phase(phase);
                 self.adjust_all();
                 Flow::Next
             }

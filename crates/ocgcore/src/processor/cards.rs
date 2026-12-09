@@ -274,6 +274,7 @@ impl<H: Host> Duel<H> {
                     card.fieldid = fieldid;
                     card.fieldid_r = fieldid;
                     card.relate_effect.clear();
+                    self.card_reset(id, c::RESET_LEAVE as u32, c::RESET_EVENT as u32);
                     self.unplace_card(id);
                     self.cards[id.0 as usize].status &= !(c::STATUS_LEAVE_CONFIRMED as u32);
                     leave_field.push(id);
@@ -311,6 +312,7 @@ impl<H: Host> Duel<H> {
                     self.cards[id.0 as usize].status &= !((c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED) as u32);
                     self.cards[id.0 as usize].previous.location = 0;
                 } else if u64::from(oloc) & c::LOCATION_ONFIELD != 0 {
+                    self.card_reset(id, c::RESET_LEAVE as u32, c::RESET_EVENT as u32);
                     leave_field.push(id);
                 } else if oloc == GRAVE {
                     leave_grave.push(id);
@@ -322,6 +324,10 @@ impl<H: Host> Duel<H> {
                 for &id in targets.iter() {
                     if u64::from(self.cards[id.0 as usize].data.card_type) & c::TYPE_TOKEN == 0 {
                         self.card_enable_field_effect(id, true);
+                    }
+                    // the Graveyard is the only destination ported
+                    if self.cards[id.0 as usize].location == GRAVE {
+                        self.card_reset(id, c::RESET_TOGRAVE as u32, c::RESET_EVENT as u32);
                     }
                 }
                 for (list, code) in [(leave_field.clone(), c::EVENT_LEAVE_FIELD), (leave_grave.clone(), c::EVENT_LEAVE_GRAVE)] {

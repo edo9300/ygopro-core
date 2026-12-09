@@ -222,3 +222,24 @@ The port as a whole is still unfinished.
 
 - `Duel.ConfirmCards` (single card, group, empty group; raises `EVENT_CONFIRM` and `EVENT_TOHAND_CONFIRM`); oracle
   scenario `confirm`. Still unfinished: `Duel.Remove`, `SendtoHand`/`SendtoDeck`, `SpecialSummon`, `Duel.RegisterEffect`.
+
+## Reset machinery and flag effects
+
+- Ported: `effect::reset` (all five reset types, `RESET_PHASE` counting by turn owner), `card::reset` (tracked state:
+  relate effects, announce count, effect removal), a general `card::remove_effect`, `field::reset_phase` and
+  `field::reset_chain` (the two `cheff.is_empty()` asserts are gone).
+- Call sites wired where the Rust code is ported: SendTo (token and field departure `RESET_LEAVE`, `RESET_TOGRAVE`),
+  ChangePos face-down (`RESET_TURN_SET`), `PhaseEvent` step 25, `IdleCommand` "no chain" step, SolveChain step 12,
+  PointEvent step 10.
+- `Card.RegisterFlagEffect`, `GetFlagEffect`, `ResetFlagEffect`, `SetFlagEffectLabel`, `GetFlagEffectLabel`,
+  `Card.ResetEffect`. Flag effects are an admitted effect shape.
+- The support gate now admits `reset_flag != 0`, except `RESET_PHASE` flags naming a battle or damage phase (those
+  `reset_phase` calls sit in battle steps that are not ported in full).
+- Oracle scenarios: `flag reset event` (to-Graveyard, to-hand, no reset, standard reset, labels) and
+  `flag reset phase` (end-phase resets with self/opponent/both counting over three turns; the third idle prompt offers
+  the effects whose flags have expired).
+- Harness: fails on `MSG_RETRY`; `OCG_SHOW_LOGS=1` prints script logs and idle activation counts.
+- Debts: `previous.*` snapshots; battle-phase `reset_phase` sites; `RESET_DISABLE`/`RESET_CONTROL` consumers; counters
+  and `reset_effect_count` (count-limited effects are still refused); `Duel.RegisterFlagEffect` (player flag effects).
+- Next: `Duel.Remove`/`SendtoHand`/`SendtoDeck`, then `Duel.RegisterEffect` and global effects. The port is still
+  unfinished.

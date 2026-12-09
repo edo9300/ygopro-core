@@ -85,6 +85,7 @@ const FLAG_SINGLE_RANGE: u32 = 0x20000;
 const FLAG_OATH: u32 = 0x0008_0000;
 const FLAG_CLIENT_HINT: u32 = 0x0400_0000;
 const FLAG_INITIAL: u32 = 0x0001;
+const FLAG_FIELD_ONLY: u32 = 0x0008;
 
 fn ty(x: u64) -> u16 {
     u16::try_from(x).expect("effect type bits fit u16")
@@ -148,7 +149,7 @@ impl<H: Host> Duel<H> {
                     })
                     .collect();
                 for e in doomed {
-                    self.card_remove_single_effect(card_id, e)?;
+                    self.card_remove_effect(card_id, e)?;
                 }
             }
             if code64 == c::EFFECT_UPDATE_LEVEL {
@@ -223,21 +224,37 @@ impl<H: Host> Duel<H> {
         Ok(id)
     }
 
-    /// Upstream: `card::remove_effect` for a single effect. Counter-permit and unique-check
-    /// codes (which need more state) are refused.
-    fn card_remove_single_effect(&mut self, card_id: CardId, effect_id: EffectId) -> Result<(), String> {
-        let (code, flag, reset_flag) = {
+    /// Upstream: `card::remove_effect`. Counter-permit and unique-check codes (which need more
+    /// state) are refused. The disable-check bookkeeping is skipped: no admitted effect can
+    /// disable anything.
+    pub(crate) fn card_remove_effect(&mut self, card_id: CardId, effect_id: EffectId) -> Result<(), String> {
+        let (kind, code, flag, reset_flag) = {
             let d = &self.effects[effect_id.0 as usize];
-            (u64::from(d.code), d.flag[0], d.reset_flag)
+            (d.kind, u64::from(d.code), d.flag[0], d.reset_flag)
         };
         if code & 0xf_0000 == c::EFFECT_COUNTER_PERMIT || code == c::EFFECT_UNIQUE_CHECK {
             return Err("removing a counter-permit or unique-check effect is not supported yet".to_owned());
         }
-        let single = &mut self.cards[card_id.0 as usize].effects.single.0;
-        let Some(at) = single.iter().position(|&(_, e)| e == effect_id) else {
+        let fx = &mut self.cards[card_id.0 as usize].effects;
+        let container = if kind & ty(c::EFFECT_TYPE_SINGLE) != 0 {
+            &mut fx.single
+        } else if kind & ty(c::EFFECT_TYPE_EQUIP) != 0 {
+            &mut fx.equip
+        } else if kind & ty(c::EFFECT_TYPE_TARGET) != 0 {
+            &mut fx.target
+        } else if kind & ty(c::EFFECT_TYPE_XMATERIAL) != 0 {
+            &mut fx.xmaterial
+        } else {
+            &mut fx.field
+        };
+        let Some(at) = container.0.iter().position(|&(_, e)| e == effect_id) else {
             return Ok(());
         };
-        single.remove(at);
+        container.0.remove(at);
+        let is_field = kind & ty(c::EFFECT_TYPE_FIELD) != 0 && kind & ty(c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_EQUIP | c::EFFECT_TYPE_TARGET | c::EFFECT_TYPE_XMATERIAL) == 0;
+        if is_field && self.registers_on_field(effect_id, card_id) {
+            self.field_remove_effect(effect_id);
+        }
         let fe = &mut self.field.effects;
         if flag & FLAG_OATH != 0 {
             fe.oath.retain(|&(e, _)| e != effect_id);
@@ -253,6 +270,104 @@ impl<H: Host> Duel<H> {
         }
         fe.reseted.push(effect_id);
         Ok(())
+    }
+
+    /// Upstream: `effect::reset(reset_level, reset_type)`.
+    pub(crate) fn effect_reset(&mut self, effect_id: EffectId, mut level: u32, reset_type: u32) -> bool {
+        let reset_event = u32::try_from(c::RESET_EVENT).unwrap();
+        let (kind, code, flag, owner, handler) = {
+            let e = &self.effects[effect_id.0 as usize];
+            (e.kind, e.code, e.reset_flag, e.owner, e.handler)
+        };
+        if u64::from(reset_type) == c::RESET_EVENT {
+            if flag & reset_event == 0 {
+                return false;
+            }
+            if owner != handler {
+                level &= !u32::try_from(c::RESET_DISABLE).unwrap();
+            }
+            level & 0xffff_0000 & flag != 0
+        } else if u64::from(reset_type) == c::RESET_CARD {
+            owner.is_some_and(|o| self.cards[o.0 as usize].data.code == level)
+        } else if u64::from(reset_type) == c::RESET_PHASE {
+            if flag & u32::try_from(c::RESET_PHASE).unwrap() == 0 {
+                return false;
+            }
+            let pid = self.effect_handler_player(effect_id);
+            let tp = self.infos.turn_player.id();
+            let self_turn = flag & u32::try_from(c::RESET_SELF_TURN).unwrap() != 0 && pid == tp;
+            let oppo_turn = flag & u32::try_from(c::RESET_OPPO_TURN).unwrap() != 0 && pid != tp;
+            let e = &mut self.effects[effect_id.0 as usize];
+            if (self_turn || oppo_turn) && level & 0x3ff & flag != 0 {
+                e.reset_count = e.reset_count.wrapping_sub(1);
+            }
+            e.reset_count == 0
+        } else if u64::from(reset_type) == c::RESET_CODE {
+            code == level && kind & ty(c::EFFECT_TYPE_SINGLE) != 0 && kind & ty(c::EFFECT_TYPE_ACTIONS) == 0
+        } else if u64::from(reset_type) == c::RESET_COPY {
+            level == 0 // `copy_id` is always 0: copying effects is refused
+        } else {
+            false
+        }
+    }
+
+    /// Upstream: `card::reset(id, reset_type)`. State this port does not track (counters,
+    /// attack bookkeeping beyond `announce_count`, control-status effects) cannot be non-empty
+    /// for an admitted effect, so only the tracked parts are applied.
+    pub(crate) fn card_reset(&mut self, card_id: CardId, id: u32, reset_type: u32) {
+        let t = u64::from(reset_type);
+        if ![c::RESET_EVENT, c::RESET_PHASE, c::RESET_CODE, c::RESET_COPY, c::RESET_CARD].contains(&t) {
+            return;
+        }
+        if t == c::RESET_EVENT {
+            let id64 = u64::from(id);
+            let any = |mask: u64| id64 & mask != 0;
+            let base = c::RESET_TODECK | c::RESET_TOHAND | c::RESET_TOGRAVE | c::RESET_REMOVE | c::RESET_TEMP_REMOVE;
+            if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE) {
+                self.cards[card_id.0 as usize].relate_effect.clear();
+            }
+            if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_LEAVE | c::RESET_TOFIELD) {
+                self.cards[card_id.0 as usize].announce_count = 0;
+            }
+            // `reset_effect_count` recharges count-limited effects, which registration refuses
+        }
+        let fx = self.cards[card_id.0 as usize].effects.clone();
+        let all: Vec<EffectId> = [&fx.single, &fx.field, &fx.equip, &fx.target, &fx.xmaterial].into_iter().flat_map(|k| k.0.iter().map(|&(_, e)| e)).collect();
+        for e in all {
+            if self.effect_reset(e, id, reset_type) {
+                self.card_remove_effect(card_id, e).expect("registration refused effects that cannot be removed");
+            }
+        }
+    }
+
+    /// Upstream: `field::reset_phase(phase)`.
+    pub(crate) fn reset_phase(&mut self, phase: u32) {
+        let list = self.field.effects.pheff.clone();
+        for e in list {
+            if self.effect_reset(e, phase, u32::try_from(c::RESET_PHASE).unwrap()) {
+                let (field_only, handler) = {
+                    let d = &self.effects[e.0 as usize];
+                    (d.flag[0] & FLAG_FIELD_ONLY != 0, d.handler)
+                };
+                assert!(!field_only, "field-only effects are not ported yet");
+                self.card_remove_effect(handler.expect("a registered effect has a handler"), e).expect("registration refused effects that cannot be removed");
+            }
+        }
+    }
+
+    /// Upstream: `field::reset_chain`. Chain limits and per-chain count maps are not ported;
+    /// both are empty here.
+    pub(crate) fn reset_chain(&mut self) {
+        assert!(self.core.chain_limit.is_empty(), "chain limits are not ported yet");
+        let list = self.field.effects.cheff.clone();
+        for e in list {
+            let (field_only, handler) = {
+                let d = &self.effects[e.0 as usize];
+                (d.flag[0] & FLAG_FIELD_ONLY != 0, d.handler)
+            };
+            assert!(!field_only, "field-only effects are not ported yet");
+            self.card_remove_effect(handler.expect("a registered effect has a handler"), e).expect("registration refused effects that cannot be removed");
+        }
     }
 
     /// Upstream: `field::add_effect` for an effect whose handler is set.
@@ -365,7 +480,7 @@ impl<H: Host> Duel<H> {
         self.cards[card_id.0 as usize].status |= bit;
         let fx = self.cards[card_id.0 as usize].effects.clone();
         let in_szone = self.cards[card_id.0 as usize].location == crate::field::SZONE;
-        let mut renumber = |ids: &EffectContainer, only_in_range: bool, single_range_only: bool, effects: &mut Vec<EffectData>, field: &mut crate::field::Field, card: &Card| {
+        let renumber = |ids: &EffectContainer, only_in_range: bool, single_range_only: bool, effects: &mut Vec<EffectData>, field: &mut crate::field::Field, card: &Card| {
             for &(_, e) in &ids.0 {
                 let data = &mut effects[e.0 as usize];
                 let ok = (!single_range_only || data.flag[0] & FLAG_SINGLE_RANGE != 0) && (!only_in_range || in_range(data, card, false));

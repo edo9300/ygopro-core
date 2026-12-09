@@ -249,6 +249,8 @@ pub trait DuelAccess {
     /// A message when the registration is not supported yet.
     fn register_effect(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId) -> Result<u32, String>;
     /// The effects of `code` that apply to the card, sorted by id. Upstream: `card::filter_effect`.
+    fn reset_card(&mut self, card: crate::ids::CardId, id: u32, reset_type: u32);
+    fn single_effects_with_code(&self, card: crate::ids::CardId, code: u32) -> Vec<crate::ids::EffectId>;
     fn filter_effect(&mut self, card: crate::ids::CardId, code: u32) -> Vec<crate::ids::EffectId>;
     /// Upstream: `effect::get_handler_player`.
     fn effect_handler_player(&self, effect: crate::ids::EffectId) -> u8;

@@ -404,7 +404,7 @@ impl<H: Host> Duel<H> {
                 if self.core.current_chain.is_empty() {
                     let moved = std::mem::take(&mut self.events.point_event);
                     self.events.used_event.extend(moved);
-                    assert!(self.field.effects.cheff.is_empty(), "RESET_CHAIN effects are not ported yet");
+                    self.reset_chain();
                     self.set_returns_i32(0);
                 } else {
                     let chained: Vec<CardId> = self.core.current_chain.iter().map(|ch| self.handler_of(ch.triggering_effect)).collect();

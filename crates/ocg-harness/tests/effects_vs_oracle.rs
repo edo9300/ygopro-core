@@ -110,7 +110,7 @@ fn run(s: &Scenario) {
             let ids: Vec<String> = frames.iter().map(|f| format!("{:#x}", f[0])).collect();
             eprintln!("call {i}: {st:?} {ids:?}");
             if let Some(f) = frames.last() {
-                eprintln!("   last frame {:02x?}", &f[..f.len().min(60)]);
+                eprintln!("   last frame {:02x?}", &f[..f.len().min(400)]);
             }
             match st {
                 OStatus::Awaiting if next < s.responses.len() => {
@@ -136,6 +136,9 @@ fn run(s: &Scenario) {
         }
         // log lines the cores wrote during this call must agree (a Lua error in one core only)
         let (o_log, r_log) = (oracle.logs(), log.borrow().clone());
+        if std::env::var_os("OCG_SHOW_LOGS").is_some() && !o_log.is_empty() {
+            eprintln!("{label}: {o_log:?}");
+        }
         assert_eq!(o_log, r_log, "{label}: log lines differ");
         let rname = match rs {
             RStatus::End => OStatus::End,
@@ -145,6 +148,9 @@ fn run(s: &Scenario) {
         assert_eq!(os, rname, "{label}: status");
         for f in ocgcore::wire::frames(&ob).unwrap() {
             seen.insert(f[0]);
+            if f[0] == 0x0b && std::env::var_os("OCG_SHOW_LOGS").is_some() {
+                eprintln!("{label}: idle prompt offers {} activations", idle_activations(f));
+            }
             if f[0] == 0x0b && first_idle {
                 first_idle = false;
                 if let Some(n) = s.activations {
@@ -1014,5 +1020,73 @@ end",
         responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x1f],
         activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn flag_effects_count_carry_labels_and_reset_with_the_event() {
+    run(&Scenario {
+        name: "flag reset event",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    tc:RegisterFlagEffect(1, RESET_EVENT + RESET_TOGRAVE, 0, 1, 11)
+    tc:RegisterFlagEffect(2, RESET_EVENT + RESET_TOHAND, 0, 1, 22)
+    tc:RegisterFlagEffect(3, 0, 0, 1, 33)
+    tc:RegisterFlagEffect(4, RESET_EVENT + 0x1fe0000, 0, 1)
+    tc:RegisterFlagEffect(3, 0, 0, 1, 34)
+    Debug.Message('before', tc:GetFlagEffect(1), tc:GetFlagEffect(2), tc:GetFlagEffect(3), tc:GetFlagEffect(4))
+    Debug.Message('labels', tc:GetFlagEffectLabel(3))
+    Debug.Message('absent', tc:GetFlagEffectLabel(9))
+    Debug.Message('set', tc:SetFlagEffectLabel(3, 77), tc:SetFlagEffectLabel(9, 1))
+    Debug.Message('labels', tc:GetFlagEffectLabel(3))
+    Debug.Message('sent', Duel.SendtoGrave(tc, REASON_EFFECT))
+    Debug.Message('after', tc:GetFlagEffect(1), tc:GetFlagEffect(2), tc:GetFlagEffect(3), tc:GetFlagEffect(4))
+    tc:ResetFlagEffect(3)
+    Debug.Message('reset', tc:GetFlagEffect(3))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, Card { team: 0, code: 0, location: 0x02, sequence: 1, position: 0x8 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x49],
+        activations: None, draws: (0, 0),
+    });
+}
+
+const PHASE_RESET_SCRIPT: &str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    tc:RegisterFlagEffect(1, RESET_PHASE + PHASE_END, 0, 1)
+    tc:RegisterFlagEffect(2, RESET_PHASE + PHASE_END + RESET_SELF_TURN, 0, 2)
+    tc:RegisterFlagEffect(3, RESET_PHASE + PHASE_END + RESET_OPPO_TURN, 0, 1)
+    tc:RegisterFlagEffect(4, RESET_PHASE + PHASE_END, 0, 2)
+  end)
+  c:RegisterEffect(e1)
+  for code = 1, 4 do
+    local e = Effect.CreateEffect(c)
+    e:SetType(EFFECT_TYPE_IGNITION)
+    e:SetRange(LOCATION_HAND)
+    e:SetCondition(function(e) return e:GetHandler():GetFlagEffect(code) == 0 end)
+    e:SetOperation(function(e, tp) Debug.Message('ignition', code) end)
+    c:RegisterEffect(e)
+  end
+end";
+
+#[test]
+fn phase_resets_count_down_by_turn_owner() {
+    run(&Scenario {
+        name: "flag reset phase",
+        script: PHASE_RESET_SCRIPT,
+        cards: &[SPELL_HAND, Card { team: 0, code: 0, location: 0x02, sequence: 1, position: 0x8 }],
+        responses: &[resp((4 << 16) | 5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
     });
 }

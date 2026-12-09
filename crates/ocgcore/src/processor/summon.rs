@@ -316,7 +316,8 @@ impl<H: Host> Duel<H> {
                     card.fieldid = fieldid_for_flip;
                 }
                 if opos & c::POS_FACEUP as u32 != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
-                    card.status |= c::STATUS_SET_TURN as u32;
+                    self.card_reset(target, c::RESET_TURN_SET as u32, c::RESET_EVENT as u32);
+                    self.cards[target.0 as usize].status |= c::STATUS_SET_TURN as u32;
                     self.card_enable_field_effect(target, false);
                     self.cards[target.0 as usize].previous.location = 0;
                 }

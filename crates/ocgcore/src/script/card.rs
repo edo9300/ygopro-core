@@ -431,6 +431,104 @@ fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// The effect code a flag effect is stored under.
+fn flag_code(cx: &Cx<'_>) -> Result<u32, ScriptError> {
+    Ok((u32::from_lua(cx, 2)? & 0xfff_ffff) | 0x1000_0000)
+}
+
+/// `Card:RegisterFlagEffect(code, reset, flag, count[, label[, description]])`.
+fn register_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(5)?;
+    let code = flag_code(cx)?;
+    let mut reset = u32::from_lua(cx, 3)?;
+    let flag = u32::from_lua(cx, 4)?;
+    let mut count = u16::from_lua(cx, 5)?;
+    let label = Option::<i64>::from_lua(cx, 6)?.unwrap_or(0);
+    let description = Option::<u64>::from_lua(cx, 7)?.unwrap_or(0);
+    if count == 0 {
+        count = 1;
+    }
+    let (rp, sot) = (u32::try_from(crate::types::constants::RESET_PHASE).unwrap(), u32::try_from(crate::types::constants::RESET_SELF_TURN | crate::types::constants::RESET_OPPO_TURN).unwrap());
+    if reset & rp != 0 && reset & sot == 0 {
+        reset |= sot;
+    }
+    let id = duel_of(cx)?.new_effect(card);
+    let handle = cx.register_object(crate::script::lua::ObjKind::Effect, id.0, false);
+    let duel = duel_of(cx)?;
+    let e = duel.effect_mut(id).ok_or_else(|| ScriptError::new("Attempting to access deleted object."))?;
+    e.lua = handle.clone();
+    e.kind = u16::try_from(crate::types::constants::EFFECT_TYPE_SINGLE).unwrap();
+    e.code = code;
+    e.reset_flag = reset;
+    e.flag[0] = flag | 0x0000_0400; // EFFECT_FLAG_CANNOT_DISABLE
+    e.reset_count = count;
+    e.label = vec![label];
+    e.description = description;
+    duel.register_effect(card, id).map_err(ScriptError::new)?;
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetFlagEffect(code)`.
+fn get_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let code = flag_code(cx)?;
+    let n = duel_of(cx)?.single_effects_with_code(card, code).len();
+    cx.push_integer(i64::try_from(n).unwrap_or(i64::MAX));
+    Ok(Flow::Return)
+}
+
+/// `Card:ResetFlagEffect(code)`.
+fn reset_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let code = flag_code(cx)?;
+    duel_of(cx)?.reset_card(card, code, u32::try_from(crate::types::constants::RESET_CODE).unwrap());
+    Ok(Flow::Return)
+}
+
+/// `Card:SetFlagEffectLabel(code, label)`: sets the first effect with that code.
+fn set_flag_effect_label(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let code = flag_code(cx)?;
+    let label = u32::from_lua(cx, 3)?;
+    let duel = duel_of(cx)?;
+    let first = duel.single_effects_with_code(card, code).first().copied();
+    let found = first.and_then(|e| duel.effect_mut(e)).map(|e| e.label = vec![i64::from(label)]).is_some();
+    cx.push_boolean(found);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetFlagEffectLabel(code)`: one label per effect with that code, or nil.
+fn get_flag_effect_label(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let code = flag_code(cx)?;
+    let duel = duel_of(cx)?;
+    let effects = duel.single_effects_with_code(card, code);
+    if effects.is_empty() {
+        cx.push_nil();
+        return Ok(Flow::Return);
+    }
+    let labels: Vec<i64> = effects.into_iter().map(|e| duel.effect_mut(e).and_then(|d| d.label.first().copied()).unwrap_or(0)).collect();
+    for &l in &labels {
+        cx.push_integer(l);
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:ResetEffect(code, type)`.
+fn reset_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let (code, kind) = (u32::from_lua(cx, 2)?, u32::from_lua(cx, 3)?);
+    duel_of(cx)?.reset_card(card, code, kind);
+    Ok(Flow::Return)
+}
+
 /// `Card:IsHasEffect(code, check_player = PLAYER_NONE)`: every effect of that code that applies
 /// to the card, or nil. The per-player count-limit filter is not ported, so a `check_player`
 /// other than `PLAYER_NONE` is refused.
@@ -485,6 +583,12 @@ pub fn register(state: &mut State) {
         "Card",
         &[
             ("RegisterEffect", register_effect),
+            ("RegisterFlagEffect", register_flag_effect),
+            ("GetFlagEffect", get_flag_effect),
+            ("ResetFlagEffect", reset_flag_effect),
+            ("SetFlagEffectLabel", set_flag_effect_label),
+            ("GetFlagEffectLabel", get_flag_effect_label),
+            ("ResetEffect", reset_effect),
             ("IsHasEffect", is_has_effect),
             ("IsRelateToEffect", is_relate_to_effect),
             ("IsRelateToChain", is_relate_to_chain),
