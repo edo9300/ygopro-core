@@ -97,6 +97,8 @@ pub struct StateData {
     /// Non-zero while a script is being loaded; actions are forbidden then.
     /// Upstream: `interpreter::no_action`.
     pub(super) no_action: std::cell::Cell<u32>,
+    /// The context currently lent to natives. See `context.rs`.
+    pub(super) context: std::cell::Cell<Option<super::context::Lent>>,
 }
 
 impl Cx<'_> {

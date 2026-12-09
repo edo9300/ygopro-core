@@ -1,0 +1,188 @@
+//! Lending the host's mutable state (later: the `Duel`) to native functions.
+//!
+//! Plan section 4.3: a Rust->Lua call lends `&mut T` to the script layer for its
+//! duration, and script functions get it back through their [`Cx`]. Soundness argument:
+//!
+//! * [`State::lend`] takes `&mut T`, so for the whole call nothing else can touch `T`.
+//! * [`Cx::context`] hands out `&mut T` tied to `&mut Cx`, so only one such reference exists
+//!   at a time, and [`Cx::exec`] (re-entering Lua) needs `&mut Cx` too: the borrow checker forces
+//!   any context reference to be dead before a native calls back into Lua.
+//! * `lend` saves and restores the previous context (also on panic), so lends nest.
+
+use super::{ffi, Cx, LuaError, State};
+use std::any::TypeId;
+use std::ffi::{c_void, CString};
+
+/// A type-erased lent context.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Lent {
+    ptr: *mut c_void,
+    type_id: TypeId,
+}
+
+impl State {
+    /// Runs `f` with `ctx` lent to every native function called during it.
+    ///
+    /// The previous context, if any, is restored afterwards, even if `f` panics.
+    pub fn lend<T: 'static, R>(&mut self, ctx: &mut T, f: impl FnOnce(&mut State) -> R) -> R {
+        struct Restore<'a>(&'a std::cell::Cell<Option<Lent>>, Option<Lent>);
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.0.set(self.1);
+            }
+        }
+        let cell: *const std::cell::Cell<Option<Lent>> = &raw const self.data.context;
+        // SAFETY: `cell` points into the boxed `StateData`, which `f`'s `&mut State` cannot move
+        // or free; the guard only runs `Cell::set` before this function returns or unwinds.
+        let guard = Restore(unsafe { &*cell }, self.data.context.get());
+        self.data.context.set(Some(Lent { ptr: std::ptr::from_mut(ctx).cast(), type_id: TypeId::of::<T>() }));
+        let r = f(self);
+        drop(guard);
+        r
+    }
+}
+
+impl Cx<'_> {
+    /// The lent context, if one of type `T` is lent. Upstream: `lua_get<duel*>(L)`.
+    pub fn context<T: 'static>(&mut self) -> Option<&mut T> {
+        let lent = self.data().context.get()?;
+        if lent.type_id != TypeId::of::<T>() {
+            return None;
+        }
+        // SAFETY: `lend` stored a pointer derived from an exclusive `&mut T` that stays borrowed
+        // until `lend` returns, and `&mut self` guarantees this is the only live reference to it
+        // (see the module docs for why re-entry cannot alias).
+        Some(unsafe { &mut *lent.ptr.cast::<T>() })
+    }
+
+    /// Compiles and runs `source` from inside a native function (a protected call), so the
+    /// script can call back into native functions. Errors are returned, never raised.
+    ///
+    /// # Errors
+    /// [`LuaError`] on a syntax or runtime error.
+    pub fn exec(&mut self, source: &[u8], name: &str) -> Result<(), LuaError> {
+        let cname = CString::new(name).unwrap_or_default();
+        // SAFETY: valid state; the protected call catches Lua errors, and the stack is restored to
+        // its height on entry (a failed load/call leaves one error value, popped below).
+        unsafe {
+            let top = ffi::lua_gettop(self.l);
+            let mut st = ffi::luaL_loadbufferx(self.l, source.as_ptr().cast(), source.len(), cname.as_ptr(), std::ptr::null());
+            if st == ffi::LUA_OK {
+                st = ffi::lua_pcallk(self.l, 0, 0, 0, 0, None);
+            }
+            if st == ffi::LUA_OK {
+                return Ok(());
+            }
+            let p = ffi::lua_tolstring(self.l, -1, std::ptr::null_mut());
+            let msg = if p.is_null() { String::new() } else { std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned() };
+            ffi::lua_settop(self.l, top);
+            Err(match st {
+                ffi::LUA_ERRSYNTAX => LuaError::Syntax(msg),
+                ffi::LUA_ERRMEM => LuaError::Memory,
+                _ => LuaError::Runtime(msg),
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Flow, ScriptError};
+    use super::*;
+
+    #[derive(Default)]
+    struct Log(Vec<String>);
+
+    fn log(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        let n = cx.integer(1).ok_or_else(|| ScriptError::new("need int"))?;
+        let log = cx.context::<Log>().ok_or_else(|| ScriptError::new("no context"))?;
+        log.0.push(format!("log {n}"));
+        Ok(Flow::Return)
+    }
+
+    /// A native that mutates the context, re-enters Lua (which calls `log` again), then mutates again.
+    fn nest(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        cx.context::<Log>().ok_or_else(|| ScriptError::new("no context"))?.0.push("enter".into());
+        cx.exec(b"log(2); log(3)", "=inner").map_err(|e| ScriptError::new(e.to_string()))?;
+        cx.context::<Log>().ok_or_else(|| ScriptError::new("no context"))?.0.push("leave".into());
+        Ok(Flow::Return)
+    }
+
+    fn state() -> State {
+        let mut s = State::new();
+        s.register("log", log);
+        s.register("nest", nest);
+        s
+    }
+
+    #[test]
+    fn natives_mutate_the_lent_context_and_the_caller_sees_it_after() {
+        let mut s = state();
+        let mut l = Log::default();
+        s.lend(&mut l, |s| s.exec(b"log(1); log(4)", "=t")).unwrap();
+        assert_eq!(l.0, ["log 1", "log 4"]);
+    }
+
+    #[test]
+    fn nested_reentry_native_to_lua_to_native() {
+        let mut s = state();
+        let mut l = Log::default();
+        s.lend(&mut l, |s| s.exec(b"log(1); nest(); log(9)", "=t")).unwrap();
+        assert_eq!(l.0, ["log 1", "enter", "log 2", "log 3", "leave", "log 9"]);
+    }
+
+    #[test]
+    fn no_context_or_wrong_type_is_reported_not_ub() {
+        let mut s = state();
+        match s.exec(b"log(1)", "=t") {
+            Err(LuaError::Runtime(m)) => assert!(m.contains("no context"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+        let mut wrong = 5u32;
+        match s.lend(&mut wrong, |s| s.exec(b"log(1)", "=t")) {
+            Err(LuaError::Runtime(m)) => assert!(m.contains("no context"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn lends_nest_and_restore_the_previous_context() {
+        let mut s = state();
+        let (mut outer, mut inner) = (Log::default(), Log::default());
+        s.lend(&mut outer, |s| {
+            s.exec(b"log(1)", "=t").unwrap();
+            s.lend(&mut inner, |s| s.exec(b"log(2)", "=t")).unwrap();
+            s.exec(b"log(3)", "=t").unwrap();
+        });
+        assert_eq!(outer.0, ["log 1", "log 3"]);
+        assert_eq!(inner.0, ["log 2"]);
+        // and outside any lend there is no context again
+        assert!(s.exec(b"log(1)", "=t").is_err());
+    }
+
+    #[test]
+    fn context_is_restored_when_the_closure_panics() {
+        let mut s = state();
+        let mut l = Log::default();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            s.lend(&mut l, |_| panic!("boom"));
+        }));
+        assert!(caught.is_err());
+        assert!(s.exec(b"log(1)", "=t").is_err(), "context must not outlive the failed lend");
+    }
+
+    #[test]
+    fn script_errors_inside_nested_calls_propagate_to_the_outer_script() {
+        let mut s = state();
+        let mut l = Log::default();
+        s.register("nest_bad", |cx: &mut Cx<'_>| {
+            cx.exec(b"error('inner failure')", "=inner").map_err(|e| ScriptError::new(e.to_string()))?;
+            Ok(Flow::Return)
+        });
+        let r = s.lend(&mut l, |s| s.exec(b"nest_bad()", "=t"));
+        assert!(matches!(r, Err(LuaError::Runtime(m)) if m.contains("inner failure")));
+        // the state is still usable and balanced
+        s.lend(&mut l, |s| s.exec(b"log(7)", "=t")).unwrap();
+        assert_eq!(l.0, ["log 7"]);
+    }
+}

@@ -5,6 +5,7 @@
 #![allow(unsafe_code)]
 
 mod ffi;
+mod context;
 mod convert;
 mod loader;
 mod native;
