@@ -434,15 +434,31 @@ impl<H: Host> Duel<H> {
     pub(crate) fn effect_is_supported(&self, e: EffectId) -> bool {
         let d = &self.effects[e.0 as usize];
         let kind = u64::from(d.kind);
-        kind & c::EFFECT_TYPE_IGNITION != 0
-            && kind & !(c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
-            && d.flag[0] & (eflag::COUNT_LIMIT | eflag::CARD_TARGET | eflag::LIMIT_ZONE) == 0
+        let shape = if kind & c::EFFECT_TYPE_IGNITION != 0 {
+            kind & !(c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
+        } else {
+            // a forced field trigger on `EVENT_DRAW`, whose only raise site (`Draw`) is ported
+            kind & c::EFFECT_TYPE_TRIGGER_F != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && u64::from(d.code) == c::EVENT_DRAW
+        };
+        shape
+            && d.flag[0] & (eflag::COUNT_LIMIT | eflag::CARD_TARGET | eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::DELAY | eflag::SINGLE_RANGE) == 0
             && d.count_code == 0
             && d.count_flag == 0
             && d.reset_flag == 0
     }
 
     // ---- events ----
+
+    /// A read-only group for an event, visible to scripts (`eg`). Upstream: `pduel->new_group`
+    /// followed by `is_readonly = true`; the event keeps it alive, so it is registered strongly.
+    fn new_event_group(&mut self, cards: Vec<CardId>) -> GroupId {
+        self.groups.push(crate::script::GroupData::new(cards));
+        let id = GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
+        self.groups[id.0 as usize].read_only = true;
+        let handle = self.lua_mut().register_object(crate::script::lua::ObjKind::Group, id.0, false);
+        self.groups[id.0 as usize].lua = handle;
+        id
+    }
 
     /// Upstream: `field::raise_event(card*, ...)`: the card is wrapped in a read-only group.
     pub(crate) fn raise_event(&mut self, event_card: Option<CardId>, code: u32, reason_effect: Option<EffectId>, reason: u32, reason_player: u8, event_player: u8, event_value: u32) {
@@ -452,12 +468,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::raise_event(card_set, ...)`; `None` is the null-card form.
     pub(crate) fn raise_event_cards(&mut self, cards: Option<Vec<CardId>>, code: u32, reason_effect: Option<EffectId>, reason: u32, reason_player: u8, event_player: u8, event_value: u32) {
-        let event_cards = cards.map(|cs| {
-            self.groups.push(crate::script::GroupData::new(cs));
-            let id = GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
-            self.groups[id.0 as usize].read_only = true;
-            id
-        });
+        let event_cards = cards.map(|cs| self.new_event_group(cs));
         self.events.queue_event.push(TEvent {
             trigger_card: None,
             event_cards,
@@ -474,12 +485,7 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::raise_single_event`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn raise_single_event(&mut self, trigger_card: CardId, event_cards: Option<Vec<CardId>>, code: u32, reason_effect: Option<EffectId>, reason: u32, reason_player: u8, event_player: u8, event_value: u32) {
-        let event_cards = event_cards.map(|cs| {
-            self.groups.push(crate::script::GroupData::new(cs));
-            let id = GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
-            self.groups[id.0 as usize].read_only = true;
-            id
-        });
+        let event_cards = event_cards.map(|cs| self.new_event_group(cs));
         self.events.single_event.push(TEvent { trigger_card: Some(trigger_card), event_cards, reason_effect, event_code: code, event_value, reason, event_player, reason_player, global_id: self.infos.event_id });
     }
 
@@ -497,9 +503,9 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `field::process_instant_event`. Continuous, trigger and quick effects keyed by
-    /// an event are not modelled: an effect registered under a raised event code stops the duel
-    /// (and `effect_is_supported` keeps such effects out in the first place).
+    /// Upstream: `field::process_instant_event`. Continuous effects, `EFFECT_TYPE_QUICK_F` and
+    /// `EFFECT_TYPE_QUICK_O` effects keyed by a raised event are not modelled: one registered
+    /// under a raised event code stops the duel. Field triggers are queued as pending chains.
     pub(crate) fn process_instant_event(&mut self) {
         if self.events.queue_event.is_empty() {
             return;
@@ -507,17 +513,63 @@ impl<H: Host> Duel<H> {
         let queued = std::mem::take(&mut self.events.queue_event);
         for ev in &queued {
             let code = ev.event_code;
-            let fe = &self.field.effects;
-            assert!(
-                fe.continuous.range(code).is_empty() && fe.trigger_f.range(code).is_empty() && fe.trigger_o.range(code).is_empty() && fe.quick_f.range(code).is_empty() && fe.quick_o.range(code).is_empty(),
-                "an effect listens to event {code}, but triggers are not ported yet"
-            );
+            {
+                let fe = &self.field.effects;
+                assert!(
+                    fe.continuous.range(code).is_empty() && fe.quick_f.range(code).is_empty() && fe.quick_o.range(code).is_empty() && fe.activate.range(code).is_empty(),
+                    "an effect listens to event {code}, but continuous, quick and activate effects are not ported yet"
+                );
+            }
             if u64::from(code) == c::EVENT_ADJUST || u64::from(code) == c::EVENT_BREAK_EFFECT || (u64::from(code) & 0xffff_f000) == c::EVENT_PHASE_START {
                 continue;
+            }
+            for (forced, list) in [(true, self.field.effects.trigger_f.range(code)), (false, self.field.effects.trigger_o.range(code))] {
+                for e in list {
+                    self.queue_trigger(e, ev, forced);
+                }
             }
             self.events.delayed_activate_event.push(ev.clone());
         }
         self.events.instant_event.extend(queued);
+    }
+
+    /// The body of `process_instant_event`'s trigger loops for one effect and event.
+    fn queue_trigger(&mut self, e: EffectId, ev: &TEvent, forced: bool) {
+        let handler = self.effects[e.0 as usize].handler.expect("a field trigger has a handler");
+        let controller = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
+        let (flags, flag2, range) = {
+            let d = &self.effects[e.0 as usize];
+            (d.flag[0], d.flag[1], u64::from(d.range))
+        };
+        let enabled = u64::from(self.cards[handler.0 as usize].status) & c::STATUS_EFFECT_ENABLED != 0;
+        let act = enabled && self.effect_is_condition_check(e, controller, ev);
+        if forced && !act {
+            return;
+        }
+        let was_just_sent = flag2 & eflag::FLAG2_CHECK_SIMULTANEOUS != 0 && self.core.just_sent_cards.contains(&handler);
+        if was_just_sent && range & c::LOCATION_HAND == 0 {
+            return;
+        }
+        if !forced && range & c::LOCATION_HAND == 0 && !act {
+            return;
+        }
+        self.effect_set_activate_location(e);
+        let mut ch = Chain::new(e);
+        ch.was_just_sent = was_just_sent;
+        ch.flag = 0;
+        ch.chain_id = u16::try_from(self.field.next_field_id() & 0xffff).expect("masked");
+        ch.event_id = ev.global_id;
+        ch.evt = ev.clone();
+        self.chain_set_triggering_state(&mut ch, handler);
+        ch.triggering_player = if flags & eflag::EVENT_PLAYER != 0 && ev.event_player <= 1 { ev.event_player } else { controller };
+        if forced || flags & eflag::FIELD_ONLY != 0 || range & c::LOCATION_HAND == 0 || (range & u64::from(self.cards[handler.0 as usize].location) != 0 && act) {
+            self.cards[handler.0 as usize].relate_effect.insert((e, ch.chain_id));
+        }
+        if forced {
+            self.core.new_fchain.push(ch);
+        } else {
+            self.core.new_ochain.push(ch);
+        }
     }
 
     // ---- units ----

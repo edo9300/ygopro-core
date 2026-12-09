@@ -378,3 +378,27 @@ end",
         activations: None,
     });
 }
+
+const DRAW_TRIGGER_SCRIPT: &str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Debug.Message('ignition op', tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_F) e2:SetCode(EVENT_DRAW) e2:SetRange(LOCATION_MZONE)
+  e2:SetCondition(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('trigger condition', tp, eg ~= nil, ep, ev, r, rp) return true end)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('trigger operation', tp, ep, ev, r, rp) end)
+  c:RegisterEffect(e2)
+end";
+
+#[test]
+fn a_forced_trigger_on_draw_chains_after_the_drawing_effect() {
+    run(&Scenario {
+        name: "forced draw trigger",
+        script: DRAW_TRIGGER_SCRIPT,
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 }, Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 }],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
+        activations: Some(1),
+    });
+}
