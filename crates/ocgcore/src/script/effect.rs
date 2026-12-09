@@ -45,6 +45,14 @@ pub struct EffectData {
     /// A plain value, or a registry reference when `EFFECT_FLAG_FUNC_VALUE` is set. Upstream:
     /// `value`.
     pub value: i32,
+    /// Upstream: `id`: set on registration from the shared counter.
+    pub id: u32,
+    /// Upstream: `initial_id`.
+    pub initial_id: u32,
+    /// The card the effect is registered on. Upstream: `handler`.
+    pub handler: Option<CardId>,
+    /// Upstream: `card_type`: the owner's type at registration.
+    pub card_type: u32,
     /// Upstream: `label`.
     pub label: Vec<i64>,
     /// Upstream: `owner`.
@@ -73,6 +81,10 @@ impl EffectData {
             target: 0,
             operation: 0,
             value: 0,
+            id: 0,
+            initial_id: 0,
+            handler: None,
+            card_type: 0,
             label: Vec::new(),
             owner,
             lua: ObjHandle::default(),

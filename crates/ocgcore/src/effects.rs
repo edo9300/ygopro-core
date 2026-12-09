@@ -1,0 +1,210 @@
+//! Registering effects on cards and on the field. Upstream: `card::add_effect`,
+//! `field::add_effect` (the parts that need no effect evaluation).
+//!
+//! Registrations that would need machinery that is not ported yet are refused with an error
+//! instead of being half-handled: oath and count-limited effects (the field's oath and
+//! rechargeable sets), client hints, copying, grants, and the effect codes that set global flags
+//! or raise events on registration. Disable checks are not tracked (nothing can be disabled yet).
+
+use crate::api::{Duel, Host};
+use crate::card::Card;
+use crate::ids::{CardId, EffectId};
+use crate::script::effect::EffectData;
+use crate::types::constants as c;
+
+/// A multimap keyed by effect code, in insertion order within a key. Upstream: `effect_container`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EffectContainer(pub Vec<(u32, EffectId)>);
+
+impl EffectContainer {
+    /// `multimap::emplace`: after the existing entries with the same key.
+    pub fn emplace(&mut self, code: u32, id: EffectId) {
+        let at = self.0.partition_point(|&(k, _)| k <= code);
+        self.0.insert(at, (code, id));
+    }
+
+    /// Whether nothing is stored.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// The effects a card owns. Upstream: `card::single_effect`, `field_effect`, `equip_effect`,
+/// `target_effect`, `xmaterial_effect`.
+#[derive(Debug, Clone, Default)]
+pub struct CardEffects {
+    /// `EFFECT_TYPE_SINGLE`.
+    pub single: EffectContainer,
+    /// `EFFECT_TYPE_FIELD`.
+    pub field: EffectContainer,
+    /// `EFFECT_TYPE_EQUIP`.
+    pub equip: EffectContainer,
+    /// `EFFECT_TYPE_TARGET`.
+    pub target: EffectContainer,
+    /// `EFFECT_TYPE_XMATERIAL`.
+    pub xmaterial: EffectContainer,
+}
+
+/// The effects active on the field. Upstream: `field_effect::{aura,ignition,...}_effect`.
+#[derive(Debug, Clone, Default)]
+pub struct FieldEffects {
+    /// Effects without `EFFECT_TYPE_ACTIONS`.
+    pub aura: EffectContainer,
+    /// `EFFECT_TYPE_IGNITION`.
+    pub ignition: EffectContainer,
+    /// Field `EFFECT_TYPE_TRIGGER_O`.
+    pub trigger_o: EffectContainer,
+    /// Field `EFFECT_TYPE_TRIGGER_F`.
+    pub trigger_f: EffectContainer,
+    /// `EFFECT_TYPE_QUICK_O`.
+    pub quick_o: EffectContainer,
+    /// `EFFECT_TYPE_QUICK_F`.
+    pub quick_f: EffectContainer,
+    /// `EFFECT_TYPE_ACTIVATE`.
+    pub activate: EffectContainer,
+    /// `EFFECT_TYPE_CONTINUOUS`.
+    pub continuous: EffectContainer,
+}
+
+const FLAG_COUNT_LIMIT: u32 = 0x0004;
+const FLAG_COPY_INHERIT: u32 = 0x2000;
+const FLAG_SINGLE_RANGE: u32 = 0x20000;
+const FLAG_OATH: u32 = 0x0008_0000;
+const FLAG_CLIENT_HINT: u32 = 0x0400_0000;
+const FLAG_INITIAL: u32 = 0x0001;
+
+fn ty(x: u64) -> u16 {
+    u16::try_from(x).expect("effect type bits fit u16")
+}
+
+/// Upstream: `effect::in_range(card*)`.
+fn in_range(e: &EffectData, card: &Card, overlay_target: bool) -> bool {
+    if e.kind & ty(c::EFFECT_TYPE_XMATERIAL) != 0 {
+        return overlay_target;
+    }
+    let mut real = u64::from(e.range);
+    if real & (c::LOCATION_MMZONE | c::LOCATION_EMZONE) != 0 {
+        real &= !(c::LOCATION_MMZONE | c::LOCATION_EMZONE);
+        real |= c::LOCATION_MZONE;
+    }
+    u64::from(card.location) & real != 0
+}
+
+impl<H: Host> Duel<H> {
+    /// Upstream: `card::add_effect`. Returns the effect's id, or 0 when nothing was registered.
+    ///
+    /// # Errors
+    /// A message for a registration this port cannot handle yet.
+    pub(crate) fn card_add_effect(&mut self, card_id: CardId, effect_id: EffectId) -> Result<u32, String> {
+        let unsupported = |what: &str| Err(format!("registering {what} is not supported yet"));
+        let (kind, code, flag) = {
+            let e = &self.effects[effect_id.0 as usize];
+            (e.kind, e.code, e.flag[0])
+        };
+        let card = &self.cards[card_id.0 as usize];
+        if u64::from(card.status) & c::STATUS_COPYING_EFFECT != 0 {
+            return unsupported("an effect while copying effects");
+        }
+        if flag & (FLAG_OATH | FLAG_COUNT_LIMIT | FLAG_CLIENT_HINT | FLAG_COPY_INHERIT) != 0 {
+            return unsupported("an oath, count-limited, client-hint or copy-inheriting effect");
+        }
+        let code64 = u64::from(code);
+        if code64 == c::EFFECT_SELF_TOGRAVE || code64 == c::EVENT_DETACH_MATERIAL || kind & ty(c::EFFECT_TYPE_GRANT) != 0 {
+            return unsupported("an effect that sets a global flag or grants effects");
+        }
+        let single = kind & ty(c::EFFECT_TYPE_SINGLE) != 0;
+        if single && flag & FLAG_SINGLE_RANGE == 0 {
+            let replaces = [c::EFFECT_SET_ATTACK, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_ATTACK_FINAL, c::EFFECT_SET_DEFENSE, c::EFFECT_SET_BASE_DEFENSE, c::EFFECT_SET_DEFENSE_FINAL];
+            if replaces.contains(&code64) && !self.cards[card_id.0 as usize].effects.single.is_empty() {
+                return unsupported("a stat-setting effect over existing single effects");
+            }
+            if code64 == c::EFFECT_UPDATE_LEVEL {
+                return unsupported("a level-changing effect");
+            }
+        }
+        let field_type = kind & ty(c::EFFECT_TYPE_FIELD) != 0;
+        let target = if single {
+            0
+        } else if kind & ty(c::EFFECT_TYPE_EQUIP) != 0 {
+            1
+        } else if kind & ty(c::EFFECT_TYPE_TARGET) != 0 {
+            2
+        } else if kind & ty(c::EFFECT_TYPE_XMATERIAL) != 0 {
+            3
+        } else if field_type {
+            4
+        } else {
+            return Ok(0);
+        };
+        let id = self.field.next_field_id();
+        let card_type = self.cards[card_id.0 as usize].data.card_type;
+        let initializing = u64::from(self.cards[card_id.0 as usize].status) & c::STATUS_INITIALIZING != 0;
+        let e = &mut self.effects[effect_id.0 as usize];
+        e.id = id;
+        e.initial_id = id;
+        e.card_type = card_type;
+        if initializing {
+            e.flag[0] |= FLAG_INITIAL;
+        }
+        e.handler = Some(card_id);
+        let effects = &mut self.cards[card_id.0 as usize].effects;
+        match target {
+            0 => effects.single.emplace(code, effect_id),
+            1 => effects.equip.emplace(code, effect_id),
+            2 => effects.target.emplace(code, effect_id),
+            3 => effects.xmaterial.emplace(code, effect_id),
+            _ => effects.field.emplace(code, effect_id),
+        }
+        if field_type {
+            let card = &self.cards[card_id.0 as usize];
+            let e = &self.effects[effect_id.0 as usize];
+            let hand_trigger = card.controller.is_some()
+                && e.range & u16::try_from(c::LOCATION_HAND).unwrap() != 0
+                && e.kind & ty(c::EFFECT_TYPE_TRIGGER_O) != 0
+                && u64::from(e.code) & c::EVENT_PHASE == 0;
+            if in_range(e, card, false) || hand_trigger {
+                self.field_add_effect(effect_id)?;
+            }
+        }
+        Ok(id)
+    }
+
+    /// Upstream: `field::add_effect` for an effect whose handler is set.
+    fn field_add_effect(&mut self, effect_id: EffectId) -> Result<(), String> {
+        let (kind, code, owner) = {
+            let e = &self.effects[effect_id.0 as usize];
+            (e.kind, e.code, e.owner)
+        };
+        let code64 = u64::from(code);
+        if code64 == c::EFFECT_SPSUMMON_COUNT_LIMIT || code64 == c::EFFECT_REMOVE_BRAINWASHING || code64 == c::EFFECT_REVERSE_DECK {
+            return Err("registering a field effect that sets a global flag is not supported yet".to_owned());
+        }
+        if let Some(owner) = owner {
+            self.effects[effect_id.0 as usize].card_type = self.cards[owner.0 as usize].data.card_type;
+        }
+        let fe = &mut self.field.effects;
+        let t = |x: u64| kind & ty(x) != 0;
+        let container = if kind & ty(c::EFFECT_TYPE_ACTIONS) == 0 {
+            &mut fe.aura
+        } else if t(c::EFFECT_TYPE_IGNITION) {
+            &mut fe.ignition
+        } else if t(c::EFFECT_TYPE_TRIGGER_O) && t(c::EFFECT_TYPE_FIELD) {
+            &mut fe.trigger_o
+        } else if t(c::EFFECT_TYPE_TRIGGER_F) && t(c::EFFECT_TYPE_FIELD) {
+            &mut fe.trigger_f
+        } else if t(c::EFFECT_TYPE_QUICK_O) {
+            &mut fe.quick_o
+        } else if t(c::EFFECT_TYPE_QUICK_F) {
+            &mut fe.quick_f
+        } else if t(c::EFFECT_TYPE_ACTIVATE) {
+            &mut fe.activate
+        } else if t(c::EFFECT_TYPE_CONTINUOUS) {
+            &mut fe.continuous
+        } else {
+            return Ok(());
+        };
+        container.emplace(code, effect_id);
+        Ok(())
+    }
+}

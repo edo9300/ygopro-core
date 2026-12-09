@@ -6,7 +6,7 @@
 //! must be re-pointed at the effect-aware versions.
 
 use crate::card::Card;
-use crate::ids::CardId;
+use crate::ids::{CardId, EffectId};
 use crate::script::lua::{Cx, DuelHandle, Flow, FromLua, ScriptError, State};
 use crate::types::constants as c;
 
@@ -77,11 +77,30 @@ getter!(get_location, |k| {
     if u64::from(k.status) & hidden != 0 { 0 } else { i64::from(k.location) }
 });
 
+/// `Card:RegisterEffect(effect, forced = false)`: returns the effect's id, or -1 when the effect
+/// is already registered. `forced` only matters while another effect is being resolved, which
+/// cannot happen yet.
+fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let effect = EffectId::from_lua(cx, 2)?;
+    let _forced = Option::<bool>::from_lua(cx, 3)?.unwrap_or(false);
+    let duel = cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))?;
+    let id = match duel.effect_mut(effect) {
+        None => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(e) if e.handler.is_some() => -1,
+        Some(_) => i64::from(duel.register_effect(card, effect).map_err(ScriptError::new)?),
+    };
+    cx.push_integer(id);
+    Ok(Flow::Return)
+}
+
 /// Registers the `Card` table (the functions ported so far).
 pub fn register(state: &mut State) {
     state.register_library(
         "Card",
         &[
+            ("RegisterEffect", register_effect),
             ("GetCode", get_code),
             ("GetOriginalCode", get_original_code),
             ("GetType", get_type),

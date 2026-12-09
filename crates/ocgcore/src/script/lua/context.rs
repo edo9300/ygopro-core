@@ -205,6 +205,11 @@ pub trait DuelAccess {
     fn new_effect(&mut self, owner: crate::ids::CardId) -> crate::ids::EffectId;
     /// An effect's data; `None` for an unknown effect.
     fn effect_mut(&mut self, effect: crate::ids::EffectId) -> Option<&mut crate::script::effect::EffectData>;
+    /// Registers an effect on a card. Upstream: `card::add_effect`; returns the effect id.
+    ///
+    /// # Errors
+    /// A message when the registration is not supported yet.
+    fn register_effect(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId) -> Result<u32, String>;
     /// A card; `None` for an unknown card.
     fn card(&self, card: crate::ids::CardId) -> Option<&crate::card::Card>;
     /// The Lua object of a card.

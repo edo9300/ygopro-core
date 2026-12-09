@@ -74,6 +74,8 @@ pub(crate) struct Field {
     pub(crate) options: u64,
     /// The id counter shared by cards, effects and chains. Upstream: `infos.field_id`.
     pub(crate) field_id: u32,
+    /// The effects active on the field. Upstream: `field::effects`.
+    pub(crate) effects: crate::effects::FieldEffects,
 }
 
 fn idx(p: Player) -> usize {
@@ -136,6 +138,7 @@ impl Field {
         if location == 0 {
             return;
         }
+        assert!(cards[id.0 as usize].effects.field.is_empty(), "moving a card that owns field effects is not ported yet");
         let pf = &mut self.players[idx(player)];
         let remove_at = |v: &mut Vec<CardId>| {
             v.remove(sequence as usize);
@@ -195,6 +198,7 @@ impl Field {
         if cards[id.0 as usize].location != 0 || !self.is_location_useable(player, location, sequence) {
             return false;
         }
+        assert!(cards[id.0 as usize].effects.field.is_empty(), "placing a card that owns field effects is not ported yet");
         let ed_types = self.extra_deck_types();
         let (extra_monster, fusion, pendulum, faceup_sendto) = {
             let card = &cards[id.0 as usize];
@@ -285,7 +289,7 @@ mod tests {
     use crate::api::CardData;
 
     fn setup(n: u32) -> (Field, Vec<Card>) {
-        let f = Field { players: [PlayerField::new(8000), PlayerField::new(8000)], options: 0, field_id: 1 };
+        let f = Field { players: [PlayerField::new(8000), PlayerField::new(8000)], options: 0, field_id: 1, effects: crate::effects::FieldEffects::default() };
         let cards = (0..n).map(|i| Card::new(CardData { code: 100 + i, card_type: 0x11, ..CardData::default() }, Player::One)).collect();
         (f, cards)
     }

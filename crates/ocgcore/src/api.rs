@@ -170,6 +170,7 @@ impl<H: Host> DuelBuilder<H> {
                 players: [PlayerField::new(self.players[0].life_points), PlayerField::new(self.players[1].life_points)],
                 options: self.flags,
                 field_id: 1,
+                effects: crate::effects::FieldEffects::default(),
             },
             started: false,
             pending_prompt: None,
@@ -268,6 +269,10 @@ impl<H: Host + 'static> crate::script::lua::DuelAccess for Duel<H> {
 
     fn effect_mut(&mut self, effect: crate::ids::EffectId) -> Option<&mut crate::script::effect::EffectData> {
         self.effects.get_mut(effect.0 as usize)
+    }
+
+    fn register_effect(&mut self, card: CardId, effect: crate::ids::EffectId) -> Result<u32, String> {
+        self.card_add_effect(card, effect)
     }
 
     fn card(&self, card: CardId) -> Option<&Card> {
@@ -764,6 +769,37 @@ mod tests {
             .iter().map(|n| d.script_global_integer(n)).collect();
         assert_eq!(got, [1000, 1000, 0x21, 4, 1800, 0, 0, 1, 1, 4, 1, 1, 2, 0, 1, 2].map(Some));
         assert!(!d.load_script("=e", b"c0:GetCode(c1)"));
+    }
+
+    #[test]
+    fn effects_register_on_cards_and_the_field() {
+        let place = |code, loc: Location, seq| NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code,
+            location: loc, sequence: seq, position: Position::FACEUP_ATTACK,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4])
+            .card(place(1, Location::MZONE, 0)).card(place(2, Location::HAND, 0)).build().unwrap();
+        for (i, h) in d.cards.iter().map(|c| c.lua.clone()).collect::<Vec<_>>().iter().enumerate() {
+            d.lua_mut().set_global_object(&format!("c{i}"), h);
+        }
+        let ids_before = d.field.field_id;
+        let src = b"e1 = Effect.CreateEffect(c0); e1:SetType(1); e1:SetCode(100); r1 = c0:RegisterEffect(e1)
+            r1b = c0:RegisterEffect(e1)
+            e2 = Effect.CreateEffect(c0); e2:SetType(0x2); e2:SetCode(200); e2:SetRange(0x4); r2 = c0:RegisterEffect(e2)
+            e3 = Effect.CreateEffect(c1); e3:SetType(0x2); e3:SetCode(201); e3:SetRange(0x4); r3 = c1:RegisterEffect(e3)
+            e4 = Effect.CreateEffect(c0); e4:SetType(1); e4:SetCode(100); r4 = c0:RegisterEffect(e4)";
+        assert!(d.load_script("=t", src));
+        let g = |d: &mut Duel<NoHost>, n: &str| d.script_global_integer(n);
+        assert_eq!([g(&mut d, "r1"), g(&mut d, "r1b"), g(&mut d, "r2"), g(&mut d, "r3"), g(&mut d, "r4")],
+            [i64::from(ids_before), -1, i64::from(ids_before) + 1, i64::from(ids_before) + 2, i64::from(ids_before) + 3].map(Some));
+        // single effects: both code-100 effects in insertion order; the field effect is in the aura container
+        let singles: Vec<_> = d.cards[0].effects.single.0.iter().map(|&(k, e)| (k, e.0)).collect();
+        assert_eq!(singles, [(100, 0), (100, 3)]);
+        // e2's range includes the monster zone and its card is there; e3's card is in hand
+        assert_eq!(d.field.effects.aura.0.len(), 1);
+        assert_eq!(d.field.effects.aura.0[0], (200, crate::ids::EffectId(1)));
+        assert_eq!(d.effects[0].handler, Some(CardId(0)));
+        assert!(!d.load_script("=e", b"e5 = Effect.CreateEffect(c0); e5:SetType(1); e5:SetProperty(0x80000); c0:RegisterEffect(e5)"));
     }
 
     #[test]
