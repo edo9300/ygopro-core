@@ -18,7 +18,7 @@ pub use convert::FromLuaInt;
 pub use objects::{LoadStatus, ObjHandle, ObjKind, ObjRef};
 pub use typed::{FromLua, IntoLua, Variadic};
 pub use call::Param;
-pub use handle::LuaRef;
+pub use handle::{CoroutineStep, LuaRef};
 pub use context::{DuelAccess, DuelHandle, Stat};
 pub use native::{Cx, Flow, NativeFn, ScriptError};
 

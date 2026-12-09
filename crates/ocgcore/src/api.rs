@@ -185,7 +185,8 @@ impl<H: Host> DuelBuilder<H> {
             pending_prompt: None,
             proc: crate::processor::Processor::default(),
             infos: crate::processor::Infos::default(),
-            core: crate::processor::Core::default(),
+            core: crate::processor::Core::new(),
+            events: crate::chain::EventQueues::default(),
             out: Vec::new(),
             returns: Vec::new(),
             return_cards: crate::processor::ReturnCards::default(),
@@ -225,6 +226,8 @@ pub struct Duel<H: Host> {
     pub(crate) proc: crate::processor::Processor,
     pub(crate) infos: crate::processor::Infos,
     pub(crate) core: crate::processor::Core,
+    /// The event queues. Upstream: the `event_list`s of `core`.
+    pub(crate) events: crate::chain::EventQueues,
     /// Framed messages not yet taken. Upstream: `duel::buff`.
     pub(crate) out: Vec<u8>,
     /// The latest response. Upstream: `field::returns`.
@@ -355,6 +358,17 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn useable_count(&mut self, player: u8, location: u8, uplayer: u8, reason: u32, zone: u32) -> (i32, u32) {
         self.useable_count_other(None, player, location, uplayer, reason, zone)
+    }
+
+    fn draw_cards(&mut self, player: u8, count: u32, reason: u32) {
+        let (effect, reason_player) = (self.core.reason_effect, self.core.reason_player);
+        if let Some(p) = crate::types::Player::from_id(player) {
+            Duel::draw_cards(self, effect, reason, reason_player, p, count);
+        }
+    }
+
+    fn returns_i32(&self) -> i32 {
+        Duel::returns_i32(self)
     }
 
     fn life_points(&self, player: u8) -> Option<i32> {

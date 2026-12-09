@@ -100,6 +100,10 @@ pub struct Card {
     pub(crate) temp_stats: [i32; 4],
     /// Upstream: `current.reason_player`.
     pub(crate) reason_player: Option<Player>,
+    /// Upstream: `current.reason_effect`.
+    pub(crate) reason_effect: Option<crate::ids::EffectId>,
+    /// Upstream: `relate_effect`: effects (by chain id) this card is related to.
+    pub(crate) relate_effect: std::collections::HashSet<(crate::ids::EffectId, u16)>,
 }
 
 /// Upstream: the `previous` placement of a card.
@@ -121,7 +125,7 @@ impl Default for Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, sendto: crate::processor::SendToParam::default(), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4] }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, relate_effect: std::collections::HashSet::new(), sendto: crate::processor::SendToParam::default(), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4] }
     }
 
     /// The card's printed data.

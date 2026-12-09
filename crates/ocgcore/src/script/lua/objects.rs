@@ -114,6 +114,11 @@ pub struct StateData {
     /// Load status of scripts loaded through `Duel.LoadScript` with caching. Upstream:
     /// `loaded_scripts_table`.
     pub(super) loaded_scripts: std::cell::RefCell<std::collections::HashMap<String, LoadStatus>>,
+    /// Coroutines that yielded and wait to be resumed, by the registry function they run, with
+    /// their registry anchor. Upstream: `interpreter::coroutines`.
+    pub(super) coroutines: std::cell::RefCell<std::collections::HashMap<i32, (std::ptr::NonNull<ffi::lua_State>, i32)>>,
+    /// Upstream: `interpreter::call_depth`.
+    pub(super) call_depth: std::cell::Cell<u32>,
     /// The context currently lent to natives. See `context.rs`.
     pub(super) context: std::cell::Cell<Option<super::context::Lent>>,
 }

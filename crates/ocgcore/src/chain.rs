@@ -1,0 +1,871 @@
+//! Chains and effect activation. Upstream: `struct chain`, `struct tevent`, `effect::is_activateable`
+//! and its helpers, `field::raise_event`, `process_instant_event`, and the processor units
+//! `AddChain`, `SolveChain`, `ExecuteCost`, `ExecuteTarget`, `ExecuteOperation`.
+//!
+//! Ported so far (see `PORT_STATUS.md`): ignition effects with condition, cost and operation.
+//! Everything the activation path touches that is not modelled yet fails loudly, and
+//! [`Duel::effect_is_supported`] keeps unsupported effects out of a running duel.
+
+use crate::api::{Duel, Host, LogKind};
+use crate::ids::{CardId, EffectId, GroupId};
+use crate::processor::{emit, Unit};
+use crate::processor::Flow;
+use crate::script::lua::{CoroutineStep, ObjHandle, Param};
+use crate::types::constants as c;
+use std::collections::HashMap;
+
+/// `PLAYER_NONE`.
+pub(crate) const PLAYER_NONE: u8 = 2;
+
+pub(crate) const CHAIN_DISABLE_ACTIVATE: u32 = 0x01;
+pub(crate) const CHAIN_HAND_EFFECT: u32 = 0x04;
+pub(crate) const CHAIN_CONTINUOUS_CARD: u32 = 0x08;
+pub(crate) const CHAIN_ACTIVATING: u32 = 0x10;
+
+/// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
+pub(crate) mod eflag {
+    pub const COUNT_LIMIT: u32 = 0x0004;
+    pub const FIELD_ONLY: u32 = 0x0008;
+    pub const CARD_TARGET: u32 = 0x0010;
+    pub const SET_AVAILABLE: u32 = 0x0100;
+    pub const BOTH_SIDE: u32 = 0x1000;
+    pub const DAMAGE_STEP: u32 = 0x4000;
+    pub const DAMAGE_CAL: u32 = 0x8000;
+    pub const NO_TURN_RESET: u32 = 0x40_0000;
+    pub const EVENT_PLAYER: u32 = 0x80_0000;
+    pub const LIMIT_ZONE: u32 = 0x1000_0000;
+    pub const FLAG2_CONTINUOUS_EQUIP: u32 = 0x0001;
+}
+
+/// An event. Upstream: `struct tevent`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct TEvent {
+    pub(crate) trigger_card: Option<CardId>,
+    pub(crate) event_cards: Option<GroupId>,
+    pub(crate) reason_effect: Option<EffectId>,
+    pub(crate) event_code: u32,
+    pub(crate) event_value: u32,
+    pub(crate) reason: u32,
+    pub(crate) event_player: u8,
+    pub(crate) reason_player: u8,
+    pub(crate) global_id: u32,
+}
+
+/// What an operation info records. Upstream: `struct optarget`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct OpTarget {
+    pub(crate) op_cards: Option<GroupId>,
+    pub(crate) op_count: u8,
+    pub(crate) op_player: u8,
+    pub(crate) op_param: i32,
+}
+
+/// An effect on (or about to be put on) the chain. Upstream: `struct chain`.
+#[derive(Debug, Clone)]
+pub(crate) struct Chain {
+    pub(crate) evt: TEvent,
+    pub(crate) chain_count: u8,
+    pub(crate) triggering_player: u8,
+    pub(crate) triggering_controler: u8,
+    pub(crate) triggering_position: u32,
+    pub(crate) target_player: u8,
+    pub(crate) disable_player: u8,
+    pub(crate) was_just_sent: bool,
+    pub(crate) chain_id: u16,
+    pub(crate) triggering_location: u16,
+    pub(crate) triggering_sequence: u32,
+    pub(crate) triggering_status: u32,
+    pub(crate) replace_op: i32,
+    pub(crate) target_param: i32,
+    pub(crate) flag: u32,
+    pub(crate) event_id: u32,
+    pub(crate) triggering_effect: EffectId,
+    pub(crate) target_cards: Option<GroupId>,
+    pub(crate) disable_reason: Option<EffectId>,
+    pub(crate) applied_chain_counters: Option<Vec<u32>>,
+    pub(crate) opinfos: HashMap<u64, OpTarget>,
+}
+
+impl Chain {
+    /// A blank chain link for `effect`.
+    pub(crate) fn new(effect: EffectId) -> Self {
+        Self {
+            evt: TEvent::default(),
+            chain_count: 0,
+            triggering_player: PLAYER_NONE,
+            triggering_controler: 0,
+            triggering_position: 0,
+            target_player: PLAYER_NONE,
+            disable_player: PLAYER_NONE,
+            was_just_sent: false,
+            chain_id: 0,
+            triggering_location: 0,
+            triggering_sequence: 0,
+            triggering_status: 0,
+            replace_op: 0,
+            target_param: 0,
+            flag: 0,
+            event_id: 0,
+            triggering_effect: effect,
+            target_cards: None,
+            disable_reason: None,
+            applied_chain_counters: None,
+            opinfos: HashMap::new(),
+        }
+    }
+}
+
+/// The event queues. Upstream: `core.queue_event` and friends.
+#[derive(Debug, Default)]
+pub(crate) struct EventQueues {
+    pub(crate) queue_event: Vec<TEvent>,
+    pub(crate) instant_event: Vec<TEvent>,
+    pub(crate) point_event: Vec<TEvent>,
+    pub(crate) delayed_activate_event: Vec<TEvent>,
+    pub(crate) full_event: Vec<TEvent>,
+    pub(crate) used_event: Vec<TEvent>,
+    pub(crate) single_event: Vec<TEvent>,
+    pub(crate) solving_event: Vec<TEvent>,
+    pub(crate) sub_solving_event: Vec<TEvent>,
+}
+
+impl<H: Host> Duel<H> {
+    // ---- effect state helpers ----
+
+    /// Upstream: `effect::set_activate_location`.
+    pub(crate) fn effect_set_activate_location(&mut self, e: EffectId) {
+        let Some(h) = self.effects[e.0 as usize].handler else { return };
+        let (loc, seq) = (u32::from(self.cards[h.0 as usize].location), self.cards[h.0 as usize].sequence);
+        let d = &mut self.effects[e.0 as usize];
+        d.active_location = loc;
+        d.active_sequence = seq;
+    }
+
+    /// Upstream: `effect::set_active_type`.
+    pub(crate) fn effect_set_active_type(&mut self, e: EffectId) {
+        let Some(h) = self.effects[e.0 as usize].handler else { return };
+        let mut t = self.card_get_type(h);
+        if u64::from(t) & c::TYPE_TRAPMONSTER != 0 {
+            t &= !(c::TYPE_TRAP as u32);
+        }
+        self.effects[e.0 as usize].active_type = t;
+    }
+
+    /// Upstream: `effect::get_active_type`.
+    pub(crate) fn effect_get_active_type(&mut self, e: EffectId) -> u32 {
+        let d = &self.effects[e.0 as usize];
+        if d.kind & 0x7f0 != 0 {
+            if d.active_type != 0 {
+                return d.active_type;
+            }
+            let h = d.handler.expect("an activated effect has a handler");
+            if u64::from(d.kind) & c::EFFECT_TYPE_ACTIVATE != 0 && u64::from(self.cards[h.0 as usize].data.card_type) & c::TYPE_PENDULUM != 0 {
+                return (c::TYPE_PENDULUM + c::TYPE_SPELL) as u32;
+            }
+            self.card_get_type(h)
+        } else {
+            let o = d.owner.expect("an effect has an owner");
+            self.card_get_type(o)
+        }
+    }
+
+    /// Upstream: `effect::get_speed`.
+    pub(crate) fn effect_get_speed(&mut self, e: EffectId) -> u32 {
+        let (kind, handler) = (u64::from(self.effects[e.0 as usize].kind), self.effects[e.0 as usize].handler);
+        if kind & c::EFFECT_TYPE_ACTIONS == 0 {
+            return 0;
+        }
+        if kind & (c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_IGNITION) != 0 {
+            1
+        } else if kind & (c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F) != 0 {
+            2
+        } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
+            let h = handler.expect("an activate effect has a handler");
+            let t = u64::from(self.cards[h.0 as usize].data.card_type);
+            if t & c::TYPE_MONSTER != 0 {
+                0
+            } else if t & c::TYPE_SPELL != 0 {
+                if t & c::TYPE_QUICKPLAY != 0 || self.card_is_affected_by_effect(h, c::EFFECT_BECOME_QUICK as u32).is_some() { 2 } else { 1 }
+            } else if t & c::TYPE_COUNTER != 0 {
+                3
+            } else {
+                2
+            }
+        } else {
+            0
+        }
+    }
+
+    /// Upstream: `effect::check_count_limit`. Count-code limits (once per turn by name) are not
+    /// modelled: [`Duel::effect_is_supported`] rejects such effects.
+    pub(crate) fn effect_check_count_limit(&self, e: EffectId) -> bool {
+        let d = &self.effects[e.0 as usize];
+        if d.flag[0] & eflag::COUNT_LIMIT != 0 {
+            if d.count_limit == 0 {
+                return false;
+            }
+            assert!(d.count_code == 0 && d.count_flag == 0, "count-code effect limits are not ported yet");
+        }
+        true
+    }
+
+    /// Upstream: `effect::dec_count`.
+    pub(crate) fn effect_dec_count(&mut self, e: EffectId) {
+        let d = &mut self.effects[e.0 as usize];
+        if d.flag[0] & eflag::COUNT_LIMIT == 0 || d.count_limit == 0 {
+            return;
+        }
+        if (d.count_code == 0 && d.count_flag == 0) || d.flag[0] & eflag::NO_TURN_RESET != 0 {
+            d.count_limit -= 1;
+        }
+        assert!(d.count_code == 0 && d.count_flag == 0, "count-code effect limits are not ported yet");
+    }
+
+    /// Upstream: `chain::set_triggering_state`, for the part later code reads (the cached
+    /// code/type/stat snapshot used by `Duel.GetChainInfo` is not kept yet).
+    pub(crate) fn chain_set_triggering_state(&self, ch: &mut Chain, card: CardId) {
+        let k = &self.cards[card.0 as usize];
+        ch.triggering_controler = k.controller.map_or(PLAYER_NONE, |p| p.id());
+        ch.triggering_location = u16::from(k.location);
+        let loc = u64::from(k.location);
+        if loc & (c::LOCATION_MZONE | c::LOCATION_SZONE) != 0 {
+            let seq = k.sequence;
+            let mzone = loc == c::LOCATION_MZONE;
+            let extra = if !mzone && seq == 5 {
+                c::LOCATION_FZONE
+            } else if !mzone {
+                c::LOCATION_STZONE
+            } else if seq >= 5 {
+                c::LOCATION_EMZONE
+            } else {
+                c::LOCATION_MMZONE
+            };
+            ch.triggering_location |= extra as u16;
+        }
+        ch.triggering_sequence = k.sequence;
+        ch.triggering_position = k.position;
+        ch.triggering_status = k.status;
+    }
+
+    // ---- Lua calls ----
+
+    fn handle_of_effect(&self, e: Option<EffectId>) -> ObjHandle {
+        e.map(|e| self.effects[e.0 as usize].lua.clone()).unwrap_or_default()
+    }
+
+    fn handle_of_group(&self, g: Option<GroupId>) -> ObjHandle {
+        g.and_then(|g| self.groups.get(g.0 as usize)).map(|g| g.lua.clone()).unwrap_or_default()
+    }
+
+    /// `interpreter::check_condition(function, n)` for the usual event parameter list:
+    /// `(effect, player, event_cards, event_player, event_value, reason_effect, reason,
+    /// reason_player[, chk])`.
+    fn check_event_function(&mut self, function: i32, effect: EffectId, player: u8, evt: &TEvent, chk: Option<i64>) -> bool {
+        let (eh, gh, rh) = (self.handle_of_effect(Some(effect)), self.handle_of_group(evt.event_cards), self.handle_of_effect(evt.reason_effect));
+        let mut errors = Vec::new();
+        let result = self.with_lua(|lua| {
+            let mut params = vec![
+                Param::Object(&eh),
+                Param::Int(i64::from(player)),
+                Param::Object(&gh),
+                Param::Int(i64::from(evt.event_player)),
+                Param::Int(i64::from(evt.event_value)),
+                Param::Object(&rh),
+                Param::Int(i64::from(evt.reason)),
+                Param::Int(i64::from(evt.reason_player)),
+            ];
+            if let Some(v) = chk {
+                params.push(Param::Int(v));
+            }
+            lua.call_condition(function, &params, &mut |m| errors.push(m.to_owned()))
+        });
+        for m in errors {
+            self.host_mut().log(LogKind::Error, &m);
+        }
+        result
+    }
+
+    // ---- activation checks ----
+
+    /// Upstream: `effect::is_action_check`: `EFFECT_CANNOT_ACTIVATE` and `EFFECT_ACTIVATE_COST`.
+    fn effect_is_action_check(&mut self, player: u8) -> bool {
+        assert!(self.filter_player_effect(player, c::EFFECT_CANNOT_ACTIVATE).is_empty(), "EFFECT_CANNOT_ACTIVATE effects are not ported yet");
+        assert!(self.filter_player_effect(player, c::EFFECT_ACTIVATE_COST).is_empty(), "EFFECT_ACTIVATE_COST effects are not ported yet");
+        true
+    }
+
+    /// Upstream: `effect::is_activate_ready`: condition, cost (`chk = 0`) and target (`chk = 0`).
+    pub(crate) fn effect_is_activate_ready(&mut self, e: EffectId, player: u8, evt: &TEvent, neglect_cond: bool, neglect_cost: bool, neglect_target: bool) -> bool {
+        let handler = self.effects[e.0 as usize].handler.expect("an activated effect has a handler");
+        if !self.effect_in_symbolic_mzone_range(e, handler) {
+            return false;
+        }
+        let (condition, cost, target, kind) = {
+            let d = &self.effects[e.0 as usize];
+            (d.condition, d.cost, d.target, u64::from(d.kind))
+        };
+        if !neglect_cond && condition != 0 && !self.check_event_function(condition, e, player, evt, None) {
+            return false;
+        }
+        if !neglect_cost && cost != 0 && kind & c::EFFECT_TYPE_CONTINUOUS == 0 && !self.check_event_function(cost, e, player, evt, Some(0)) {
+            return false;
+        }
+        if !neglect_target && target != 0 && !self.check_event_function(target, e, player, evt, Some(0)) {
+            return false;
+        }
+        true
+    }
+
+    /// Upstream: `effect::is_activateable`, for the effect kinds [`Duel::effect_is_supported`]
+    /// admits (no `EFFECT_TYPE_ACTIVATE` branch, no unique/chain-limit checks).
+    pub(crate) fn effect_is_activateable(&mut self, e: EffectId, player: u8, evt: &TEvent, neglect: [bool; 5]) -> bool {
+        let [neglect_cond, neglect_cost, neglect_target, _neglect_loc, neglect_faceup] = neglect;
+        let (kind, flags, flag2, range, code) = {
+            let d = &self.effects[e.0 as usize];
+            (u64::from(d.kind), d.flag[0], d.flag[1], d.range, d.code)
+        };
+        if kind & c::EFFECT_TYPE_ACTIONS == 0 || !self.effect_check_count_limit(e) {
+            return false;
+        }
+        if flags & eflag::FIELD_ONLY != 0 {
+            if self.effect_get_owner_player(e) != player && flags & eflag::BOTH_SIDE == 0 {
+                return false;
+            }
+        } else {
+            assert!(kind & c::EFFECT_TYPE_ACTIVATE == 0, "EFFECT_TYPE_ACTIVATE is not ported yet");
+            assert!(kind & c::EFFECT_TYPE_CONTINUOUS == 0, "continuous effects are not ported yet");
+            let handler = self.effects[e.0 as usize].handler.expect("an activated effect has a handler");
+            let ptype = self.card_get_type(handler);
+            let aty = self.effect_get_active_type(e);
+            if !self.field.is_flag(c::DUEL_TRIGGER_WHEN_PRIVATE_KNOWLEDGE) && u64::from(ptype) & c::TYPE_MONSTER == 0 && u64::from(aty) & c::TYPE_MONSTER != 0 {
+                return false;
+            }
+            if flag2 & eflag::FLAG2_CONTINUOUS_EQUIP == 0 && u64::from(ptype) & c::TYPE_CONTINUOUS != 0 && u64::from(ptype) & c::TYPE_EQUIP != 0 {
+                return false;
+            }
+            let k = &self.cards[handler.0 as usize];
+            if !neglect_faceup && u64::from(k.location) & (c::LOCATION_ONFIELD | c::LOCATION_REMOVED) != 0 {
+                let faceup = k.position & c::POS_FACEUP as u32 != 0;
+                if !faceup && flags & eflag::SET_AVAILABLE == 0 {
+                    return false;
+                }
+                if faceup && k.status & c::STATUS_EFFECT_ENABLED as u32 == 0 {
+                    return false;
+                }
+            }
+            let phase = u64::from(self.infos.phase);
+            if kind & (c::EFFECT_TYPE_FLIP | c::EFFECT_TYPE_TRIGGER_F) == 0 && !(kind & c::EFFECT_TYPE_TRIGGER_O != 0 && kind & c::EFFECT_TYPE_SINGLE != 0) {
+                if !(1132..=1149).contains(&code) && phase == c::PHASE_DAMAGE && flags & eflag::DAMAGE_STEP == 0 {
+                    return false;
+                }
+                if !(1134..=1136).contains(&code) && phase == c::PHASE_DAMAGE_CAL && flags & eflag::DAMAGE_CAL == 0 {
+                    return false;
+                }
+            }
+            if u64::from(k.location) == c::LOCATION_OVERLAY {
+                return false;
+            }
+            if kind & c::EFFECT_TYPE_FIELD != 0 && k.controller.map_or(PLAYER_NONE, |p| p.id()) != player && flags & (eflag::BOTH_SIDE | eflag::EVENT_PLAYER) == 0 {
+                return false;
+            }
+            if !self.field.is_flag(c::DUEL_TRIGGER_WHEN_PRIVATE_KNOWLEDGE)
+                && !self.field.is_flag(c::DUEL_RETURN_TO_DECK_TRIGGERS)
+                && (u64::from(k.location) == c::LOCATION_DECK || (u64::from(k.location) == c::LOCATION_EXTRA && k.position & c::POS_FACEDOWN as u32 != 0))
+            {
+                if kind & c::EFFECT_TYPE_SINGLE != 0 && u64::from(code) != c::EVENT_TO_DECK {
+                    return false;
+                }
+                if kind & c::EFFECT_TYPE_FIELD != 0 && u64::from(range) & (c::LOCATION_DECK | c::LOCATION_EXTRA) == 0 {
+                    return false;
+                }
+            }
+            if k.status & c::STATUS_FORBIDDEN as u32 != 0 {
+                return false;
+            }
+            if self.card_is_affected_by_effect(handler, c::EFFECT_CANNOT_TRIGGER as u32).is_some() {
+                return false;
+            }
+        }
+        let (old_effect, old_player) = (self.core.reason_effect, self.core.reason_player);
+        self.core.reason_effect = Some(e);
+        self.core.reason_player = player;
+        let mut result = true;
+        if kind & c::EFFECT_TYPE_CONTINUOUS == 0 {
+            result = self.effect_is_action_check(player);
+        }
+        if result {
+            result = self.effect_is_activate_ready(e, player, evt, neglect_cond, neglect_cost, neglect_target);
+        }
+        self.core.reason_effect = old_effect;
+        self.core.reason_player = old_player;
+        result
+    }
+
+    /// Upstream: `effect::get_owner_player`.
+    pub(crate) fn effect_get_owner_player(&self, e: EffectId) -> u8 {
+        self.effects[e.0 as usize].effect_owner
+    }
+
+    /// Upstream: `effect::is_in_range_of_symbolic_mzone`.
+    fn effect_in_symbolic_mzone_range(&self, e: EffectId, card: CardId) -> bool {
+        let range = u64::from(self.effects[e.0 as usize].range);
+        if range & (c::LOCATION_MMZONE | c::LOCATION_EMZONE) == 0 {
+            return true;
+        }
+        let k = &self.cards[card.0 as usize];
+        !k.is_location(u16::try_from(c::LOCATION_MZONE).expect("fits")) || k.is_location(self.effects[e.0 as usize].range)
+    }
+
+    /// Whether the effect, as registered, only uses features the processor models. The processor
+    /// refuses to run otherwise instead of silently diverging from the C++ core.
+    pub(crate) fn effect_is_supported(&self, e: EffectId) -> bool {
+        let d = &self.effects[e.0 as usize];
+        let kind = u64::from(d.kind);
+        kind & c::EFFECT_TYPE_IGNITION != 0
+            && kind & !(c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
+            && d.flag[0] & (eflag::COUNT_LIMIT | eflag::CARD_TARGET | eflag::LIMIT_ZONE) == 0
+            && d.count_code == 0
+            && d.count_flag == 0
+            && d.reset_flag == 0
+    }
+
+    // ---- events ----
+
+    /// Upstream: `field::raise_event(card*, ...)`: the card is wrapped in a read-only group.
+    pub(crate) fn raise_event(&mut self, event_card: Option<CardId>, code: u32, reason_effect: Option<EffectId>, reason: u32, reason_player: u8, event_player: u8, event_value: u32) {
+        let cards = event_card.map(|c| vec![c]);
+        self.raise_event_cards(cards, code, reason_effect, reason, reason_player, event_player, event_value);
+    }
+
+    /// Upstream: `field::raise_event(card_set, ...)`; `None` is the null-card form.
+    pub(crate) fn raise_event_cards(&mut self, cards: Option<Vec<CardId>>, code: u32, reason_effect: Option<EffectId>, reason: u32, reason_player: u8, event_player: u8, event_value: u32) {
+        let event_cards = cards.map(|cs| {
+            self.groups.push(crate::script::GroupData::new(cs));
+            let id = GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
+            self.groups[id.0 as usize].read_only = true;
+            id
+        });
+        self.events.queue_event.push(TEvent {
+            trigger_card: None,
+            event_cards,
+            reason_effect,
+            event_code: code,
+            event_value,
+            reason,
+            event_player,
+            reason_player,
+            global_id: self.infos.event_id,
+        });
+    }
+
+    /// Upstream: `field::raise_single_event`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn raise_single_event(&mut self, trigger_card: CardId, event_cards: Option<Vec<CardId>>, code: u32, reason_effect: Option<EffectId>, reason: u32, reason_player: u8, event_player: u8, event_value: u32) {
+        let event_cards = event_cards.map(|cs| {
+            self.groups.push(crate::script::GroupData::new(cs));
+            let id = GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
+            self.groups[id.0 as usize].read_only = true;
+            id
+        });
+        self.events.single_event.push(TEvent { trigger_card: Some(trigger_card), event_cards, reason_effect, event_code: code, event_value, reason, event_player, reason_player, global_id: self.infos.event_id });
+    }
+
+    /// Upstream: `field::process_single_event`. Effects on a card keyed by the raised event are
+    /// not modelled: such an effect stops the duel.
+    pub(crate) fn process_single_event(&mut self) {
+        let events = std::mem::take(&mut self.events.single_event);
+        for ev in &events {
+            let card = ev.trigger_card.expect("a single event has a card");
+            assert!(
+                self.cards[card.0 as usize].effects.single.range(ev.event_code).is_empty(),
+                "a card effect listens to event {}, but single-card triggers are not ported yet",
+                ev.event_code
+            );
+        }
+    }
+
+    /// Upstream: `field::process_instant_event`. Continuous, trigger and quick effects keyed by
+    /// an event are not modelled: an effect registered under a raised event code stops the duel
+    /// (and `effect_is_supported` keeps such effects out in the first place).
+    pub(crate) fn process_instant_event(&mut self) {
+        if self.events.queue_event.is_empty() {
+            return;
+        }
+        let queued = std::mem::take(&mut self.events.queue_event);
+        for ev in &queued {
+            let code = ev.event_code;
+            let fe = &self.field.effects;
+            assert!(
+                fe.continuous.range(code).is_empty() && fe.trigger_f.range(code).is_empty() && fe.trigger_o.range(code).is_empty() && fe.quick_f.range(code).is_empty() && fe.quick_o.range(code).is_empty(),
+                "an effect listens to event {code}, but triggers are not ported yet"
+            );
+            if u64::from(code) == c::EVENT_ADJUST || u64::from(code) == c::EVENT_BREAK_EFFECT || (u64::from(code) & 0xffff_f000) == c::EVENT_PHASE_START {
+                continue;
+            }
+            self.events.delayed_activate_event.push(ev.clone());
+        }
+        self.events.instant_event.extend(queued);
+    }
+
+    // ---- units ----
+
+    /// Upstream: `field::process(Processors::ExecuteCost&)`.
+    pub(crate) fn execute_cost(&mut self, effect: EffectId, player: u8, step: u16) -> Flow {
+        self.execute_function(effect, player, step, true)
+    }
+
+    /// Upstream: `field::process(Processors::ExecuteOperation&)`.
+    pub(crate) fn execute_operation(&mut self, effect: EffectId, player: u8, step: u16) -> Flow {
+        self.execute_function(effect, player, step, false)
+    }
+
+    /// `core.solving_event.splice(core.solving_event.begin(), core.sub_solving_event)`.
+    fn splice_sub_solving_event(&mut self) {
+        let moved: Vec<TEvent> = std::mem::take(&mut self.events.sub_solving_event);
+        for e in moved.into_iter().rev() {
+            self.events.solving_event.insert(0, e);
+        }
+    }
+
+    /// The shared body of `ExecuteCost` and `ExecuteOperation`: run the effect's function as a
+    /// coroutine with `(effect, player, event_cards, event_player, event_value, reason_effect,
+    /// reason, reason_player[, chk = 1])`, resuming it while it yields.
+    fn execute_function(&mut self, effect: EffectId, player: u8, step: u16, cost: bool) -> Flow {
+        let function = if cost { self.effects[effect.0 as usize].cost } else { self.effects[effect.0 as usize].operation };
+        if function == 0 {
+            self.splice_sub_solving_event();
+            if !self.events.solving_event.is_empty() {
+                self.events.solving_event.remove(0);
+            }
+            return Flow::Done;
+        }
+        if step == 0 {
+            self.splice_sub_solving_event();
+            if self.core.check_level == 0 {
+                self.core.shuffle_deck_check = [false; 2];
+                self.core.shuffle_hand_check = [false; 2];
+            }
+            self.core.shuffle_check_was_disabled.push(self.core.shuffle_check_disabled);
+            self.core.shuffle_check_disabled = false;
+            self.core.check_level += 1;
+        }
+        self.core.reason_effect = Some(effect);
+        self.core.reason_player = player;
+        let evt = self.events.solving_event.first().cloned().unwrap_or_default();
+        let (eh, gh, rh) = (self.handle_of_effect(Some(effect)), self.handle_of_group(evt.event_cards), self.handle_of_effect(evt.reason_effect));
+        let mut errors = Vec::new();
+        let result = self.with_lua(|lua| {
+            let mut params = vec![
+                Param::Object(&eh),
+                Param::Int(i64::from(player)),
+                Param::Object(&gh),
+                Param::Int(i64::from(evt.event_player)),
+                Param::Int(i64::from(evt.event_value)),
+                Param::Object(&rh),
+                Param::Int(i64::from(evt.reason)),
+                Param::Int(i64::from(evt.reason_player)),
+            ];
+            if cost {
+                params.push(Param::Int(1));
+            }
+            lua.call_coroutine(function, &params, step, &mut |m| errors.push(m.to_owned()))
+        });
+        for m in errors {
+            self.host_mut().log(LogKind::Error, &m);
+        }
+        let value = match result {
+            CoroutineStep::Finish(v) => v,
+            _ => 0,
+        };
+        self.set_returns_i32(value as i32);
+        if result == CoroutineStep::Yield {
+            return Flow::Next;
+        }
+        self.core.reason_effect = None;
+        self.core.reason_player = PLAYER_NONE;
+        self.core.check_level -= 1;
+        if self.core.check_level == 0 {
+            for p in [crate::types::Player::One, crate::types::Player::Two] {
+                if self.core.shuffle_hand_check[usize::from(p.id())] {
+                    self.shuffle_hand(p);
+                }
+            }
+            assert!(!self.core.shuffle_deck_check.iter().any(|&b| b), "deck shuffles requested during an effect are not ported yet");
+        }
+        self.core.shuffle_check_disabled = self.core.shuffle_check_was_disabled.pop().unwrap_or(false);
+        if !self.events.solving_event.is_empty() {
+            self.events.solving_event.remove(0);
+        }
+        Flow::Done
+    }
+
+    /// Upstream: `field::process(Processors::ExecuteTarget&)`.
+    pub(crate) fn execute_target(&mut self, effect: EffectId, _player: u8, _step: u16) -> Flow {
+        let function = self.effects[effect.0 as usize].target;
+        if function == 0 {
+            self.splice_sub_solving_event();
+            if !self.events.solving_event.is_empty() {
+                self.events.solving_event.remove(0);
+            }
+            return Flow::Done;
+        }
+        panic!("effect targets are not ported yet");
+    }
+
+    /// Upstream: `field::process(Processors::AddChain&)`, for effects that are not
+    /// `EFFECT_TYPE_ACTIVATE`. Step 5 (`SelectOption` of alternatives) is never reached.
+    pub(crate) fn add_chain(&mut self, step: u16) -> Flow {
+        match step {
+            0 => {
+                if self.core.new_chains.is_empty() {
+                    return Flow::Done;
+                }
+                let e = self.core.new_chains[0].triggering_effect;
+                assert!(u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE == 0, "activating cards is not ported yet");
+                Flow::Next
+            }
+            1 => {
+                let player = self.core.new_chains[0].triggering_player;
+                assert!(self.filter_player_effect(player, c::EFFECT_ACTIVATE_COST).is_empty(), "EFFECT_ACTIVATE_COST is not ported yet");
+                Flow::Next
+            }
+            2 => {
+                let mut clit = self.core.new_chains.remove(0);
+                let e = clit.triggering_effect;
+                let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                let kind = u64::from(self.effects[e.0 as usize].kind);
+                let (code, info) = {
+                    let k = &self.cards[handler.0 as usize];
+                    (k.data.code, (k.controller.map_or(PLAYER_NONE, |p| p.id()), k.location, k.sequence, k.position))
+                };
+                let description = self.effects[e.0 as usize].description;
+                let depth = u32::try_from(self.core.current_chain.len()).expect("small") + 1;
+                let (tc, tl, ts) = (clit.triggering_controler, clit.triggering_location, clit.triggering_sequence);
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_CHAINING as u8).u32(code);
+                    w.u8(info.0).u8(info.1).u32(info.2).u32(info.3);
+                    w.u8(tc).u8(tl as u8).u32(ts).u64(description).u32(depth);
+                });
+                assert!(self.core.chain_limit.is_empty(), "chain limits are not ported yet");
+                let mut ctype = self.card_get_type(handler);
+                if u64::from(ctype) & (c::TYPE_TRAP | c::TYPE_MONSTER) == c::TYPE_TRAP | c::TYPE_MONSTER {
+                    ctype -= c::TYPE_TRAP as u32;
+                }
+                self.effects[e.0 as usize].card_type = ctype;
+                if self.field.is_flag(c::DUEL_TRIGGER_WHEN_PRIVATE_KNOWLEDGE) {
+                    if !(kind & c::EFFECT_TYPE_CONTINUOUS == 0 && kind & c::EFFECT_TYPE_SINGLE != 0) {
+                        self.effect_set_active_type(e);
+                    }
+                } else {
+                    self.effect_set_active_type(e);
+                }
+                clit.chain_count = u8::try_from(self.core.current_chain.len()).expect("chain depth fits u8") + 1;
+                clit.target_cards = None;
+                clit.target_player = PLAYER_NONE;
+                clit.target_param = 0;
+                clit.disable_reason = None;
+                clit.disable_player = PLAYER_NONE;
+                clit.replace_op = 0;
+                if u64::from(self.cards[handler.0 as usize].location) == c::LOCATION_HAND {
+                    clit.flag |= CHAIN_HAND_EFFECT;
+                }
+                let (id, player) = (clit.chain_id, clit.triggering_player);
+                self.core.current_chain.push(clit);
+                // `check_chain_counter`: chain counters are not ported, so none is applied.
+                let (flags, ecode) = (self.effects[e.0 as usize].flag[0], self.effects[e.0 as usize].code);
+                if flags & eflag::FIELD_ONLY == 0 && (kind & 0x2a0 == 0 || (u64::from(ecode) & 0xffff_f000) == c::EVENT_PHASE) {
+                    self.cards[handler.0 as usize].relate_effect.insert((e, id));
+                }
+                self.effects[e.0 as usize].effect_owner = player;
+                if flags & eflag::FIELD_ONLY == 0 && self.cards[handler.0 as usize].relate_effect.contains(&(e, id)) {
+                    assert!(self.card_is_affected_by_effect(handler, c::EFFECT_DISABLE_EFFECT as u32).is_none(), "EFFECT_DISABLE_EFFECT is not ported yet");
+                }
+                Flow::Next
+            }
+            3 => {
+                self.set_returns_i32(0); // no `get_cteffect` effects
+                Flow::Next
+            }
+            4 => Flow::Jump(5), // returns == 0: step 5 is skipped
+            6 => {
+                let clit = self.core.current_chain.last().expect("chained").clone();
+                let e = clit.triggering_effect;
+                if self.effects[e.0 as usize].cost != 0 {
+                    self.events.sub_solving_event.push(clit.evt.clone());
+                    self.proc.emplace(Unit::ExecuteCost { effect: e, player: clit.triggering_player });
+                }
+                Flow::Next
+            }
+            7 => {
+                let clit = self.core.current_chain.last().expect("chained").clone();
+                let e = clit.triggering_effect;
+                if self.effects[e.0 as usize].target != 0 {
+                    self.events.sub_solving_event.push(clit.evt.clone());
+                    self.proc.emplace(Unit::ExecuteTarget { effect: e, player: clit.triggering_player });
+                }
+                Flow::Next
+            }
+            8 => {
+                self.break_effect(false);
+                let clit = self.core.current_chain.last().expect("chained").clone();
+                let e = clit.triggering_effect;
+                let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                assert!(clit.target_cards.is_none(), "chain targets are not ported yet");
+                let htype = u64::from(self.card_get_type(handler));
+                let spell_trap = htype & (c::TYPE_SPELL | c::TYPE_TRAP) != 0;
+                let lasting = htype & (c::TYPE_CONTINUOUS | c::TYPE_FIELD | c::TYPE_EQUIP | c::TYPE_PENDULUM | c::TYPE_LINK) != 0;
+                if spell_trap
+                    && lasting
+                    && self.cards[handler.0 as usize].relate_effect.contains(&(e, clit.chain_id))
+                    && u64::from(self.cards[handler.0 as usize].location) == c::LOCATION_SZONE
+                    && self.effects[e.0 as usize].flag[0] & eflag::FIELD_ONLY == 0
+                {
+                    self.core.current_chain.last_mut().expect("chained").flag |= CHAIN_CONTINUOUS_CARD;
+                }
+                self.core.phase_action = true;
+                assert!(clit.opinfos.is_empty(), "operation infos are not ported yet");
+                let count = clit.chain_count;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_CHAINED as u8).u8(count);
+                });
+                let player = clit.triggering_player;
+                self.raise_event(Some(handler), c::EVENT_CHAINING as u32, Some(e), 0, player, player, u32::from(count));
+                self.process_instant_event();
+                self.core.just_sent_cards.clear();
+                self.core.real_chain_count += 1;
+                if !self.core.new_chains.is_empty() {
+                    self.proc.emplace(Unit::AddChain);
+                }
+                self.adjust_all();
+                Flow::Done
+            }
+            _ => Flow::Done,
+        }
+    }
+
+    /// Upstream: `field::process(Processors::SolveChain&)`, for chain links that are neither
+    /// negated nor disabled, with no counters, oaths, delayed continuous effects or summon
+    /// bookkeeping.
+    pub(crate) fn solve_chain(&mut self, skip_trigger: bool, skip_freechain: bool, skip_new: bool, step: u16) -> Flow {
+        if self.core.current_chain.is_empty() && step == 0 {
+            return Flow::Done;
+        }
+        let Some(cait) = self.core.current_chain.last().cloned() else {
+            return self.solve_chain_tail(skip_trigger, skip_freechain, skip_new, step);
+        };
+        let e = cait.triggering_effect;
+        match step {
+            0 => {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_CHAIN_SOLVING as u8).u8(cait.chain_count);
+                });
+                self.adjust_instant();
+                let player = cait.triggering_player;
+                self.raise_event(None, c::EVENT_CHAIN_ACTIVATING as u32, Some(e), 0, player, player, u32::from(cait.chain_count));
+                self.process_instant_event();
+                Flow::Next
+            }
+            1 => {
+                assert!(cait.flag & CHAIN_DISABLE_ACTIVATE == 0, "negated chain links are not ported yet");
+                self.break_effect(true);
+                self.core.chain_solving = true;
+                let player = cait.triggering_player;
+                self.raise_event(None, c::EVENT_CHAIN_SOLVING as u32, Some(e), 0, player, player, u32::from(cait.chain_count));
+                self.process_instant_event();
+                Flow::Next
+            }
+            2 => {
+                let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                let related = self.cards[handler.0 as usize].relate_effect.contains(&(e, cait.chain_id));
+                if cait.flag & CHAIN_CONTINUOUS_CARD != 0 && !related {
+                    return Flow::Jump(3);
+                }
+                assert!(u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE == 0);
+                if related && u64::from(self.cards[handler.0 as usize].status) & (c::STATUS_DISABLED | c::STATUS_FORBIDDEN) != 0 {
+                    panic!("disabled chain links are not ported yet");
+                }
+                Flow::Next
+            }
+            3 => {
+                let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                if cait.flag & CHAIN_CONTINUOUS_CARD != 0 && !self.cards[handler.0 as usize].relate_effect.contains(&(e, cait.chain_id)) {
+                    return Flow::Next;
+                }
+                assert!(cait.replace_op == 0, "replaced operations are not ported yet");
+                if self.effects[e.0 as usize].operation != 0 {
+                    self.events.sub_solving_event.push(cait.evt.clone());
+                    self.proc.emplace(Unit::ExecuteOperation { effect: e, player: cait.triggering_player });
+                }
+                Flow::Next
+            }
+            4 => Flow::Next, // `core.special_summoning.clear(); core.equiping_cards.clear();`
+            5 => {
+                self.core.chain_solving = false;
+                let player = cait.triggering_player;
+                self.raise_event(None, c::EVENT_CHAIN_SOLVED as u32, Some(e), 0, player, player, u32::from(cait.chain_count));
+                self.process_instant_event();
+                Flow::Jump(9)
+            }
+            10 => {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_CHAIN_SOLVED as u8).u8(cait.chain_count);
+                });
+                let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                let kind = u64::from(self.effects[e.0 as usize].kind);
+                if kind & c::EFFECT_TYPE_ACTIVATE != 0 && cait.flag & CHAIN_ACTIVATING != 0 {
+                    self.effects[e.0 as usize].kind &= !(c::EFFECT_TYPE_ACTIVATE as u16);
+                }
+                let k = &self.cards[handler.0 as usize];
+                if cait.flag & CHAIN_HAND_EFFECT != 0 && k.position & c::POS_FACEUP as u32 == 0 && u64::from(k.location) == c::LOCATION_HAND {
+                    let owner = k.controller.expect("in hand");
+                    self.shuffle_hand(owner);
+                }
+                assert!(cait.target_cards.is_none());
+                self.effects[e.0 as usize].active_type = 0;
+                self.cards[handler.0 as usize].relate_effect.remove(&(e, cait.chain_id));
+                self.adjust_all();
+                self.core.current_chain.pop();
+                self.core.real_chain_count = (self.core.real_chain_count - 1).max(0);
+                if self.core.current_chain.is_empty() {
+                    assert!(self.core.chain_limit.is_empty());
+                    return Flow::Next;
+                }
+                Flow::Restart
+            }
+            _ => self.solve_chain_tail(skip_trigger, skip_freechain, skip_new, step),
+        }
+    }
+
+    /// Steps 11 to 13 of `SolveChain`: confirmed leavers, chain end, and the point event.
+    fn solve_chain_tail(&mut self, skip_trigger: bool, skip_freechain: bool, skip_new: bool, step: u16) -> Flow {
+        match step {
+            11 => {
+                assert!(self.core.leave_confirmed.is_empty(), "leaving cards after a chain are not ported yet");
+                Flow::Next
+            }
+            12 => {
+                let moved = std::mem::take(&mut self.events.point_event);
+                self.events.used_event.extend(moved);
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_CHAIN_END as u8);
+                });
+                assert!(self.field.effects.cheff.is_empty(), "RESET_CHAIN effects are not ported yet");
+                Flow::Next
+            }
+            13 => {
+                self.core.just_sent_cards.clear();
+                self.raise_event(None, c::EVENT_CHAIN_END as u32, None, 0, 0, 0, 0);
+                self.process_instant_event();
+                self.adjust_all();
+                if !skip_trigger || !skip_new {
+                    self.core.hint_timing[0] |= crate::processor::timing::CHAIN_END;
+                    self.core.hint_timing[1] |= crate::processor::timing::CHAIN_END;
+                    self.proc.emplace(Unit::PointEvent { skip_trigger, skip_freechain: skip_freechain || skip_new, skip_new });
+                }
+                self.set_returns_i32(1);
+                Flow::Done
+            }
+            _ => Flow::Done,
+        }
+    }
+}

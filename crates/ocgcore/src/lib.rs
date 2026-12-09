@@ -6,6 +6,7 @@
 pub mod api;
 pub mod card;
 mod card_props;
+mod chain;
 pub(crate) mod field;
 pub mod effect_logic;
 pub mod effects;

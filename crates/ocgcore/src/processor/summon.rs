@@ -12,11 +12,18 @@ use crate::types::constants as c;
 use crate::types::Player;
 
 impl<H: Host> Duel<H> {
-    /// Upstream: `field::break_effect` with nothing queued: only the timing hints are cleared
-    /// (and the win conditions are checked by the caller's units, not ported yet).
-    fn break_effect(&mut self) {
+    /// Upstream: `field::break_effect(clear_sent)`: clears the timing hints and the sent cards,
+    /// and files the instant events as used. The queued optional triggers (`MSG_MISSED_EFFECT`)
+    /// and the win conditions are not handled here yet (the `Adjust` unit decides wins).
+    pub(crate) fn break_effect(&mut self, clear_sent: bool) {
+        if clear_sent {
+            self.core.just_sent_cards.clear();
+        }
         self.core.hint_timing[0] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
         self.core.hint_timing[1] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
+        let instant = std::mem::take(&mut self.events.instant_event);
+        self.events.used_event.extend(instant);
+        self.adjust_instant();
     }
 
     /// The tribute part of `SummonRule` step 2 / `MonsterSet` step 2 without effects: clears
@@ -78,7 +85,7 @@ impl<H: Host> Duel<H> {
                 Flow::Jump(7)
             }
             8 => {
-                self.break_effect();
+                self.break_effect(true);
                 self.core.summon_count[p] += 1;
                 Flow::Next
             }
@@ -167,7 +174,7 @@ impl<H: Host> Duel<H> {
                 Flow::Jump(7)
             }
             8 => {
-                self.break_effect();
+                self.break_effect(true);
                 self.core.summon_count[p] += 1;
                 Flow::Next
             }

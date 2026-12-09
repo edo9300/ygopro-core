@@ -61,6 +61,7 @@ pub struct Corpus {
     cards: HashMap<u32, CardRow>,
     script_dirs: Vec<PathBuf>,
     card_scripts_hidden: bool,
+    overrides: HashMap<String, Vec<u8>>,
 }
 
 impl Corpus {
@@ -69,6 +70,14 @@ impl Corpus {
     #[must_use]
     pub fn with_card_scripts_hidden(mut self) -> Self {
         self.card_scripts_hidden = true;
+        self
+    }
+
+    /// Serves `source` under `name` (for instance `c123.lua`), even when card scripts are hidden:
+    /// lets a test give one card a synthetic script.
+    #[must_use]
+    pub fn with_script(mut self, name: &str, source: &str) -> Self {
+        self.overrides.insert(name.to_owned(), source.as_bytes().to_vec());
         self
     }
 
@@ -90,7 +99,7 @@ impl Corpus {
                 cards.entry(row.code).or_insert(row);
             }
         }
-        Ok(Self { cards, script_dirs, card_scripts_hidden: false })
+        Ok(Self { cards, script_dirs, card_scripts_hidden: false, overrides: HashMap::new() })
     }
 
     /// Looks up a card.
@@ -121,6 +130,9 @@ impl Corpus {
     #[must_use]
     pub fn script(&self, name: &str) -> Option<Vec<u8>> {
         let name = name.strip_prefix("./script/").unwrap_or(name);
+        if let Some(source) = self.overrides.get(name) {
+            return Some(source.clone());
+        }
         if name.contains("..") {
             return None;
         }

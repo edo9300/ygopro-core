@@ -212,6 +212,26 @@ fn get_location_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.Draw(player, count, reason)`: queues the draw, yields, and returns how many were drawn.
+fn draw(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let (count, reason) = (u32::from_lua(cx, 2)?, u32::from_lua(cx, 3)?);
+    duel(cx)?.draw_cards(p, count, reason);
+    Ok(Flow::YieldThen(draw_done))
+}
+
+/// The continuation of `Duel.Draw`.
+fn draw_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let n = duel(cx)?.returns_i32();
+    cx.push_integer(i64::from(n));
+    Ok(Flow::Return)
+}
+
 /// What a matching query returns.
 enum MatchMode {
     /// A new group of every match.
@@ -337,6 +357,7 @@ pub fn register(state: &mut State) {
             ("GetFieldGroup", get_field_group),
             ("GetFieldGroupCount", get_field_group_count),
             ("GetFieldCard", get_field_card),
+            ("Draw", draw),
             ("GetLocationCount", get_location_count),
             ("GetDecktopGroup", get_decktop_group),
             ("GetDeckbottomGroup", get_deckbottom_group),

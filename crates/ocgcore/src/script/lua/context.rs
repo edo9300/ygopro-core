@@ -271,6 +271,10 @@ pub trait DuelAccess {
     fn deck_list(&self, player: u8, extra: bool) -> Vec<crate::ids::CardId>;
     /// Free zones for `Duel.GetLocationCount`: `(count, zone mask)`. See `Duel::useable_count_other`.
     fn useable_count(&mut self, player: u8, location: u8, uplayer: u8, reason: u32, zone: u32) -> (i32, u32);
+    /// Queues a draw for the running effect. Upstream: `field::draw(core.reason_effect, reason, core.reason_player, ...)`.
+    fn draw_cards(&mut self, player: u8, count: u32, reason: u32);
+    /// `returns.at<int32_t>(0)`: the result a processor unit left for a yielded native.
+    fn returns_i32(&self) -> i32;
     /// A card; `None` for an unknown card.
     fn card(&self, card: crate::ids::CardId) -> Option<&crate::card::Card>;
     /// The Lua object of a card.

@@ -1,0 +1,172 @@
+//! Process-level differential tests of effects: a synthetic card script is served to both cores,
+//! the same scripted responses are fed, and every `process` call must give the same status and
+//! message bytes. Each scenario also names the message ids the oracle must have produced, so a
+//! scenario that exercises nothing fails instead of passing vacuously.
+
+use ocg_harness::corpus::Corpus;
+use ocg_harness::oracle::{OracleLib, Status as OStatus};
+use ocg_harness::rust_core::CorpusHost;
+use ocgcore::api::{Duel, NewCard, PlayerConfig};
+use ocgcore::types::{Location, Player, Position};
+use ocgcore::Status as RStatus;
+use std::path::PathBuf;
+
+struct Card {
+    team: u8,
+    code: u32,
+    location: u32,
+    sequence: u32,
+    position: u32,
+}
+
+struct Scenario<'a> {
+    name: &'a str,
+    /// Body of `c<code>.lua` for the synthetic card (code 0 slot of `cards`), or none.
+    script: &'a str,
+    /// Placements; `code` of `0` means the synthetic card, `1` a plain filler monster.
+    cards: &'a [Card],
+    /// Responses to successive prompts, as raw bytes; the run ends when they are used up and the
+    /// next prompt arrives.
+    responses: &'a [Vec<u8>],
+    /// Message ids that must appear in the oracle's stream.
+    expect: &'a [u8],
+}
+
+fn setup() -> Option<(PathBuf, PathBuf, PathBuf)> {
+    let r = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (lib, cs, cdb) = (r.join("oracle/build/libocgcore.so"), r.join("corpus/CardScripts"), r.join("corpus/BabelCDB/cards.cdb"));
+    if !(lib.exists() && cs.exists() && cdb.exists()) {
+        assert!(std::env::var_os("OCG_SKIP_ORACLE_TESTS").is_some(), "oracle or corpus missing: run oracle/build.sh and tools/fetch_corpus.sh");
+        return None;
+    }
+    Some((lib, cs, cdb))
+}
+
+fn idle_activations(frame: &[u8]) -> u32 {
+    // SELECT_IDLECMD: player, then the lists; the activation list is the fifth
+    let u32_at = |at: usize| u32::from_le_bytes(frame[at..at + 4].try_into().unwrap());
+    let mut at = 2;
+    for entry in [10usize, 10, 7, 10, 10] {
+        at += 4 + u32_at(at) as usize * entry;
+    }
+    u32_at(at)
+}
+
+fn run(s: &Scenario) {
+    let Some((lib, cs, cdb)) = setup() else { return };
+    let base = Corpus::load(&[&cdb], vec![cs.clone(), cs.join("official"), cs.join("unofficial")]).unwrap();
+    let mut monsters: Vec<u32> = base.codes().filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ == 0x21 && r.level == 4 && r.attack == 1000)).collect();
+    monsters.sort_unstable();
+    let (card, filler) = (monsters[0], monsters[1]);
+    let corpus = base.with_card_scripts_hidden().with_script(&format!("c{card}.lua"), &format!("local s = self_table\n{}", s.script));
+    let flags = 0x100_0000u64; // DUEL_NO_HAND_LIMIT
+    let seed = [7u64, 2, 3, 4];
+    let lib = OracleLib::load(&lib).unwrap();
+    let (status, duel) = lib.create_duel_with(&corpus, seed, flags, [(8000, 0, 0); 2]);
+    assert_eq!(status, 0);
+    let mut oracle = duel.unwrap();
+    assert!(oracle.load_script("constant.lua") && oracle.load_script("utility.lua"), "{:?}", oracle.logs());
+    let cfg = PlayerConfig { life_points: 8000, starting_draw: 0, draw_per_turn: 0 };
+    let mut rust = Duel::builder(CorpusHost(&corpus)).seed(seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    assert!(rust.load_script("constant.lua", &corpus.script("constant.lua").unwrap()));
+    assert!(rust.load_script("utility.lua", &corpus.script("utility.lua").unwrap()), "utility.lua failed in the Rust core");
+    let code_of = |c: u32| if c == 0 { card } else { filler };
+    // a deck so that nobody decks out
+    let mut all: Vec<(u8, u32, u32, u32, u32)> = s.cards.iter().map(|c| (c.team, code_of(c.code), c.location, c.sequence, c.position)).collect();
+    for team in 0..2u8 {
+        for _ in 0..5 {
+            all.push((team, filler, 0x01, 0, 0x8));
+        }
+    }
+    for (team, code, loc, seq, pos) in all {
+        oracle.new_card(team, code, team, loc, seq, pos);
+        let t = Player::from_id(team).unwrap();
+        rust.new_card(NewCard {
+            team: t, duelist: 0, controller: t, code,
+            location: Location::from_bits_truncate(loc as u8), sequence: seq, position: Position::from_bits_truncate(pos as u8),
+        })
+        .unwrap();
+    }
+    oracle.start();
+    rust.start();
+    // OCG_ORACLE_ONLY=1 prints the oracle's message ids per call and skips the Rust core
+    if std::env::var_os("OCG_ORACLE_ONLY").is_some() {
+        let mut next = 0;
+        for i in 0..200 {
+            let st = oracle.process();
+            let frames = ocgcore::wire::frames(&oracle.messages()).unwrap().iter().map(|f| f.to_vec()).collect::<Vec<_>>();
+            let ids: Vec<String> = frames.iter().map(|f| format!("{:#x}", f[0])).collect();
+            eprintln!("call {i}: {st:?} {ids:?}");
+            if let Some(f) = frames.last() {
+                eprintln!("   last frame {:02x?}", &f[..f.len().min(60)]);
+            }
+            match st {
+                OStatus::Awaiting if next < s.responses.len() => {
+                    oracle.set_response(&s.responses[next]);
+                    next += 1;
+                }
+                OStatus::Continue => {}
+                _ => break,
+            }
+        }
+        return;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut next = 0;
+    for call in 0..400 {
+        let (os, rs) = (oracle.process(), rust.process());
+        let (ob, rb) = (oracle.messages(), rust.take_messages());
+        let label = format!("{}: call {call}", s.name);
+        if ob != rb {
+            let at = ob.iter().zip(&rb).position(|(a, b)| a != b).unwrap_or(ob.len().min(rb.len()));
+            panic!("{label}: messages differ at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", ob.len(), rb.len(), &ob[at.saturating_sub(8)..ob.len().min(at + 48)], &rb[at.saturating_sub(8)..rb.len().min(at + 48)]);
+        }
+        let rname = match rs {
+            RStatus::End => OStatus::End,
+            RStatus::Awaiting => OStatus::Awaiting,
+            RStatus::Continue => OStatus::Continue,
+        };
+        assert_eq!(os, rname, "{label}: status");
+        for f in ocgcore::wire::frames(&ob).unwrap() {
+            seen.insert(f[0]);
+        }
+        if os == OStatus::End {
+            break;
+        }
+        if os == OStatus::Awaiting {
+            if next == s.responses.len() {
+                break;
+            }
+            oracle.set_response(&s.responses[next]);
+            rust.respond(&s.responses[next]);
+            next += 1;
+        }
+    }
+    assert_eq!(next, s.responses.len(), "{}: responses were not all consumed", s.name);
+    for m in s.expect {
+        assert!(seen.contains(m), "{}: the oracle never produced message {m:#x} (saw {seen:02x?})", s.name);
+    }
+    let _ = idle_activations;
+}
+
+fn resp(v: i32) -> Vec<u8> {
+    v.to_le_bytes().to_vec()
+}
+
+#[test]
+fn ignition_effect_draws_a_card() {
+    run(&Scenario {
+        name: "ignition draw",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION)
+  e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x1 }],
+        // skip to the first idle prompt, activate effect 0 (command 5), then pass
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
+    });
+}

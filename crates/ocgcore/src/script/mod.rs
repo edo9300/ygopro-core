@@ -16,6 +16,8 @@ pub struct GroupData {
     pub iterator: usize,
     /// Whether the iterator is stale. Upstream: `is_iterator_dirty`.
     pub iterator_dirty: bool,
+    /// Upstream: `group::is_readonly`.
+    pub read_only: bool,
 }
 
 impl GroupData {
@@ -24,7 +26,7 @@ impl GroupData {
     pub fn new(mut cards: Vec<crate::ids::CardId>) -> Self {
         cards.sort_unstable();
         cards.dedup();
-        Self { container: cards, lua: lua::ObjHandle::default(), iterator: 0, iterator_dirty: true }
+        Self { container: cards, lua: lua::ObjHandle::default(), iterator: 0, iterator_dirty: true, read_only: false }
     }
 
     /// Inserts a card, keeping the order. Upstream: `container.insert`.

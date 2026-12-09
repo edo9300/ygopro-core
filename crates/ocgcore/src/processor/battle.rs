@@ -34,8 +34,15 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::adjust_all`; only the win check is observable without effects.
-    pub(super) fn adjust_all(&mut self) {
+    pub(crate) fn adjust_all(&mut self) {
+        self.infos.event_id += 1;
         self.proc.emplace(Unit::Adjust);
+    }
+
+    /// Upstream: `field::adjust_instant`; the disable and self-destroy checks need effects that
+    /// are not modelled.
+    pub(crate) fn adjust_instant(&mut self) {
+        self.infos.event_id += 1;
     }
 
     /// Upstream: `field::process(Processors::Adjust&)`, step 1.

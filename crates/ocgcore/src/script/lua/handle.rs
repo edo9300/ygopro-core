@@ -178,6 +178,105 @@ impl LuaRef {
     }
 }
 
+/// How a coroutine step ended. Upstream: `COROUTINE_*`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoroutineStep {
+    /// The function yielded: the processor must come back (`COROUTINE_YIELD`).
+    Yield,
+    /// The function returned (`COROUTINE_FINISH`) with this value (a boolean as 0/1, else its
+    /// integer value, 0 when it returned nothing).
+    Finish(i64),
+    /// An error was logged (`COROUTINE_ERROR`).
+    Error,
+}
+
+impl LuaRef {
+    /// Runs the registry function `function` as a coroutine, or resumes it when it yielded
+    /// earlier: the first call (`step == 0` or no coroutine yet) starts it with `params`, later
+    /// calls resume it. Errors (and a recursive start at `step == 0`) are logged.
+    ///
+    /// Upstream: `interpreter::call_coroutine`.
+    pub fn call_coroutine(&self, function: i32, params: &[Param<'_>], step: u16, log: &mut dyn FnMut(&str)) -> CoroutineStep {
+        let data = self.data();
+        let l = self.l();
+        let existing = data.coroutines.borrow().get(&function).copied();
+        // SAFETY: `l` is the running thread; the new thread is anchored in the registry before the
+        // stack is touched again; every error path unwinds what it pushed.
+        unsafe {
+            let (thread, anchor) = match existing {
+                None => {
+                    if function == 0 {
+                        log("\"CallCoroutine\": attempt to call a null function");
+                        return CoroutineStep::Error;
+                    }
+                    let thread = ffi::lua_newthread(l);
+                    let anchor = ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX);
+                    ffi::lua_rawgeti(thread, ffi::LUA_REGISTRYINDEX, i64::from(function));
+                    if ffi::lua_type(thread, -1) != ffi::LUA_TFUNCTION {
+                        ffi::luaL_unref(l, ffi::LUA_REGISTRYINDEX, anchor);
+                        log("\"CallCoroutine\": attempt to call an error function");
+                        return CoroutineStep::Error;
+                    }
+                    data.call_depth.set(data.call_depth.get() + 1);
+                    let thread = std::ptr::NonNull::new(thread).expect("lua_newthread returns a thread");
+                    data.coroutines.borrow_mut().insert(function, (thread, anchor));
+                    (thread, anchor)
+                }
+                Some((thread, anchor)) => {
+                    if step == 0 {
+                        data.coroutines.borrow_mut().remove(&function);
+                        ffi::luaL_unref(l, ffi::LUA_REGISTRYINDEX, anchor);
+                        data.call_depth.set(data.call_depth.get().saturating_sub(1));
+                        log("recursive event trigger detected.");
+                        return CoroutineStep::Error;
+                    }
+                    (thread, anchor)
+                }
+            };
+            let t = thread.as_ptr();
+            let weak = data.weak_table;
+            let fresh = existing.is_none();
+            let nargs = if fresh {
+                ffi::lua_checkstack(t, i32::try_from(params.len()).unwrap_or(i32::MAX).saturating_add(4));
+                for p in params {
+                    match *p {
+                        Param::Int(v) => ffi::lua_pushinteger(t, v),
+                        Param::Bool(b) => ffi::lua_pushboolean(t, i32::from(b)),
+                        Param::Object(h) => push_object_raw(t, weak, h),
+                    }
+                }
+                i32::try_from(params.len()).unwrap_or(0)
+            } else {
+                0
+            };
+            let previous = data.current.replace(Some(thread));
+            let mut nres = 0;
+            let status = ffi::lua_resume(t, l, nargs, &raw mut nres);
+            data.current.set(previous);
+            if status == ffi::LUA_YIELD {
+                return CoroutineStep::Yield;
+            }
+            let step = if status == ffi::LUA_OK {
+                let value = if nres == 0 {
+                    0
+                } else if ffi::lua_type(t, -1) == ffi::LUA_TBOOLEAN {
+                    i64::from(ffi::lua_toboolean(t, -1) != 0)
+                } else {
+                    ffi::lua_tointegerx(t, -1, std::ptr::null_mut())
+                };
+                CoroutineStep::Finish(value)
+            } else {
+                log(&top_string(t));
+                CoroutineStep::Error
+            };
+            data.coroutines.borrow_mut().remove(&function);
+            ffi::luaL_unref(l, ffi::LUA_REGISTRYINDEX, anchor);
+            data.call_depth.set(data.call_depth.get().saturating_sub(1));
+            step
+        }
+    }
+}
+
 /// The string on top of the stack (an error message), or empty.
 unsafe fn top_string(l: *mut ffi::lua_State) -> String {
     let mut len = 0usize;

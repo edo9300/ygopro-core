@@ -75,6 +75,13 @@ pub struct EffectData {
     pub status: u16,
     /// Upstream: `owner`.
     pub owner: Option<CardId>,
+    /// Upstream: `active_location`, `active_sequence`: where the handler was when the effect
+    /// was last offered (`set_activate_location`).
+    pub active_location: u32,
+    /// See `active_location`.
+    pub active_sequence: u32,
+    /// Upstream: `active_type`: the handler's type while the effect is on the chain.
+    pub active_type: u32,
     /// The effect's Lua object.
     pub lua: ObjHandle,
 }
@@ -114,6 +121,9 @@ impl EffectData {
             label: Vec::new(),
             status: 0,
             owner,
+            active_location: 0,
+            active_sequence: 0,
+            active_type: 0,
             lua: ObjHandle::default(),
         }
     }

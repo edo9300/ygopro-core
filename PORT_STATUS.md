@@ -81,3 +81,25 @@ zone conflicts), `Duel::new_card` + card/location/field queries. Scripted cards 
 2. Harness remaining: oracle trace patch (`(unit, step)` per dispatch), location queries, real-effect
    decks for the self-check, `Core` impl for the Rust duel.
 3. First engine target: Rust query bytes == oracle after adding decks (Phase 3 exit).
+
+
+## Effect-aware processor: first vertical slice (ignition effect -> chain -> Duel.Draw)
+
+- `crates/ocgcore/src/chain.rs`: `Chain`, `TEvent`, event queues (`raise_event`, `raise_single_event`,
+  `process_instant_event`, `process_single_event`: they assert that no effect listens to a raised event
+  code, since triggers are not ported), `effect::is_activateable` / `is_activate_ready` / `is_action_check`,
+  `get_speed`, `check_count_limit` (no count codes), and the units `AddChain` (non-ACTIVATE path),
+  `SolveChain`, `ExecuteCost`, `ExecuteOperation` (coroutines resumed across `process` calls through
+  `LuaRef::call_coroutine`, keyed by the registry function like upstream), `ExecuteTarget` (not ported).
+- The idle command lists and activates ignition effects (`SelectIdleCmd` activation list, step 2 solves
+  the chain), `Draw` now carries the reason effect/player, raises its events and returns the count, and
+  `Duel.Draw` yields to the processor like upstream (`Flow::YieldThen`).
+- `Duel::process` no longer refuses every effect: it refuses any registered effect that
+  `effect_is_supported` does not admit (plain ignition effects without count limits, targets flags or
+  resets). Everything else the activation path would touch asserts with a "not ported yet" message.
+- Verified by `crates/ocg-harness/tests/effects_vs_oracle.rs`: a synthetic card script is served to both
+  cores, identical responses are fed, and every `process` byte stream must match; each scenario names
+  the message ids the oracle must produce (`ignition_effect_draws_a_card`: idle, CHAINING, CHAINED,
+  CHAIN_SOLVING, DRAW, CHAIN_SOLVED, CHAIN_END). `OCG_ORACLE_ONLY=1` dumps the oracle's per-call stream.
+- Not yet: triggers and `SELECT_CHAIN` with options, quick effects, `EFFECT_TYPE_ACTIVATE`, negation,
+  count limits and resets, chain targets/operation infos, chain limits, continuous event effects.
