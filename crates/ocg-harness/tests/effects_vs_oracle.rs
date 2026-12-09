@@ -720,3 +720,103 @@ end",
         activations: Some(1), draws: (0, 0),
     });
 }
+
+#[test]
+fn operation_info_hint_and_chain_count_are_visible_to_scripts() {
+    run(&Scenario {
+        name: "operation info",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetCategory(CATEGORY_DRAW)
+  e1:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+    if chk == 0 then return true end
+    Duel.Hint(HINT_SELECTMSG, tp, 501)
+    Duel.Hint(HINT_OPSELECTED, tp, 502)
+    Duel.Hint(HINT_MESSAGE, 5, 503)
+    Duel.SetOperationInfo(0, CATEGORY_DRAW, nil, 0, tp, 1)
+    Duel.SetOperationInfo(0, CATEGORY_TOHAND, e:GetHandler(), 1, tp, LOCATION_GRAVE)
+    local g = Duel.GetFieldGroup(tp, LOCATION_DECK, 0)
+    Duel.SetOperationInfo(1, CATEGORY_DESTROY, g, 2, 1 - tp, 7)
+    Debug.Message('chains', Duel.GetCurrentChain(), Duel.GetCurrentChain(true))
+  end)
+  e1:SetOperation(function(e, tp)
+    local ok, g, n, p, v = Duel.GetOperationInfo(0, CATEGORY_DRAW)
+    Debug.Message('draw info', ok, g, n, p, v)
+    local ok2, g2, n2, p2, v2 = Duel.GetOperationInfo(0, CATEGORY_TOHAND)
+    Debug.Message('tohand info', ok2, g2 == e:GetHandler(), n2, p2, v2)
+    local ok3, g3, n3 = Duel.GetOperationInfo(0, CATEGORY_DESTROY)
+    Debug.Message('destroy info', ok3, g3 and g3:GetCount(), n3)
+    Debug.Message('none', Duel.GetOperationInfo(5, CATEGORY_DRAW))
+    Duel.ClearOperationInfo(0)
+    Debug.Message('cleared', Duel.GetOperationInfo(0, CATEGORY_DRAW))
+    Duel.Draw(tp, 1, REASON_EFFECT)
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x46, 0x47, 0x49, 0x4a, 0x02],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+const TARGET_SPELL: &str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetProperty(EFFECT_FLAG_CARD_TARGET)
+  e1:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+    if chk == 0 then return Duel.IsExistingTarget(nil, tp, 0, LOCATION_MZONE, 1, nil) end
+    Duel.Hint(HINT_SELECTMSG, tp, 551)
+    local g = Duel.SelectTarget(tp, nil, tp, 0, LOCATION_MZONE, 1, 1, nil)
+    Debug.Message('selected', g:GetCount())
+    Duel.SetOperationInfo(0, CATEGORY_DRAW, g, 1, tp, 0)
+  end)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFirstTarget()
+    Debug.Message('target', tc ~= nil, tc and tc:IsRelateToEffect(e))
+    Duel.Draw(tp, 1, REASON_EFFECT)
+  end)
+  c:RegisterEffect(e1)
+end";
+
+#[test]
+fn spell_selects_a_target_on_the_field() {
+    run(&Scenario {
+        name: "target spell",
+        script: TARGET_SPELL,
+        cards: &[SPELL_HAND, OPP_MZONE],
+        responses: &[resp(5), vec![0, 0x08, 0], vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x46, 0x47, 0x49, 0x4a],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn spell_selects_matching_cards_with_a_filter_and_extra_arguments() {
+    run(&Scenario {
+        name: "select matching",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    Duel.Hint(HINT_SELECTMSG, tp, 501)
+    local g = Duel.SelectMatchingCard(tp, function(c, a, b) Debug.Message('filter', c:GetCode() > 0, a, b) return true end, tp, LOCATION_MZONE, LOCATION_MZONE, 1, 2, nil, 'x', 7)
+    Debug.Message('picked', g:GetCount())
+    local g2 = Duel.SelectMatchingCard(tp, nil, tp, LOCATION_MZONE, LOCATION_MZONE, 0, 1, true, g:GetFirst())
+    Debug.Message('second', g2 == nil, g2 and g2:GetCount())
+    local g3 = Duel.SelectMatchingCard(tp, nil, tp, LOCATION_GRAVE, 0, 0, 1, nil)
+    Debug.Message('third', g3:GetCount())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE1, OPP_MZONE],
+        // first pick: the first listed card; second pick: cancelled
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x0f],
+        activations: Some(1), draws: (0, 0),
+    });
+}

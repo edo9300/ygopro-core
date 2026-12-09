@@ -174,3 +174,20 @@ sendto/destroy operations, then `Duel.RegisterEffect` and global effects (unbloc
   operation error.
 - Next: chain targets and operation info (`SetOperationInfo`, `SelectTarget`, `GetFirstTarget`), `SelectMatchingCard`,
   `Hint`, sendto/destroy operations, then `Duel.RegisterEffect` and global effects.
+
+## Chain targets, operation info and card selection natives
+
+- New natives (all verified against the oracle in `effects_vs_oracle.rs`): `Duel.Hint`, `GetCurrentChain`,
+  `SetOperationInfo`, `GetOperationInfo`, `ClearOperationInfo`, `SelectMatchingCard`, `SelectTarget`,
+  `IsExistingTarget`, `GetFirstTarget`, `SetTargetCard`, `SetTargetPlayer`, `SetTargetParam`,
+  `Card.IsRelateToEffect`, `Card.IsRelateToChain`. `EFFECT_FLAG_CARD_TARGET` effects are admitted.
+- `AddChain` step 8 raises `EVENT_BECOME_TARGET` (single and group) for `CARD_TARGET` effects; `SolveChain` step 10
+  releases the target relations; `is_capable_be_effect_target` is ported (the two `EFFECT_CANNOT_*_TARGET` lookups
+  assert that no such effect exists).
+- Operation infos are stored; their only consumers upstream (special summon counters under
+  `DUEL_CANNOT_SUMMON_OATH_OLD` / `DUEL_SPSUMMON_ONCE_OLD_NEGATE`) assert when those flags are set.
+- Debts: the groups made for operation infos are strongly registered and never freed; targets of continuous effects
+  and `get_chain` for continuous chains are not ported; `Duel.GetChainInfo`, `SetPossibleOperationInfo` and
+  `GetTargetCards` are still stubs.
+- Next: `GetChainInfo`, then sendto / destroy / special summon operations, `ConfirmCards`, `SelectYesNo`,
+  `BreakEffect`, `Duel.RegisterEffect`.

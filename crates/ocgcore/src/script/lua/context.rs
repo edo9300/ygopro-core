@@ -277,6 +277,36 @@ pub trait DuelAccess {
     fn reason_player(&self) -> u8;
     /// `returns.at<int32_t>(0)`: the result a processor unit left for a yielded native.
     fn returns_i32(&self) -> i32;
+    /// Emits `MSG_HINT`. Upstream: the body of `Duel.Hint`.
+    fn emit_hint(&mut self, hint_type: u8, player: u8, description: u64);
+    /// Whether `field::get_chain(chain_count)` finds a chain link.
+    fn chain_exists(&self, chain_count: u32) -> bool;
+    /// `chain.opinfos[category] = ...` on `get_chain(chain_count)`.
+    fn set_operation_info(&mut self, chain_count: u32, category: u64, cards: Option<crate::ids::GroupId>, count: u8, player: u8, param: i32);
+    /// `(cards, count, player, param)` of `get_chain(chain_count)->opinfos[category]`; the outer
+    /// option is `None` without a chain link.
+    #[allow(clippy::type_complexity)]
+    fn get_operation_info(&self, chain_count: u32, category: u64) -> Option<Option<(Option<crate::ids::GroupId>, u8, u8, i32)>>;
+    /// `get_chain(chain_count)->opinfos.clear()`.
+    fn clear_operation_info(&mut self, chain_count: u32);
+    /// Upstream: `card::is_capable_be_effect_target(core.reason_effect, core.reason_player)`.
+    fn can_be_effect_target(&mut self, card: crate::ids::CardId) -> bool;
+    /// Queues `Processors::SelectCard` over `cards` (`core.select_cards`).
+    fn start_select_cards(&mut self, player: u8, cancelable: bool, min: u16, max: u16, cards: Vec<crate::ids::CardId>);
+    /// `(return_cards.canceled, return_cards.list)`.
+    fn return_cards(&self) -> (bool, Vec<crate::ids::CardId>);
+    /// The target bookkeeping of `Duel.SelectTarget` on `get_chain(0)`: adds the cards to the
+    /// chain's targets, relates them to the link and announces them. `None` without a chain link.
+    fn add_chain_targets(&mut self, cards: &[crate::ids::CardId], one_message: bool) -> Option<()>;
+    /// The cards of `get_chain(0)->target_cards`; `None` without a chain link.
+    fn chain_target_cards(&self) -> Option<Vec<crate::ids::CardId>>;
+    /// `get_chain(0)->target_player = ...` (`param == false`) or `target_param` (`true`).
+    fn set_chain_target_value(&mut self, param: bool, value: i32);
+    /// `card::is_has_relation(effect*)` (`chain_count == None`: any relation of the effect) or
+    /// `is_has_relation(current_chain[chain_count - 1])` (the count is clamped as upstream does).
+    fn card_has_relation(&self, card: crate::ids::CardId, effect: Option<crate::ids::EffectId>, chain_count: u8) -> bool;
+    /// `core.current_chain.size()`, or `core.real_chain_count`.
+    fn current_chain_count(&self, real: bool) -> i32;
     /// Records a call to an upstream script function that is not ported.
     fn note_unported(&mut self, name: &str);
     /// A card; `None` for an unknown card.

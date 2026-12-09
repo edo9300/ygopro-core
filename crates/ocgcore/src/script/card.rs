@@ -454,6 +454,31 @@ fn is_has_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card.IsRelateToEffect(effect)`.
+fn is_relate_to_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let e = crate::ids::EffectId::from_lua(cx, 2)?;
+    let duel = cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))?;
+    let r = duel.card_has_relation(card, Some(e), 0);
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
+/// `Card.IsRelateToChain(chain_count)`.
+fn is_relate_to_chain(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let n = u8::from_lua(cx, 2)?;
+    let duel = cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))?;
+    if duel.current_chain_count(false) == 0 {
+        return Err(ScriptError::new("Card.IsRelateToChain called without a chain"));
+    }
+    let r = duel.card_has_relation(card, None, n);
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
 /// Registers the `Card` table (the functions ported so far).
 pub fn register(state: &mut State) {
     state.register_library(
@@ -461,6 +486,8 @@ pub fn register(state: &mut State) {
         &[
             ("RegisterEffect", register_effect),
             ("IsHasEffect", is_has_effect),
+            ("IsRelateToEffect", is_relate_to_effect),
+            ("IsRelateToChain", is_relate_to_chain),
             ("GetCode", get_code),
             ("GetOriginalCode", get_original_code),
             ("GetType", get_type),

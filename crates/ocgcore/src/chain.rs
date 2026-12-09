@@ -488,6 +488,74 @@ impl<H: Host> Duel<H> {
         self.card_is_affected_by_effect(handler, c::EFFECT_CANNOT_TRIGGER as u32).is_none()
     }
 
+    /// Upstream: `card::is_capable_be_effect_target(core.reason_effect, core.reason_player)`.
+    pub(crate) fn card_can_be_effect_target(&mut self, card: CardId) -> bool {
+        let k = &self.cards[card.0 as usize];
+        if k.status & (c::STATUS_SUMMONING | c::STATUS_BATTLE_DESTROYED) as u32 != 0 {
+            return false;
+        }
+        let loc = u64::from(k.location);
+        if loc & (c::LOCATION_DECK | c::LOCATION_EXTRA | c::LOCATION_HAND) != 0 {
+            return false;
+        }
+        if u64::from(k.data.card_type) & c::TYPE_TOKEN != 0 && loc & c::LOCATION_ONFIELD == 0 {
+            return false;
+        }
+        assert!(self.card_filter_effect(card, c::EFFECT_CANNOT_BE_EFFECT_TARGET as u32, false).is_empty(), "EFFECT_CANNOT_BE_EFFECT_TARGET is not ported yet");
+        let handler = self.core.reason_effect.and_then(|e| self.effects[e.0 as usize].handler).expect("targeting needs a reason effect");
+        assert!(self.card_filter_effect(handler, c::EFFECT_CANNOT_SELECT_EFFECT_TARGET as u32, false).is_empty(), "EFFECT_CANNOT_SELECT_EFFECT_TARGET is not ported yet");
+        true
+    }
+
+    /// The bookkeeping of `Duel.SelectTarget` after the player chose: `get_chain(0)` gets the
+    /// targets, each card is related to the link, and `MSG_BECOME_TARGET` is sent for
+    /// `EFFECT_FLAG_CARD_TARGET` effects.
+    pub(crate) fn chain_add_targets(&mut self, cards: &[CardId], one_message: bool) -> Option<()> {
+        let idx = self.core.current_chain.len().checked_sub(1)?;
+        let group = match self.core.current_chain[idx].target_cards {
+            Some(g) => g,
+            None => {
+                self.groups.push(crate::script::GroupData::new(Vec::new()));
+                let g = GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
+                self.groups[g.0 as usize].read_only = true;
+                self.core.current_chain[idx].target_cards = Some(g);
+                g
+            }
+        };
+        for &card in cards {
+            self.groups[group.0 as usize].insert(card);
+        }
+        let (e, id) = (self.core.current_chain[idx].triggering_effect, self.core.current_chain[idx].chain_id);
+        assert!(u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS == 0, "targets of continuous effects are not ported yet");
+        let card_target = self.effects[e.0 as usize].flag[0] & eflag::CARD_TARGET != 0;
+        let mut sorted = cards.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        for &card in &sorted {
+            self.cards[card.0 as usize].relate_effect.insert((e, id));
+        }
+        if card_target {
+            if one_message {
+                let cards = &self.cards;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_BECOME_TARGET as u8).u32(sorted.len() as u32);
+                    for &card in &sorted {
+                        cards[card.0 as usize].write_info_location(w);
+                    }
+                });
+            } else {
+                for &card in &sorted {
+                    let k = &self.cards[card.0 as usize];
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_BECOME_TARGET as u8).u32(1);
+                        k.write_info_location(w);
+                    });
+                }
+            }
+        }
+        Some(())
+    }
+
     /// Upstream: `effect::get_owner_player`.
     pub(crate) fn effect_get_owner_player(&self, e: EffectId) -> u8 {
         self.effects[e.0 as usize].effect_owner
@@ -522,7 +590,7 @@ impl<H: Host> Duel<H> {
                 && u64::from(d.range) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_EXTRA) == 0 // hand and deck triggers need `new_ochain_h`
         };
         shape
-            && d.flag[0] & (eflag::COUNT_LIMIT | eflag::CARD_TARGET | eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::DELAY | eflag::SINGLE_RANGE) == 0
+            && d.flag[0] & (eflag::COUNT_LIMIT | eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::DELAY | eflag::SINGLE_RANGE) == 0
             && d.count_code == 0
             && d.count_flag == 0
             && d.reset_flag == 0
@@ -884,7 +952,20 @@ impl<H: Host> Duel<H> {
                 let clit = self.core.current_chain.last().expect("chained").clone();
                 let e = clit.triggering_effect;
                 let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
-                assert!(clit.target_cards.is_none(), "chain targets are not ported yet");
+                if let Some(tg) = clit.target_cards {
+                    let targets = self.groups[tg.0 as usize].container.clone();
+                    if !targets.is_empty() && self.effects[e.0 as usize].flag[0] & eflag::CARD_TARGET != 0 {
+                        let player = clit.triggering_player;
+                        for &card in &targets {
+                            self.raise_single_event(card, None, c::EVENT_BECOME_TARGET as u32, Some(e), 0, player, 0, u32::from(clit.chain_count));
+                        }
+                        self.process_single_event();
+                        let targets = self.groups[tg.0 as usize].container.clone();
+                        if !targets.is_empty() {
+                            self.raise_event_cards(Some(targets), c::EVENT_BECOME_TARGET as u32, Some(e), 0, player, player, u32::from(clit.chain_count));
+                        }
+                    }
+                }
                 let htype = u64::from(self.card_get_type(handler));
                 let spell_trap = htype & (c::TYPE_SPELL | c::TYPE_TRAP) != 0;
                 let lasting = htype & (c::TYPE_CONTINUOUS | c::TYPE_FIELD | c::TYPE_EQUIP | c::TYPE_PENDULUM | c::TYPE_LINK) != 0;
@@ -905,7 +986,11 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 self.core.phase_action = true;
-                assert!(clit.opinfos.is_empty(), "operation infos are not ported yet");
+                assert!(
+                    clit.opinfos.get(&0x200).is_none_or(|o| o.op_count == 0)
+                        || !(self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) || self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE)),
+                    "special summon counters of the old oath rulings are not ported yet"
+                );
                 let count = clit.chain_count;
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_CHAINED as u8).u8(count);
@@ -1014,7 +1099,14 @@ impl<H: Host> Duel<H> {
                 }
                 Flow::Next
             }
-            4 => Flow::Next, // `core.special_summoning.clear(); core.equiping_cards.clear();`
+            4 => {
+                // `core.special_summoning.clear(); core.equiping_cards.clear();`
+                assert!(
+                    cait.opinfos.get(&0x200).is_none_or(|o| o.op_count == 0) || !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD),
+                    "special summon counters of the old oath rulings are not ported yet"
+                );
+                Flow::Next
+            }
             5 => {
                 self.core.chain_solving = false;
                 let player = cait.triggering_player;
@@ -1036,7 +1128,11 @@ impl<H: Host> Duel<H> {
                     let owner = k.controller.expect("in hand");
                     self.shuffle_hand(owner);
                 }
-                assert!(cait.target_cards.is_none());
+                if let Some(tg) = cait.target_cards {
+                    for card in self.groups[tg.0 as usize].container.clone() {
+                        self.cards[card.0 as usize].relate_effect.remove(&(e, cait.chain_id));
+                    }
+                }
                 self.effects[e.0 as usize].active_type = 0;
                 self.cards[handler.0 as usize].relate_effect.remove(&(e, cait.chain_id));
                 self.adjust_all();

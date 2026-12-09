@@ -249,7 +249,7 @@ enum MatchMode {
 /// `IsExistingMatchingCard`. `exception` is the argument index of the exception card or group; the
 /// filter is argument 1 (nil means every card matches) and extra arguments follow the exception.
 /// Upstream: `field::filter_matching_card`.
-fn matching_query(cx: &mut Cx<'_>, mode: &MatchMode, exception: i32) -> Result<Flow, ScriptError> {
+fn matching_query(cx: &mut Cx<'_>, mode: &MatchMode, exception: i32, is_target: bool) -> Result<Flow, ScriptError> {
     use crate::script::lua::{ObjKind, ObjRef};
     let has_filter = !cx.is_nil(1);
     if has_filter && !cx.is_function(1) {
@@ -289,6 +289,9 @@ fn matching_query(cx: &mut Cx<'_>, mode: &MatchMode, exception: i32) -> Result<F
                 }
             }
         }
+        if is_target && !duel(cx)?.can_be_effect_target(c) {
+            continue;
+        }
         match mode {
             MatchMode::First => {
                 found.push(c);
@@ -323,25 +326,274 @@ fn matching_query(cx: &mut Cx<'_>, mode: &MatchMode, exception: i32) -> Result<F
 /// `Duel.GetMatchingGroup(f, player, location1, location2, exception, ...)`.
 fn get_matching_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(5)?;
-    matching_query(cx, &MatchMode::Group, 5)
+    matching_query(cx, &MatchMode::Group, 5, false)
 }
 
 /// `Duel.GetMatchingGroupCount(f, player, location1, location2, exception, ...)`.
 fn get_matching_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(5)?;
-    matching_query(cx, &MatchMode::Count, 5)
+    matching_query(cx, &MatchMode::Count, 5, false)
 }
 
 /// `Duel.GetFirstMatchingCard(f, player, location1, location2, exception, ...)`.
 fn get_first_matching_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(5)?;
-    matching_query(cx, &MatchMode::First, 5)
+    matching_query(cx, &MatchMode::First, 5, false)
 }
 
 /// `Duel.IsExistingMatchingCard(f, player, location1, location2, count, exception, ...)`.
 fn is_existing_matching_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(6)?;
-    matching_query(cx, &MatchMode::Exists, 6)
+    matching_query(cx, &MatchMode::Exists, 6, false)
+}
+
+/// `Duel.IsExistingTarget(f, player, location1, location2, count, exception, ...)`.
+fn is_existing_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(6)?;
+    matching_query(cx, &MatchMode::Exists, 6, true)
+}
+
+/// The arguments and candidates shared by `Duel.SelectMatchingCard` and `Duel.SelectTarget`:
+/// `(player, cancelable, min, max, cards)`, or `None` for a player other than 0 or 1.
+#[allow(clippy::type_complexity)]
+fn select_candidates(cx: &mut Cx<'_>, is_target: bool) -> Result<Option<(u8, bool, u16, u16, Vec<crate::ids::CardId>)>, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    cx.check_action_permission()?;
+    cx.check_count(8)?;
+    if !cx.is_nil(2) && !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "Function"));
+    }
+    let has_filter = !cx.is_nil(2);
+    let mut lastarg = 8;
+    let mut cancelable = false;
+    if cx.is_boolean(8) {
+        cx.check_count(9)?;
+        cancelable = bool::from_lua(cx, 8)?;
+        lastarg = 9;
+    }
+    let (ex_card, ex_group) = match cx.object(lastarg) {
+        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(ObjKind::Card, id)) => (Some(crate::ids::CardId(id)), Vec::new()),
+        Some(ObjRef::Live(ObjKind::Group, id)) => (None, duel(cx)?.group_cards(crate::ids::GroupId(id))),
+        _ if cx.is_nil(lastarg) || cx.arg_count() < lastarg => (None, Vec::new()),
+        _ => return Err(cx.param_error_for(lastarg, "Card")),
+    };
+    let extra = (cx.arg_count() - lastarg).max(0);
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(None);
+    }
+    let me = u8::from_lua(cx, 3)?;
+    let (l1, l2) = (u16::from_lua(cx, 4)?, u16::from_lua(cx, 5)?);
+    let (min, max) = (u16::from_lua(cx, 6)?, u16::from_lua(cx, 7)?);
+    if is_target && duel(cx)?.current_chain_count(false) == 0 {
+        return Ok(None);
+    }
+    let mut found = Vec::new();
+    for c in duel(cx)?.matching_candidates(me, l1, l2) {
+        if Some(c) == ex_card || ex_group.contains(&c) {
+            continue;
+        }
+        if has_filter {
+            let h = duel(cx)?.card_handle(c);
+            match cx.check_matching(2, &h, lastarg + 1, extra) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(lines) => {
+                    for m in lines {
+                        duel(cx)?.log_from_script(&m);
+                    }
+                    continue;
+                }
+            }
+        }
+        if is_target && !duel(cx)?.can_be_effect_target(c) {
+            continue;
+        }
+        found.push(c);
+    }
+    Ok(Some((player, cancelable, min, max, found)))
+}
+
+/// The `cancelable` flag of a select call, which the continuations read from the arguments.
+fn cancelable_arg(cx: &Cx<'_>) -> bool {
+    cx.is_boolean(8) && bool::from_lua(cx, 8).unwrap_or(false)
+}
+
+/// `Duel.SelectMatchingCard(player, f, self, location1, location2, min, max[, cancelable], exception, ...)`.
+fn select_matching_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let Some((player, cancelable, min, max, cards)) = select_candidates(cx, false)? else { return Ok(Flow::Return) };
+    duel(cx)?.start_select_cards(player, cancelable, min, max, cards);
+    Ok(Flow::YieldThen(select_matching_card_done))
+}
+
+/// `push_return_cards`.
+fn select_matching_card_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let (canceled, list) = duel(cx)?.return_cards();
+    if canceled && cancelable_arg(cx) {
+        cx.push_nil();
+    } else {
+        push_new_group(cx, if canceled { Vec::new() } else { list })?;
+    }
+    Ok(Flow::Return)
+}
+
+/// `Duel.SelectTarget(player, f, self, location1, location2, min, max[, cancelable], exception, ...)`.
+fn select_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let Some((player, cancelable, min, max, cards)) = select_candidates(cx, true)? else { return Ok(Flow::Return) };
+    duel(cx)?.start_select_cards(player, cancelable, min, max, cards);
+    Ok(Flow::YieldThen(select_target_done))
+}
+
+/// The part of `Duel.SelectTarget` after the player chose.
+fn select_target_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let (canceled, list) = duel(cx)?.return_cards();
+    if canceled {
+        cx.push_nil();
+        return Ok(Flow::Return);
+    }
+    if duel(cx)?.add_chain_targets(&list, false).is_some() {
+        push_new_group(cx, list)?;
+    }
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetFirstTarget()`: every target card of the current link.
+fn get_first_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let Some(cards) = duel(cx)?.chain_target_cards() else { return Ok(Flow::Return) };
+    for c in cards {
+        let h = duel(cx)?.card_handle(c);
+        cx.push_object(&h);
+    }
+    Ok(Flow::Return)
+}
+
+/// `Duel.SetTargetCard(card or group)`.
+fn set_target_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let cards = match cx.object(1) {
+        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(ObjKind::Card, id)) => vec![crate::ids::CardId(id)],
+        Some(ObjRef::Live(ObjKind::Group, id)) => duel(cx)?.group_cards(crate::ids::GroupId(id)),
+        _ => return Err(cx.param_error_for(1, "Card")),
+    };
+    duel(cx)?.add_chain_targets(&cards, true);
+    Ok(Flow::Return)
+}
+
+/// `Duel.SetTargetPlayer(player)`.
+fn set_target_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    duel(cx)?.set_chain_target_value(false, i32::from(p));
+    Ok(Flow::Return)
+}
+
+/// `Duel.SetTargetParam(param)`.
+fn set_target_param(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let v = u32::from_lua(cx, 1)?;
+    duel(cx)?.set_chain_target_value(true, v as i32);
+    Ok(Flow::Return)
+}
+
+/// `Duel.Hint(type, player, description)`.
+fn hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(3)?;
+    let mut p = u8::from_lua(cx, 2)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let (htype, desc) = (u8::from_lua(cx, 1)?, u64::from_lua(cx, 3)?);
+    if u64::from(htype) == crate::types::constants::HINT_OPSELECTED {
+        p = 1 - p;
+    }
+    duel(cx)?.emit_hint(htype, p, desc);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetCurrentChain([real])`.
+fn get_current_chain(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let real = if cx.arg_count() >= 1 && !cx.is_nil(1) { bool::from_lua(cx, 1)? } else { false };
+    let n = duel(cx)?.current_chain_count(real);
+    cx.push_integer(i64::from(n));
+    Ok(Flow::Return)
+}
+
+/// `Duel.SetOperationInfo(chain, category, cards, count, player, param)`.
+fn set_operation_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    cx.check_action_permission()?;
+    cx.check_count(6)?;
+    let ct = u32::from_lua(cx, 1)?;
+    let cate = u64::from_lua(cx, 2)?;
+    let (count, player, param) = (u8::from_lua(cx, 4)?, u8::from_lua(cx, 5)?, i32::from_lua(cx, 6)?);
+    if !duel(cx)?.chain_exists(ct) {
+        return Ok(Flow::Return);
+    }
+    let cards = match cx.object(3) {
+        Some(ObjRef::Live(ObjKind::Card, id)) => Some(vec![crate::ids::CardId(id)]),
+        Some(ObjRef::Live(ObjKind::Group, id)) => Some(duel(cx)?.group_cards(crate::ids::GroupId(id))),
+        _ => None,
+    };
+    let group = match cards {
+        Some(cards) => {
+            // `CATEGORY_SPECIAL_SUMMON` with `PLAYER_ALL` assumes exactly two cards
+            if cate == 0x200 && player == 3 && cards.len() != 2 {
+                return Err(ScriptError::new("Called Duel.SetOperationInfo with CATEGORY_SPECIAL_SUMMON and PLAYER_ALL but the group size wasn't exactly 2."));
+            }
+            let id = duel(cx)?.new_group(cards);
+            let handle = cx.register_object(ObjKind::Group, id.0, false);
+            duel(cx)?.set_group_handle(id, handle);
+            if let Some(g) = duel(cx)?.group_mut(id) {
+                g.read_only = true;
+            }
+            Some(id)
+        }
+        None => None,
+    };
+    duel(cx)?.set_operation_info(ct, cate, group, count, player, param);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetOperationInfo(chain, category)`.
+fn get_operation_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let (ct, cate) = (u32::from_lua(cx, 1)?, u64::from_lua(cx, 2)?);
+    match duel(cx)?.get_operation_info(ct, cate) {
+        None => Ok(Flow::Return),
+        Some(None) => {
+            cx.push_boolean(false);
+            Ok(Flow::Return)
+        }
+        Some(Some((cards, count, player, param))) => {
+            cx.push_boolean(true);
+            match cards {
+                Some(g) => {
+                    let h = duel(cx)?.group_handle(g);
+                    cx.push_object(&h);
+                }
+                None => cx.push_nil(),
+            }
+            cx.push_integer(i64::from(count));
+            cx.push_integer(i64::from(player));
+            cx.push_integer(i64::from(param));
+            Ok(Flow::Return)
+        }
+    }
+}
+
+/// `Duel.ClearOperationInfo(chain)`.
+fn clear_operation_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let ct = u32::from_lua(cx, 1)?;
+    duel(cx)?.clear_operation_info(ct);
+    Ok(Flow::Return)
 }
 
 /// Registers the `Duel` table (the functions ported so far).
@@ -361,6 +613,18 @@ pub fn register(state: &mut State) {
             ("GetFieldGroupCount", get_field_group_count),
             ("GetFieldCard", get_field_card),
             ("Draw", draw),
+            ("Hint", hint),
+            ("GetFirstTarget", get_first_target),
+            ("SetTargetCard", set_target_card),
+            ("SetTargetPlayer", set_target_player),
+            ("SetTargetParam", set_target_param),
+            ("IsExistingTarget", is_existing_target),
+            ("SelectMatchingCard", select_matching_card),
+            ("SelectTarget", select_target),
+            ("GetCurrentChain", get_current_chain),
+            ("SetOperationInfo", set_operation_info),
+            ("GetOperationInfo", get_operation_info),
+            ("ClearOperationInfo", clear_operation_info),
             ("GetLocationCount", get_location_count),
             ("GetDecktopGroup", get_decktop_group),
             ("GetDeckbottomGroup", get_deckbottom_group),

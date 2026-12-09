@@ -376,6 +376,82 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::returns_i32(self)
     }
 
+    fn emit_hint(&mut self, hint_type: u8, player: u8, description: u64) {
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(c::MSG_HINT as u8).u8(hint_type).u8(player).u64(description);
+        });
+    }
+
+    fn chain_exists(&self, chain_count: u32) -> bool {
+        self.chain_index(chain_count).is_some()
+    }
+
+    fn set_operation_info(&mut self, chain_count: u32, category: u64, cards: Option<crate::ids::GroupId>, count: u8, player: u8, param: i32) {
+        if let Some(i) = self.chain_index(chain_count) {
+            self.core.current_chain[i].opinfos.insert(category, crate::chain::OpTarget { op_cards: cards, op_count: count, op_player: player, op_param: param });
+        }
+    }
+
+    fn get_operation_info(&self, chain_count: u32, category: u64) -> Option<Option<(Option<crate::ids::GroupId>, u8, u8, i32)>> {
+        let i = self.chain_index(chain_count)?;
+        Some(self.core.current_chain[i].opinfos.get(&category).map(|o| (o.op_cards, o.op_count, o.op_player, o.op_param)))
+    }
+
+    fn clear_operation_info(&mut self, chain_count: u32) {
+        if let Some(i) = self.chain_index(chain_count) {
+            self.core.current_chain[i].opinfos.clear();
+        }
+    }
+
+    fn can_be_effect_target(&mut self, card: CardId) -> bool {
+        Duel::card_can_be_effect_target(self, card)
+    }
+
+    fn start_select_cards(&mut self, player: u8, cancelable: bool, min: u16, max: u16, cards: Vec<CardId>) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.core.select_cards = cards;
+        // upstream narrows `min` and `max` to `uint8_t` in the unit
+        self.proc.emplace(crate::processor::Unit::SelectCard { player: p, cancelable, min: min as u8, max: max as u8 });
+    }
+
+    fn return_cards(&self) -> (bool, Vec<CardId>) {
+        (self.return_cards.canceled, self.return_cards.list.clone())
+    }
+
+    fn add_chain_targets(&mut self, cards: &[CardId], one_message: bool) -> Option<()> {
+        Duel::chain_add_targets(self, cards, one_message)
+    }
+
+    fn chain_target_cards(&self) -> Option<Vec<CardId>> {
+        let ch = self.core.current_chain.last()?;
+        Some(ch.target_cards.map(|g| self.groups[g.0 as usize].container.clone()).unwrap_or_default())
+    }
+
+    fn set_chain_target_value(&mut self, param: bool, value: i32) {
+        if let Some(ch) = self.core.current_chain.last_mut() {
+            if param {
+                ch.target_param = value;
+            } else {
+                ch.target_player = value as u8;
+            }
+        }
+    }
+
+    fn card_has_relation(&self, card: CardId, effect: Option<crate::ids::EffectId>, chain_count: u8) -> bool {
+        let k = &self.cards[card.0 as usize];
+        if let Some(e) = effect {
+            return k.relate_effect.iter().any(|&(x, _)| x == e);
+        }
+        let n = self.core.current_chain.len();
+        let ct = if usize::from(chain_count) > n || chain_count < 1 { n } else { usize::from(chain_count) };
+        let ch = &self.core.current_chain[ct - 1]; // upstream indexes an empty chain here (undefined behaviour)
+        k.relate_effect.contains(&(ch.triggering_effect, ch.chain_id))
+    }
+
+    fn current_chain_count(&self, real: bool) -> i32 {
+        if real { self.core.real_chain_count } else { i32::try_from(self.core.current_chain.len()).unwrap_or(i32::MAX) }
+    }
+
     fn reason_player(&self) -> u8 {
         self.core.reason_player
     }
@@ -635,6 +711,17 @@ impl<H: Host> Duel<H> {
         let related = self.is_related_to_chains(id);
         self.cards[id.0 as usize].write_infos(flags, related, &mut w);
         Some(w.finish())
+    }
+
+    /// Upstream: `field::get_chain`: index into `current_chain` (`0` or out of range is the last
+    /// link). Chains of continuous effects are not ported.
+    fn chain_index(&self, chain_count: u32) -> Option<usize> {
+        let n = self.core.current_chain.len();
+        if n == 0 {
+            return None;
+        }
+        let ct = chain_count as u8; // upstream narrows to `uint8_t`
+        Some(if ct == 0 || usize::from(ct) > n { n - 1 } else { usize::from(ct) - 1 })
     }
 
     /// Upstream: `card::is_related_to_chains`: the card is `STATUS_CHAINING` and a chain link it
