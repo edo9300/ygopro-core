@@ -129,12 +129,17 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_SUMMONING as u8).u32(card.data.code);
                     card.write_info_location(w);
                 });
+                // no material cards (`EVENT_BE_PRE_MATERIAL`) for a Normal Summon
+                self.process_single_event();
+                self.process_instant_event();
                 Flow::Next
             }
             14 => {
                 let card = &mut self.cards[target.0 as usize];
                 card.status |= c::STATUS_SUMMONING as u32;
                 card.status &= !(c::STATUS_SUMMON_DISABLED as u32);
+                self.raise_event(Some(target), c::EVENT_SUMMON as u32, None, 0, player.id(), player.id(), 0);
+                self.process_instant_event();
                 self.proc.emplace(Unit::PointEvent { skip_trigger: true, skip_freechain: true, skip_new: true });
                 Flow::Next
             }
@@ -150,12 +155,22 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_SUMMONED as u8);
                 });
+                self.adjust_instant();
+                // no material cards (`EVENT_BE_MATERIAL`) for a Normal Summon
+                self.process_single_event();
+                self.process_instant_event();
                 Flow::Next
             }
             18 => {
-                self.adjust_all();
-                self.core.hint_timing[p] |= timing::SUMMON;
-                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                self.raise_single_event(target, None, c::EVENT_SUMMON_SUCCESS as u32, None, 0, player.id(), player.id(), 0);
+                self.process_single_event();
+                self.raise_event(Some(target), c::EVENT_SUMMON_SUCCESS as u32, None, 0, player.id(), player.id(), 0);
+                self.process_instant_event();
+                if self.core.current_chain.is_empty() {
+                    self.adjust_all();
+                    self.core.hint_timing[p] |= timing::SUMMON;
+                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                }
                 Flow::Done
             }
             _ => Flow::Next, // steps that only look at effects
@@ -217,9 +232,14 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_SET as u8).u32(card.data.code);
                     card.write_info_location(w);
                 });
-                self.adjust_all();
-                self.core.hint_timing[p] |= timing::MSET;
-                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                self.adjust_instant();
+                self.raise_event(Some(target), c::EVENT_MSET as u32, None, 0, player.id(), player.id(), 0);
+                self.process_instant_event();
+                if self.core.current_chain.is_empty() {
+                    self.adjust_all();
+                    self.core.hint_timing[p] |= timing::MSET;
+                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                }
                 Flow::Done
             }
             _ => Flow::Next,
@@ -252,6 +272,8 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_FLIPSUMMONING as u8).u32(card.data.code);
                     card.write_info_location(w);
                 });
+                self.raise_event(Some(target), c::EVENT_FLIP_SUMMON as u32, None, 0, player.id(), player.id(), 0);
+                self.process_instant_event();
                 self.proc.emplace(Unit::PointEvent { skip_trigger: true, skip_freechain: true, skip_new: true });
                 Flow::Next
             }
@@ -266,9 +288,20 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_FLIPSUMMONED as u8);
                 });
+                self.adjust_instant();
+                for code in [c::EVENT_FLIP, c::EVENT_FLIP_SUMMON_SUCCESS, c::EVENT_CHANGE_POS] {
+                    self.raise_single_event(target, None, code as u32, None, 0, player.id(), player.id(), 0);
+                }
+                self.process_single_event();
+                for code in [c::EVENT_FLIP, c::EVENT_FLIP_SUMMON_SUCCESS, c::EVENT_CHANGE_POS] {
+                    self.raise_event(Some(target), code as u32, None, 0, player.id(), player.id(), 0);
+                }
+                self.process_instant_event();
                 self.adjust_all();
-                self.core.hint_timing[p] |= timing::FLIPSUMMON;
-                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                if self.core.current_chain.is_empty() {
+                    self.core.hint_timing[p] |= timing::FLIPSUMMON;
+                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                }
                 Flow::Done
             }
             _ => Flow::Next,
@@ -276,7 +309,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::ChangePos&)` for one target changed by the rules.
-    pub(super) fn change_pos(&mut self, target: CardId, npos: u32, valid: &mut bool, step: u16) -> Flow {
+    pub(super) fn change_pos(&mut self, target: CardId, npos: u32, reason_player: u8, valid: &mut bool, step: u16) -> Flow {
         match step {
             0 => {
                 let card = &self.cards[target.0 as usize];
@@ -328,6 +361,23 @@ impl<H: Host> Duel<H> {
                     w.u8(opos as u8).u8(npos as u8);
                 });
                 self.core.hint_timing[usize::from(control.id())] |= timing::POS_CHANGE;
+                let on_mzone = self.cards[target.0 as usize].location == MZONE;
+                let flipped_up = opos & c::POS_FACEDOWN as u32 != 0 && npos & c::POS_FACEUP as u32 != 0;
+                if flipped_up && on_mzone {
+                    self.raise_single_event(target, None, c::EVENT_FLIP as u32, None, 0, reason_player, 0, 0);
+                }
+                if on_mzone {
+                    self.raise_single_event(target, None, c::EVENT_CHANGE_POS as u32, None, 0, reason_player, 0, 0);
+                }
+                self.adjust_instant();
+                self.process_single_event();
+                if flipped_up && on_mzone {
+                    self.raise_event(Some(target), c::EVENT_FLIP as u32, None, 0, reason_player, 0, 0);
+                }
+                if on_mzone {
+                    self.raise_event(Some(target), c::EVENT_CHANGE_POS as u32, None, 0, reason_player, 0, 0);
+                }
+                self.process_instant_event();
                 Flow::Next
             }
             _ => {

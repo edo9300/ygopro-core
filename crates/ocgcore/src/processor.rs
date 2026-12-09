@@ -83,7 +83,7 @@ pub(crate) enum Unit {
     SelectEffectYesNo { player: Player, description: u64, card: CardId },
     SelectYesNo { player: Player, description: u64 },
     FlipSummon { player: Player, target: CardId },
-    ChangePos { target: CardId, npos: u32, valid: bool },
+    ChangePos { target: CardId, npos: u32, reason_player: u8, valid: bool },
     SummonRule { player: Player, target: CardId, zone: u32 },
     MonsterSet { player: Player, target: CardId, zone: u32 },
     BattleCommand { phase_to_change_to: u32 },
@@ -416,7 +416,7 @@ impl<H: Host> Duel<H> {
             Unit::SelectEffectYesNo { player, description, card } => self.select_effect_yes_no(*player, *description, *card, step),
             Unit::SelectYesNo { player, description } => self.select_yes_no(*player, *description, step),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
-            Unit::ChangePos { target, npos, valid } => self.change_pos(*target, *npos, valid, step),
+            Unit::ChangePos { target, npos, reason_player, valid } => self.change_pos(*target, *npos, *reason_player, valid, step),
             Unit::SummonRule { player, target, zone } => self.summon_rule(*player, *target, *zone, step),
             Unit::MonsterSet { player, target, zone } => self.monster_set(*player, *target, *zone, step),
             Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
@@ -832,7 +832,7 @@ impl<H: Host> Duel<H> {
                     if pos == c::POS_FACEUP_ATTACK as u32 || pos == c::POS_FACEUP_DEFENSE as u32 {
                         self.core.phase_action = true;
                         let npos = if pos == c::POS_FACEUP_ATTACK as u32 { c::POS_FACEUP_DEFENSE } else { c::POS_FACEUP_ATTACK };
-                        self.proc.emplace(Unit::ChangePos { target, npos: npos as u32, valid: true });
+                        self.proc.emplace(Unit::ChangePos { target, npos: npos as u32, reason_player: self.infos.turn_player.id(), valid: true });
                         self.adjust_all();
                         self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                     } else {

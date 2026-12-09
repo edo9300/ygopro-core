@@ -194,9 +194,14 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_SET as u8).u32(card.data.code);
                     card.write_info_location(w);
                 });
-                self.adjust_all();
-                self.core.hint_timing[usize::from(setplayer.id())] |= timing::SSET;
-                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                self.adjust_instant();
+                self.raise_event(Some(target), c::EVENT_SSET as u32, None, 0, setplayer.id(), setplayer.id(), 0);
+                self.process_instant_event();
+                if self.core.current_chain.is_empty() {
+                    self.adjust_all();
+                    self.core.hint_timing[usize::from(setplayer.id())] |= timing::SSET;
+                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                }
                 Flow::Done
             }
         }

@@ -57,6 +57,12 @@ fn idle_activations(frame: &[u8]) -> u32 {
 }
 
 fn run(s: &Scenario) {
+    run_with(s, false, None);
+}
+
+/// Runs a scenario with the real `utility.lua` loaded in both cores (`utility`), and with the
+/// real script of card `real` standing in for the synthetic one.
+fn run_with(s: &Scenario, utility: bool, real: Option<u32>) {
     let Some((lib, cs, cdb)) = setup() else { return };
     let base = Corpus::load(&[&cdb], vec![cs.clone(), cs.join("official"), cs.join("unofficial")]).unwrap();
     let mut monsters: Vec<u32> = base.codes().filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ == 0x21 && r.level == 4 && r.attack == 1000)).collect();
@@ -68,20 +74,35 @@ fn run(s: &Scenario) {
         spells.sort_unstable();
         card = spells[0];
     }
-    let corpus = base.with_card_scripts_hidden().with_script(&format!("c{card}.lua"), &format!("local s = self_table\n{}", s.script));
+    if let Some(code) = real {
+        card = code;
+    }
+    let corpus = if let Some(code) = real {
+        let text = base.script(&format!("c{code}.lua")).expect("the real card has a script");
+        let text = String::from_utf8_lossy(&text).into_owned();
+        base.with_card_scripts_hidden().with_script(&format!("c{code}.lua"), &text)
+    } else {
+        base.with_card_scripts_hidden().with_script(&format!("c{card}.lua"), &format!("local s = self_table\n{}", s.script))
+    };
     let flags = 0x100_0000u64; // DUEL_NO_HAND_LIMIT
     let seed = [7u64, 2, 3, 4];
     let lib = OracleLib::load(&lib).unwrap();
     let (status, duel) = lib.create_duel_with(&corpus, seed, flags, [(8000, s.draws.0, s.draws.1); 2]);
     assert_eq!(status, 0);
     let mut oracle = duel.unwrap();
-    // utility.lua is not loaded: it registers global effects (Effect.GlobalEffect, Duel.RegisterEffect)
-    // that are not ported, and the synthetic scripts only need the constants.
+    // utility.lua is loaded only for scenarios that ask for it (`run_with`); the synthetic scripts only
+    // need the constants.
     assert!(oracle.load_script("constant.lua"), "{:?}", oracle.logs());
+    if utility {
+        assert!(oracle.load_script("utility.lua"), "{:?}", oracle.logs());
+    }
     let cfg = PlayerConfig { life_points: 8000, starting_draw: s.draws.0, draw_per_turn: s.draws.1 };
     let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(&corpus), log: log.clone() }).seed(seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
     assert!(rust.load_script("constant.lua", &corpus.script("constant.lua").unwrap()));
+    if utility {
+        assert!(rust.load_script("utility.lua", &corpus.script("utility.lua").unwrap()), "{:?}", log.borrow());
+    }
     let code_of = |c: u32| if c == 0 { card } else { filler };
     // a deck so that nobody decks out
     let mut all: Vec<(u8, u32, u32, u32, u32)> = s.cards.iter().map(|c| (c.team, code_of(c.code), c.location, c.sequence, c.position)).collect();
@@ -1263,4 +1284,20 @@ fn global_effect_count_limits_recharge_on_the_next_turn() {
         expect: &[0x0b, 0x32, 0x46],
         activations: None, draws: (0, 0),
     });
+}
+
+#[test]
+fn real_pot_of_greed_with_the_real_utility_script() {
+    run_with(
+        &Scenario {
+            name: "real pot of greed",
+            script: "",
+            cards: &[SPELL_HAND],
+            responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+            expect: &[0x0b, 0x32, 0x5a],
+            activations: Some(1), draws: (0, 0),
+        },
+        true,
+        Some(55_144_522),
+    );
 }

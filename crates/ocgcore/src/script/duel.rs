@@ -42,6 +42,16 @@ fn get_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.IsPlayerCanDraw(player[, count = 0])`.
+fn is_player_can_draw(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    let count = <Option<u32>>::from_lua(cx, 2)?.unwrap_or(0);
+    let can = player <= 1 && duel(cx)?.player_can_draw(player, count);
+    cx.push_boolean(can);
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsDuelType(flags)`: true when all of the bits are set (upstream `is_flag`).
 fn is_duel_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -813,6 +823,7 @@ pub fn register(state: &mut State) {
             ("LoadScript", load_script),
             ("GetLP", get_lp),
             ("IsDuelType", is_duel_type),
+            ("IsPlayerCanDraw", is_player_can_draw),
             ("RegisterEffect", register_effect),
             ("GetReasonEffect", get_reason_effect),
             ("GetDuelType", get_duel_type),

@@ -296,6 +296,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.card_add_effect(card, effect)
     }
 
+    fn player_can_draw(&mut self, player: u8, count: u32) -> bool {
+        let affected = !self.filter_player_effect(player, crate::types::constants::EFFECT_CANNOT_DRAW).is_empty();
+        !affected && self.field.players[usize::from(player)].main.len() >= count as usize
+    }
+
     fn register_global_effect(&mut self, effect: crate::ids::EffectId, player: u8) -> Result<(), String> {
         self.field_add_effect_for(effect, player)
     }
@@ -738,6 +743,24 @@ impl<H: Host> Duel<H> {
         }
         let mut handle = crate::script::lua::DuelHandle::new(self);
         lua.lend(&mut handle, || f(&lua))
+    }
+
+    /// One line per registered effect that has a handler: type, code, flags, count limit, reset,
+    /// range and whether the processor supports it. For probes and diagnostics.
+    #[must_use]
+    pub fn registered_effects_summary(&self) -> Vec<String> {
+        self.effects
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.handler.is_some())
+            .map(|(i, e)| {
+                format!(
+                    "type={:#x} code={} flag={:#x}/{:#x} count={} reset={:#x} range={:#x} supported={}",
+                    e.kind, e.code, e.flag[0], e.flag[1], e.count_limit_max, e.reset_flag, e.range,
+                    self.effect_is_supported(crate::ids::EffectId(u32::try_from(i).expect("effect count fits u32")))
+                )
+            })
+            .collect()
     }
 
     /// Upstream script functions that scripts called which are not ported yet.

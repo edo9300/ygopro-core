@@ -293,7 +293,7 @@ The port as a whole is still unfinished.
   `Duel.GetReasonEffect`. The scripts register global continuous effects at load (`EVENT_CHAIN_END`, `EVENT_CHAIN_SOLVING`,
   `EVENT_STARTUP`) and an `EFFECT_EXTRA_FUSION_MATERIAL` aura, so continuous effects (`process_instant_event` continuous
   loop, `SolveContinuous`, count limits) must be ported before any real card runs. That is the next slice.
-- After utility loads, Pot of Greed first needs `Duel.IsPlayerCanDraw`.
+- After utility loads, Pot of Greed needed `Duel.IsPlayerCanDraw`; with it the real Pot of Greed matches the oracle (scenario `real pot of greed`, real `utility.lua` loaded in both cores via `run_with`).
 
 ### Global effects and continuous effects (this slice)
 - `Duel.RegisterEffect`, `Duel.GetReasonEffect`, `Effect.Reset` ported over `field_add_effect_for` /
@@ -317,3 +317,17 @@ The port as a whole is still unfinished.
 - Scenarios `global continuous` and `global count limits` (oracle-checked): startup, chaining, solving, solved and chain-end
   effects for both players with all eight parameters logged, a count limit recharged across turns, turn-player-first
   ordering, `e:Reset()` inside an operation and the freed object seen from the next turn (deleted-object error).
+
+### Real `utility.lua` now loads and runs (this slice, continued)
+- The real `utility.lua` (with `chain.lua`, `proc_*.lua`) loads in the Rust core with no unported call. Its global effects:
+  continuous on `EVENT_STARTUP`, `CHAIN_SOLVING`, `CHAIN_END`, `DISCARD` (count limit 1), `CHANGE_POS`, `MSET`, `SUMMON_SUCCESS`,
+  `SPSUMMON_SUCCESS`; auras `EFFECT_EXTRA_FUSION_MATERIAL`, `EFFECT_FORCE_SPSUMMON_POSITION`, `EFFECT_FORCE_MZONE`. All are
+  admitted by the gate (`CONTINUOUS_EVENTS`, `AURA_CODES` in `chain.rs`).
+- To make the event list honest the summon units now raise their events, as upstream: `SummonRule` (steps 12, 14, 17, 18:
+  `EVENT_SUMMON`, `EVENT_SUMMON_SUCCESS`, the single/instant event passes, the conditional `PointEvent`), `MonsterSet`
+  (`EVENT_MSET`), `FlipSummon` (`EVENT_FLIP_SUMMON`, `EVENT_FLIP`, `EVENT_FLIP_SUMMON_SUCCESS`, `EVENT_CHANGE_POS`), `ChangePos`
+  (`EVENT_FLIP`/`EVENT_CHANGE_POS`, now carrying the reason player) and `SpellSet` (`EVENT_SSET`).
+- `EVENT_SPSUMMON_SUCCESS` and `EFFECT_FORCE_SPSUMMON_POSITION` are admitted although no ported unit raises or reads them:
+  the special-summon slice must wire the former and read the latter (operations.cpp 179, 219, 3102, 3319; field.cpp 2856).
+- Natives: `Duel.IsPlayerCanDraw`. Harness: `run_with(scenario, utility, real_card)`; `real_cards_probe` dumps every effect
+  registered at load and the first stop of a real card (`PROBE_CODES=...`, ignored test).

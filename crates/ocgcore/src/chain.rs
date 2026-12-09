@@ -25,10 +25,27 @@ pub(crate) const CHAIN_HAND_TRIGGER: u32 = 0x20;
 
 /// Events a global continuous effect may listen to: each is raised at every site of the units this core
 /// runs. See the raise-site map in `PORT_STATUS.md`.
-const CONTINUOUS_EVENTS: [u64; 6] = [c::EVENT_STARTUP, c::EVENT_CHAINING, c::EVENT_CHAIN_ACTIVATING, c::EVENT_CHAIN_SOLVING, c::EVENT_CHAIN_SOLVED, c::EVENT_CHAIN_END];
+const CONTINUOUS_EVENTS: [u64; 13] = [
+    c::EVENT_STARTUP,
+    c::EVENT_CHAINING,
+    c::EVENT_CHAIN_ACTIVATING,
+    c::EVENT_CHAIN_SOLVING,
+    c::EVENT_CHAIN_SOLVED,
+    c::EVENT_CHAIN_END,
+    c::EVENT_DISCARD,
+    c::EVENT_SUMMON,
+    c::EVENT_SUMMON_SUCCESS,
+    c::EVENT_MSET,
+    c::EVENT_SSET,
+    c::EVENT_CHANGE_POS,
+    // no ported unit raises it yet; `SpecialSummon` must wire it when ported
+    c::EVENT_SPSUMMON_SUCCESS,
+];
 
 /// Global aura effects whose consumers are all ported or sit behind an unported native.
-const AURA_CODES: [u64; 1] = [c::EFFECT_EXTRA_FUSION_MATERIAL];
+/// `EFFECT_FORCE_SPSUMMON_POSITION` is read only by the unported special-summon functions;
+/// `EFFECT_FORCE_MZONE` (= `EFFECT_MUST_USE_MZONE`) by `forced_zones`, which is ported.
+const AURA_CODES: [u64; 3] = [c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
 
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {
@@ -1039,7 +1056,8 @@ impl<H: Host> Duel<H> {
                     k.status &= !(c::STATUS_ACT_FROM_HAND as u32);
                 }
                 if location == c::LOCATION_SZONE {
-                    self.proc.emplace(Unit::ChangePos { target: handler, npos: c::POS_FACEUP as u32, valid: true });
+                    let reason_player = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
+                    self.proc.emplace(Unit::ChangePos { target: handler, npos: c::POS_FACEUP as u32, reason_player, valid: true });
                 } else {
                     assert!(htype & (c::TYPE_FIELD | c::TYPE_PENDULUM) == 0, "activating Field and Pendulum cards is not ported yet");
                     assert!(self.effects[e.0 as usize].flag[1] & eflag::FLAG2_FORCE_ACTIVATE_LOCATION == 0, "EFFECT_FLAG2_FORCE_ACTIVATE_LOCATION is not ported yet");

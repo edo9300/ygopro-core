@@ -39,12 +39,21 @@ fn real_cards() {
             add(Player::Two, filler, Location::DECK, 0, Position::FACEDOWN_DEFENSE);
         }
         add(Player::Two, filler, Location::MZONE, 0, Position::FACEUP_ATTACK);
+        for line in d.registered_effects_summary() {
+            eprintln!("  effect: {line}");
+        }
         d.start();
         eprintln!("after start: unported={:?}", d.unported_calls());
-        for _ in 0..40 {
-            if d.process() != ocgcore::Status::Continue {
-                break;
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            for _ in 0..40 {
+                if d.process() != ocgcore::Status::Continue {
+                    break;
+                }
             }
+        }));
+        if let Err(e) = outcome {
+            let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| (*s).to_owned())).unwrap_or_default();
+            eprintln!("{code}: STOPPED: {msg}");
         }
         let logs: Vec<String> = log.borrow().iter().filter(|l| !l.contains("attempt to call an error function")).cloned().collect();
         eprintln!("{code}: constant={c_ok} utility={u_ok} unported={:?} logs={logs:?}", d.unported_calls());
