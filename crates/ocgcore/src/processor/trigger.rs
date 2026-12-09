@@ -265,7 +265,7 @@ impl<H: Host> Duel<H> {
                 let (e, chain_id) = (newchain.triggering_effect, newchain.chain_id);
                 let handler = self.handler_of(e);
                 self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
-                self.effect_dec_count(e);
+                self.effect_dec_count(e, newchain.triggering_player);
                 self.core.new_chains.push(newchain);
                 self.proc.emplace(Unit::AddChain);
                 self.core.new_fchain_s.retain(|ch| ch.chain_id != chain_id);
@@ -370,7 +370,7 @@ impl<H: Host> Duel<H> {
                 let (e, chain_id) = (newchain.triggering_effect, newchain.chain_id);
                 let handler = self.handler_of(e);
                 self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
-                self.effect_dec_count(e);
+                self.effect_dec_count(e, newchain.triggering_player);
                 self.core.new_chains.push(newchain);
                 self.proc.emplace(Unit::AddChain);
                 self.core.new_ochain_s.retain(|ch| ch.chain_id != chain_id);
@@ -432,7 +432,7 @@ impl<H: Host> Duel<H> {
                 for (e, ch) in pending {
                     let handler = self.handler_of(e);
                     let tp = ch.triggering_player;
-                    if self.effect_is_chainable(e, tp) && self.effect_check_count_limit(e) && self.has_relation(handler, &ch) {
+                    if self.effect_is_chainable(e, tp) && self.effect_check_count_limit(e, tp) && self.has_relation(handler, &ch) {
                         if tp == check_player.id() {
                             self.core.select_chains.push(ch.clone());
                         }
@@ -466,7 +466,7 @@ impl<H: Host> Duel<H> {
                 let e = newchain.triggering_effect;
                 let handler = self.handler_of(e);
                 self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
-                self.effect_dec_count(e);
+                self.effect_dec_count(e, newchain.triggering_player);
                 self.core.new_chains.push(newchain);
                 self.core.quick_f_chain.retain(|(k, _)| *k != e);
                 Flow::Restart
@@ -498,7 +498,7 @@ impl<H: Host> Duel<H> {
                     self.core.new_chains.push(newchain);
                     let handler = self.handler_of(e);
                     self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
-                    self.effect_dec_count(e);
+                    self.effect_dec_count(e, priority.id());
                     self.proc.emplace(Unit::AddChain);
                     self.proc.emplace(Unit::QuickEffect { skip_freechain: false, priority_player: priority.opponent(), is_opponent: false });
                     self.core.priorities = [false; 2];

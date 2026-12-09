@@ -350,7 +350,14 @@ impl<H: Host> Duel<H> {
             if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_LEAVE | c::RESET_TOFIELD) {
                 self.cards[card_id.0 as usize].announce_count = 0;
             }
-            // `reset_effect_count` recharges count-limited effects, which registration refuses
+            if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_LEAVE | c::RESET_TOFIELD | c::RESET_TURN_SET) {
+                // `reset_effect_count`: every count-limited effect of the card is recharged
+                let fx = self.cards[card_id.0 as usize].effects.clone();
+                let all: Vec<EffectId> = [&fx.single, &fx.field, &fx.equip, &fx.target, &fx.xmaterial].into_iter().flat_map(|k| k.0.iter().map(|&(_, e)| e)).collect();
+                for e in all {
+                    self.effect_recharge(e);
+                }
+            }
         }
         let fx = self.cards[card_id.0 as usize].effects.clone();
         let all: Vec<EffectId> = [&fx.single, &fx.field, &fx.equip, &fx.target, &fx.xmaterial].into_iter().flat_map(|k| k.0.iter().map(|&(_, e)| e)).collect();
@@ -389,6 +396,7 @@ impl<H: Host> Duel<H> {
     /// both are empty here.
     pub(crate) fn reset_chain(&mut self) {
         assert!(self.core.chain_limit.is_empty(), "chain limits are not ported yet");
+        self.core.effect_count_code_chain.clear();
         let list = self.field.effects.cheff.clone();
         for e in list {
             self.remove_swept_effect(e);

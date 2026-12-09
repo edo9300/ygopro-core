@@ -251,21 +251,72 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `effect::check_count_limit`. Count-code limits (once per turn by name) are not
-    /// modelled: [`Duel::effect_is_supported`] rejects such effects.
-    pub(crate) fn effect_check_count_limit(&self, e: EffectId) -> bool {
+    /// The key of `field::generate_count_map_key`.
+    fn count_key(code: u32, flag: u8, hopt_index: u8, player: u8) -> u64 {
+        u64::from(code) << 32 | u64::from(u32::from(hopt_index) << 16 | u32::from(flag) << 8 | u32::from(player))
+    }
+
+    /// Upstream: `field::get_count_map(flag)`.
+    fn count_map(&mut self, flag: u8) -> &mut HashMap<u64, u32> {
+        if u64::from(flag) & c::EFFECT_COUNT_CODE_DUEL != 0 {
+            &mut self.core.effect_count_code_duel
+        } else if u64::from(flag) & c::EFFECT_COUNT_CODE_CHAIN != 0 {
+            &mut self.core.effect_count_code_chain
+        } else {
+            &mut self.core.effect_count_code
+        }
+    }
+
+    /// Upstream: `field::get_effect_code`.
+    fn get_effect_code(&mut self, code: u32, flag: u8, hopt_index: u8, player: u8) -> u32 {
+        self.count_map(flag).get(&Self::count_key(code, flag, hopt_index, player)).copied().unwrap_or(0)
+    }
+
+    /// Upstream: `field::add_effect_code`.
+    fn add_effect_code(&mut self, code: u32, flag: u8, hopt_index: u8, player: u8) {
+        *self.count_map(flag).entry(Self::count_key(code, flag, hopt_index, player)).or_insert(0) += 1;
+    }
+
+    /// Upstream: `field::dec_effect_code`.
+    pub(crate) fn dec_effect_code(&mut self, code: u32, flag: u8, hopt_index: u8, player: u8) {
+        if let Some(n) = self.count_map(flag).get_mut(&Self::count_key(code, flag, hopt_index, player)) {
+            *n = n.saturating_sub(1);
+        }
+    }
+
+    /// The code and player a count-code effect is counted under: its handler's field id for
+    /// `EFFECT_COUNT_CODE_SINGLE`, else its own code and the activating player.
+    fn count_subject(&self, e: EffectId, player: u8) -> (u32, u8) {
         let d = &self.effects[e.0 as usize];
-        if d.flag[0] & eflag::COUNT_LIMIT != 0 {
-            if d.count_limit == 0 {
+        if u64::from(d.count_flag) & c::EFFECT_COUNT_CODE_SINGLE != 0 {
+            let handler = d.handler.expect("a count-limited effect has a handler");
+            (self.cards[handler.0 as usize].fieldid, PLAYER_NONE)
+        } else {
+            (d.count_code, player)
+        }
+    }
+
+    /// Upstream: `effect::check_count_limit`.
+    pub(crate) fn effect_check_count_limit(&mut self, e: EffectId, player: u8) -> bool {
+        let d = &self.effects[e.0 as usize];
+        if d.flag[0] & eflag::COUNT_LIMIT == 0 {
+            return true;
+        }
+        if d.count_limit == 0 {
+            return false;
+        }
+        if d.count_code != 0 || d.count_flag != 0 {
+            let (max, flag, hopt) = (u32::from(d.count_limit_max), d.count_flag, d.count_hopt_index);
+            let (code, who) = self.count_subject(e, player);
+            if self.get_effect_code(code, flag, hopt, who) >= max {
                 return false;
             }
-            assert!(d.count_code == 0 && d.count_flag == 0, "count-code effect limits are not ported yet");
         }
         true
     }
 
     /// Upstream: `effect::dec_count`.
-    pub(crate) fn effect_dec_count(&mut self, e: EffectId) {
+    pub(crate) fn effect_dec_count(&mut self, e: EffectId, player: u8) {
         let d = &mut self.effects[e.0 as usize];
         if d.flag[0] & eflag::COUNT_LIMIT == 0 || d.count_limit == 0 {
             return;
@@ -273,7 +324,27 @@ impl<H: Host> Duel<H> {
         if (d.count_code == 0 && d.count_flag == 0) || d.flag[0] & eflag::NO_TURN_RESET != 0 {
             d.count_limit -= 1;
         }
-        assert!(d.count_code == 0 && d.count_flag == 0, "count-code effect limits are not ported yet");
+        let (counted, flag, hopt) = (d.count_code != 0 || d.count_flag != 0, d.count_flag, d.count_hopt_index);
+        if counted {
+            let (code, who) = self.count_subject(e, player);
+            self.add_effect_code(code, flag, hopt, who);
+        }
+    }
+
+    /// Upstream: `effect::inc_count`.
+    pub(crate) fn effect_inc_count(&mut self, e: EffectId, player: u8) {
+        let d = &mut self.effects[e.0 as usize];
+        if d.flag[0] & eflag::COUNT_LIMIT == 0 || d.count_limit == 0 {
+            return;
+        }
+        if ((d.count_code == 0 && d.count_flag == 0) || d.flag[0] & eflag::NO_TURN_RESET != 0) && d.count_limit != d.count_limit_max {
+            d.count_limit += 1;
+        }
+        let (counted, flag, hopt) = (d.count_code != 0 || d.count_flag != 0, d.count_flag, d.count_hopt_index);
+        if counted {
+            let (code, who) = self.count_subject(e, player);
+            self.dec_effect_code(code, flag, hopt, who);
+        }
     }
 
     /// Upstream: `chain::set_triggering_state`, for the part later code reads (the cached
@@ -390,7 +461,7 @@ impl<H: Host> Duel<H> {
             let d = &self.effects[e.0 as usize];
             (u64::from(d.kind), d.flag[0], d.flag[1], d.range, d.code)
         };
-        if kind & c::EFFECT_TYPE_ACTIONS == 0 || !self.effect_check_count_limit(e) {
+        if kind & c::EFFECT_TYPE_ACTIONS == 0 || !self.effect_check_count_limit(e, player) {
             return false;
         }
         if flags & eflag::FIELD_ONLY != 0 {
@@ -530,7 +601,14 @@ impl<H: Host> Duel<H> {
         }
         if ecode != 0 {
             let effs = self.card_filter_effect(handler, ecode as u32, true);
-            if !effs.iter().any(|&x| self.effect_check_count_limit(x)) {
+            let mut available = false;
+            for x in effs {
+                if self.effect_check_count_limit(x, player) {
+                    available = true;
+                    break;
+                }
+            }
+            if !available {
                 return false;
             }
         }
@@ -655,11 +733,8 @@ impl<H: Host> Duel<H> {
         let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && CONTINUOUS_EVENTS.contains(&u64::from(d.code));
         let global_aura = global && kind == c::EFFECT_TYPE_FIELD && AURA_CODES.contains(&u64::from(d.code));
         let shape = if global { global_continuous || global_aura } else { shape };
-        let count_flags = if global_continuous { 0 } else { eflag::COUNT_LIMIT };
         shape
-            && d.flag[0] & (count_flags | eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::DELAY | eflag::SINGLE_RANGE) == 0
-            && d.count_code == 0
-            && d.count_flag == 0
+            && d.flag[0] & (eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::DELAY | eflag::SINGLE_RANGE) == 0
             && self.reset_is_supported(d.reset_flag)
     }
 
@@ -799,7 +874,7 @@ impl<H: Host> Duel<H> {
                 }
                 let clit = self.core.solving_continuous[0].clone();
                 let e = clit.triggering_effect;
-                if !self.effect_check_count_limit(e) {
+                if !self.effect_check_count_limit(e, clit.triggering_player) {
                     self.core.solving_continuous.remove(0);
                     return Flow::Done;
                 }
@@ -823,7 +898,7 @@ impl<H: Host> Duel<H> {
                 if self.effects[e.0 as usize].operation == 0 {
                     return Flow::Next;
                 }
-                self.effect_dec_count(e);
+                self.effect_dec_count(e, clit.triggering_player);
                 self.events.sub_solving_event.push(clit.evt.clone());
                 self.proc.emplace(Unit::ExecuteOperation { effect: e, player: clit.triggering_player });
                 Flow::Next

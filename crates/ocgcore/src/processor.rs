@@ -254,6 +254,10 @@ pub(crate) struct Core {
     pub(crate) delayed_continuous_ntp: Vec<crate::chain::Chain>,
     pub(crate) conti_solving: bool,
     pub(crate) conti_player: u8,
+    /// Upstream: `core.effect_count_code`, `effect_count_code_duel`, `effect_count_code_chain`.
+    pub(crate) effect_count_code: std::collections::HashMap<u64, u32>,
+    pub(crate) effect_count_code_duel: std::collections::HashMap<u64, u32>,
+    pub(crate) effect_count_code_chain: std::collections::HashMap<u64, u32>,
     /// Upstream: `core.chain_limit` (limits are not ported; always empty).
     pub(crate) chain_limit: Vec<i32>,
     /// Upstream: `core.just_sent_cards`, `core.leave_confirmed`.
@@ -475,6 +479,7 @@ impl<H: Host> Duel<H> {
                 // Pre Draw: the effects reset since the last turn are freed (scripts still
                 // holding them see a deleted object); per-turn counters reset.
                 self.events.used_event.clear();
+                self.core.effect_count_code.clear();
                 let reseted = std::mem::take(&mut self.field.effects.reseted);
                 for id in reseted {
                     let mut handle = std::mem::take(&mut self.effects[id.0 as usize].lua);
@@ -791,7 +796,7 @@ impl<H: Host> Duel<H> {
                     newchain.triggering_player = tp.id();
                     self.core.new_chains.push(newchain);
                     self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
-                    self.effect_dec_count(e);
+                    self.effect_dec_count(e, tp.id());
                     self.core.select_chains.clear();
                     self.proc.emplace(Unit::AddChain);
                     self.proc.emplace(Unit::QuickEffect { skip_freechain: false, priority_player: tp.opponent(), is_opponent: false });

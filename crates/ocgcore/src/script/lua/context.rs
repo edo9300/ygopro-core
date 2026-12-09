@@ -255,6 +255,10 @@ pub trait DuelAccess {
     /// # Errors
     /// A message when the registration is not supported yet.
     fn register_global_effect(&mut self, effect: crate::ids::EffectId, player: u8) -> Result<(), String>;
+    /// `Effect:CheckCountLimit(player)`.
+    fn effect_check_count(&mut self, effect: crate::ids::EffectId, player: u8) -> bool;
+    /// `Effect:UseCountLimit(player, count, oath_only)` (`restore` for `RestoreCountLimit`).
+    fn effect_use_count(&mut self, effect: crate::ids::EffectId, player: u8, count: u32, oath_only: bool, restore: bool);
     /// `Effect:Reset()`.
     fn reset_effect_object(&mut self, effect: crate::ids::EffectId);
     /// Upstream: `core.reason_effect`.

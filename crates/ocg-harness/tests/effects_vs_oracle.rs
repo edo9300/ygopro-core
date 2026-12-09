@@ -1301,3 +1301,34 @@ fn real_pot_of_greed_with_the_real_utility_script() {
         Some(55_144_522),
     );
 }
+
+#[test]
+fn count_limits_with_codes_are_shared_and_recharged() {
+    // an activation opens four chain windows (two before and two after the resolution)
+    let activate = |first: i32| vec![resp(first), resp(-1), resp(-1), resp(-1), resp(-1)];
+    let mut responses = activate(5); // e1 (code 7777)
+    responses.extend(activate(0x0001_0005)); // 2 left (e1's code is spent for e2): the second is e3
+    responses.extend(activate(5));
+    responses.extend(activate(5));
+    responses.extend([resp(7), resp(-1), resp(7)]); // the opponent passes; turn 3 recharges everything
+    run(&Scenario {
+        name: "count codes",
+        script: "function s.initial_effect(c)
+  local function eff(name, count, code, flag)
+    local e = Effect.CreateEffect(c)
+    e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+    if code then e:SetCountLimit(count, code, flag) else e:SetCountLimit(count) end
+    e:SetOperation(function(e, tp) Debug.Message(name, tp, e:CheckCountLimit(tp)) end)
+    c:RegisterEffect(e)
+  end
+  eff('e1 hard 7777', 1, 7777)
+  eff('e2 hard 7777', 1, 7777)
+  eff('e3 soft 2', 2)
+  eff('e4 oath 8888', 1, 8888, EFFECT_COUNT_CODE_OATH)
+end",
+        cards: &[MZONE0],
+        responses: &responses,
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a],
+        activations: Some(4), draws: (0, 0),
+    });
+}

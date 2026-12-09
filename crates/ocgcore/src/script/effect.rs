@@ -166,6 +166,37 @@ fn global_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Effect:CheckCountLimit(player)`.
+fn check_count_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 2)?;
+    effect(cx, id)?;
+    let ok = duel(cx)?.effect_check_count(id, player);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Effect:UseCountLimit(player[, count = 1[, oath_only = false]])`, and `RestoreCountLimit`.
+fn use_count(cx: &mut Cx<'_>, restore: bool) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 2)?;
+    let count = <Option<u32>>::from_lua(cx, 3)?.unwrap_or(1);
+    let oath_only = <Option<bool>>::from_lua(cx, 4)?.unwrap_or(false);
+    effect(cx, id)?;
+    duel(cx)?.effect_use_count(id, player, count, oath_only, restore);
+    Ok(Flow::Return)
+}
+
+fn use_count_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use_count(cx, false)
+}
+
+fn restore_count_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use_count(cx, true)
+}
+
 /// `Effect:Reset()`: takes the effect off the field or its card.
 fn reset_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
@@ -662,6 +693,9 @@ pub fn register(state: &mut State) {
             ("CreateEffect", create_effect),
             ("GlobalEffect", global_effect),
             ("Reset", reset_effect),
+            ("CheckCountLimit", check_count_limit),
+            ("UseCountLimit", use_count_limit),
+            ("RestoreCountLimit", restore_count_limit),
             ("SetDescription", set_description),
             ("SetCode", set_code),
             ("SetRange", set_range),

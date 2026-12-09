@@ -305,6 +305,24 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.field_add_effect_for(effect, player)
     }
 
+    fn effect_check_count(&mut self, effect: crate::ids::EffectId, player: u8) -> bool {
+        self.effect_check_count_limit(effect, player)
+    }
+
+    fn effect_use_count(&mut self, effect: crate::ids::EffectId, player: u8, count: u32, oath_only: bool, restore: bool) {
+        let oath = u64::from(self.effects[effect.0 as usize].count_flag) & crate::types::constants::EFFECT_COUNT_CODE_OATH != 0;
+        if oath_only && !oath {
+            return;
+        }
+        for _ in 0..count {
+            if restore {
+                self.effect_inc_count(effect, player);
+            } else {
+                self.effect_dec_count(effect, player);
+            }
+        }
+    }
+
     fn reset_effect_object(&mut self, effect: crate::ids::EffectId) {
         self.effect_object_reset(effect);
     }

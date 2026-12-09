@@ -331,3 +331,14 @@ The port as a whole is still unfinished.
   the special-summon slice must wire the former and read the latter (operations.cpp 179, 219, 3102, 3319; field.cpp 2856).
 - Natives: `Duel.IsPlayerCanDraw`. Harness: `run_with(scenario, utility, real_card)`; `real_cards_probe` dumps every effect
   registered at load and the first stop of a real card (`PROBE_CODES=...`, ignored test).
+
+## Count limits with codes (EFFECT_COUNT_CODE_*)
+
+Ported `effect_check_count_limit/dec_count/inc_count(e, player)` with the three
+upstream count maps (general: cleared at Turn step 0; chain: cleared in
+`reset_chain`; duel: never). Key is `code<<32 | hopt<<16 | flag<<8 | player`;
+`EFFECT_COUNT_CODE_SINGLE` keys on the handler's fieldid. `card_reset` ports
+`reset_effect_count`. Natives: `Effect.CheckCountLimit/UseCountLimit/RestoreCountLimit`.
+Oracle scenario "count codes" (shared hard code, soft count, oath, recharge on
+turn change) matches the oracle message for message.
+Still open: card-owned continuous effects, DELAY/EVENT_PLAYER continuous effects.
