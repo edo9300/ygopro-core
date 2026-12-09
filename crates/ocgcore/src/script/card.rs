@@ -581,6 +581,24 @@ fn is_summonable_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:IsAbleToChangeControler()`.
+fn is_able_to_change_controler(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let r = duel_of(cx)?.is_capable_change_control(card);
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
+/// `Card:IsControlerCanBeChanged([ignore_mzone[, zone]])`.
+fn is_controler_can_be_changed(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let ignore = Option::<bool>::from_lua(cx, 2)?.unwrap_or(false);
+    let zone = Option::<u32>::from_lua(cx, 3)?.unwrap_or(0xff);
+    let r = duel_of(cx)?.is_control_can_be_changed(card, ignore, zone);
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
 /// `Card:CompleteProcedure()`.
 fn complete_procedure(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -779,6 +797,8 @@ pub fn register(state: &mut State) {
             ("EnableReviveLimit", enable_revive_limit),
             ("CompleteProcedure", complete_procedure),
             ("IsSummonableCard", is_summonable_card),
+            ("IsAbleToChangeControler", is_able_to_change_controler),
+            ("IsControlerCanBeChanged", is_controler_can_be_changed),
             ("IsLevelBelow", is_level_below),
             ("IsLevelAbove", is_level_above),
             ("IsRankBelow", is_rank_below),

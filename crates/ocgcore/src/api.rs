@@ -911,6 +911,12 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn get_control(&mut self, cards: Vec<CardId>, player: u8, reset_phase: u16, reset_count: u8, zone: u32, chose_player: Option<u8>) {
+        let chose = chose_player.unwrap_or(self.core.reason_player);
+        let effect = self.core.reason_effect;
+        Duel::get_control(self, cards, effect, chose, player, reset_phase, reset_count, zone);
+    }
+
     fn release_cards(&mut self, cards: Vec<CardId>, reason: u32, reason_player: Option<u8>) {
         let rp = reason_player.unwrap_or(self.core.reason_player);
         let effect = self.core.reason_effect;
@@ -931,6 +937,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn card_controller(&self, card: CardId) -> u8 {
         self.cards[card.0 as usize].controller.map_or(crate::types::constants::PLAYER_NONE as u8, crate::types::Player::id)
+    }
+
+    fn is_capable_change_control(&mut self, card: CardId) -> bool {
+        self.card_is_capable_change_control(card)
+    }
+
+    fn is_control_can_be_changed(&mut self, card: CardId, ignore_mzone: bool, zone: u32) -> bool {
+        self.card_is_control_can_be_changed(card, ignore_mzone, zone)
     }
 
     fn is_summonable_card(&mut self, card: CardId) -> bool {

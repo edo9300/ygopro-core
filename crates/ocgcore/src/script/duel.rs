@@ -1344,6 +1344,23 @@ fn release(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.GetControl(cards, player[, reset_phase[, reset_count[, zone[, chose_player]]]])`.
+fn get_control(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 2)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let reset_phase = Option::<u16>::from_lua(cx, 3)?.unwrap_or(0) & 0x3ff;
+    let reset_count = Option::<u8>::from_lua(cx, 4)?.unwrap_or(0);
+    let zone = Option::<u32>::from_lua(cx, 5)?.unwrap_or(0xff);
+    let chose = Option::<u8>::from_lua(cx, 6)?;
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.get_control(cards, player, reset_phase, reset_count, zone, chose);
+    Ok(Flow::YieldThen(draw_done))
+}
+
 /// `Duel.Hint(type, player, description)`.
 fn hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
@@ -1473,6 +1490,7 @@ pub fn register(state: &mut State) {
             ("SetChainLimit", set_chain_limit),
             ("IsChainSolving", is_chain_solving),
             ("Release", release),
+            ("GetControl", get_control),
             ("DiscardDeck", discard_deck),
             ("Sendto", sendto),
             ("HintSelection", hint_selection),

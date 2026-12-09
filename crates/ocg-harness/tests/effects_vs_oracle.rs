@@ -125,14 +125,17 @@ fn run_with(s: &Scenario, utility: bool, real: Option<u32>) {
     // OCG_ORACLE_ONLY=1 prints the oracle's message ids per call and skips the Rust core
     if std::env::var_os("OCG_ORACLE_ONLY").is_some() {
         let mut next = 0;
+        let mut seen_logs = 0;
         for i in 0..200 {
             let st = oracle.process();
             let frames = ocgcore::wire::frames(&oracle.messages()).unwrap().iter().map(|f| f.to_vec()).collect::<Vec<_>>();
             let ids: Vec<String> = frames.iter().map(|f| format!("{:#x}", f[0])).collect();
             eprintln!("call {i}: {st:?} {ids:?}");
-            for l in oracle.logs().iter().filter(|l| !l.contains("error function")) {
+            let all = oracle.logs();
+            for l in all.iter().skip(seen_logs).filter(|l| !l.contains("error function")) {
                 eprintln!("   log {l}");
             }
+            seen_logs = all.len();
             if let Some(f) = frames.last() {
                 eprintln!("   last frame {:02x?}", &f[..f.len().min(400)]);
             }
@@ -2289,6 +2292,48 @@ fn field_triggers_on_send_to_events_optional_and_non_delayed() {
 end",
         cards: &[MZONE0, victim],
         responses: &[resp(5), resp(-1), resp(-1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+const CONTROL_SCRIPT: &str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE)
+    local tc = g:GetFirst()
+    Debug.Message('can', tc:IsAbleToChangeControler(), tc:IsControlerCanBeChanged(), tc:IsControlerCanBeChanged(true, 0x1))
+    Debug.Message('got', Duel.GetControl(g, tp, PHASE_END, 1), tc:GetControler(), tc:GetOwner(), tc:GetPreviousControler(), tc:GetSequence())
+    Debug.Message('again', Duel.GetControl(tc, tp))
+  end)
+  c:RegisterEffect(e1)
+  local f = Effect.CreateEffect(c)
+  f:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_F) f:SetCode(EVENT_CONTROL_CHANGED) f:SetRange(LOCATION_MZONE) f:SetProperty(EFFECT_FLAG_DELAY)
+  f:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('changed', eg:GetCount(), ep, ev, r, rp) end)
+  c:RegisterEffect(f)
+end";
+
+#[test]
+fn get_control_until_the_end_phase_returns_the_monster() {
+    run(&Scenario {
+        name: "get control",
+        script: CONTROL_SCRIPT,
+        cards: &[MZONE0, OPP_MZONE],
+        responses: &[resp(5), resp(-1), resp(-1), vec![0, 0x04, 1], resp(0), resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), vec![1, 0x04, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn get_control_with_a_full_field_destroys_the_target_by_rule() {
+    let filler = |seq: u32| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
+    run(&Scenario {
+        name: "get control full field",
+        script: CONTROL_SCRIPT,
+        cards: &[MZONE0, filler(1), filler(2), filler(3), filler(4), OPP_MZONE],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b],
         activations: None, draws: (0, 0),
     });

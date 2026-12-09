@@ -79,9 +79,14 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::process(Processors::Adjust&)`, step 1.
     pub(super) fn adjust_unit(&mut self, step: u16) -> Flow {
         if step == 0 {
+            self.core.re_adjust = false;
             return Flow::Next;
         }
-        self.win_check();
+        if step == 1 {
+            self.win_check();
+            self.control_adjust();
+            return Flow::Next;
+        }
         // step 12: hand cards are face-down unless public; a face-up card that is not public
         // asks for a shuffle of that hand
         for p in 0..2usize {
@@ -101,6 +106,9 @@ impl<H: Host> Duel<H> {
             }
         }
         self.adjust_attack_cancel();
+        if self.core.re_adjust {
+            return Flow::Restart;
+        }
         Flow::Done
     }
 

@@ -517,6 +517,16 @@ Field triggers (`EFFECT_TYPE_FIELD` + `TRIGGER_F`/`TRIGGER_O`, range on the fiel
 (summon, flip, special summon success, to-grave, leave-field, move, destroyed, remove, to-hand, to-deck) as well as `EVENT_DRAW`. Oracle scenario:
 forced and optional delayed field triggers on summon success and move. Hand/deck-range field triggers still need `new_ochain_h`.
 
+Control change: `Duel.GetControl` (single card or group, `reset_phase`/`reset_count`, `zone`, `chose_player`), `Card:IsAbleToChangeControler`,
+`Card:IsControlerCanBeChanged`, `field::set_control`, `refresh_control_status` and `Adjust` step 4 (a card whose controller no longer matches
+its `EFFECT_SET_CONTROL` goes back) are ported. `move_card` now moves a monster or spell between zones and controllers (`MoveToField` counts the
+free zones with `LOCATION_REASON::CONTROL`). `EVENT_CONTROL_CHANGED` is admitted for single and field triggers. The end phase now follows upstream:
+`EVENT_PHASE_START+PHASE_END`, the step-17 `PointEvent`, the trigger clears, `EVENT_TURN_END`, and `PhaseEvent`'s scan for a non-permanent
+`EFFECT_SET_CONTROL` ("until the End Phase": it is removed at the start of the End Phase's window, which is when the card goes back).
+Oracle scenarios: take until the End Phase and watch it return (with an `EVENT_CONTROL_CHANGED` trigger), and a full field (the target is destroyed by rule).
+Not ported: `Duel.SwapControl`, `ControlAdjust`, `EFFECT_REMOVE_BRAINWASHING`, trap monsters, `unique_code` cards, conditional or field
+`EFFECT_SET_CONTROL`, the other phases' `EVENT_PHASE_START`/`PointEvent` steps, and the `SelectCard` overflow branch is ported but not oracle-tested.
+
 Registered-versus-declared counts (names in `script/names.rs` versus `("Name", fn)` registrations):
 Duel 92/242, Card 90/265, Effect 51/60, Group 38/51, Debug 2/13. Ordered by the number of corpus scripts that use them,
 the biggest unregistered natives are:

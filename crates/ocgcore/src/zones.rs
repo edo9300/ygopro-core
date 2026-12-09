@@ -15,6 +15,7 @@ const FLAG_PLAYER_TARGET: u32 = 0x800;
 
 /// Why a location is being counted. Upstream: `LOCATION_REASON`.
 pub(crate) const LOCATION_REASON_TOFIELD: u32 = 1;
+pub(crate) const LOCATION_REASON_CONTROL: u32 = 2;
 
 impl<H: Host> Duel<H> {
     /// Upstream: `effect::is_target_player`.

@@ -371,7 +371,7 @@ impl<H: Host> Duel<H> {
 
     /// Takes an effect off the field or its card: upstream's
     /// `if FIELD_ONLY remove_effect(e) else e->handler->remove_effect(e)` of the sweeps.
-    fn remove_swept_effect(&mut self, e: EffectId) {
+    pub(crate) fn remove_swept_effect(&mut self, e: EffectId) {
         let (field_only, handler) = {
             let d = &self.effects[e.0 as usize];
             (d.flag[0] & FLAG_FIELD_ONLY != 0, d.handler)

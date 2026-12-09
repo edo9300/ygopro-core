@@ -107,7 +107,66 @@ impl<H: Host> Duel<H> {
                     }
                     self.unplace_card(id);
                 } else if u64::from(loc) & c::LOCATION_ONFIELD != 0 {
-                    unimplemented!("moving within the monster or spell zones is not ported yet");
+                    let (pre_seq, pre_ctl) = (seq, ctl);
+                    if player == pre_ctl && sequence == pre_seq {
+                        return false;
+                    }
+                    let free = {
+                        let pf = &self.field.players[usize::from(player.id())];
+                        let slots: &[Option<CardId>] = if loc == MZONE { &pf.mzone } else { &pf.szone };
+                        (sequence as usize) < slots.len() && slots[sequence as usize].is_none()
+                    };
+                    if !free {
+                        return false;
+                    }
+                    let before = self.cards[id.0 as usize].clone();
+                    if !self.core.current_chain.is_empty() && !self.core.just_sent_cards.contains(&id) {
+                        self.core.just_sent_cards.push(id);
+                    }
+                    {
+                        let k = &mut self.cards[id.0 as usize];
+                        k.previous.controller = k.controller;
+                        k.previous.location = k.location;
+                        k.previous.sequence = k.sequence;
+                        k.previous.position = k.position;
+                    }
+                    let shift = if loc == MZONE { 0 } else { 8 };
+                    {
+                        let old = &mut self.field.players[usize::from(pre_ctl.id())];
+                        if loc == MZONE {
+                            old.mzone[pre_seq as usize] = None;
+                        } else {
+                            old.szone[pre_seq as usize] = None;
+                        }
+                        old.used_location &= !(1 << (pre_seq + shift));
+                    }
+                    {
+                        let new = &mut self.field.players[usize::from(player.id())];
+                        if loc == MZONE {
+                            new.mzone[sequence as usize] = Some(id);
+                        } else {
+                            new.szone[sequence as usize] = Some(id);
+                        }
+                        new.used_location |= 1 << (sequence + shift);
+                    }
+                    {
+                        let k = &mut self.cards[id.0 as usize];
+                        k.controller = Some(player);
+                        k.sequence = sequence;
+                    }
+                    if pre_ctl == player {
+                        let card = &self.cards[id.0 as usize];
+                        emit(&mut self.out, |w| {
+                            w.u8(c::MSG_MOVE as u8).u32(before.data.code);
+                            before.write_info_location(w);
+                            card.write_info_location(w);
+                            w.u32(card.reason);
+                        });
+                    } else {
+                        let fieldid = self.field.next_field_id();
+                        self.cards[id.0 as usize].fieldid = fieldid;
+                    }
+                    return true;
                 } else if loc == crate::field::HAND {
                     if ctl == player {
                         return false;
@@ -225,7 +284,8 @@ impl<H: Host> Duel<H> {
                     // the zone is fixed (step 1 uses sequence 5): no count, no prompt
                     return Flow::Next;
                 }
-                let Useable { count, mut flag } = self.useable_count(player, location, zone);
+                let real_reason = if self.cards[target.0 as usize].location == MZONE { crate::zones::LOCATION_REASON_CONTROL } else { crate::zones::LOCATION_REASON_TOFIELD };
+                let (count, mut flag) = self.useable_count_other(Some(target), player.id(), location, move_player.id(), real_reason, zone);
                 // `zone & 0x60` only matters for explicit extra zones; not requested yet
                 assert!(location != MZONE || zone & 0x60 == 0 || zone == 0xff, "extra monster zone requests are not ported yet");
                 if location == SZONE {

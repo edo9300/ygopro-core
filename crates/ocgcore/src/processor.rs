@@ -14,6 +14,7 @@
 
 mod battle;
 mod cards;
+mod control;
 pub(crate) use cards::{ReturnCards, SendToParam};
 mod ops;
 mod spsummon;
@@ -104,6 +105,7 @@ pub(crate) enum Unit {
     SelectTribute { player: Player, cancelable: bool, min: u8, max: u8, zone: u32 },
     SelectTributeP { player: Player, cancelable: bool, min: u8, max: u8 },
     DiscardDeck { player: Player, count: u16, reason: u32 },
+    GetControl { reason_effect: Option<crate::ids::EffectId>, chose_player: u8, targets: Vec<CardId>, player: Player, reset_phase: u16, reset_count: u8, zone: u32, destroy_set: Vec<CardId>, index: usize },
     Release { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Player },
     SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId> },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
@@ -249,6 +251,8 @@ pub(crate) const ACT_BATTLE_PHASE: usize = 5;
 /// The parts of `processor` the supported units read. Upstream: `field::core`.
 #[derive(Debug, Default)]
 pub(crate) struct Core {
+    /// Upstream: `core.re_adjust`.
+    pub(crate) re_adjust: bool,
     /// Upstream: `field::temp_card`, created on first use.
     pub(crate) temp_card: Option<CardId>,
     /// Upstream: `core.special_summoning`: cards of `Duel.SpecialSummonStep` waiting for `Complete`.
@@ -496,6 +500,9 @@ impl<H: Host> Duel<H> {
             Unit::SelectTribute { player, cancelable, min, max, zone } => self.select_tribute(*player, *cancelable, *min, *max, *zone, step),
             Unit::SelectTributeP { player, cancelable, min, max } => self.select_tribute_p(*player, *cancelable, min, max, step),
             Unit::DiscardDeck { player, count, reason } => self.discard_deck_unit(*player, *count, *reason, step),
+            Unit::GetControl { reason_effect, chose_player, targets, player, reset_phase, reset_count, zone, destroy_set, index } => {
+                self.get_control_unit(*reason_effect, *chose_player, targets, *player, *reset_phase, *reset_count, *zone, destroy_set, index, step)
+            }
             Unit::Release { targets, reason_effect, reason, reason_player } => self.release_unit(targets, *reason_effect, *reason, *reason_player, step),
             Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave } => {
                 self.send_to_unit(targets, *reason_effect, *reason, *reason_player, cv, cvit, leave_field, leave_grave, step)
@@ -686,27 +693,47 @@ impl<H: Host> Duel<H> {
             }
             16 => {
                 self.infos.phase = c::PHASE_END as u32;
+                self.core.phase_action = false;
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_END as u16);
                 });
+                self.raise_event(None, (c::EVENT_PHASE_START + c::PHASE_END) as u32, None, 0, 0, turn_player.id(), 0);
+                self.process_instant_event();
                 self.adjust_all();
                 Flow::Next
             }
-            17 => Flow::Next,
+            17 => {
+                if !self.core.new_fchain.is_empty() || !self.core.new_ochain.is_empty() {
+                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                }
+                Flow::Next
+            }
             18 => {
+                self.clear_pending_triggers();
                 self.proc.emplace(Unit::PhaseEvent { phase: c::PHASE_END as u32, is_opponent: false, priority_passed: false });
                 Flow::Next
             }
             19 => {
-                self.adjust_all(); // EVENT_TURN_END
+                self.raise_event(None, c::EVENT_TURN_END as u32, None, 0, 0, turn_player.id(), 0);
+                self.process_instant_event();
+                self.adjust_all();
                 Flow::Next
             }
             20 => {
+                self.clear_pending_triggers();
                 *turn_player_ref = turn_player.opponent();
                 Flow::Restart
             }
             _ => unimplemented!("Turn step {step}: battle phase and second main phase are not ported yet"),
         }
+    }
+
+    /// The four clears that open and close the end phase's trigger window (`Turn` steps 18 and 20).
+    fn clear_pending_triggers(&mut self) {
+        self.core.new_fchain.clear();
+        self.core.new_ochain.clear();
+        self.core.quick_f_chain.clear();
+        self.core.delayed_quick_tmp.clear();
     }
 
     /// Upstream: `field::draw`: queues a `Draw` unit.
@@ -1120,6 +1147,29 @@ impl<H: Host> Duel<H> {
                     assert!(fe.continuous.range(free).is_empty(), "continuous free-chain effects are not ported yet");
                 }
                 let mut free_chain_count = 0;
+                // all effects taking control non-permanently are only until End Phase, not until Turn end
+                let mut cn_count = 0;
+                for e in self.field.effects.pheff.clone() {
+                    let d = &self.effects[e.0 as usize];
+                    if u64::from(d.code) != c::EFFECT_SET_CONTROL || u64::from(d.reset_flag) & u64::from(phase) == 0 {
+                        continue;
+                    }
+                    let (reset_flag, reset_count, handler) = (u64::from(d.reset_flag), d.reset_count, d.handler);
+                    let pid = self.effect_handler_player(e);
+                    let tp = self.infos.turn_player.id();
+                    if pid != check_player.id()
+                        || !((reset_flag & c::RESET_SELF_TURN != 0 && pid == tp) || (reset_flag & c::RESET_OPPO_TURN != 0 && pid != tp))
+                        || reset_count != 1
+                    {
+                        continue;
+                    }
+                    let handler = handler.expect("a control effect has a handler");
+                    if self.effect_get_value(e, Some(handler), &[]) != self.cards[handler.0 as usize].controller.map_or(-1, |p| i64::from(p.id())) {
+                        continue;
+                    }
+                    self.core.select_chains.push(crate::chain::Chain::new(e));
+                    cn_count += 1;
+                }
                 self.core.spe_effect[usize::from(check_player.id())] = 0;
                 if !self.core.hand_adjusted {
                     // (the hint timing was set above) `activate` effects are Normal Spells and never chainable
@@ -1142,6 +1192,10 @@ impl<H: Host> Duel<H> {
                     self.set_returns_i32(-1);
                     return Flow::Jump(1);
                 }
+                if cn_count == 1 && free_chain_count == 0 {
+                    self.set_returns_i32(0);
+                    return Flow::Jump(1);
+                }
                 let hint = match self.infos.phase as u64 {
                     c::PHASE_DRAW => 20,
                     c::PHASE_STANDBY => 21,
@@ -1154,7 +1208,7 @@ impl<H: Host> Duel<H> {
                 });
                 let spe_count = u8::try_from(self.core.spe_effect[usize::from(check_player.id())]).unwrap_or(u8::MAX);
                 let _ = free_chain_count;
-                self.proc.emplace(Unit::SelectChain { player: check_player, spe_count, forced: false });
+                self.proc.emplace(Unit::SelectChain { player: check_player, spe_count, forced: cn_count > 0 });
                 Flow::Jump(1)
             }
             2 => {
@@ -1168,10 +1222,17 @@ impl<H: Host> Duel<H> {
                 }
                 *priority_passed = false;
                 let sel = usize::try_from(self.returns_i32()).expect("a selected index");
-                let mut chain = self.core.select_chains.remove(sel);
-                let e = chain.triggering_effect;
+                let e = self.core.select_chains[sel].triggering_effect;
                 let kind = u64::from(self.effects[e.0 as usize].kind);
-                assert!(kind & c::EFFECT_TYPE_ACTIONS != 0 && kind & c::EFFECT_TYPE_CONTINUOUS == 0, "continuous and hint effects in a phase window are not ported yet");
+                if kind & c::EFFECT_TYPE_ACTIONS == 0 {
+                    // a control effect that lasts until this phase ends (see the `EFFECT_SET_CONTROL` scan in step 0)
+                    assert!(u64::from(self.effects[e.0 as usize].code) == c::EFFECT_SET_CONTROL, "hint effects in a phase window are not ported yet");
+                    self.remove_swept_effect(e);
+                    self.adjust_all();
+                    return Flow::Jump(3);
+                }
+                let mut chain = self.core.select_chains.remove(sel);
+                assert!(kind & c::EFFECT_TYPE_CONTINUOUS == 0, "continuous effects in a phase window are not ported yet");
                 let handler = self.handler_of(e);
                 let tp = self.infos.turn_player;
                 let check_player = if *is_opponent { tp.opponent() } else { tp };
@@ -1197,6 +1258,11 @@ impl<H: Host> Duel<H> {
                     self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
                 }
                 self.proc.emplace(Unit::SolveChain { skip_trigger: false, skip_freechain: false, skip_new: false });
+                Flow::Restart
+            }
+            4 => {
+                self.adjust_instant();
+                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                 Flow::Restart
             }
             20 => {

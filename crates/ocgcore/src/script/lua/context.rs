@@ -331,6 +331,8 @@ pub trait DuelAccess {
     fn confirm_decktop(&mut self, player: u8, count: u32) -> Vec<crate::ids::CardId>;
     fn discard_deck(&mut self, player: u8, count: u16, reason: u32);
     fn shuffle(&mut self, player: u8, location: u8);
+    /// `Duel.GetControl`: `chose_player` is `None` for the default (the reason player).
+    fn get_control(&mut self, cards: Vec<crate::ids::CardId>, player: u8, reset_phase: u16, reset_count: u8, zone: u32, chose_player: Option<u8>);
     fn release_cards(&mut self, cards: Vec<crate::ids::CardId>, reason: u32, reason_player: Option<u8>);
     fn chain_solving(&self) -> bool;
     fn phase_action(&self) -> bool;
@@ -341,6 +343,8 @@ pub trait DuelAccess {
     /// A value-less single effect with `code` (`EFFECT_UNSUMMONABLE_CARD`, `EFFECT_REVIVE_LIMIT`) that cannot be
     /// disabled or copied. Upstream: the effects `Card:EnableReviveLimit` builds.
     /// `Card:IsSummonableCard`.
+    fn is_capable_change_control(&mut self, card: crate::ids::CardId) -> bool;
+    fn is_control_can_be_changed(&mut self, card: crate::ids::CardId, ignore_mzone: bool, zone: u32) -> bool;
     fn is_summonable_card(&mut self, card: crate::ids::CardId) -> bool;
     fn add_marker_effect(&mut self, card: crate::ids::CardId, code: u64);
     /// Upstream: `card::set_status`.
