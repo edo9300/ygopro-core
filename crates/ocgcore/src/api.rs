@@ -1117,6 +1117,35 @@ mod tests {
     }
 
     #[test]
+    fn group_aggregates_split_and_in_place_filters() {
+        let mk = |seq| NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 1,
+            location: Location::DECK, sequence: seq, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(mk(0)).card(mk(1)).card(mk(2)).build().unwrap();
+        for i in 0..3 {
+            let h = d.cards[i].lua.clone();
+            d.lua_mut().set_global_object(&format!("c{i}"), &h);
+        }
+        let src = b"g = Group.FromCards(c0, c1, c2)
+            local val = {[c0] = 4, [c1] = 1, [c2] = 4}
+            local function v(c, add) return val[c] + (add or 0) end
+            sum = g:GetSum(v, 10); orv = g:GetBitwiseOr(v); andv = g:GetBitwiseAnd(v)
+            mg, mn = g:GetMinGroup(v); xg, xn = g:GetMaxGroup(v)
+            minc = mg:GetCount(); maxc = xg:GetCount()
+            yes, no = g:Split(function(c) return c ~= c1 end, c2)
+            sy = yes:GetCount(); sn = no:GetCount()
+            found = (g:SearchCard(function(c) return c == c1 end) == c1) and 1 or 0
+            nof = (g:SearchCard(function(c) return false end) == nil) and 1 or 0
+            local h = g:Clone():Match(function(c) return c ~= c0 end, nil); hm = h:GetCount()
+            local r = g:Clone():Remove(function(c) return true end, c1); rm = r:GetCount()";
+        assert!(d.load_script("=t", src));
+        let names = ["sum", "orv", "andv", "mn", "xn", "minc", "maxc", "sy", "sn", "found", "nof", "hm", "rm"];
+        let got: Vec<_> = names.iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [39, 5, 0, 1, 4, 1, 2, 1, 2, 1, 1, 2, 1].map(Some));
+    }
+
+    #[test]
     fn every_card_gets_a_lua_object() {
         let mut d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])

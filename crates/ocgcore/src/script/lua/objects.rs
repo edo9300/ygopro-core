@@ -197,8 +197,27 @@ impl Cx<'_> {
     /// its result. A failing call returns the error text instead. Upstream:
     /// `interpreter::check_matching`.
     pub fn check_matching(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32) -> Result<bool, String> {
+        // SAFETY: the reader only inspects the result on top of the stack.
+        self.call_matching(findex, card, extra_from, extra, false, |l| unsafe { ffi::lua_toboolean(l, -1) != 0 })
+    }
+
+    /// Like [`Cx::check_matching`] but returns the result as an integer (0 when it is not a
+    /// number), and 0 when the argument is nil. Upstream: `interpreter::get_operation_value`.
+    pub fn operation_value(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32) -> Result<i64, String> {
+        if self.is_nil(findex) {
+            return Ok(0);
+        }
+        self.call_matching(findex, card, extra_from, extra, 0, |l| {
+            let mut ok = 0;
+            // SAFETY: the reader only inspects the result on top of the stack.
+            let v = unsafe { ffi::lua_tointegerx(l, -1, &raw mut ok) };
+            if ok != 0 { v } else { 0 }
+        })
+    }
+
+    fn call_matching<T>(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32, default: T, read: impl FnOnce(*mut ffi::lua_State) -> T) -> Result<T, String> {
         if !self.reserve_slots(extra + 3) {
-            return Ok(false);
+            return Ok(default);
         }
         // SAFETY: valid state; slots reserved for the function, the card and the extras; the
         // protected call leaves one result or one error value, which is popped before returning.
@@ -216,16 +235,15 @@ impl Cx<'_> {
                 ffi::lua_pushvalue(self.l, extra_from + i);
             }
             let ok = ffi::lua_pcallk(self.l, 1 + extra, 1, 0, 0, None) == ffi::LUA_OK;
-            let result = if ok {
-                ffi::lua_toboolean(self.l, -1) != 0
-            } else {
-                false
-            };
+            let result = if ok { Some(read(self.l)) } else { None };
             let mut len = 0usize;
             let p = ffi::lua_tolstring(self.l, -1, &raw mut len);
             let text = if ok || p.is_null() { String::new() } else { String::from_utf8_lossy(std::slice::from_raw_parts(p.cast::<u8>(), len)).into_owned() };
             ffi::lua_settop(self.l, -2);
-            if ok { Ok(result) } else { Err(text) }
+            match result {
+                Some(v) => Ok(v),
+                None => Err(text),
+            }
         };
         let depth = &self.data().no_action;
         depth.set(depth.get() - 1);

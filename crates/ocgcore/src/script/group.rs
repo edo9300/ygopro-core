@@ -170,6 +170,151 @@ fn is_exists(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Reads the filter's per-card integer for every card of `g`; errors are logged and count as 0.
+fn operation_values(cx: &mut Cx<'_>, g: GroupId) -> Result<Vec<(CardId, i64)>, ScriptError> {
+    if !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "function"));
+    }
+    let extra = (cx.arg_count() - 2).max(0);
+    let mut out = Vec::new();
+    for c in duel(cx)?.group_cards(g) {
+        let h = duel(cx)?.card_handle(c);
+        let v = match cx.operation_value(2, &h, 3, extra) {
+            Ok(v) => v,
+            Err(msg) => {
+                duel(cx)?.log_from_script(&msg);
+                0
+            }
+        };
+        out.push((c, v));
+    }
+    Ok(out)
+}
+
+/// `Group:GetSum(f, ...)`.
+fn get_sum(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let sum = operation_values(cx, g)?.iter().fold(0i64, |a, (_, v)| a.wrapping_add(*v));
+    cx.push_integer(sum);
+    Ok(Flow::Return)
+}
+
+/// `Group:GetBitwiseAnd(f, ...)`.
+fn get_bitwise_and(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let total = operation_values(cx, g)?.iter().fold(u64::MAX, |a, (_, v)| a & v.cast_unsigned());
+    cx.push_integer(total.cast_signed());
+    Ok(Flow::Return)
+}
+
+/// `Group:GetBitwiseOr(f, ...)`.
+fn get_bitwise_or(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let total = operation_values(cx, g)?.iter().fold(0u64, |a, (_, v)| a | v.cast_unsigned());
+    cx.push_integer(total.cast_signed());
+    Ok(Flow::Return)
+}
+
+/// The cards holding the extreme value, and that value. `better(new, best)` says whether a new
+/// value replaces the best.
+fn extreme_group(cx: &mut Cx<'_>, better: fn(i64, i64) -> bool) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    if !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "function"));
+    }
+    let values = operation_values(cx, g)?;
+    let Some(&(_, mut best)) = values.first() else {
+        return Ok(Flow::Return);
+    };
+    let mut cards = Vec::new();
+    for (c, v) in values {
+        if v == best {
+            cards.push(c);
+        } else if better(v, best) {
+            cards = vec![c];
+            best = v;
+        }
+    }
+    let id = duel(cx)?.new_group(cards);
+    push_group(cx, id)?;
+    cx.push_integer(best);
+    Ok(Flow::Return)
+}
+
+/// `Group:GetMinGroup(f, ...)`.
+fn get_min_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    extreme_group(cx, |new, best| new < best)
+}
+
+/// `Group:GetMaxGroup(f, ...)`.
+fn get_max_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    extreme_group(cx, |new, best| new > best)
+}
+
+/// `Group:Match(f, exception, ...)`: keeps the matching cards in place and returns the group.
+fn match_in_place(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    if !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "function"));
+    }
+    let cards = without_exception(cx, g, 3)?;
+    let keep = matching(cx, &cards, 4, None)?;
+    let data = group(cx, g)?;
+    data.iterator_dirty = true;
+    data.container.retain(|c| keep.contains(c));
+    push_self(cx, g)
+}
+
+/// `Group:Remove(f, exception, ...)`: removes the matching cards (except the exception) in place.
+fn remove_matching(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    if !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "function"));
+    }
+    let cards = without_exception(cx, g, 3)?;
+    let gone = matching(cx, &cards, 4, None)?;
+    let data = group(cx, g)?;
+    data.iterator_dirty = true;
+    data.container.retain(|c| !gone.contains(c));
+    push_self(cx, g)
+}
+
+/// `Group:Split(f, exception, ...)`: the matching cards and everything else (the exception
+/// goes to the second group).
+fn split(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    if !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "function"));
+    }
+    let all = duel(cx)?.group_cards(g);
+    let cards = without_exception(cx, g, 3)?;
+    let yes = matching(cx, &cards, 4, None)?;
+    let no: Vec<CardId> = all.into_iter().filter(|c| !yes.contains(c)).collect();
+    let (a, b) = (duel(cx)?.new_group(yes), duel(cx)?.new_group(no));
+    push_group(cx, a)?;
+    push_group(cx, b)?;
+    Ok(Flow::Return)
+}
+
+/// `Group:SearchCard(f, ...)`: the first matching card, or nothing.
+fn search_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let cards = duel(cx)?.group_cards(g);
+    if let Some(&c) = matching(cx, &cards, 3, Some(1))?.first() {
+        let h = duel(cx)?.card_handle(c);
+        cx.push_object(&h);
+    }
+    Ok(Flow::Return)
+}
+
 /// `Group:Clear()`: empties the group in place and returns it.
 fn clear(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
@@ -337,6 +482,15 @@ pub fn register(state: &mut State) {
             ("FilterCount", filter_count),
             ("IsExists", is_exists),
             ("Clear", clear),
+            ("GetSum", get_sum),
+            ("GetBitwiseAnd", get_bitwise_and),
+            ("GetBitwiseOr", get_bitwise_or),
+            ("GetMinGroup", get_min_group),
+            ("GetMaxGroup", get_max_group),
+            ("Match", match_in_place),
+            ("Remove", remove_matching),
+            ("Split", split),
+            ("SearchCard", search_card),
             ("Includes", includes),
             ("__len", get_count_lua),
             ("__eq", size_eq),
