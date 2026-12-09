@@ -776,6 +776,29 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn change_positions(&mut self, cards: Vec<CardId>, positions: [u8; 4], flag: u32) {
+        use crate::types::constants as c;
+        let [au, ad, du, dd] = positions.map(u32::from);
+        let targets = cards
+            .into_iter()
+            .map(|id| {
+                let pos = u64::from(self.cards[id.0 as usize].position);
+                let param = if pos == c::POS_FACEUP_ATTACK {
+                    au
+                } else if pos == c::POS_FACEDOWN_DEFENSE {
+                    dd
+                } else if pos == c::POS_FACEUP_DEFENSE {
+                    du
+                } else {
+                    ad
+                };
+                (id, param | flag)
+            })
+            .collect();
+        let (effect, rp) = (self.core.reason_effect, self.core.reason_player);
+        self.change_position_effect(targets, effect, rp, true);
+    }
+
     fn release_cards(&mut self, cards: Vec<CardId>, reason: u32, reason_player: Option<u8>) {
         let rp = reason_player.unwrap_or(self.core.reason_player);
         let effect = self.core.reason_effect;

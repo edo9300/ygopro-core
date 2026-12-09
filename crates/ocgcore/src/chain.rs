@@ -1532,7 +1532,7 @@ impl<H: Host> Duel<H> {
                 }
                 if location == c::LOCATION_SZONE {
                     let reason_player = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
-                    self.proc.emplace(Unit::ChangePos { target: handler, npos: c::POS_FACEUP as u32, reason_player, valid: true });
+                    self.change_position_one(handler, c::POS_FACEUP as u32, reason_player, false);
                 } else {
                     assert!(htype & (c::TYPE_FIELD | c::TYPE_PENDULUM) == 0, "activating Field and Pendulum cards is not ported yet");
                     assert!(self.effects[e.0 as usize].flag[1] & eflag::FLAG2_FORCE_ACTIVATE_LOCATION == 0, "EFFECT_FLAG2_FORCE_ACTIVATE_LOCATION is not ported yet");
@@ -1853,6 +1853,11 @@ impl<H: Host> Duel<H> {
                 }
                 self.effects[e.0 as usize].active_type = 0;
                 self.cards[handler.0 as usize].relate_effect.remove(&(e, cait.chain_id));
+                for card in std::mem::take(&mut self.core.delayed_enable_set) {
+                    if u64::from(self.cards[card.0 as usize].location) == c::LOCATION_MZONE {
+                        self.card_enable_field_effect(card, true);
+                    }
+                }
                 self.adjust_all();
                 self.core.current_chain.pop();
                 self.core.real_chain_count = (self.core.real_chain_count - 1).max(0);

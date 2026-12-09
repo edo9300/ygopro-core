@@ -86,7 +86,7 @@ pub(crate) enum Unit {
     SelectEffectYesNo { player: Player, description: u64, card: CardId },
     SelectYesNo { player: Player, description: u64 },
     FlipSummon { player: Player, target: CardId },
-    ChangePos { target: CardId, npos: u32, reason_player: u8, valid: bool },
+    ChangePos { targets: Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool },
     SummonRule { player: Player, target: CardId, zone: u32 },
     /// Upstream: `Processors::SpSummon`.
     SpSummon { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, targets: crate::ids::GroupId, zone: u32 },
@@ -337,6 +337,8 @@ pub(crate) struct Core {
     /// Upstream: `core.quick_f_chain` (a map keyed by effect, here in effect-id order).
     pub(crate) quick_f_chain: Vec<(crate::ids::EffectId, crate::chain::Chain)>,
     /// Upstream: `core.delayed_quick` and `delayed_quick_tmp`.
+    /// Upstream: `core.delayed_enable_set`.
+    pub(crate) delayed_enable_set: Vec<CardId>,
     pub(crate) delayed_quick: Vec<(crate::ids::EffectId, crate::chain::TEvent)>,
     pub(crate) delayed_quick_tmp: Vec<(crate::ids::EffectId, crate::chain::TEvent)>,
     /// Upstream: `core.ignition_priority_chains`.
@@ -476,7 +478,7 @@ impl<H: Host> Duel<H> {
             Unit::SelectEffectYesNo { player, description, card } => self.select_effect_yes_no(*player, *description, *card, step),
             Unit::SelectYesNo { player, description } => self.select_yes_no(*player, *description, step),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
-            Unit::ChangePos { target, npos, reason_player, valid } => self.change_pos(*target, *npos, *reason_player, valid, step),
+            Unit::ChangePos { targets, reason_effect, reason_player, enable } => self.change_pos(targets, *reason_effect, *reason_player, *enable, step),
             Unit::SummonRule { player, target, zone } => self.summon_rule(*player, *target, *zone, step),
             Unit::SpSummon { reason_effect, reason_player, targets, zone } => self.sp_summon(*reason_effect, *reason_player, *targets, *zone, step),
             Unit::SpSummonStep { targets, target, zone } => self.sp_summon_step(*targets, *target, *zone, step),
@@ -953,7 +955,7 @@ impl<H: Host> Duel<H> {
                     if pos == c::POS_FACEUP_ATTACK as u32 || pos == c::POS_FACEUP_DEFENSE as u32 {
                         self.core.phase_action = true;
                         let npos = if pos == c::POS_FACEUP_ATTACK as u32 { c::POS_FACEUP_DEFENSE } else { c::POS_FACEUP_ATTACK };
-                        self.proc.emplace(Unit::ChangePos { target, npos: npos as u32, reason_player: self.infos.turn_player.id(), valid: true });
+                        self.change_position_one(target, npos as u32, self.infos.turn_player.id(), false);
                         self.adjust_all();
                         self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                     } else {

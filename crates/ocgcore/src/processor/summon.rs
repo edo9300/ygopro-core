@@ -346,80 +346,120 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `field::process(Processors::ChangePos&)` for one target changed by the rules.
-    pub(super) fn change_pos(&mut self, target: CardId, npos: u32, reason_player: u8, valid: &mut bool, step: u16) -> Flow {
+    /// Upstream: `field::change_position(card*, reason_effect, reason_player, npos, flag, enable)`.
+    pub(crate) fn change_position_one(&mut self, target: CardId, npos: u32, reason_player: u8, enable: bool) {
+        self.change_position_effect(vec![(target, npos)], None, reason_player, enable);
+    }
+
+    /// The end of `field::change_position`: the targets with their `position_param`.
+    pub(crate) fn change_position_effect(&mut self, targets: Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool) {
+        self.proc.emplace(Unit::ChangePos { targets, reason_effect, reason_player, enable });
+    }
+
+    /// Upstream: `field::process(Processors::ChangePos&)`. Trap monsters turned face-down, equip links and
+    /// `EFFECT_CANNOT_CHANGE_POS_E` are refused by the support gate or not modelled, so they assert.
+    pub(super) fn change_pos(&mut self, targets: &mut Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool, step: u16) -> Flow {
         match step {
             0 => {
-                let card = &self.cards[target.0 as usize];
-                let t = u64::from(card.data.card_type);
-                let opos = card.position;
-                let faceup_to_down = opos & c::POS_FACEUP as u32 != 0 && npos & c::POS_FACEDOWN as u32 != 0;
-                let turn_set_ok = t & c::TYPE_TOKEN != 0 || (t & c::TYPE_LINK == 0 && opos & c::POS_FACEDOWN as u32 == 0);
-                if (card.location != MZONE && card.location != crate::field::SZONE)
-                    || (t & c::TYPE_LINK != 0 && t & c::TYPE_MONSTER != 0)
-                    || u64::from(card.status) & c::STATUS_SUMMONING != 0
-                    || npos & 0xff == opos
-                    || (faceup_to_down && !turn_set_ok)
-                {
-                    *valid = false;
+                let mut kept = Vec::with_capacity(targets.len());
+                for &(id, param) in targets.iter() {
+                    let card = &self.cards[id.0 as usize];
+                    let t = u64::from(card.data.card_type);
+                    let (npos, opos) = (param & 0xff, card.position);
+                    let faceup_to_down = opos & c::POS_FACEUP as u32 != 0 && npos & c::POS_FACEDOWN as u32 != 0;
+                    let turn_set_ok = t & c::TYPE_TOKEN != 0 || (t & c::TYPE_LINK == 0 && opos & c::POS_FACEDOWN as u32 == 0);
+                    let affected = reason_effect.is_none() || self.card_is_affected_by(id, reason_effect);
+                    let card = &self.cards[id.0 as usize];
+                    if (card.location != MZONE && card.location != crate::field::SZONE)
+                        || (t & c::TYPE_LINK != 0 && t & c::TYPE_MONSTER != 0)
+                        || u64::from(card.status) & (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) != 0
+                        || !affected
+                        || npos == opos
+                        || (faceup_to_down && !turn_set_ok)
+                    {
+                        continue;
+                    }
+                    assert!(
+                        reason_effect.is_none() || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POS_E as u32).is_none(),
+                        "EFFECT_CANNOT_CHANGE_POS_E is not ported yet"
+                    );
+                    assert!(!(faceup_to_down && t & c::TYPE_TRAPMONSTER != 0), "turning trap monsters face-down is not ported yet");
+                    kept.push((id, param));
                 }
+                *targets = kept;
                 Flow::Next
             }
-            // 1-3: trap monsters (needs effects) and the opponent's turn at choosing; nothing to do
-            1 | 2 | 3 => Flow::Next,
+            // 1-3: trap monsters and the opponent's selection; nothing to do
+            1..=3 => Flow::Next,
             4 => {
-                if !*valid {
-                    return Flow::Next;
-                }
-                let (opos, mut npos) = (self.cards[target.0 as usize].position, npos & 0xff);
-                if u64::from(self.cards[target.0 as usize].data.card_type) & c::TYPE_TOKEN != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
-                    npos = c::POS_FACEUP_DEFENSE as u32;
-                }
-                let fieldid_for_flip = if opos & c::POS_FACEDOWN as u32 != 0 && npos & c::POS_FACEUP as u32 != 0 { self.field.next_field_id() } else { 0 };
-                let card = &mut self.cards[target.0 as usize];
-                card.previous.position = opos;
-                card.position = npos;
-                if npos & c::POS_DEFENSE as u32 != 0 {
-                    card.status |= c::STATUS_ATTACK_CANCELED as u32;
-                }
-                card.status |= c::STATUS_JUST_POS as u32;
-                if fieldid_for_flip != 0 {
-                    card.fieldid = fieldid_for_flip;
-                }
-                if opos & c::POS_FACEUP as u32 != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
-                    self.card_reset(target, c::RESET_TURN_SET as u32, c::RESET_EVENT as u32);
-                    self.cards[target.0 as usize].status |= c::STATUS_SET_TURN as u32;
-                    self.card_enable_field_effect(target, false);
-                    self.cards[target.0 as usize].previous.location = 0;
-                }
-                let card = &self.cards[target.0 as usize];
-                let control = card.controller.expect("on the field");
-                emit(&mut self.out, |w| {
-                    w.u8(c::MSG_POS_CHANGE as u8).u32(card.data.code).u8(control.id()).u8(card.location).u8(card.sequence as u8);
-                    w.u8(opos as u8).u8(npos as u8);
-                });
-                self.core.hint_timing[usize::from(control.id())] |= timing::POS_CHANGE;
-                let on_mzone = self.cards[target.0 as usize].location == MZONE;
-                let flipped_up = opos & c::POS_FACEDOWN as u32 != 0 && npos & c::POS_FACEUP as u32 != 0;
-                if flipped_up && on_mzone {
-                    self.raise_single_event(target, None, c::EVENT_FLIP as u32, None, 0, reason_player, 0, 0);
-                }
-                if on_mzone {
-                    self.raise_single_event(target, None, c::EVENT_CHANGE_POS as u32, None, 0, reason_player, 0, 0);
+                let mut cv: Vec<(CardId, u32)> = targets.clone();
+                cv.sort_by(|a, b| self.card_operation_less(a.0, b.0));
+                let (mut flips, mut changed) = (Vec::new(), Vec::new());
+                for (id, param) in cv {
+                    let (opos, mut npos, flag) = (self.cards[id.0 as usize].position, param & 0xff, param >> 16);
+                    if u64::from(self.cards[id.0 as usize].data.card_type) & c::TYPE_TOKEN != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
+                        npos = c::POS_FACEUP_DEFENSE as u32;
+                    }
+                    let flipped_up = opos & c::POS_FACEDOWN as u32 != 0 && npos & c::POS_FACEUP as u32 != 0;
+                    let fieldid_for_flip = if flipped_up { self.field.next_field_id() } else { 0 };
+                    let defense_attack = self.card_is_affected_by_effect(id, c::EFFECT_DEFENSE_ATTACK as u32).is_some();
+                    let card = &mut self.cards[id.0 as usize];
+                    card.previous.position = opos;
+                    card.position = npos;
+                    if npos & c::POS_DEFENSE as u32 != 0 && !defense_attack {
+                        card.status |= c::STATUS_ATTACK_CANCELED as u32;
+                    }
+                    card.status |= c::STATUS_JUST_POS as u32;
+                    if flipped_up {
+                        card.fieldid = fieldid_for_flip;
+                    }
+                    let card = &self.cards[id.0 as usize];
+                    let control = card.controller.expect("on the field");
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_POS_CHANGE as u8).u32(card.data.code).u8(control.id()).u8(card.location).u8(card.sequence as u8);
+                        w.u8(opos as u8).u8(npos as u8);
+                    });
+                    self.core.hint_timing[usize::from(control.id())] |= timing::POS_CHANGE;
+                    let on_mzone = self.cards[id.0 as usize].location == MZONE;
+                    if flipped_up {
+                        if on_mzone {
+                            self.raise_single_event(id, None, c::EVENT_FLIP as u32, reason_effect, 0, reason_player, 0, flag);
+                            flips.push(id);
+                        }
+                        if enable {
+                            let delayed = reason_effect.is_some_and(|e| self.effects[e.0 as usize].kind & 0x7f0 != 0) && on_mzone;
+                            if delayed {
+                                self.core.delayed_enable_set.push(id);
+                            } else {
+                                self.card_enable_field_effect(id, true);
+                            }
+                        }
+                    }
+                    if on_mzone {
+                        self.raise_single_event(id, None, c::EVENT_CHANGE_POS as u32, reason_effect, 0, reason_player, 0, 0);
+                        changed.push(id);
+                    }
+                    if opos & c::POS_FACEUP as u32 != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
+                        self.card_reset(id, c::RESET_TURN_SET as u32, c::RESET_EVENT as u32);
+                        self.cards[id.0 as usize].status |= c::STATUS_SET_TURN as u32;
+                        self.card_enable_field_effect(id, false);
+                        self.cards[id.0 as usize].previous.location = 0;
+                    }
                 }
                 self.adjust_instant();
                 self.process_single_event();
-                if flipped_up && on_mzone {
-                    self.raise_event(Some(target), c::EVENT_FLIP as u32, None, 0, reason_player, 0, 0);
+                if !flips.is_empty() {
+                    self.raise_event_cards(Some(flips), c::EVENT_FLIP as u32, reason_effect, 0, reason_player, 0, 0);
                 }
-                if on_mzone {
-                    self.raise_event(Some(target), c::EVENT_CHANGE_POS as u32, None, 0, reason_player, 0, 0);
+                if !changed.is_empty() {
+                    self.raise_event_cards(Some(changed), c::EVENT_CHANGE_POS as u32, reason_effect, 0, reason_player, 0, 0);
                 }
                 self.process_instant_event();
                 Flow::Next
             }
             _ => {
-                self.set_returns_i32(i32::from(*valid));
+                self.core.operated_set = targets.iter().map(|t| t.0).collect();
+                self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));
                 Flow::Done
             }
         }

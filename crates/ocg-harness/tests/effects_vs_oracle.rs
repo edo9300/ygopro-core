@@ -2038,3 +2038,29 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn duel_change_position_turns_monsters_and_flips_them_up() {
+    let script: &'static str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE)
+    local tc = g:GetFirst()
+    Debug.Message('before', tc:GetPosition())
+    Debug.Message('changed', Duel.ChangePosition(g, POS_FACEUP_DEFENSE, POS_FACEUP_ATTACK, POS_FACEDOWN_DEFENSE, POS_FACEUP_DEFENSE), Duel.GetOperatedGroup():GetCount(), tc:GetPosition())
+    Debug.Message('again', Duel.ChangePosition(tc, POS_FACEUP_ATTACK, POS_FACEUP_ATTACK, POS_FACEUP_ATTACK, POS_FACEUP_ATTACK), tc:GetPosition())
+  end)
+  c:RegisterEffect(e1)
+end";
+    for (name, pos) in [("change pos faceup attack", 0x1u32), ("change pos facedown defense", 0x8), ("change pos faceup defense", 0x4)] {
+        run(&Scenario {
+            name,
+            script,
+            cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: pos }],
+            responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
+            expect: &[0x0b],
+            activations: None, draws: (0, 0),
+        });
+    }
+}

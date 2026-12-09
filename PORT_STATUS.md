@@ -476,3 +476,12 @@ not track yet.
 the gate) and `Duel.Release` is registered. The summon-tribute path now goes through the same checks.
 Oracle scenario: releasing an opponent's monster by effect (return value, operated group, reason `0x42`, a second
 release returning 0). Release restrictions (`EFFECT_CANNOT_RELEASE`, `EFFECT_UNRELEASABLE_*`) assert if present.
+
+### ChangePosition
+`Processors::ChangePos` now handles a group of targets with a reason effect (immunity check, `NO_FLIP_EFFECT` flag
+as event value, flip/change-position raises in upstream order, `enable` with `core.delayed_enable_set`
+consumed in `SolveChain` step 10) and `Duel.ChangePosition` is registered. The rule position changes (idle
+command, battle flip, Set Spell activation) use the same unit. Oracle scenarios: face-up attack, face-down
+defense and face-up defense targets, with the four-position argument selection.
+Not ported: turning trap monsters face-down (needs `SELECT` of Spell/Trap zones and `move_to_field`),
+unequipping, `EFFECT_CANNOT_CHANGE_POS_E`, `EFFECT_CANNOT_TURN_SET` (the gate keeps them out).

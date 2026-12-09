@@ -450,7 +450,7 @@ impl<H: Host> Duel<H> {
                 if let Some(target) = self.core.attack_target {
                     let pos = self.cards[target.0 as usize].position;
                     if pos & c::POS_FACEDOWN as u32 != 0 {
-                        self.proc.emplace(Unit::ChangePos { target, npos: pos >> 1, reason_player: crate::chain::PLAYER_NONE, valid: true });
+                        self.change_position_one(target, pos >> 1, crate::chain::PLAYER_NONE, true);
                         self.adjust_all();
                     }
                 }

@@ -1189,6 +1189,21 @@ fn destroy(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.ChangePosition(cards, au[, ad[, du[, dd[, noflip]]]])`.
+fn change_position(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let au = u8::from_lua(cx, 2)?;
+    let ad = Option::<u8>::from_lua(cx, 3)?.unwrap_or(au);
+    let du = Option::<u8>::from_lua(cx, 4)?.unwrap_or(au);
+    let dd = Option::<u8>::from_lua(cx, 5)?.unwrap_or(au);
+    let noflip = Option::<bool>::from_lua(cx, 6)?.unwrap_or(false);
+    let flag = if noflip { 0x1_0000 } else { 0 }; // NO_FLIP_EFFECT
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.change_positions(cards, [au, ad, du, dd], flag);
+    Ok(Flow::YieldThen(draw_done))
+}
+
 /// `Duel.Release(cards, reason[, reason_player])`.
 fn release(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1311,6 +1326,7 @@ pub fn register(state: &mut State) {
             ("SetChainLimit", set_chain_limit),
             ("IsChainSolving", is_chain_solving),
             ("Release", release),
+            ("ChangePosition", change_position),
             ("CheckPhaseActivity", check_phase_activity),
             ("GetReasonPlayer", get_reason_player),
             ("IsBattlePhase", is_battle_phase),
