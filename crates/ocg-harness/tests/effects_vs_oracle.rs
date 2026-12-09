@@ -524,7 +524,7 @@ fn two_optional_triggers_offer_a_chain_selection() {
 
 #[test]
 fn optional_triggers_of_both_players_are_asked_in_turn_order() {
-    optional_trigger("optional triggers both players", &[MZONE0, OPP_MZONE, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    optional_trigger("optional triggers both players", &[MZONE0, OPP_MZONE, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
 }
 
 
