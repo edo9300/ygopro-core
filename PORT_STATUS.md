@@ -378,3 +378,18 @@ CANNOT_LOSE_LP assert as unported; the `is_step` form errors. `Duel.IsPlayerAffe
 Next large slice: `Duel.SpecialSummon` (+ `SpecialSummonStep/Complete`, EVENT_SPSUMMON_SUCCESS,
 ACTIVITY_SPSUMMON, FORCE_SPSUMMON_POSITION), then GetFusionMaterial / GetReleaseGroup, custom
 activity counters, quick effects, single/delayed triggers, negation, hardening, `Core`.
+
+## Special Summon by effect (`processor/spsummon.rs`)
+
+`Duel.SpecialSummon`, `SpecialSummonStep`, `SpecialSummonComplete`, `Card.IsCanBeSpecialSummoned`,
+`Card.GetSummonType/Location/Player`, `Duel.GetOperatedGroup`; units `SpSummon` and `SpSummonStep`;
+`is_player_can_spsummon` calls player-effect target functions with mixed effect/card/int arguments
+(`check_condition_args`), so the real utility.lua's FORCE_SPSUMMON_POSITION aura works. Raises
+MSG_SPSUMMONING/MSG_SPSUMMONED and EVENT_SPSUMMON_SUCCESS (single and instant), counts
+ACTIVITY_SPSUMMON once per player per summon batch, and sends cards that find no zone to the
+Graveyard. Oracle scenarios: hand summon, step + complete on a full field (overflow goes to the
+Graveyard), real-utility summon.
+Asserted unported (panic instead of diverging): DUEL_EMZONE, DUEL_CANNOT_SUMMON_OATH_OLD,
+EFFECT_REVIVE_LIMIT, SPSUMMON_CONDITION, SPSUMMON_COST, DEVINE_LIGHT, special-summon count limits,
+unique-on-field, summon materials / `EVENT_BE_MATERIAL`, custom activity counters, the
+SpSummonRule (summon procedure) path.

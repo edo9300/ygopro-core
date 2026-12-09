@@ -724,4 +724,49 @@ impl<H: Host> Duel<H> {
         }
         out.unwrap_or_default()
     }
+
+    /// `interpreter::check_condition(function, n)` with a mix of effect, card and integer parameters.
+    pub(crate) fn check_condition_args(&mut self, function: i32, args: &[CArg]) -> bool {
+        if function == 0 {
+            return true;
+        }
+        let handles: Vec<Option<crate::script::lua::ObjHandle>> = args
+            .iter()
+            .map(|a| match *a {
+                CArg::Effect(Some(e)) => Some(self.effects[e.0 as usize].lua.clone()),
+                CArg::Card(c) => Some(self.cards[c.0 as usize].lua.clone()),
+                CArg::Effect(None) => Some(crate::script::lua::ObjHandle::default()),
+                CArg::Int(_) => None,
+            })
+            .collect();
+        let mut errors = Vec::new();
+        let result = self.with_lua(|lua| {
+            let params: Vec<crate::script::lua::Param<'_>> = args
+                .iter()
+                .zip(&handles)
+                .map(|(a, h)| match (a, h) {
+                    (CArg::Int(v), _) => crate::script::lua::Param::Int(*v),
+                    (_, Some(h)) => crate::script::lua::Param::Object(h),
+                    _ => crate::script::lua::Param::Int(0),
+                })
+                .collect();
+            lua.call_condition(function, &params, &mut |m| errors.push(m.to_owned()))
+        });
+        for m in errors {
+            self.host_mut().log(crate::api::LogKind::Error, &m);
+        }
+        result
+    }
 }
+
+/// An argument of [`Duel::check_condition_args`]. Upstream: `LuaParam`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum CArg {
+    /// An effect, or nil.
+    Effect(Option<EffectId>),
+    /// A card.
+    Card(CardId),
+    /// An integer.
+    Int(i64),
+}
+

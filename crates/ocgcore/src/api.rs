@@ -342,6 +342,37 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             && self.filter_player_effect(tp, c::EFFECT_CANNOT_BP).is_empty()
     }
 
+    fn special_summon(&mut self, cards: Vec<CardId>, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32) {
+        Duel::special_summon(self, cards, sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone);
+    }
+
+    fn special_summon_step(&mut self, card: CardId, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32) {
+        Duel::special_summon_step(self, card, sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone);
+    }
+
+    fn special_summon_complete(&mut self) -> bool {
+        if self.core.special_summoning.is_empty() && self.core.ss_tograve_set.is_empty() {
+            self.core.operated_set.clear();
+            return false;
+        }
+        Duel::special_summon_complete(self);
+        true
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn card_can_be_special_summoned(&mut self, card: CardId, effect: crate::ids::EffectId, sumtype: u32, sumpos: u32, sumplayer: u8, toplayer: u8, nocheck: bool, nolimit: bool, zone: u32) -> bool {
+        Duel::card_can_be_special_summoned(self, card, effect, sumtype, sumpos, sumplayer, toplayer, nocheck, nolimit, zone)
+    }
+
+    fn card_summon_info(&self, card: CardId) -> (u32, u8, u8) {
+        let k = &self.cards[card.0 as usize];
+        (k.summon_type & 0xff00_ffff, k.summon_location, k.summon_player.map_or(crate::chain::PLAYER_NONE, |p| p.id()))
+    }
+
+    fn operated_cards(&self) -> Vec<CardId> {
+        self.core.operated_set.clone()
+    }
+
     fn effect_check_count(&mut self, effect: crate::ids::EffectId, player: u8) -> bool {
         self.effect_check_count_limit(effect, player)
     }

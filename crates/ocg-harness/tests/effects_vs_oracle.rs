@@ -1538,3 +1538,88 @@ end",
         activations: Some(0), draws: (0, 0),
     });
 }
+
+#[test]
+fn special_summon_from_the_hand_by_an_effect() {
+    run(&Scenario {
+        name: "special summon",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(Card.IsType, nil, TYPE_MONSTER)
+    local mc = g:GetFirst()
+    Debug.Message('can', mc:IsCanBeSpecialSummoned(e, 0, tp, false, false), mc:IsCanBeSpecialSummoned(e, 0, tp, false, false, POS_FACEDOWN_DEFENSE), mc:IsCanBeSpecialSummoned(e, 0, 1 - tp, true, true, POS_FACEUP_ATTACK, tp, 0x3))
+    Debug.Message('ss', Duel.SpecialSummon(g, 0, tp, tp, false, false, POS_FACEUP_ATTACK), Duel.GetActivityCount(tp, ACTIVITY_SPSUMMON), mc:GetLocation(), mc:GetPosition(), mc:GetSummonType())
+    Debug.Message('again', mc:IsCanBeSpecialSummoned(e, 0, tp, false, false), Duel.GetOperatedGroup():GetCount())
+  end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_SPSUMMON_SUCCESS)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('succ', ep, ev, eg:GetCount(), r, rp, re ~= nil) end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[SPELL_HAND, Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 0], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x3e, 0x3f],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn special_summon_step_and_complete_with_a_full_field() {
+    let m = |seq: u32| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
+    let h = |seq: u32| Card { team: 0, code: 1, location: 0x02, sequence: seq, position: 0x8 };
+    run(&Scenario {
+        name: "special summon step",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(Card.IsType, nil, TYPE_MONSTER)
+    local a, b = g:GetFirst(), g:GetNext()
+    Debug.Message('step1', Duel.SpecialSummonStep(a, 0, tp, tp, false, false, POS_FACEUP_DEFENSE), a:IsStatus(STATUS_SPSUMMON_STEP), a:GetLocation())
+    Debug.Message('step2', Duel.SpecialSummonStep(b, 0, tp, tp, false, false, POS_FACEUP_DEFENSE), b:GetLocation())
+    Debug.Message('complete', Duel.SpecialSummonComplete(), Duel.GetOperatedGroup():GetCount(), a:GetLocation(), b:GetLocation(), a:IsStatus(STATUS_SPSUMMON_TURN))
+    Debug.Message('empty', Duel.SpecialSummonComplete(), Duel.GetActivityCount(tp, ACTIVITY_SPSUMMON))
+  end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_SPSUMMON_SUCCESS)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('succ', ep, eg:GetCount()) end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[SPELL_HAND, m(0), m(1), m(2), m(3), h(1), h(2)],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 4], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x3e, 0x3f],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn special_summon_with_the_real_utility_script_forces_positions() {
+    // proc_maximum.lua registers a global EFFECT_FORCE_SPSUMMON_POSITION whose target is a Lua function
+    run_with(
+        &Scenario {
+            name: "special summon utility",
+            script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(Card.IsType, nil, TYPE_MONSTER)
+    Debug.Message('ss', Duel.SpecialSummon(g, 0, tp, tp, false, false, POS_FACEUP_ATTACK), g:GetFirst():GetPosition())
+  end)
+  c:RegisterEffect(e1)
+end",
+            cards: &[SPELL_HAND, Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 }],
+            responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 0], resp(-1), resp(-1)],
+            expect: &[0x0b, 0x3e, 0x3f],
+            activations: None, draws: (0, 0),
+        },
+        true,
+        None,
+    );
+}

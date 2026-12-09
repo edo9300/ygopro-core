@@ -291,6 +291,21 @@ pub trait DuelAccess {
     fn is_able_to_enter_bp(&mut self) -> bool;
     /// Queues `Duel.Damage` / `Duel.Recover`.
     fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>);
+    /// `field::special_summon` (queued).
+    #[allow(clippy::too_many_arguments)]
+    fn special_summon(&mut self, cards: Vec<crate::ids::CardId>, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32);
+    /// `field::special_summon_step` (queued).
+    #[allow(clippy::too_many_arguments)]
+    fn special_summon_step(&mut self, card: crate::ids::CardId, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32);
+    /// `field::special_summon_complete` (queued); false when there is nothing to complete.
+    fn special_summon_complete(&mut self) -> bool;
+    /// `card::is_can_be_special_summoned`.
+    #[allow(clippy::too_many_arguments)]
+    fn card_can_be_special_summoned(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId, sumtype: u32, sumpos: u32, sumplayer: u8, toplayer: u8, nocheck: bool, nolimit: bool, zone: u32) -> bool;
+    /// `(summon.type & 0xff00ffff, summon.location, summon.player)` of a card.
+    fn card_summon_info(&self, card: crate::ids::CardId) -> (u32, u8, u8);
+    /// `core.operated_set`.
+    fn operated_cards(&self) -> Vec<crate::ids::CardId>;
     fn check_lp_cost(&mut self, player: u8, cost: u32) -> bool;
     fn life_points(&self, player: u8) -> Option<i32>;
     /// Upstream: `field::temp_card`, the code-0 card that owns global effects.

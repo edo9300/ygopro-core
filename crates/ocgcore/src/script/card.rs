@@ -231,6 +231,43 @@ fn is_able_to_grave(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn is_able_to_remove(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     is_able_to(cx, crate::script::lua::SendTo::Remove)
 }
+/// `Card:IsCanBeSpecialSummoned(effect, sumtype, sumplayer, nocheck, nolimit[, sumpos[, toplayer[, zone]]])`.
+fn is_can_be_special_summoned(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(6)?;
+    let effect = crate::ids::EffectId::from_lua(cx, 2)?;
+    let sumtype = u32::from_lua(cx, 3)?;
+    let sumplayer = u8::from_lua(cx, 4)?;
+    let nocheck = bool::from_lua(cx, 5)?;
+    let nolimit = bool::from_lua(cx, 6)?;
+    let sumpos = <Option<u8>>::from_lua(cx, 7)?.unwrap_or(crate::types::constants::POS_FACEUP as u8);
+    let toplayer = <Option<u8>>::from_lua(cx, 8)?.unwrap_or(sumplayer);
+    let zone = <Option<u32>>::from_lua(cx, 9)?.unwrap_or(0xff);
+    let ok = duel_of(cx)?.card_can_be_special_summoned(id, effect, sumtype, u32::from(sumpos), sumplayer, toplayer, nocheck, nolimit, zone);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+/// `Card:GetSummonType()`.
+fn get_summon_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (t, _, _) = duel_of(cx)?.card_summon_info(id);
+    cx.push_integer(i64::from(t));
+    Ok(Flow::Return)
+}
+/// `Card:GetSummonLocation()`.
+fn get_summon_location(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (_, l, _) = duel_of(cx)?.card_summon_info(id);
+    cx.push_integer(i64::from(l));
+    Ok(Flow::Return)
+}
+/// `Card:GetSummonPlayer()`.
+fn get_summon_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (_, _, p) = duel_of(cx)?.card_summon_info(id);
+    cx.push_integer(i64::from(p));
+    Ok(Flow::Return)
+}
 /// `Card:IsSetCard(...)`: any current setcode matches any argument (`match_setcode`).
 fn is_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -656,6 +693,10 @@ pub fn register(state: &mut State) {
             ("GetLocation", get_location),
             ("IsCode", is_code),
             ("IsSetCard", is_set_card),
+            ("GetSummonType", get_summon_type),
+            ("GetSummonLocation", get_summon_location),
+            ("GetSummonPlayer", get_summon_player),
+            ("IsCanBeSpecialSummoned", is_can_be_special_summoned),
             ("IsAbleToHand", is_able_to_hand),
             ("IsAbleToGrave", is_able_to_grave),
             ("IsAbleToRemove", is_able_to_remove),

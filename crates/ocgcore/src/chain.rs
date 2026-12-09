@@ -759,7 +759,7 @@ impl<H: Host> Duel<H> {
 
     /// A read-only group for an event, visible to scripts (`eg`). Upstream: `pduel->new_group`
     /// followed by `is_readonly = true`; the event keeps it alive, so it is registered strongly.
-    fn new_event_group(&mut self, cards: Vec<CardId>) -> GroupId {
+    pub(crate) fn new_event_group(&mut self, cards: Vec<CardId>) -> GroupId {
         self.groups.push(crate::script::GroupData::new(cards));
         let id = GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
         self.groups[id.0 as usize].read_only = true;

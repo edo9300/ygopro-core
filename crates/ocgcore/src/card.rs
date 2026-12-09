@@ -100,6 +100,14 @@ pub struct Card {
     /// Upstream: `temp.base_attack`, `temp.attack`, `temp.base_defense`, `temp.defense`; -1 when
     /// unset (upstream's `UINT32_MAX`).
     pub(crate) temp_stats: [i32; 4],
+    /// Upstream: `summon.type`.
+    pub(crate) summon_type: u32,
+    /// Upstream: `summon.location`.
+    pub(crate) summon_location: u8,
+    /// Upstream: `summon.sequence`.
+    pub(crate) summon_sequence: u32,
+    /// Upstream: `spsummon_param`: `(player << 24) | (nocheck << 16) | (nolimit << 8) | positions`.
+    pub(crate) spsummon_param: u32,
     /// Upstream: `current.reason_player`.
     pub(crate) reason_player: Option<Player>,
     /// Upstream: `current.reason_effect`.
@@ -127,7 +135,7 @@ impl Default for Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, relate_effect: std::collections::HashSet::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4] }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, relate_effect: std::collections::HashSet::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
     }
 
     /// The card's printed data.

@@ -256,6 +256,71 @@ fn get_player_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// The parameters shared by `Duel.SpecialSummon` and `Duel.SpecialSummonStep`.
+fn special_summon_params(cx: &mut Cx<'_>) -> Result<Option<(u32, u8, u8, bool, bool, u32, u32)>, ScriptError> {
+    cx.check_count(7)?;
+    let sumtype = u32::from_lua(cx, 2)?;
+    let sumplayer = u8::from_lua(cx, 3)?;
+    if sumplayer >= 2 {
+        return Ok(None);
+    }
+    let playerid = u8::from_lua(cx, 4)?;
+    let nocheck = bool::from_lua(cx, 5)?;
+    let nolimit = bool::from_lua(cx, 6)?;
+    let positions = u8::from_lua(cx, 7)?;
+    let zone = <Option<u32>>::from_lua(cx, 8)?.unwrap_or(0xff);
+    Ok(Some((sumtype, sumplayer, playerid, nocheck, nolimit, u32::from(positions), zone)))
+}
+
+/// `Duel.SpecialSummon(cards, sumtype, sumplayer, player, nocheck, nolimit, positions[, zone])`.
+fn special_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    let Some((sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone)) = special_summon_params(cx)? else {
+        return Ok(Flow::Return);
+    };
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.special_summon(cards, sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone);
+    Ok(Flow::YieldThen(draw_done))
+}
+
+/// The continuation of `Duel.SpecialSummonStep`.
+fn special_summon_step_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let ok = duel(cx)?.returns_i32() != 0;
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Duel.SpecialSummonStep(card, sumtype, sumplayer, player, nocheck, nolimit, positions[, zone])`.
+fn special_summon_step(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    let card = crate::ids::CardId::from_lua(cx, 1)?;
+    let Some((sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone)) = special_summon_params(cx)? else {
+        return Ok(Flow::Return);
+    };
+    duel(cx)?.special_summon_step(card, sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone);
+    Ok(Flow::YieldThen(special_summon_step_done))
+}
+
+/// `Duel.SpecialSummonComplete()`.
+fn special_summon_complete(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    if !duel(cx)?.special_summon_complete() {
+        cx.push_integer(0);
+        return Ok(Flow::Return);
+    }
+    Ok(Flow::YieldThen(draw_done))
+}
+
+/// `Duel.GetOperatedGroup()`.
+fn get_operated_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let cards = duel(cx)?.operated_cards();
+    let id = duel(cx)?.new_group(cards);
+    let handle = cx.register_object(crate::script::lua::ObjKind::Group, id.0, true);
+    duel(cx)?.set_group_handle(id, handle.clone());
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
 /// `Duel.RegisterEffect(effect, player)`: players other than 0 and 1 are ignored.
 fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -1062,6 +1127,10 @@ pub fn register(state: &mut State) {
             ("LoadScript", load_script),
             ("GetLP", get_lp),
             ("CheckLPCost", check_lp_cost),
+            ("GetOperatedGroup", get_operated_group),
+            ("SpecialSummon", special_summon),
+            ("SpecialSummonStep", special_summon_step),
+            ("SpecialSummonComplete", special_summon_complete),
             ("IsPlayerAffectedByEffect", is_player_affected_by_effect),
             ("GetPlayerEffect", get_player_effect),
             ("Damage", damage),

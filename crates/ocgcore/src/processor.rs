@@ -16,6 +16,7 @@ mod battle;
 mod cards;
 pub(crate) use cards::{ReturnCards, SendToParam};
 mod ops;
+mod spsummon;
 mod summon;
 mod trigger;
 
@@ -50,6 +51,7 @@ pub(crate) mod timing {
     pub const SUMMON: u32 = 0x40;
     pub const MSET: u32 = 0x200;
     pub const FLIPSUMMON: u32 = 0x100;
+    pub const SPSUMMON: u32 = 0x80;
     pub const POS_CHANGE: u32 = 0x800;
     pub const DRAW: u32 = 0x10000;
     pub const TOHAND: u32 = 0x20_0000;
@@ -86,6 +88,10 @@ pub(crate) enum Unit {
     FlipSummon { player: Player, target: CardId },
     ChangePos { target: CardId, npos: u32, reason_player: u8, valid: bool },
     SummonRule { player: Player, target: CardId, zone: u32 },
+    /// Upstream: `Processors::SpSummon`.
+    SpSummon { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, targets: crate::ids::GroupId, zone: u32 },
+    /// Upstream: `Processors::SpSummonStep`; `targets` is `None` for `Duel.SpecialSummonStep`.
+    SpSummonStep { targets: Option<crate::ids::GroupId>, target: CardId, zone: u32 },
     MonsterSet { player: Player, target: CardId, zone: u32 },
     BattleCommand { phase_to_change_to: u32 },
     Destroy { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8 },
@@ -184,6 +190,11 @@ impl Processor {
     pub(crate) fn emplace(&mut self, unit: Unit) {
         self.subunits.push(Frame { unit, step: 0 });
     }
+
+    /// `emplace_process<..>(Step{ n }, ..)`: the unit starts at step `n`.
+    pub(crate) fn emplace_at(&mut self, unit: Unit, step: u16) {
+        self.subunits.push(Frame { unit, step });
+    }
 }
 
 /// Turn/phase bookkeeping. Upstream: `field::infos`.
@@ -216,6 +227,10 @@ pub(crate) const ACT_BATTLE_PHASE: usize = 5;
 pub(crate) struct Core {
     /// Upstream: `field::temp_card`, created on first use.
     pub(crate) temp_card: Option<CardId>,
+    /// Upstream: `core.special_summoning`: cards of `Duel.SpecialSummonStep` waiting for `Complete`.
+    pub(crate) special_summoning: Vec<CardId>,
+    /// Upstream: `core.ss_tograve_set`: cards that found no zone and go to the Graveyard.
+    pub(crate) ss_tograve_set: Vec<CardId>,
     pub(crate) summon_count: [u32; 2],
     /// Activity counters read by `Duel.GetActivityCount`: summon, normal summon, flip summon,
     /// special summon, attack, battle phase. Cleared at the start of each turn.
@@ -436,6 +451,8 @@ impl<H: Host> Duel<H> {
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
             Unit::ChangePos { target, npos, reason_player, valid } => self.change_pos(*target, *npos, *reason_player, valid, step),
             Unit::SummonRule { player, target, zone } => self.summon_rule(*player, *target, *zone, step),
+            Unit::SpSummon { reason_effect, reason_player, targets, zone } => self.sp_summon(*reason_effect, *reason_player, *targets, *zone, step),
+            Unit::SpSummonStep { targets, target, zone } => self.sp_summon_step(*targets, *target, *zone, step),
             Unit::MonsterSet { player, target, zone } => self.monster_set(*player, *target, *zone, step),
             Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
             Unit::BattleCommand { phase_to_change_to } => self.battle_command(phase_to_change_to, step),
