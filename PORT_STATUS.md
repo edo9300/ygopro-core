@@ -492,3 +492,8 @@ gate) and the natives `Duel.DiscardDeck`, `ShuffleDeck`, `ShuffleExtra`, `Shuffl
 `field::shuffle(LOCATION_EXTRA)`. DiscardDeck pops the deck itself upstream, so it does not request a deck shuffle;
 the port restores `shuffle_deck_check` after `move_card`. Oracle scenario: discarding 2 and then more than the
 remaining cards, plus the three shuffles (including empty zones).
+
+### Sendto and RemoveCards
+`Duel.Sendto` (any non-field destination, the `ignore` position rules) and `Duel.RemoveCards` are registered on
+top of the existing `SendTo` unit. Oracle scenario: banishing face-down, sending to the opponent's hand, and
+dropping a card off the field. Sending to the field through `Duel.Sendto` is a no-op, as upstream.

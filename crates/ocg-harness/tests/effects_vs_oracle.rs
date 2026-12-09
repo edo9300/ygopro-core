@@ -2092,3 +2092,32 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn duel_sendto_banishes_and_returns_cards_and_remove_cards_drops_them() {
+    let opp = |sequence: u32| Card { team: 1, code: 1, location: 0x04, sequence, position: 0x1 };
+    run(&Scenario {
+        name: "sendto",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE)
+    local list = {}
+    local tc = g:GetFirst()
+    while tc do list[#list + 1] = tc tc = g:GetNext() end
+    local r1 = Duel.Sendto(list[1], LOCATION_REMOVED, REASON_EFFECT, POS_FACEDOWN)
+    Debug.Message('removed', r1, list[1]:GetLocation(), list[1]:GetPosition(), list[1]:GetReason())
+    local r2 = Duel.Sendto(list[2], LOCATION_HAND, REASON_EFFECT, POS_FACEUP, 1 - tp)
+    Debug.Message('hand', r2, list[2]:GetLocation(), list[2]:GetControler())
+    Duel.RemoveCards(list[3])
+    Debug.Message('dropped', list[3]:GetLocation(), Duel.GetFieldGroupCount(tp, 0, LOCATION_MZONE))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0, opp(0), opp(1), opp(2)],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}

@@ -1189,6 +1189,33 @@ fn destroy(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.Sendto(cards, location, reason[, pos[, player[, sequence[, reason_player]]]])`.
+fn sendto(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let location = u16::from_lua(cx, 2)?;
+    let reason = u32::from_lua(cx, 3)?;
+    let pos = Option::<u8>::from_lua(cx, 4)?.unwrap_or(crate::types::constants::POS_FACEUP as u8);
+    let player = Option::<u8>::from_lua(cx, 5)?.unwrap_or(crate::types::constants::PLAYER_NONE as u8);
+    if u64::from(player) > crate::types::constants::PLAYER_NONE {
+        return Ok(Flow::Return);
+    }
+    let sequence = Option::<u32>::from_lua(cx, 6)?.unwrap_or(0);
+    let reason_player = Option::<u8>::from_lua(cx, 7)?;
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.send_to_any(cards, location as u8, reason, player, sequence, u32::from(pos), reason_player);
+    Ok(Flow::YieldThen(draw_done))
+}
+
+/// `Duel.RemoveCards(cards)`: takes cards off the field without any effect.
+fn remove_cards(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.remove_cards(cards);
+    Ok(Flow::Return)
+}
+
 /// `Duel.DiscardDeck(player, count, reason)`.
 fn discard_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1362,6 +1389,8 @@ pub fn register(state: &mut State) {
             ("IsChainSolving", is_chain_solving),
             ("Release", release),
             ("DiscardDeck", discard_deck),
+            ("Sendto", sendto),
+            ("RemoveCards", remove_cards),
             ("ShuffleDeck", shuffle_deck),
             ("ShuffleExtra", shuffle_extra),
             ("ShuffleHand", shuffle_hand),

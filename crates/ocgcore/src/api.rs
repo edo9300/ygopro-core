@@ -799,6 +799,33 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.change_position_effect(targets, effect, rp, true);
     }
 
+    fn send_to_any(&mut self, cards: Vec<CardId>, destination: u8, reason: u32, player: u8, sequence: u32, position: u32, reason_player: Option<u8>) {
+        let rp = reason_player.unwrap_or(self.core.reason_player);
+        let effect = self.core.reason_effect;
+        self.send_to_cards(cards, effect, reason, crate::types::Player::from_id(rp), crate::types::Player::from_id(player), destination, sequence, position, true);
+    }
+
+    fn remove_cards(&mut self, cards: Vec<CardId>) {
+        use crate::types::constants as c;
+        let chunks: Vec<&[CardId]> = cards.chunks(255).collect();
+        for chunk in chunks {
+            let infos: Vec<_> = chunk.iter().map(|id| self.cards[id.0 as usize].clone()).collect();
+            crate::processor::emit(&mut self.out, |w| {
+                w.u8(c::MSG_REMOVE_CARDS as u8).u32(infos.len() as u32);
+                for k in &infos {
+                    k.write_info_location(w);
+                }
+            });
+            for &id in chunk {
+                self.card_enable_field_effect(id, false);
+                self.card_cancel_field_effect(id);
+            }
+        }
+        for id in cards {
+            self.unplace_card(id);
+        }
+    }
+
     fn discard_deck(&mut self, player: u8, count: u16, reason: u32) {
         let player = crate::types::Player::from_id(player).expect("a deck owner is 0 or 1");
         self.proc.emplace(crate::processor::Unit::DiscardDeck { player, count, reason });
