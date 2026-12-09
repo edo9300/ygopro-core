@@ -67,6 +67,33 @@ impl<H: Host> Duel<H> {
         if code != other { other } else { 0 }
     }
 
+    /// Upstream: `card::get_set_card`: the current archetype setcodes.
+    pub(crate) fn card_get_set_card(&mut self, card: CardId) -> Vec<u16> {
+        let code = self.card_get_code(card);
+        let mut set: Vec<u16> = if code != self.cards[card.0 as usize].data.code {
+            self.host_mut().card_data(code).map(|d| d.setcodes).unwrap_or_default()
+        } else {
+            self.cards[card.0 as usize].data.setcodes.clone()
+        };
+        for e in self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_SETCODE).unwrap(), true) {
+            if self.effects[e.0 as usize].operation != 0 {
+                continue;
+            }
+            let mut value = u64::try_from(self.effect_get_value(e, Some(card), &[])).unwrap_or(0);
+            while value > 0 {
+                set.push((value & 0xffff) as u16);
+                value >>= 16;
+            }
+        }
+        let code2 = self.card_get_another_code(card);
+        if code2 != 0 {
+            if let Some(d) = self.host_mut().card_data(code2) {
+                set.extend(d.setcodes);
+            }
+        }
+        set
+    }
+
     /// Upstream: `card::get_type` without the summon-context arguments.
     pub(crate) fn card_get_type(&mut self, card: CardId) -> u32 {
         let i = card.0 as usize;

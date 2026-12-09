@@ -206,6 +206,26 @@ fn is_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.push_boolean(found);
     Ok(Flow::Return)
 }
+/// `Card:IsSetCard(...)`: any current setcode matches any argument (`match_setcode`).
+fn is_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    if cx.arg_count() > 2 {
+        return Err(ScriptError::new("summon-context arguments are not supported yet"));
+    }
+    let sets = duel_of(cx)?.card_get_set_card(id);
+    let mut found = false;
+    cx.for_each_table_or_stack(2, |cx| {
+        if found || cx.is_nil(-1) {
+            return Ok(());
+        }
+        let want = u16::from_lua(cx, -1)?;
+        found = sets.iter().any(|&sc| (want & 0xfff) == (sc & 0xfff) && (want & sc) == want);
+        Ok(())
+    })?;
+    cx.push_boolean(found);
+    Ok(Flow::Return)
+}
 /// `Card:IsLevel(...)` / `Card:IsRank(...)`: the current value matches any argument.
 fn level_or_rank_is(cx: &mut Cx<'_>, rank: bool) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -610,6 +630,7 @@ pub fn register(state: &mut State) {
             ("GetPreviousPosition", get_previous_position),
             ("GetLocation", get_location),
             ("IsCode", is_code),
+            ("IsSetCard", is_set_card),
             ("IsLevel", is_level),
             ("IsRank", is_rank),
             ("IsLink", is_link),

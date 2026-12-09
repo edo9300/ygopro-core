@@ -381,6 +381,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn card_get_set_card(&mut self, card: CardId) -> Vec<u16> {
+        Duel::card_get_set_card(self, card)
+    }
+
     fn card_get_another_code(&mut self, card: CardId) -> u32 {
         Duel::card_get_another_code(self, card)
     }
