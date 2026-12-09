@@ -17,6 +17,32 @@ fn get_lp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// The four chain-index natives: `Duel.NegateActivation`, `Duel.NegateEffect`, `Duel.IsChainNegatable`,
+/// `Duel.IsChainDisablable`. The argument is a chain count (out of range means the last link).
+fn chain_native(cx: &mut Cx<'_>, op: fn(&mut dyn crate::script::lua::DuelAccess, u8) -> bool) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let n = u8::from_lua(cx, 1)?;
+    let ok = op(duel(cx)?, n);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+fn negate_activation(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    chain_native(cx, |d, n| d.negate_chain(n))
+}
+
+fn negate_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    chain_native(cx, |d, n| d.disable_chain(n))
+}
+
+fn is_chain_negatable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    chain_native(cx, |d, n| d.is_chain_negatable(n))
+}
+
+fn is_chain_disablable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    chain_native(cx, |d, n| d.is_chain_disablable(n))
+}
+
 /// `Duel.CheckLPCost(player, cost)`: nothing for a player other than 0 or 1.
 fn check_lp_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -1127,6 +1153,10 @@ pub fn register(state: &mut State) {
             ("LoadScript", load_script),
             ("GetLP", get_lp),
             ("CheckLPCost", check_lp_cost),
+            ("NegateActivation", negate_activation),
+            ("NegateEffect", negate_effect),
+            ("IsChainNegatable", is_chain_negatable),
+            ("IsChainDisablable", is_chain_disablable),
             ("GetOperatedGroup", get_operated_group),
             ("SpecialSummon", special_summon),
             ("SpecialSummonStep", special_summon_step),

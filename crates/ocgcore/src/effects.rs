@@ -211,9 +211,10 @@ impl<H: Host> Duel<H> {
         if reset_flag & RESET_PHASE != 0 && e.reset_count == 0 {
             e.reset_count += 1;
         }
+        let reason = self.core.reason_effect;
         let fe = &mut self.field.effects;
         if flag & FLAG_OATH != 0 {
-            fe.oath.push((effect_id, None));
+            fe.oath.push((effect_id, reason));
         }
         if reset_flag & RESET_PHASE != 0 && !fe.pheff.contains(&effect_id) {
             fe.pheff.push(effect_id);

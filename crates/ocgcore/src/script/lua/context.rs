@@ -307,6 +307,14 @@ pub trait DuelAccess {
     /// `core.operated_set`.
     fn operated_cards(&self) -> Vec<crate::ids::CardId>;
     fn check_lp_cost(&mut self, player: u8, cost: u32) -> bool;
+    /// `field::negate_chain`.
+    fn negate_chain(&mut self, chaincount: u8) -> bool;
+    /// `field::disable_chain`.
+    fn disable_chain(&mut self, chaincount: u8) -> bool;
+    /// `field::is_chain_negatable`.
+    fn is_chain_negatable(&mut self, chaincount: u8) -> bool;
+    /// `Duel.IsChainDisablable`: always true outside chain resolution.
+    fn is_chain_disablable(&mut self, chaincount: u8) -> bool;
     fn life_points(&self, player: u8) -> Option<i32>;
     /// Upstream: `field::temp_card`, the code-0 card that owns global effects.
     fn temp_card(&self) -> Option<crate::ids::CardId>;

@@ -18,6 +18,7 @@ use std::collections::HashMap;
 pub(crate) const PLAYER_NONE: u8 = 2;
 
 pub(crate) const CHAIN_DISABLE_ACTIVATE: u32 = 0x01;
+pub(crate) const CHAIN_DISABLE_EFFECT: u32 = 0x02;
 pub(crate) const CHAIN_HAND_EFFECT: u32 = 0x04;
 pub(crate) const CHAIN_CONTINUOUS_CARD: u32 = 0x08;
 pub(crate) const CHAIN_ACTIVATING: u32 = 0x10;
@@ -58,6 +59,9 @@ const AURA_CODES: [u64; 3] = [c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_S
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {
     pub const COUNT_LIMIT: u32 = 0x0004;
+    pub const CANNOT_DISABLE: u32 = 0x0400;
+    pub const CONTINUOUS_TARGET: u32 = 0x800_0000;
+    pub const CANNOT_INACTIVATE: u32 = 0x200_0000;
     pub const FIELD_ONLY: u32 = 0x0008;
     pub const CARD_TARGET: u32 = 0x0010;
     pub const SET_AVAILABLE: u32 = 0x0100;
@@ -283,6 +287,147 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::add_effect_code`.
     fn add_effect_code(&mut self, code: u32, flag: u8, hopt_index: u8, player: u8) {
         *self.count_map(flag).entry(Self::count_key(code, flag, hopt_index, player)).or_insert(0) += 1;
+    }
+
+    /// Upstream: `field::remove_oath_effect`: removes the oath effects `reason` registered.
+    pub(crate) fn remove_oath_effect(&mut self, reason: EffectId) {
+        let doomed: Vec<EffectId> = self.field.effects.oath.iter().filter(|&&(_, r)| r == Some(reason)).map(|&(e, _)| e).collect();
+        for e in doomed {
+            self.field.effects.oath.retain(|&(o, _)| o != e);
+            if self.effects[e.0 as usize].flag[0] & eflag::FIELD_ONLY != 0 {
+                self.field_remove_global_effect(e);
+            } else if let Some(h) = self.effects[e.0 as usize].handler {
+                self.card_remove_effect(h, e).expect("a registered oath effect can be removed");
+            }
+        }
+    }
+
+    /// Upstream: `field::release_oath_relation`.
+    pub(crate) fn release_oath_relation(&mut self, reason: EffectId) {
+        for (_, r) in self.field.effects.oath.iter_mut() {
+            if *r == Some(reason) {
+                *r = None;
+            }
+        }
+    }
+
+    /// Upstream: `field::negate_chain`.
+    pub(crate) fn negate_chain(&mut self, chaincount: u8) -> bool {
+        let Some(count) = self.resolve_chain_index(chaincount) else { return false };
+        let ch = self.core.current_chain[count - 1].clone();
+        let e = ch.triggering_effect;
+        let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+        if ch.flag & CHAIN_DISABLE_ACTIVATE != 0 || !self.is_chain_negatable(ch.chain_count) || !self.card_is_affected_by(handler, self.core.reason_effect) {
+            return false;
+        }
+        let (reason, player) = (self.core.reason_effect, self.core.reason_player);
+        {
+            let link = &mut self.core.current_chain[count - 1];
+            link.flag |= CHAIN_DISABLE_ACTIVATE;
+            link.disable_reason = reason;
+            link.disable_player = player;
+        }
+        let related = self.cards[handler.0 as usize].relate_effect.contains(&(e, ch.chain_id));
+        if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0 && related && u64::from(self.cards[handler.0 as usize].location) == c::LOCATION_SZONE {
+            self.cards[handler.0 as usize].status |= (c::STATUS_LEAVE_CONFIRMED | c::STATUS_ACTIVATE_DISABLED) as u32;
+        }
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_CHAIN_NEGATED as u8).u8(u8::try_from(count).expect("small"));
+        });
+        self.release_hidden_chain_relation(&ch, handler);
+        true
+    }
+
+    /// Upstream: `field::disable_chain`.
+    pub(crate) fn disable_chain(&mut self, chaincount: u8) -> bool {
+        let Some(count) = self.resolve_chain_index(chaincount) else { return false };
+        let ch = self.core.current_chain[count - 1].clone();
+        let handler = self.effects[ch.triggering_effect.0 as usize].handler.expect("a chained effect has a handler");
+        if ch.flag & CHAIN_DISABLE_EFFECT != 0 || !self.is_chain_disablable(ch.chain_count) || !self.card_is_affected_by(handler, self.core.reason_effect) {
+            return false;
+        }
+        let (reason, player) = (self.core.reason_effect, self.core.reason_player);
+        {
+            let link = &mut self.core.current_chain[count - 1];
+            link.flag |= CHAIN_DISABLE_EFFECT;
+            link.disable_reason = reason;
+            link.disable_player = player;
+        }
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_CHAIN_DISABLED as u8).u8(u8::try_from(count).expect("small"));
+        });
+        self.release_hidden_chain_relation(&ch, handler);
+        true
+    }
+
+    /// The 1-based index the chain natives address: out of range means the last link; `None` on an empty chain.
+    fn resolve_chain_index(&self, chaincount: u8) -> Option<usize> {
+        let len = self.core.current_chain.len();
+        if len == 0 {
+            return None;
+        }
+        Some(if usize::from(chaincount) > len || chaincount < 1 { len } else { usize::from(chaincount) })
+    }
+
+    /// The tail shared by `negate_chain` and `disable_chain`: a link activated from the Deck or face-down in the
+    /// Extra Deck loses its relation to the card unless `DUEL_RETURN_TO_DECK_TRIGGERS` is set.
+    fn release_hidden_chain_relation(&mut self, ch: &Chain, handler: CardId) {
+        let facedown_extra = u64::from(ch.triggering_location) == c::LOCATION_EXTRA && u64::from(ch.triggering_position) & c::POS_FACEDOWN != 0;
+        if !self.field.is_flag(c::DUEL_RETURN_TO_DECK_TRIGGERS) && (u64::from(ch.triggering_location) == c::LOCATION_DECK || facedown_extra) {
+            self.cards[handler.0 as usize].relate_effect.remove(&(ch.triggering_effect, ch.chain_id));
+        }
+    }
+
+    /// Upstream: `field::is_chain_negatable`.
+    pub(crate) fn is_chain_negatable(&mut self, chaincount: u8) -> bool {
+        if usize::from(chaincount) > self.core.current_chain.len() {
+            return false;
+        }
+        let e = if chaincount == 0 { self.core.current_chain.last() } else { self.core.current_chain.get(usize::from(chaincount) - 1) };
+        let Some(e) = e.map(|ch| ch.triggering_effect) else { return false };
+        if self.effects[e.0 as usize].flag[0] & eflag::CANNOT_INACTIVATE != 0 {
+            return false;
+        }
+        assert!(self.field.effects.aura.range(c::EFFECT_CANNOT_INACTIVATE as u32).is_empty(), "EFFECT_CANNOT_INACTIVATE field effects are not ported yet");
+        true
+    }
+
+    /// Upstream: `field::is_chain_disablable`.
+    pub(crate) fn is_chain_disablable(&mut self, chaincount: u8) -> bool {
+        if usize::from(chaincount) > self.core.current_chain.len() {
+            return false;
+        }
+        let e = if chaincount == 0 { self.core.current_chain.last() } else { self.core.current_chain.get(usize::from(chaincount) - 1) };
+        let Some(e) = e.map(|ch| ch.triggering_effect) else { return false };
+        let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+        if self.cards[handler.0 as usize].status & c::STATUS_FORBIDDEN as u32 == 0 {
+            if self.effects[e.0 as usize].flag[0] & eflag::CANNOT_DISABLE != 0 {
+                return false;
+            }
+            assert!(self.field.effects.aura.range(c::EFFECT_CANNOT_DISEFFECT as u32).is_empty(), "EFFECT_CANNOT_DISEFFECT field effects are not ported yet");
+        }
+        true
+    }
+
+    /// Upstream: `field::is_chain_disabled`.
+    pub(crate) fn is_chain_disabled(&mut self, chaincount: u8) -> bool {
+        if usize::from(chaincount) > self.core.current_chain.len() {
+            return false;
+        }
+        let ch = if chaincount == 0 { self.core.current_chain.last() } else { self.core.current_chain.get(usize::from(chaincount) - 1) };
+        let Some(ch) = ch.cloned() else { return false };
+        if ch.flag & CHAIN_DISABLE_EFFECT != 0 {
+            return true;
+        }
+        let handler = self.effects[ch.triggering_effect.0 as usize].handler.expect("a chained effect has a handler");
+        let marks: Vec<EffectId> = self.cards[handler.0 as usize].effects.single.range(c::EFFECT_DISABLE_CHAIN as u32);
+        for m in marks {
+            if self.effects[m.0 as usize].value == i32::from(ch.chain_id) {
+                self.effects[m.0 as usize].reset_flag |= 0x8000_0000;
+                return true;
+            }
+        }
+        false
     }
 
     /// Upstream: `field::dec_effect_code`.
@@ -1485,7 +1630,27 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             1 => {
-                assert!(cait.flag & CHAIN_DISABLE_ACTIVATE == 0, "negated chain links are not ported yet");
+                if cait.flag & CHAIN_DISABLE_ACTIVATE != 0 && self.is_chain_negatable(cait.chain_count) {
+                    self.remove_oath_effect(e);
+                    let (flag, count_flag, count_code, hopt) = {
+                        let d = &self.effects[e.0 as usize];
+                        (d.flag[0], d.count_flag, d.count_code, d.count_hopt_index)
+                    };
+                    if flag & eflag::COUNT_LIMIT != 0 && u64::from(count_flag) & c::EFFECT_COUNT_CODE_OATH != 0 {
+                        self.dec_effect_code(count_code, count_flag, hopt, cait.triggering_player);
+                    }
+                    assert!(cait.applied_chain_counters.is_none(), "restoring chain counters is not ported yet");
+                    let chaincount = u32::from(cait.chain_count);
+                    let chaining = c::EVENT_CHAINING as u32;
+                    self.core.new_fchain.retain(|ch| !(ch.evt.event_code == chaining && ch.evt.event_value == chaincount));
+                    self.core.new_ochain.retain(|ch| !(ch.evt.event_code == chaining && ch.evt.event_value == chaincount));
+                    let player = cait.triggering_player;
+                    self.raise_event(None, c::EVENT_CHAIN_NEGATED as u32, Some(e), 0, player, player, chaincount);
+                    self.process_instant_event();
+                    return Flow::Jump(9);
+                }
+                assert!(cait.applied_chain_counters.is_none(), "chain counters are not ported yet");
+                self.release_oath_relation(e);
                 self.break_effect(true);
                 self.core.chain_solving = true;
                 let player = cait.triggering_player;
@@ -1504,8 +1669,21 @@ impl<H: Host> Duel<H> {
                     self.card_enable_field_effect(handler, true);
                     self.adjust_instant();
                 }
-                if related && u64::from(self.cards[handler.0 as usize].status) & (c::STATUS_DISABLED | c::STATUS_FORBIDDEN) != 0 {
-                    panic!("disabled chain links are not ported yet");
+                // creating a continuous target must run even when the link is disabled
+                let continuous_target = self.effects[e.0 as usize].flag[0] & eflag::CONTINUOUS_TARGET != 0 && cait.replace_op == 0;
+                if self.is_chain_disablable(cait.chain_count) && !continuous_target {
+                    let status_disabled = u64::from(self.cards[handler.0 as usize].status) & (c::STATUS_DISABLED | c::STATUS_FORBIDDEN) != 0 && related;
+                    if self.is_chain_disabled(cait.chain_count) || status_disabled {
+                        if cait.flag & CHAIN_DISABLE_EFFECT == 0 {
+                            emit(&mut self.out, |w| {
+                                w.u8(c::MSG_CHAIN_DISABLED as u8).u8(cait.chain_count);
+                            });
+                        }
+                        let player = cait.triggering_player;
+                        self.raise_event(None, c::EVENT_CHAIN_DISABLED as u32, Some(e), 0, player, player, u32::from(cait.chain_count));
+                        self.process_instant_event();
+                        return Flow::Jump(3);
+                    }
                 }
                 Flow::Next
             }

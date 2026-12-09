@@ -1868,3 +1868,55 @@ fn delayed_and_forced_quick_effects_keyed_by_an_event() {
     r.extend((0..6).map(|_| m()));
     event_quick("quick f on summon", "EFFECT_TYPE_QUICK_F", "EVENT_SUMMON_SUCCESS", "", &[HAND_MONSTER, OPP_MZONE], &r);
 }
+
+const NEGATE_SCRIPT: &str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Debug.Message('resolved', tp) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_QUICK_O) e2:SetCode(EVENT_CHAINING) e2:SetRange(LOCATION_MZONE)
+  e2:SetCondition(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('cond', tp, ev, rp, Duel.IsChainNegatable(ev), Duel.IsChainDisablable(ev)) return rp ~= tp and Duel.IsChainNegatable(ev) end)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('negate', tp, ev, Duel.NegateActivation(ev)) end)
+  c:RegisterEffect(e2)
+end";
+
+#[test]
+fn a_quick_effect_on_chaining_negates_the_activation() {
+    run(&Scenario {
+        name: "negate activation",
+        script: NEGATE_SCRIPT,
+        cards: &[MZONE0, OPP_MZONE],
+        responses: &[resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x4b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+fn negate_variant(name: &'static str, op: &'static str, e1_extra: &'static str, responses: &[Vec<u8>], expect: &'static [u8]) {
+    let script: &'static str = Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  {e1_extra}
+  e1:SetOperation(function(e, tp) Debug.Message('resolved', tp) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_QUICK_O) e2:SetCode(EVENT_CHAINING) e2:SetRange(LOCATION_MZONE)
+  e2:SetCondition(function(e, tp, eg, ep, ev, re, r, rp) return rp ~= tp end)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('negate', tp, ev, {op}(ev)) end)
+  c:RegisterEffect(e2)
+end"
+        )
+        .into_boxed_str(),
+    );
+    run(&Scenario { name, script, cards: &[MZONE0, OPP_MZONE], responses, expect, activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn negating_the_effect_disables_the_link_and_negating_restores_oath_counts() {
+    negate_variant("negate effect", "Duel.NegateEffect", "", &[resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)], &[0x0b, 0x4c]);
+    // a once-per-turn effect (code-counted oath) can be activated again after its activation was negated
+    negate_variant("negate oath", "Duel.NegateActivation", "e1:SetCountLimit(1, id, EFFECT_COUNT_CODE_OATH)", &[resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1)], &[0x0b, 0x4b]);
+}

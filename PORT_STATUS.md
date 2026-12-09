@@ -433,3 +433,16 @@ Still refused/asserted: continuous effects on `EVENT_FREE_CHAIN` or a phase even
 phase event, `pheff` `EFFECT_SET_CONTROL` entries in the phase window, the obsolete ignition priority, chain limits
 (`SetChainLimit`), `check_cteffect_hint` (Continuous Traps), and quick effects with field-only/global
 registration.
+
+### Negation
+`SolveChain` now handles negated links (`CHAIN_DISABLE_ACTIVATE`: oath effects of the link are removed, a
+code-counted oath is restored, pending `EVENT_CHAINING` triggers of the link are dropped, `EVENT_CHAIN_NEGATED`
+is raised) and disabled links (`EVENT_CHAIN_DISABLED`, `MSG_CHAIN_DISABLED`; the operation is skipped). Added
+`field::negate_chain`/`disable_chain`/`is_chain_negatable`/`is_chain_disablable`/`is_chain_disabled`,
+`remove_oath_effect`/`release_oath_relation` (card effects now register in `effects.oath` with their reason effect,
+as upstream), and the natives `Duel.NegateActivation`, `Duel.NegateEffect`, `Duel.IsChainNegatable`,
+`Duel.IsChainDisablable`. Oracle scenarios: a `QUICK_O` on `EVENT_CHAINING` negating or disabling an
+opponent's activation, and an oath-counted effect usable again after its activation was negated.
+Not ported: `Duel.NegateRelatedChain` (`EFFECT_DISABLE_CHAIN` marks are honoured by `is_chain_disabled`),
+`Duel.ChangeChainOperation` (`replace_op`), restoring chain counters, field effects with
+`EFFECT_CANNOT_INACTIVATE`/`EFFECT_CANNOT_DISEFFECT` (asserted absent).

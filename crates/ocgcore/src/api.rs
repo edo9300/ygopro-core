@@ -776,6 +776,22 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn negate_chain(&mut self, chaincount: u8) -> bool {
+        Self::negate_chain(self, chaincount)
+    }
+
+    fn disable_chain(&mut self, chaincount: u8) -> bool {
+        Self::disable_chain(self, chaincount)
+    }
+
+    fn is_chain_negatable(&mut self, chaincount: u8) -> bool {
+        Self::is_chain_negatable(self, chaincount)
+    }
+
+    fn is_chain_disablable(&mut self, chaincount: u8) -> bool {
+        !self.core.chain_solving || Self::is_chain_disablable(self, chaincount)
+    }
+
     fn check_lp_cost(&mut self, player: u8, cost: u32) -> bool {
         use crate::types::constants as c;
         // LPCOST_CHANGE passes the reason effect to a value function, LPCOST_REPLACE needs the
