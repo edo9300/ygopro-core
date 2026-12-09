@@ -125,6 +125,42 @@ impl Cx<'_> {
         Ok(())
     }
 
+    /// Whether argument `idx` is a table.
+    #[must_use]
+    pub fn is_table(&self, idx: i32) -> bool {
+        // SAFETY: valid state; `lua_type` accepts any index.
+        unsafe { ffi::lua_type(self.l, idx) == ffi::LUA_TTABLE }
+    }
+
+    /// Stores argument `idx` (any value) in the registry and returns its reference.
+    pub fn value_ref(&mut self, idx: i32) -> Option<i32> {
+        if !self.reserve_slots(1) {
+            return None;
+        }
+        // SAFETY: valid state; a slot was reserved for the copy, which `luaL_ref` pops.
+        Some(unsafe {
+            ffi::lua_pushvalue(self.l, idx);
+            ffi::luaL_ref(self.l, ffi::LUA_REGISTRYINDEX)
+        })
+    }
+
+    /// Pushes the value stored under a registry reference as a result, or nil if it is not an
+    /// object or a table (the reference may hold a value that was overwritten).
+    pub fn push_ref_object_or_table(&mut self, reference: i32) {
+        if !self.reserve() {
+            return;
+        }
+        // SAFETY: valid state; one slot reserved; a pushed non-matching value is replaced by nil.
+        unsafe {
+            ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(reference));
+            let t = ffi::lua_type(self.l, -1);
+            if t != ffi::LUA_TTABLE && t != ffi::LUA_TUSERDATA && t != ffi::LUA_TLIGHTUSERDATA {
+                ffi::lua_settop(self.l, -2);
+                ffi::lua_pushnil(self.l);
+            }
+        }
+    }
+
     /// Whether argument `idx` is a function.
     #[must_use]
     pub fn is_function(&self, idx: i32) -> bool {

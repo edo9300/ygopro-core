@@ -24,6 +24,7 @@ pub const LUA_TSTRING: c_int = 4;
 pub const LUA_TTABLE: c_int = 5;
 pub const LUA_TFUNCTION: c_int = 6;
 pub const LUA_TUSERDATA: c_int = 7;
+pub const LUA_TLIGHTUSERDATA: c_int = 2;
 
 pub const LUA_GCCOLLECT: c_int = 2;
 pub const LUA_GCSTEP: c_int = 5;

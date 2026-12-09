@@ -53,6 +53,8 @@ pub struct EffectData {
     pub handler: Option<CardId>,
     /// Upstream: `card_type`: the owner's type at registration.
     pub card_type: u32,
+    /// Registry reference of the label object (a script object or table); 0 for none.
+    pub label_object: i32,
     /// Upstream: `label`.
     pub label: Vec<i64>,
     /// Upstream: `status` (`EFFECT_STATUS_*`).
@@ -87,6 +89,7 @@ impl EffectData {
             initial_id: 0,
             handler: None,
             card_type: 0,
+            label_object: 0,
             label: Vec::new(),
             status: 0,
             owner,
@@ -353,6 +356,35 @@ fn get_label(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Effect:SetLabelObject(obj)`: a card, effect, group or table; nil clears it.
+fn set_label_object(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let old = std::mem::take(&mut effect(cx, id)?.label_object);
+    cx.release_ref(old);
+    if cx.is_nil(2) || cx.arg_count() < 2 {
+        return Ok(Flow::Return);
+    }
+    if cx.object(2).is_none() && !cx.is_table(2) {
+        return Err(ScriptError::new("Parameter 2 should be \"Card\" or \"Effect\" or \"Group\" or \"table\"."));
+    }
+    let r = cx.value_ref(2).unwrap_or(0);
+    effect(cx, id)?.label_object = r;
+    Ok(Flow::Return)
+}
+
+/// `Effect:GetLabelObject()`.
+fn get_label_object(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let r = effect(cx, id)?.label_object;
+    if r == 0 {
+        cx.push_nil();
+    } else {
+        cx.push_ref_object_or_table(r);
+    }
+    Ok(Flow::Return)
+}
+
 getter!(get_description, |e| e.description as i64);
 
 /// Registers the `Effect` table (the functions ported so far).
@@ -385,6 +417,8 @@ pub fn register(state: &mut State) {
             ("GetDescription", get_description),
             ("SetLabel", set_label),
             ("GetLabel", get_label),
+            ("SetLabelObject", set_label_object),
+            ("GetLabelObject", get_label_object),
         ],
     );
 }

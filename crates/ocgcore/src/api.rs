@@ -987,6 +987,25 @@ mod tests {
     }
 
     #[test]
+    fn label_objects_hold_objects_and_tables() {
+        let card = NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 1,
+            location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(card).build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        let src = b"e = Effect.CreateEffect(c0); none = (e:GetLabelObject() == nil) and 1 or 0
+            e:SetLabelObject(c0); is_card = (e:GetLabelObject() == c0) and 1 or 0
+            local t = {7}; e:SetLabelObject(t); is_tab = (e:GetLabelObject() == t) and 1 or 0
+            e:SetLabelObject(nil); cleared = (e:GetLabelObject() == nil) and 1 or 0";
+        assert!(d.load_script("=t", src));
+        let got: Vec<_> = ["none", "is_card", "is_tab", "cleared"].iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [1, 1, 1, 1].map(Some));
+        assert!(!d.load_script("=e", b"e:SetLabelObject(5)"));
+    }
+
+    #[test]
     fn every_card_gets_a_lua_object() {
         let mut d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])
