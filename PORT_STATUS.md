@@ -266,3 +266,7 @@ The port as a whole is still unfinished.
 - Debts: `previous.*` snapshots; `SendtoDeck` with sequence -2; `Duel.DiscardDeck`, `Duel.SendtoExtraP`, `Duel.Sendto`;
   deck-top visibility messages (`GLOBALFLAG_DECK_REVERSE_CHECK`).
 - Next: `Duel.SpecialSummon`, `Duel.RegisterEffect` and global effects. The port is still unfinished.
+
+- Reset call sites added after review: `MoveToField` step 1 (`RESET_TOFIELD`/`RESET_LEAVE`/`RESET_MSCHANGE` on the move
+  and `clear_relate_effect` off the field) and `Draw` (`RESET_TOHAND`; the foreign-card hint effect, description 67, is now
+  created instead of asserting). Scenario `flag reset tofield`: a Normal Summon expires the `RESET_TOFIELD` flag effect only.

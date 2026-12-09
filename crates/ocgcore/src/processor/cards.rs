@@ -477,7 +477,7 @@ impl<H: Host> Duel<H> {
 
     /// A client-hint effect (code 0) on a card. Upstream: `new_effect` with `EFFECT_FLAG_CLIENT_HINT`
     /// as built by the `SendTo` unit.
-    fn add_hint_effect(&mut self, card: CardId, description: u64, reset_flag: u32) {
+    pub(crate) fn add_hint_effect(&mut self, card: CardId, description: u64, reset_flag: u32) {
         let mut e = crate::script::effect::EffectData::new(Some(card), crate::chain::PLAYER_NONE);
         e.kind = u16::try_from(c::EFFECT_TYPE_SINGLE).expect("fits");
         e.flag[0] = 0x0000_0400 | 0x0400_0000; // CANNOT_DISABLE | CLIENT_HINT

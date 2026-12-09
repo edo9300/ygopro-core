@@ -656,6 +656,7 @@ impl<H: Host> Duel<H> {
             self.card_enable_field_effect(id, true);
             self.cards[id.0 as usize].position = c::POS_FACEDOWN as u32;
             drawn.push(id);
+            self.card_reset(id, c::RESET_TOHAND as u32, c::RESET_EVENT as u32);
         }
         self.core.hint_timing[p] |= timing::DRAW | timing::TOHAND;
         self.adjust_instant();
@@ -674,10 +675,10 @@ impl<H: Host> Duel<H> {
                     w.u32(card.data.code).u32(card.position);
                 }
             });
-            // Cards owned by the other player get a hint effect upstream (`description 67`); that
-            // needs `new_effect` + `add_effect` from the core, not ported yet.
-            assert!(drawn_set.iter().all(|&id| Some(self.cards[id.0 as usize].owner) == self.cards[id.0 as usize].controller), "drawing a card its opponent owns is not ported yet");
             for &id in drawn_set.iter() {
+                if Some(self.cards[id.0 as usize].owner) != self.cards[id.0 as usize].controller {
+                    self.add_hint_effect(id, 67, 0x1000 | 0x1fe_0000);
+                }
                 for code in [c::EVENT_DRAW, c::EVENT_TO_HAND, c::EVENT_MOVE] {
                     self.raise_single_event(id, None, code as u32, reason_effect, reason, reason_player, player.id(), 0);
                 }

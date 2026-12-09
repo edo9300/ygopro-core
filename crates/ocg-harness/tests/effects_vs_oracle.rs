@@ -1136,3 +1136,37 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn flag_effects_reset_when_a_monster_is_summoned() {
+    run(&Scenario {
+        name: "flag reset tofield",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND, 0)
+    local mc = g:Filter(Card.IsType, nil, TYPE_MONSTER):GetFirst()
+    mc:RegisterFlagEffect(1, RESET_EVENT + RESET_TOFIELD, 0, 1)
+    mc:RegisterFlagEffect(2, RESET_EVENT + RESET_LEAVE, 0, 1)
+    mc:RegisterFlagEffect(3, RESET_EVENT + RESET_TOGRAVE, 0, 1)
+  end)
+  c:RegisterEffect(e1)
+  for code = 1, 3 do
+    local e = Effect.CreateEffect(c)
+    e:SetType(EFFECT_TYPE_IGNITION)
+    e:SetRange(LOCATION_HAND)
+    e:SetCondition(function(e, tp)
+      return Duel.IsExistingMatchingCard(function(c) return c:GetFlagEffect(code) > 0 end, tp, LOCATION_HAND + LOCATION_MZONE, 0, 1, nil)
+    end)
+    e:SetOperation(function(e, tp) end)
+    c:RegisterEffect(e)
+  end
+end",
+        cards: &[SPELL_HAND, Card { team: 0, code: 0, location: 0x02, sequence: 1, position: 0x8 }, Card { team: 0, code: 1, location: 0x02, sequence: 2, position: 0x8 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}

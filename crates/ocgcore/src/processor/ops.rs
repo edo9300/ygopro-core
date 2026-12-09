@@ -254,6 +254,24 @@ impl<H: Host> Duel<H> {
                 if location == SZONE && zone == 1 << 5 && is_field_spell {
                     seq = 5;
                 }
+                // `ret == 0` only: the temporary-return variants are not ported
+                if location != self.cards[target.0 as usize].location {
+                    let cur = self.cards[target.0 as usize].location;
+                    let mut resetflag = 0u64;
+                    if u64::from(location) & c::LOCATION_ONFIELD != 0 {
+                        resetflag |= c::RESET_TOFIELD;
+                    }
+                    if u64::from(cur) & c::LOCATION_ONFIELD != 0 {
+                        resetflag |= c::RESET_LEAVE;
+                    }
+                    if u64::from(location) & c::LOCATION_ONFIELD != 0 && u64::from(cur) & c::LOCATION_ONFIELD != 0 {
+                        resetflag |= c::RESET_MSCHANGE;
+                    }
+                    self.card_reset(target, resetflag as u32, c::RESET_EVENT as u32);
+                }
+                if u64::from(self.cards[target.0 as usize].location) & c::LOCATION_ONFIELD == 0 {
+                    self.cards[target.0 as usize].relate_effect.clear();
+                }
                 let card = &mut self.cards[target.0 as usize];
                 if location != card.location {
                     card.status &= !((c::STATUS_SUMMON_TURN | c::STATUS_FLIP_SUMMON_TURN | c::STATUS_SPSUMMON_TURN | c::STATUS_SET_TURN | c::STATUS_FORM_CHANGED) as u32);
