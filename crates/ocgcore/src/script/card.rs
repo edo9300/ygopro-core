@@ -191,6 +191,30 @@ summon_test!(is_type, u32, |k, v| k.card_type() & v != 0);
 summon_test!(is_race, u64, |k, v| k.race() & v != 0);
 summon_test!(is_attribute, u32, |k, v| k.attribute() & v != 0);
 
+/// `IsAttackAbove/Below`, `IsDefenseAbove/Below`: false for non-monsters (and Link monsters for
+/// defense). `IsDefenseBelow` tests the monster zone where the others test `EFFECT_PRE_MONSTER`.
+macro_rules! bound_test {
+    ($name:ident, $stat:ident, $link_excluded:expr, $by_zone:expr, |$cur:ident, $v:ident| $cmp:expr) => {
+        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+            let id = CardId::from_lua(cx, 1)?;
+            cx.check_count(2)?;
+            let $v = i32::from_lua(cx, 2)?;
+            let k = card_of(cx, id)?;
+            let monster = k.data().card_type & c::TYPE_MONSTER as u32 != 0 || k.card_type() & c::TYPE_MONSTER as u32 != 0;
+            let in_zone = u64::from(k.location) & c::LOCATION_MZONE != 0;
+            let excluded = $link_excluded && k.data().card_type & c::TYPE_LINK as u32 != 0;
+            let $cur = k.$stat();
+            let r = !excluded && (monster || ($by_zone && in_zone)) && $cmp;
+            cx.push_boolean(r);
+            Ok(Flow::Return)
+        }
+    };
+}
+bound_test!(is_attack_above, attack, false, false, |cur, v| cur >= v);
+bound_test!(is_attack_below, attack, false, false, |cur, v| cur >= 0 && cur <= v);
+bound_test!(is_defense_above, defense, true, false, |cur, v| cur >= v);
+bound_test!(is_defense_below, defense, true, true, |cur, v| cur >= 0 && cur <= v);
+
 test_with!(is_original_type, u32, |k, v| k.data().card_type & v != 0);
 test_with!(is_original_race, u64, |k, v| !has_status(k, c::STATUS_NO_LEVEL) && k.data().race & v != 0);
 test_with!(is_original_attribute, u32, |k, v| !has_status(k, c::STATUS_NO_LEVEL) && k.data().attribute & v != 0);
@@ -323,6 +347,10 @@ pub fn register(state: &mut State) {
             ("IsLink", is_link),
             ("IsOriginalCode", is_original_code),
             ("IsAttack", is_attack),
+            ("IsAttackAbove", is_attack_above),
+            ("IsAttackBelow", is_attack_below),
+            ("IsDefenseAbove", is_defense_above),
+            ("IsDefenseBelow", is_defense_below),
             ("IsDefense", is_defense),
             ("IsType", is_type),
             ("IsRace", is_race),

@@ -198,6 +198,10 @@ mod tests {
 pub trait DuelAccess {
     /// Sends a line to the host log. Upstream: `duel::handle_message`.
     fn log_from_script(&mut self, message: &str);
+    /// Sends an error line to the host log.
+    fn log_error(&mut self, message: &str);
+    /// The source of a script the host provides; `None` if it has none by that name.
+    fn script_source(&mut self, name: &str) -> Option<Vec<u8>>;
     /// Creates a group of these cards (kept in the C++ container order). Upstream: `new_group`.
     fn new_group(&mut self, cards: Vec<crate::ids::CardId>) -> crate::ids::GroupId;
     /// The cards of a group, in container order; empty for an unknown group.

@@ -125,6 +125,28 @@ impl Cx<'_> {
         Ok(())
     }
 
+    /// Whether argument `idx` is a string.
+    #[must_use]
+    pub fn is_string(&self, idx: i32) -> bool {
+        // SAFETY: valid state; `lua_type` accepts any index.
+        unsafe { ffi::lua_type(self.l, idx) == ffi::LUA_TSTRING }
+    }
+
+    /// Pushes the value of a global as a result and sets the global to nil.
+    pub fn push_global_and_clear(&mut self, name: &str) {
+        let cname = std::ffi::CString::new(name).unwrap_or_default();
+        if !self.reserve_slots(2) {
+            return;
+        }
+        // SAFETY: valid state; two slots reserved; exactly one value is left as the result.
+        unsafe {
+            ffi::lua_getglobal(self.l, cname.as_ptr());
+            ffi::lua_pushnil(self.l);
+            ffi::lua_setglobal(self.l, cname.as_ptr());
+        }
+        self.pushed += 1;
+    }
+
     /// Whether argument `idx` is a table.
     #[must_use]
     pub fn is_table(&self, idx: i32) -> bool {

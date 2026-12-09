@@ -88,6 +88,17 @@ pub struct ObjHandle {
 
 /// State shared between the Lua state and the Rust side, reachable from native functions
 /// through the extra space (the C++ stores the `duel*` there).
+/// Progress of a cached script load.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadStatus {
+    /// Loaded without error.
+    Succeeded,
+    /// Failed to load.
+    Failed,
+    /// Being loaded right now.
+    Loading,
+}
+
 #[derive(Debug, Default)]
 pub struct StateData {
     /// Groups Lua's GC collected, waiting for the core to free them.
@@ -100,6 +111,9 @@ pub struct StateData {
     /// The Lua thread that is running now (a native's thread while one runs, else the main
     /// state). Core-initiated calls use it, so they nest inside native calls.
     pub(super) current: std::cell::Cell<Option<std::ptr::NonNull<ffi::lua_State>>>,
+    /// Load status of scripts loaded through `Duel.LoadScript` with caching. Upstream:
+    /// `loaded_scripts_table`.
+    pub(super) loaded_scripts: std::cell::RefCell<std::collections::HashMap<String, LoadStatus>>,
     /// The context currently lent to natives. See `context.rs`.
     pub(super) context: std::cell::Cell<Option<super::context::Lent>>,
 }
@@ -190,6 +204,43 @@ impl Cx<'_> {
         // SAFETY: valid state; the transient pushes are balanced and fit in the slots Lua
         // guarantees a native function (LUA_MINSTACK).
         unsafe { register_raw(self.l, weak_table, kind, id, weak) }
+    }
+
+    /// Compiles and runs a chunk with actions forbidden. Upstream: `interpreter::load_script`; the
+    /// error text is returned for the caller to log.
+    pub fn load_chunk(&mut self, source: &[u8], name: &str) -> Result<(), String> {
+        let cname = std::ffi::CString::new(name).unwrap_or_default();
+        let depth = &self.data().no_action;
+        depth.set(depth.get() + 1);
+        // SAFETY: valid state; buffers outlive the calls; a failure leaves its message on top of
+        // the stack, which is copied and popped.
+        let result = unsafe {
+            let ok = ffi::luaL_loadbufferx(self.l, source.as_ptr().cast(), source.len(), cname.as_ptr(), std::ptr::null()) == ffi::LUA_OK
+                && ffi::lua_pcallk(self.l, 0, 0, 0, 0, None) == ffi::LUA_OK;
+            if ok {
+                Ok(())
+            } else {
+                let mut len = 0usize;
+                let p = ffi::lua_tolstring(self.l, -1, &raw mut len);
+                let text = if p.is_null() { String::new() } else { String::from_utf8_lossy(std::slice::from_raw_parts(p.cast::<u8>(), len)).into_owned() };
+                ffi::lua_settop(self.l, -2);
+                Err(text)
+            }
+        };
+        let depth = &self.data().no_action;
+        depth.set(depth.get() - 1);
+        result
+    }
+
+    /// The load status of a cached script, if any.
+    #[must_use]
+    pub fn script_status(&self, name: &str) -> Option<LoadStatus> {
+        self.data().loaded_scripts.borrow().get(name).copied()
+    }
+
+    /// Records the load status of a cached script.
+    pub fn set_script_status(&self, name: &str, status: LoadStatus) {
+        self.data().loaded_scripts.borrow_mut().insert(name.to_owned(), status);
     }
 
     /// Calls the function at argument `findex` with `card` followed by copies of the `extra`

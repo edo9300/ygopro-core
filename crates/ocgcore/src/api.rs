@@ -246,6 +246,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.host.log(LogKind::FromScript, message);
     }
 
+    fn log_error(&mut self, message: &str) {
+        self.host.log(LogKind::Error, message);
+    }
+
+    fn script_source(&mut self, name: &str) -> Option<Vec<u8>> {
+        self.host.load_script(name).map(Cow::into_owned)
+    }
+
     fn new_group(&mut self, cards: Vec<CardId>) -> crate::ids::GroupId {
         // The C++ container is a set: ordered, without duplicates.
         self.groups.push(crate::script::GroupData::new(cards));

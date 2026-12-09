@@ -1,6 +1,6 @@
 //! The `Duel` script library. Upstream: `libduel.cpp`. Only the functions ported so far.
 
-use crate::script::lua::{Cx, FromLua, DuelHandle, Flow, ScriptError, State};
+use crate::script::lua::{Cx, LoadStatus, FromLua, DuelHandle, Flow, ScriptError, State};
 
 fn duel<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut dyn crate::script::lua::DuelAccess, ScriptError> {
     cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))
@@ -90,11 +90,60 @@ fn get_field_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Reads a script through the host and runs it. Upstream: `duel::read_script` (the host's script
+/// reader loads the source with `OCG_LoadScript`). A script the host does not have is not an error.
+fn read_script(cx: &mut Cx<'_>, name: &str) -> Result<bool, ScriptError> {
+    let Some(source) = duel(cx)?.script_source(name) else {
+        return Ok(false);
+    };
+    match cx.load_chunk(&source, name) {
+        Ok(()) => Ok(true),
+        Err(msg) => {
+            duel(cx)?.log_error(&msg);
+            Ok(false)
+        }
+    }
+}
+
+/// `Duel.LoadScript(name, check_cache = true)`.
+fn load_script(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    if !cx.is_string(1) {
+        return Err(cx.param_error_for(1, "string"));
+    }
+    let name = cx.display_string(1).unwrap_or_default();
+    if name.is_empty() {
+        return Err(ScriptError::new("Parameter 1 should be a non empty \"String\"."));
+    }
+    if name.contains(['/', '\\']) {
+        return Err(ScriptError::new("Passed script name containing a path separator"));
+    }
+    let check_cache = <Option<bool>>::from_lua(cx, 2)?.unwrap_or(true);
+    if check_cache {
+        match cx.script_status(&name) {
+            None => {
+                cx.set_script_status(&name, LoadStatus::Loading);
+                let ok = read_script(cx, &name)?;
+                cx.set_script_status(&name, if ok { LoadStatus::Succeeded } else { LoadStatus::Failed });
+                cx.push_boolean(ok);
+            }
+            Some(LoadStatus::Loading) => return Err(ScriptError::new("Recursive script loading detected.")),
+            Some(status) => cx.push_boolean(status == LoadStatus::Succeeded),
+        }
+        return Ok(Flow::Return);
+    }
+    let ok = read_script(cx, &name)?;
+    cx.push_boolean(ok);
+    cx.push_global_and_clear("edopro_exports");
+    Ok(Flow::Return)
+}
+
 /// Registers the `Duel` table (the functions ported so far).
 pub fn register(state: &mut State) {
     state.register_library(
         "Duel",
         &[
+            ("LoadScript", load_script),
             ("GetLP", get_lp),
             ("SetLP", set_lp),
             ("GetTurnPlayer", get_turn_player),

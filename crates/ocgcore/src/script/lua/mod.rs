@@ -15,7 +15,7 @@ mod objects;
 mod typed;
 
 pub use convert::FromLuaInt;
-pub use objects::{ObjHandle, ObjKind, ObjRef};
+pub use objects::{LoadStatus, ObjHandle, ObjKind, ObjRef};
 pub use typed::{FromLua, IntoLua, Variadic};
 pub use call::Param;
 pub use handle::LuaRef;

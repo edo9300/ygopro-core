@@ -87,12 +87,20 @@ pub struct Card {
 }
 
 /// Upstream: the `previous` placement of a card.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Previous {
     pub(crate) controller: Option<Player>,
     pub(crate) location: u8,
     pub(crate) sequence: u32,
     pub(crate) position: u32,
+}
+
+impl Default for Previous {
+    /// A fresh card's `previous` state is all zero upstream, which names player 0 (it is not
+    /// `PLAYER_NONE` until a move records a card that had no controller).
+    fn default() -> Self {
+        Self { controller: Some(Player::One), location: 0, sequence: 0, position: 0 }
+    }
 }
 
 impl Card {
