@@ -402,3 +402,51 @@ fn a_forced_trigger_on_draw_chains_after_the_drawing_effect() {
         activations: Some(1),
     });
 }
+
+const MULTI_TRIGGER_SCRIPT: &str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_F) e2:SetCode(EVENT_DRAW) e2:SetRange(LOCATION_MZONE)
+  e2:SetCondition(function(e, tp) Debug.Message('condition', tp, e:GetHandler():GetSequence()) return true end)
+  e2:SetOperation(function(e, tp) Debug.Message('operation', tp, e:GetHandler():GetSequence()) end)
+  c:RegisterEffect(e2)
+end";
+
+#[test]
+fn several_forced_triggers_are_ordered_per_player() {
+    run(&Scenario {
+        name: "several forced triggers",
+        script: MULTI_TRIGGER_SCRIPT,
+        cards: &[
+            MZONE0,
+            MZONE1,
+            OPP_MZONE,
+            Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 },
+        ],
+        responses: &[resp(5), resp(-1), resp(-1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
+        activations: Some(2),
+    });
+}
+
+#[test]
+fn the_second_forced_trigger_can_be_chained_first() {
+    run(&Scenario {
+        name: "second trigger first",
+        script: MULTI_TRIGGER_SCRIPT,
+        cards: &[
+            MZONE0,
+            MZONE1,
+            OPP_MZONE,
+            Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 },
+        ],
+        responses: &[resp(5), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
+        activations: Some(2),
+    });
+}
