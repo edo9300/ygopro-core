@@ -273,8 +273,15 @@ impl<H: Host> Duel<H> {
                 e.code
             );
         }
+        // `PointEvent` step 8 / `QuickEffect` step 2: the obsolete-ignition rulings need ignition
+        // effects and are not ported.
+        assert!(
+            self.field.effects.ignition.is_empty() || !(self.field.is_flag(c::DUEL_OCG_OBSOLETE_IGNITION) || self.field.is_flag(c::DUEL_TCG_FAST_EFFECT_IGNITION)),
+            "ignition effects with DUEL_OCG_OBSOLETE_IGNITION or DUEL_TCG_FAST_EFFECT_IGNITION are not ported yet"
+        );
         self.out.clear();
         loop {
+            assert!(self.unported_calls.is_empty(), "a script called functions that are not ported yet: {:?}", self.unported_calls);
             let status = self.process_once();
             if !(self.out.is_empty() && status == Status::Continue) {
                 return status;
@@ -664,7 +671,9 @@ impl<H: Host> Duel<H> {
                         "free-chain activate, quick and continuous effects are not ported yet"
                     );
                 }
-                let nil_event = crate::chain::TEvent { event_code: c::EVENT_FREE_CHAIN as u32, ..Default::default() };
+                // upstream's `nil_event`: players are PLAYER_NONE from construction, and the event player
+                // is the turn player once a phase event has been raised
+                let nil_event = crate::chain::TEvent { event_code: c::EVENT_FREE_CHAIN as u32, event_player: self.infos.turn_player.id(), reason_player: crate::chain::PLAYER_NONE, ..Default::default() };
                 let ignition: Vec<crate::ids::EffectId> = self.field.effects.ignition.0.iter().map(|&(_, e)| e).collect();
                 for e in ignition {
                     self.effect_set_activate_location(e);
@@ -1055,6 +1064,7 @@ impl<H: Host> Duel<H> {
         }
         let all_faceup = self.field.players[p].hand.iter().all(|id| self.cards[id.0 as usize].position & c::POS_FACEUP as u32 != 0);
         if all_faceup {
+            self.core.shuffle_hand_check[p] = false;
             return;
         }
         let len = self.field.players[p].hand.len();
@@ -1065,6 +1075,7 @@ impl<H: Host> Duel<H> {
             }
             self.field.reset_sequence(&mut self.cards, player, HAND);
         }
+        self.core.shuffle_hand_check[p] = false;
         let codes: Vec<u32> = self.field.players[p].hand.iter().map(|id| self.cards[id.0 as usize].data.code).collect();
         emit(&mut self.out, |w| {
             w.u8(c::MSG_SHUFFLE_HAND as u8).u8(player.id()).u32(codes.len() as u32);

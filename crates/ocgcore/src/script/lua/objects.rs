@@ -119,6 +119,8 @@ pub struct StateData {
     pub(super) coroutines: std::cell::RefCell<std::collections::HashMap<i32, (std::ptr::NonNull<ffi::lua_State>, i32)>>,
     /// Upstream: `interpreter::call_depth`.
     pub(super) call_depth: std::cell::Cell<u32>,
+    /// Stack tracebacks the message handler captured, waiting to be logged ahead of the error.
+    pub(super) traces: std::cell::RefCell<Vec<String>>,
     /// The context currently lent to natives. See `context.rs`.
     pub(super) context: std::cell::Cell<Option<super::context::Lent>>,
 }
@@ -252,14 +254,14 @@ impl Cx<'_> {
     /// arguments starting at `extra_from`, with actions forbidden, and returns the truthiness of
     /// its result. A failing call returns the error text instead. Upstream:
     /// `interpreter::check_matching`.
-    pub fn check_matching(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32) -> Result<bool, String> {
+    pub fn check_matching(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32) -> Result<bool, Vec<String>> {
         // SAFETY: the reader only inspects the result on top of the stack.
         self.call_matching(findex, card, extra_from, extra, false, |l| unsafe { ffi::lua_toboolean(l, -1) != 0 })
     }
 
     /// Like [`Cx::check_matching`] but returns the result as an integer (0 when it is not a
     /// number), and 0 when the argument is nil. Upstream: `interpreter::get_operation_value`.
-    pub fn operation_value(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32) -> Result<i64, String> {
+    pub fn operation_value(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32) -> Result<i64, Vec<String>> {
         if self.is_nil(findex) {
             return Ok(0);
         }
@@ -271,7 +273,7 @@ impl Cx<'_> {
         })
     }
 
-    fn call_matching<T>(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32, default: T, read: impl FnOnce(*mut ffi::lua_State) -> T) -> Result<T, String> {
+    fn call_matching<T>(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32, default: T, read: impl FnOnce(*mut ffi::lua_State) -> T) -> Result<T, Vec<String>> {
         if !self.reserve_slots(extra + 3) {
             return Ok(default);
         }
@@ -290,11 +292,12 @@ impl Cx<'_> {
             for i in 0..extra {
                 ffi::lua_pushvalue(self.l, extra_from + i);
             }
-            let ok = ffi::lua_pcallk(self.l, 1 + extra, 1, 0, 0, None) == ffi::LUA_OK;
+            let ok = super::handle::pcall_traced(self.l, 1 + extra, 1);
             let result = if ok { Some(read(self.l)) } else { None };
-            let mut len = 0usize;
-            let p = ffi::lua_tolstring(self.l, -1, &raw mut len);
-            let text = if ok || p.is_null() { String::new() } else { String::from_utf8_lossy(std::slice::from_raw_parts(p.cast::<u8>(), len)).into_owned() };
+            let mut text = self.data().traces.take();
+            if !ok {
+                text.push(super::handle::top_string(self.l));
+            }
             ffi::lua_settop(self.l, -2);
             match result {
                 Some(v) => Ok(v),

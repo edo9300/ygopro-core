@@ -119,9 +119,12 @@ impl LuaRef {
                 return None;
             }
             self.enter();
-            let ok = ffi::lua_pcallk(l, i32::try_from(params.len()).unwrap_or(0), LUA_MULTRET, 0, 0, None) == ffi::LUA_OK;
+            let ok = pcall_traced(l, i32::try_from(params.len()).unwrap_or(0), LUA_MULTRET);
             self.leave();
             if !ok {
+                for t in data_traces(l) {
+                    log(&t);
+                }
                 log(&top_string(l));
                 ffi::lua_settop(l, top);
                 return None;
@@ -158,11 +161,14 @@ impl LuaRef {
                 return false;
             }
             self.enter();
-            let ok = ffi::lua_pcallk(l, i32::try_from(params.len()).unwrap_or(0), 1, 0, 0, None) == ffi::LUA_OK;
+            let ok = pcall_traced(l, i32::try_from(params.len()).unwrap_or(0), 1);
             self.leave();
             let result = if ok {
                 ffi::lua_toboolean(l, -1) != 0
             } else {
+                for t in data_traces(l) {
+                    log(&t);
+                }
                 log(&top_string(l));
                 false
             };
@@ -266,6 +272,9 @@ impl LuaRef {
                 };
                 CoroutineStep::Finish(value)
             } else {
+                if let Some(trace) = traceback(t) {
+                    log(&trace);
+                }
                 log(&top_string(t));
                 CoroutineStep::Error
             };
@@ -278,11 +287,51 @@ impl LuaRef {
 }
 
 /// The string on top of the stack (an error message), or empty.
-unsafe fn top_string(l: *mut ffi::lua_State) -> String {
+pub(super) unsafe fn top_string(l: *mut ffi::lua_State) -> String {
     let mut len = 0usize;
     let p = ffi::lua_tolstring(l, -1, &raw mut len);
     if p.is_null() {
         return String::new();
     }
     String::from_utf8_lossy(std::slice::from_raw_parts(p.cast::<u8>(), len)).into_owned()
+}
+
+/// The shared state data of any thread of the state.
+unsafe fn state_data<'a>(l: *mut ffi::lua_State) -> &'a super::objects::StateData {
+    &**ffi::extraspace(l).cast::<*const super::objects::StateData>()
+}
+
+/// Takes the tracebacks the message handler recorded during the last failed call.
+unsafe fn data_traces(l: *mut ffi::lua_State) -> Vec<String> {
+    state_data(l).traces.take()
+}
+
+/// The traceback of `l` from level 1, unless the stack is empty. Upstream:
+/// `interpreter::print_stacktrace` (which logs it as a debug message).
+unsafe fn traceback(l: *mut ffi::lua_State) -> Option<String> {
+    ffi::lua_checkstack(l, 10);
+    ffi::luaL_traceback(l, l, std::ptr::null(), 1);
+    let text = (ffi::lua_rawlen(l, -1) > "stack traceback:".len() as u64).then(|| top_string(l));
+    ffi::lua_settop(l, -2);
+    text
+}
+
+unsafe extern "C-unwind" fn traceback_handler(l: *mut ffi::lua_State) -> std::ffi::c_int {
+    if let Some(trace) = traceback(l) {
+        state_data(l).traces.borrow_mut().push(trace);
+    }
+    1
+}
+
+/// `lua_pcall` with upstream's message handler (`interpreter::call_lua`): the traceback of a
+/// failing call is recorded in the state data, for the caller to log before the error itself.
+/// Returns whether the call succeeded; the function and its arguments must be on the stack.
+pub(super) unsafe fn pcall_traced(l: *mut ffi::lua_State, nargs: i32, nresults: i32) -> bool {
+    ffi::lua_pushcclosure(l, traceback_handler, 0);
+    ffi::lua_rotate(l, -(nargs + 2), 1);
+    let handler = ffi::lua_gettop(l) - nargs - 1;
+    let ok = ffi::lua_pcallk(l, nargs, nresults, handler, 0, None) == ffi::LUA_OK;
+    ffi::lua_rotate(l, handler, -1);
+    ffi::lua_settop(l, -2);
+    ok
 }

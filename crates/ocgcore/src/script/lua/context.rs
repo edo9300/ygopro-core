@@ -273,8 +273,12 @@ pub trait DuelAccess {
     fn useable_count(&mut self, player: u8, location: u8, uplayer: u8, reason: u32, zone: u32) -> (i32, u32);
     /// Queues a draw for the running effect. Upstream: `field::draw(core.reason_effect, reason, core.reason_player, ...)`.
     fn draw_cards(&mut self, player: u8, count: u32, reason: u32);
+    /// `core.reason_player`.
+    fn reason_player(&self) -> u8;
     /// `returns.at<int32_t>(0)`: the result a processor unit left for a yielded native.
     fn returns_i32(&self) -> i32;
+    /// Records a call to an upstream script function that is not ported.
+    fn note_unported(&mut self, name: &str);
     /// A card; `None` for an unknown card.
     fn card(&self, card: crate::ids::CardId) -> Option<&crate::card::Card>;
     /// The Lua object of a card.

@@ -203,7 +203,8 @@ fn get_location_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if p > 1 {
         return Ok(Flow::Return);
     }
-    let uplayer: u8 = cx.int_or(3, 2);
+    let default_player = duel(cx)?.reason_player();
+    let uplayer: u8 = cx.int_or(3, default_player);
     let reason: u32 = cx.int_or(4, crate::zones::LOCATION_REASON_TOFIELD);
     let zone: u32 = cx.int_or(5, 0xff);
     let (n, list) = duel(cx)?.useable_count(p, l, uplayer, reason, zone);
@@ -280,8 +281,10 @@ fn matching_query(cx: &mut Cx<'_>, mode: &MatchMode, exception: i32) -> Result<F
             match cx.check_matching(1, &h, exception + 1, extra) {
                 Ok(true) => {}
                 Ok(false) => continue,
-                Err(msg) => {
-                    duel(cx)?.log_from_script(&msg);
+                Err(lines) => {
+                    for m in lines {
+                        duel(cx)?.log_from_script(&m);
+                    }
                     continue;
                 }
             }

@@ -169,6 +169,7 @@ impl<H: Host> DuelBuilder<H> {
         crate::script::duel::register(&mut lua);
         crate::script::effect::register(&mut lua);
         crate::script::card::register(&mut lua);
+        crate::script::install_unported_stubs(&mut lua);
         let lua_ref = lua.handle();
         let mut duel = Duel {
             host: self.host,
@@ -187,6 +188,7 @@ impl<H: Host> DuelBuilder<H> {
             infos: crate::processor::Infos::default(),
             core: crate::processor::Core::new(),
             events: crate::chain::EventQueues::default(),
+            unported_calls: Vec::new(),
             out: Vec::new(),
             returns: Vec::new(),
             return_cards: crate::processor::ReturnCards::default(),
@@ -228,6 +230,8 @@ pub struct Duel<H: Host> {
     pub(crate) core: crate::processor::Core,
     /// The event queues. Upstream: the `event_list`s of `core`.
     pub(crate) events: crate::chain::EventQueues,
+    /// Upstream script functions a script called that are not ported; the duel stops on them.
+    pub(crate) unported_calls: Vec<String>,
     /// Framed messages not yet taken. Upstream: `duel::buff`.
     pub(crate) out: Vec<u8>,
     /// The latest response. Upstream: `field::returns`.
@@ -278,8 +282,9 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn new_effect(&mut self, owner: CardId) -> crate::ids::EffectId {
-        // `core.reason_player` is not ported yet: it is PLAYER_NONE outside of a processing step.
-        self.effects.push(crate::script::effect::EffectData::new(Some(owner), crate::script::effect::DEFAULT_EFFECT_OWNER));
+        // `Effect.CreateEffect` sets `effect_owner = core.reason_player` (PLAYER_NONE outside of an effect).
+        let reason_player = self.core.reason_player;
+        self.effects.push(crate::script::effect::EffectData::new(Some(owner), reason_player));
         crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"))
     }
 
@@ -371,6 +376,16 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::returns_i32(self)
     }
 
+    fn reason_player(&self) -> u8 {
+        self.core.reason_player
+    }
+
+    fn note_unported(&mut self, name: &str) {
+        if !self.unported_calls.iter().any(|n| n == name) {
+            self.unported_calls.push(name.to_owned());
+        }
+    }
+
     fn life_points(&self, player: u8) -> Option<i32> {
         self.field.players.get(usize::from(player)).filter(|_| player < 2).map(|p| p.lp)
     }
@@ -459,7 +474,7 @@ impl<H: Host> Duel<H> {
         let errors = std::cell::RefCell::new(Vec::new());
         self.run_script(|lua| {
             let mut read = |state: &mut crate::script::lua::State, name: &str| match &source {
-                Some(bytes) => state.load_script(bytes, &format!("={name}"), &mut |m| errors.borrow_mut().push(m.to_owned())),
+                Some(bytes) => state.load_script(bytes, name, &mut |m| errors.borrow_mut().push(m.to_owned())),
                 None => false,
             };
             lua.attach_card_class(&handle, script, &mut read);
@@ -686,7 +701,14 @@ impl<H: Host> Duel<H> {
             }
             w.u32(pf.extra_p_count);
         }
-        w.u32(0); // chain count: no chains exist yet
+        w.u32(u32::try_from(self.core.current_chain.len()).expect("fits"));
+        for ch in &self.core.current_chain {
+            let d = &self.effects[ch.triggering_effect.0 as usize];
+            let k = &self.cards[d.handler.expect("a chained effect has a handler").0 as usize];
+            w.u32(k.data.code);
+            w.u8(k.controller.map_or(2, |p| p.id())).u8(k.location).u32(k.sequence).u32(k.position);
+            w.u8(ch.triggering_controler).u8(ch.triggering_location as u8).u32(ch.triggering_sequence).u64(d.description);
+        }
         w.finish()
     }
 

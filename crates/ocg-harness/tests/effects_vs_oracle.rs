@@ -5,7 +5,7 @@
 
 use ocg_harness::corpus::Corpus;
 use ocg_harness::oracle::{OracleLib, Status as OStatus};
-use ocg_harness::rust_core::CorpusHost;
+use ocg_harness::rust_core::{CorpusHost, RecordingHost};
 use ocgcore::api::{Duel, NewCard, PlayerConfig};
 use ocgcore::types::{Location, Player, Position};
 use ocgcore::Status as RStatus;
@@ -30,6 +30,8 @@ struct Scenario<'a> {
     responses: &'a [Vec<u8>],
     /// Message ids that must appear in the oracle's stream.
     expect: &'a [u8],
+    /// How many activations the first idle prompt offers, when the scenario cares.
+    activations: Option<u32>,
 }
 
 fn setup() -> Option<(PathBuf, PathBuf, PathBuf)> {
@@ -65,11 +67,13 @@ fn run(s: &Scenario) {
     let (status, duel) = lib.create_duel_with(&corpus, seed, flags, [(8000, 0, 0); 2]);
     assert_eq!(status, 0);
     let mut oracle = duel.unwrap();
-    assert!(oracle.load_script("constant.lua") && oracle.load_script("utility.lua"), "{:?}", oracle.logs());
+    // utility.lua is not loaded: it registers global effects (Effect.GlobalEffect, Duel.RegisterEffect)
+    // that are not ported, and the synthetic scripts only need the constants.
+    assert!(oracle.load_script("constant.lua"), "{:?}", oracle.logs());
     let cfg = PlayerConfig { life_points: 8000, starting_draw: 0, draw_per_turn: 0 };
-    let mut rust = Duel::builder(CorpusHost(&corpus)).seed(seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(&corpus), log: log.clone() }).seed(seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
     assert!(rust.load_script("constant.lua", &corpus.script("constant.lua").unwrap()));
-    assert!(rust.load_script("utility.lua", &corpus.script("utility.lua").unwrap()), "utility.lua failed in the Rust core");
     let code_of = |c: u32| if c == 0 { card } else { filler };
     // a deck so that nobody decks out
     let mut all: Vec<(u8, u32, u32, u32, u32)> = s.cards.iter().map(|c| (c.team, code_of(c.code), c.location, c.sequence, c.position)).collect();
@@ -113,6 +117,7 @@ fn run(s: &Scenario) {
     }
     let mut seen = std::collections::BTreeSet::new();
     let mut next = 0;
+    let mut first_idle = true;
     for call in 0..400 {
         let (os, rs) = (oracle.process(), rust.process());
         let (ob, rb) = (oracle.messages(), rust.take_messages());
@@ -121,6 +126,9 @@ fn run(s: &Scenario) {
             let at = ob.iter().zip(&rb).position(|(a, b)| a != b).unwrap_or(ob.len().min(rb.len()));
             panic!("{label}: messages differ at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", ob.len(), rb.len(), &ob[at.saturating_sub(8)..ob.len().min(at + 48)], &rb[at.saturating_sub(8)..rb.len().min(at + 48)]);
         }
+        // log lines the cores wrote during this call must agree (a Lua error in one core only)
+        let (o_log, r_log) = (oracle.logs(), log.borrow().clone());
+        assert_eq!(o_log, r_log, "{label}: log lines differ");
         let rname = match rs {
             RStatus::End => OStatus::End,
             RStatus::Awaiting => OStatus::Awaiting,
@@ -129,11 +137,26 @@ fn run(s: &Scenario) {
         assert_eq!(os, rname, "{label}: status");
         for f in ocgcore::wire::frames(&ob).unwrap() {
             seen.insert(f[0]);
+            if f[0] == 0x0b && first_idle {
+                first_idle = false;
+                if let Some(n) = s.activations {
+                    assert_eq!(idle_activations(f), n, "{label}: activations offered by the first idle prompt");
+                }
+            }
         }
         if os == OStatus::End {
             break;
         }
         if os == OStatus::Awaiting {
+            // the visible state must agree at every prompt
+            assert!(oracle.query_field() == rust.query_field(), "{label}: field query differs");
+            for team in 0..2u8 {
+                for loc in [0x01u32, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40] {
+                    assert_eq!(oracle.query_count(team, loc), rust.query_count(team, loc), "{label}: team {team} location {loc:#x} count");
+                    let (oq, rq) = (oracle.query_location(team, loc, 0x03ff_ffff), rust.query_location(team, loc, 0x03ff_ffff));
+                    assert!(oq == rq, "{label}: team {team} location {loc:#x} query\n oracle {oq:02x?}\n rust   {rq:02x?}");
+                }
+            }
             if next == s.responses.len() {
                 break;
             }
@@ -146,7 +169,6 @@ fn run(s: &Scenario) {
     for m in s.expect {
         assert!(seen.contains(m), "{}: the oracle never produced message {m:#x} (saw {seen:02x?})", s.name);
     }
-    let _ = idle_activations;
 }
 
 fn resp(v: i32) -> Vec<u8> {
@@ -168,5 +190,156 @@ end",
         // skip to the first idle prompt, activate effect 0 (command 5), then pass
         responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
+        activations: Some(1),
+    });
+}
+
+const MZONE0: Card = Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x1 };
+const MZONE1: Card = Card { team: 0, code: 0, location: 0x04, sequence: 1, position: 0x1 };
+const CHAIN_FLOW: [i32; 4] = [-1, -1, -1, 0];
+
+fn flow(first: i32) -> Vec<Vec<u8>> {
+    vec![resp(first), resp(-1), resp(-1), resp(-1)]
+}
+
+#[test]
+fn condition_false_is_not_offered() {
+    run(&Scenario {
+        name: "condition false",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetCondition(function(e, tp) Debug.Message('condition', tp) return false end)
+  e1:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(0),
+    });
+}
+
+#[test]
+fn cost_false_at_check_is_not_offered() {
+    run(&Scenario {
+        name: "cost false",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetCost(function(e, tp, eg, ep, ev, re, r, rp, chk) Debug.Message('cost', tp, chk) if chk == 0 then return false end end)
+  e1:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(0),
+    });
+}
+
+#[test]
+fn cost_target_and_operation_run_in_order_with_their_parameters() {
+    run(&Scenario {
+        name: "cost target operation",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetCost(function(e, tp, eg, ep, ev, re, r, rp, chk)
+    Debug.Message('cost', tp, eg, ep, ev, re, r, rp, chk)
+    if chk == 0 then return true end
+    Duel.Draw(tp, 1, REASON_COST)
+  end)
+  e1:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+    Debug.Message('target', tp, eg, ep, ev, re, r, rp, chk)
+    if chk == 0 then return true end
+  end)
+  e1:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    Debug.Message('operation', tp, eg, ep, ev, re, r, rp)
+    Duel.Draw(tp, 1, REASON_EFFECT)
+    Duel.Draw(tp, 1, REASON_EFFECT)
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0],
+        responses: &flow(5),
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
+        activations: Some(1),
+    });
+}
+
+#[test]
+fn hand_effect_shuffles_the_hand_after_resolving() {
+    run(&Scenario {
+        name: "hand effect",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_HAND)
+  e1:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x02, sequence: 2, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 },
+        ],
+        responses: &flow(5),
+        expect: &[0x0b, 0x46, 0x47, 0x49, 0x4a, 0x21],
+        activations: Some(1),
+    });
+}
+
+#[test]
+fn two_effects_are_listed_in_order_and_both_can_be_used() {
+    let responses = vec![resp((1 << 16) | 5), resp(-1), resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1)];
+    run(&Scenario {
+        name: "two effects",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Debug.Message('op', e:GetHandler():GetSequence()) Duel.Draw(tp, 1, REASON_EFFECT) end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0, MZONE1],
+        responses: &responses,
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
+        activations: Some(2),
+    });
+    let _ = CHAIN_FLOW;
+}
+
+#[test]
+fn an_error_after_a_yield_is_logged_and_the_chain_still_resolves() {
+    run(&Scenario {
+        name: "error after draw",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) error('boom') end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0],
+        responses: &flow(5),
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
+        activations: Some(1),
+    });
+}
+
+#[test]
+fn drawing_from_an_empty_deck_loses() {
+    run(&Scenario {
+        name: "deck out",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Debug.Message('drew', Duel.Draw(tp, 10, REASON_EFFECT)) end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0],
+        responses: &flow(5),
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x5a, 0x05],
+        activations: Some(1),
     });
 }

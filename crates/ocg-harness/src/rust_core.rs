@@ -34,3 +34,23 @@ impl Host for CorpusHost<'_> {
         self.0.script(name).map(Cow::Owned)
     }
 }
+
+/// A [`CorpusHost`] that also records the log lines the core emits.
+pub struct RecordingHost<'a> {
+    /// The corpus host.
+    pub inner: CorpusHost<'a>,
+    /// Every log message, in order.
+    pub log: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+}
+
+impl Host for RecordingHost<'_> {
+    fn card_data(&mut self, code: u32) -> Option<CardData> {
+        self.inner.card_data(code)
+    }
+    fn load_script(&mut self, name: &str) -> Option<Cow<'_, [u8]>> {
+        self.inner.load_script(name)
+    }
+    fn log(&mut self, _kind: ocgcore::api::LogKind, message: &str) {
+        self.log.borrow_mut().push(message.to_owned());
+    }
+}

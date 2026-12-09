@@ -123,7 +123,11 @@ fn matching(cx: &mut Cx<'_>, cards: &[CardId], first_extra: i32, stop_at: Option
                 }
             }
             Ok(false) => {}
-            Err(msg) => duel(cx)?.log_from_script(&msg),
+            Err(lines) => {
+                for m in lines {
+                    duel(cx)?.log_from_script(&m);
+                }
+            }
         }
     }
     Ok(found)
@@ -181,8 +185,10 @@ fn operation_values(cx: &mut Cx<'_>, g: GroupId) -> Result<Vec<(CardId, i64)>, S
         let h = duel(cx)?.card_handle(c);
         let v = match cx.operation_value(2, &h, 3, extra) {
             Ok(v) => v,
-            Err(msg) => {
-                duel(cx)?.log_from_script(&msg);
+            Err(lines) => {
+                for m in lines {
+                    duel(cx)?.log_from_script(&m);
+                }
                 0
             }
         };
@@ -289,8 +295,10 @@ fn match_one(cx: &mut Cx<'_>, card: CardId, first_extra: i32) -> Result<bool, Sc
     let h = duel(cx)?.card_handle(card);
     match cx.check_matching(2, &h, first_extra, extra) {
         Ok(r) => Ok(r),
-        Err(msg) => {
-            duel(cx)?.log_from_script(&msg);
+        Err(lines) => {
+            for m in lines {
+                duel(cx)?.log_from_script(&m);
+            }
             Ok(false)
         }
     }

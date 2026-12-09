@@ -46,7 +46,7 @@ mod tests {
         assert_eq!(got, Some(vec![5, 1, 3, 0, 0]));
         assert!(s.call_value_function(refs[1], &[], &mut |m| log.push(m.to_owned())).is_none());
         assert!(s.call_value_function(0, &[], &mut |m| log.push(m.to_owned())).is_none());
-        assert!(log[0].contains("bad") && log[1].contains("null function"), "{log:?}");
+        assert!(log[0].starts_with("stack traceback:") && log[1].contains("bad") && log[2].contains("null function"), "{log:?}");
         assert_eq!(s.stack_size(), 0);
     }
 }

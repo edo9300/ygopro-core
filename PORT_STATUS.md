@@ -103,3 +103,21 @@ zone conflicts), `Duel::new_card` + card/location/field queries. Scripted cards 
   CHAIN_SOLVING, DRAW, CHAIN_SOLVED, CHAIN_END). `OCG_ORACLE_ONLY=1` dumps the oracle's per-call stream.
 - Not yet: triggers and `SELECT_CHAIN` with options, quick effects, `EFFECT_TYPE_ACTIVATE`, negation,
   count limits and resets, chain targets/operation infos, chain limits, continuous event effects.
+
+## Hardening the ignition slice (advisor holes 1 and 2)
+
+- **Unported-native stubs.** Every upstream script function that no Rust library registers is a Lua stub calling
+  `__unported("Table.Name")` (`script/names.rs`). `Duel::process` panics if one was called, so a scenario can never
+  pass by silently skipping a native.
+- **Rig.** `RecordingHost` captures log lines; the process rig now requires equal log lines, `query_field`, and
+  per-location counts/queries at every prompt, and can assert the number of activations the first idle prompt offers.
+  Real `utility.lua` is still not loaded (needs global effects, `Duel.RegisterEffect`, `Duel.IsDuelType`).
+- **Fidelity fixes the new scenarios found:** `nil_event` has `reason_player = PLAYER_NONE` and the turn player as event
+  player (cost/target `rp` was 0); Lua message handler (`call_lua`) prints the stack traceback before the error;
+  card chunks are named without `=` like the oracle host (`[string "c123.lua"]`); `Adjust` step 12 (hand positions
+  become face-down unless public, hand shuffle) ported; `shuffle_hand` resets `shuffle_hand_check`; `query_field`
+  writes the chain list; `Effect.CreateEffect` / `Duel.GetLocationCount` default to `core.reason_player`.
+- **Scenarios against the oracle** (`effects_vs_oracle.rs`): condition false, cost false at `chk==0`, cost/target/operation
+  parameters and two yields, hand effect (hand shuffle), two effects reused in one turn, error after a yield, deck-out.
+- Still open: Adjust steps other than 11/12 and the win check; `MSG_MISSED_EFFECT`; triggers (`PointEvent`,
+  `QuickEffect`, `SelectChain`) are the next slice.

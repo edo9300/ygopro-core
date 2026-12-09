@@ -1,6 +1,7 @@
 //! Lua embedding. All `unsafe` in the crate lives under [`lua`].
 
 pub mod lua;
+pub mod names;
 pub mod debug;
 pub mod group;
 pub mod duel;
@@ -51,3 +52,25 @@ impl GroupData {
 }
 pub mod effect;
 pub mod card;
+
+/// `__unported("Table.Name")`: a script called an upstream function that is not ported.
+fn unported(cx: &mut lua::Cx<'_>) -> Result<lua::Flow, lua::ScriptError> {
+    let name = cx.display_string(1).unwrap_or_default();
+    if let Some(h) = cx.context::<lua::DuelHandle>() {
+        h.duel().note_unported(&name);
+    }
+    Ok(lua::Flow::Return)
+}
+
+/// Gives every upstream script function that no library registered a stub that records the call
+/// (the duel then refuses to continue; see `Duel::process`). Call after all libraries registered.
+pub fn install_unported_stubs(state: &mut lua::State) {
+    state.register("__unported", unported);
+    let mut code = String::new();
+    for (table, list) in [("Card", names::CARD), ("Debug", names::DEBUG), ("Duel", names::DUEL), ("Effect", names::EFFECT), ("Group", names::GROUP)] {
+        for name in list {
+            code.push_str(&format!("if rawget({table}, \"{name}\") == nil then rawset({table}, \"{name}\", function() __unported(\"{table}.{name}\") end) end\n"));
+        }
+    }
+    state.exec(code.as_bytes(), "=unported").expect("the stub installer is valid Lua");
+}

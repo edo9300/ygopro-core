@@ -37,6 +37,14 @@ pub(crate) mod eflag {
     pub const FLAG2_CONTINUOUS_EQUIP: u32 = 0x0001;
 }
 
+/// Which function of an effect a coroutine unit runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FunctionKind {
+    Cost,
+    Target,
+    Operation,
+}
+
 /// An event. Upstream: `struct tevent`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct TEvent {
@@ -511,12 +519,12 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::process(Processors::ExecuteCost&)`.
     pub(crate) fn execute_cost(&mut self, effect: EffectId, player: u8, step: u16) -> Flow {
-        self.execute_function(effect, player, step, true)
+        self.execute_function(effect, player, step, FunctionKind::Cost)
     }
 
     /// Upstream: `field::process(Processors::ExecuteOperation&)`.
     pub(crate) fn execute_operation(&mut self, effect: EffectId, player: u8, step: u16) -> Flow {
-        self.execute_function(effect, player, step, false)
+        self.execute_function(effect, player, step, FunctionKind::Operation)
     }
 
     /// `core.solving_event.splice(core.solving_event.begin(), core.sub_solving_event)`.
@@ -530,8 +538,14 @@ impl<H: Host> Duel<H> {
     /// The shared body of `ExecuteCost` and `ExecuteOperation`: run the effect's function as a
     /// coroutine with `(effect, player, event_cards, event_player, event_value, reason_effect,
     /// reason, reason_player[, chk = 1])`, resuming it while it yields.
-    fn execute_function(&mut self, effect: EffectId, player: u8, step: u16, cost: bool) -> Flow {
-        let function = if cost { self.effects[effect.0 as usize].cost } else { self.effects[effect.0 as usize].operation };
+    fn execute_function(&mut self, effect: EffectId, player: u8, step: u16, kind: FunctionKind) -> Flow {
+        let d = &self.effects[effect.0 as usize];
+        let function = match kind {
+            FunctionKind::Cost => d.cost,
+            FunctionKind::Target => d.target,
+            FunctionKind::Operation => d.operation,
+        };
+        let chk = kind != FunctionKind::Operation;
         if function == 0 {
             self.splice_sub_solving_event();
             if !self.events.solving_event.is_empty() {
@@ -565,7 +579,7 @@ impl<H: Host> Duel<H> {
                 Param::Int(i64::from(evt.reason)),
                 Param::Int(i64::from(evt.reason_player)),
             ];
-            if cost {
+            if chk {
                 params.push(Param::Int(1));
             }
             lua.call_coroutine(function, &params, step, &mut |m| errors.push(m.to_owned()))
@@ -600,16 +614,8 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::ExecuteTarget&)`.
-    pub(crate) fn execute_target(&mut self, effect: EffectId, _player: u8, _step: u16) -> Flow {
-        let function = self.effects[effect.0 as usize].target;
-        if function == 0 {
-            self.splice_sub_solving_event();
-            if !self.events.solving_event.is_empty() {
-                self.events.solving_event.remove(0);
-            }
-            return Flow::Done;
-        }
-        panic!("effect targets are not ported yet");
+    pub(crate) fn execute_target(&mut self, effect: EffectId, player: u8, step: u16) -> Flow {
+        self.execute_function(effect, player, step, FunctionKind::Target)
     }
 
     /// Upstream: `field::process(Processors::AddChain&)`, for effects that are not

@@ -60,6 +60,7 @@ extern "C-unwind" {
     pub fn lua_isinteger(l: *mut lua_State, idx: c_int) -> c_int;
     pub fn lua_tonumberx(l: *mut lua_State, idx: c_int, isnum: *mut c_int) -> f64;
     pub fn lua_toboolean(l: *mut lua_State, idx: c_int) -> c_int;
+    pub fn luaL_traceback(l: *mut lua_State, l1: *mut lua_State, msg: *const c_char, level: c_int);
     pub fn luaL_where(l: *mut lua_State, lvl: c_int);
     pub fn lua_concat(l: *mut lua_State, n: c_int);
     pub fn lua_newuserdatauv(l: *mut lua_State, sz: usize, nuvalue: c_int) -> *mut c_void;
