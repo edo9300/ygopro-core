@@ -205,6 +205,8 @@ pub trait DuelAccess {
     fn new_effect(&mut self, owner: crate::ids::CardId) -> crate::ids::EffectId;
     /// An effect's data; `None` for an unknown effect.
     fn effect_mut(&mut self, effect: crate::ids::EffectId) -> Option<&mut crate::script::effect::EffectData>;
+    /// A card; `None` for an unknown card.
+    fn card(&self, card: crate::ids::CardId) -> Option<&crate::card::Card>;
     /// The Lua object of a card.
     fn card_handle(&self, card: crate::ids::CardId) -> super::ObjHandle;
     /// The Lua object of the group (no reference if unknown).

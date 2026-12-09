@@ -187,6 +187,7 @@ impl<H: Host> DuelBuilder<H> {
         crate::script::debug::register(&mut lua);
         crate::script::group::register(&mut lua);
         crate::script::effect::register(&mut lua);
+        crate::script::card::register(&mut lua);
         duel.lua = Some(lua);
         for card in self.cards {
             duel.new_card(card)?;
@@ -266,6 +267,10 @@ impl<H: Host + 'static> crate::script::lua::DuelAccess for Duel<H> {
 
     fn effect_mut(&mut self, effect: crate::ids::EffectId) -> Option<&mut crate::script::effect::EffectData> {
         self.effects.get_mut(effect.0 as usize)
+    }
+
+    fn card(&self, card: CardId) -> Option<&Card> {
+        self.cards.get(card.0 as usize)
     }
 
     fn card_handle(&self, card: CardId) -> crate::script::lua::ObjHandle {
@@ -725,6 +730,39 @@ mod tests {
         assert!(!d.load_script("=e", b"x = Group.CreateGroup(c0); x:GetNext()"));
         assert!(!d.load_script("=e2", b"x:RemoveCard(x)"));
         assert!(!d.load_script("=e3", b"x:AddCard(nil)"));
+    }
+
+    #[test]
+    fn card_getters_report_the_state_the_core_holds() {
+        struct Data;
+        impl Host for Data {
+            fn card_data(&mut self, code: u32) -> Option<CardData> {
+                Some(CardData {
+                    code, alias: if code == 1005 { 1000 } else { 0 }, card_type: 0x21, level: 4, attribute: 0x10,
+                    race: 0x20, attack: 1800, defense: -2, ..CardData::default()
+                })
+            }
+            fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+                None
+            }
+        }
+        let place = |code, loc: Location, seq| NewCard {
+            team: Player::Two, duelist: 0, controller: Player::Two, code,
+            location: loc, sequence: seq, position: Position::FACEUP_ATTACK,
+        };
+        let mut d = Duel::builder(Data).seed([1, 2, 3, 4])
+            .card(place(1005, Location::MZONE, 1)).card(place(2000, Location::HAND, 0)).build().unwrap();
+        for (i, h) in d.cards.iter().map(|c| c.lua.clone()).collect::<Vec<_>>().iter().enumerate() {
+            d.lua_mut().set_global_object(&format!("c{i}"), h);
+        }
+        let src = b"code = c0:GetCode(); orig = c0:GetOriginalCode(); typ = c0:GetType(); lv = c0:GetLevel()
+            atk = c0:GetAttack(); def_m = c0:GetDefense(); def_h = c1:GetDefense(); own = c0:GetOwner(); ctl = c0:GetControler()
+            loc = c0:GetLocation(); seq = c0:GetSequence(); pos = c0:GetPosition(); loc_h = c1:GetLocation(); rk = c0:GetRank()";
+        assert!(d.load_script("=t", src));
+        let got: Vec<_> = ["code", "orig", "typ", "lv", "atk", "def_m", "def_h", "own", "ctl", "loc", "seq", "pos", "loc_h", "rk"]
+            .iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [1000, 1000, 0x21, 4, 1800, 0, 0, 1, 1, 4, 1, 1, 2, 0].map(Some));
+        assert!(!d.load_script("=e", b"c0:GetCode(c1)"));
     }
 
     #[test]

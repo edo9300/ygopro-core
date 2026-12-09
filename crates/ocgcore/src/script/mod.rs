@@ -47,3 +47,4 @@ impl GroupData {
     }
 }
 pub mod effect;
+pub mod card;

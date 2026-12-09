@@ -1,0 +1,105 @@
+//! The `Card` script library. Upstream: `libcard.cpp`.
+//!
+//! Only getters that read plain card state are ported. They return the printed values because no
+//! continuous effects can exist yet (cards with scripts are rejected). When effect registration
+//! lands, the getters that go through `effect` lookups (`GetCode`, `GetType`, `GetAttack`, ...)
+//! must be re-pointed at the effect-aware versions.
+
+use crate::card::Card;
+use crate::ids::CardId;
+use crate::script::lua::{Cx, DuelHandle, Flow, FromLua, ScriptError, State};
+use crate::types::constants as c;
+
+fn card_of<'a>(cx: &'a mut Cx<'_>, id: CardId) -> Result<&'a Card, ScriptError> {
+    let duel = cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))?;
+    duel.card(id).ok_or_else(|| ScriptError::new("Attempting to access deleted object."))
+}
+
+/// A getter with no extra parameters that returns one integer.
+macro_rules! getter {
+    ($name:ident, |$c:ident| $body:expr) => {
+        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+            let id = CardId::from_lua(cx, 1)?;
+            let $c = card_of(cx, id)?;
+            let v: i64 = $body;
+            cx.push_integer(v);
+            Ok(Flow::Return)
+        }
+    };
+}
+
+/// A getter that, upstream, takes optional summon-context arguments. With effects out of the
+/// picture they cannot change the result, but a call that passes them is refused rather than
+/// answered wrongly.
+macro_rules! summon_getter {
+    ($name:ident, |$c:ident| $body:expr) => {
+        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+            let id = CardId::from_lua(cx, 1)?;
+            if cx.arg_count() > 1 {
+                return Err(ScriptError::new("summon-context arguments are not supported yet"));
+            }
+            let $c = card_of(cx, id)?;
+            let v: i64 = $body;
+            cx.push_integer(v);
+            Ok(Flow::Return)
+        }
+    };
+}
+
+summon_getter!(get_code, |k| i64::from(k.code()));
+summon_getter!(get_type, |k| i64::from(k.card_type()));
+summon_getter!(get_attribute, |k| i64::from(k.attribute()));
+summon_getter!(get_race, |k| i64::try_from(k.race()).unwrap_or(i64::MAX));
+
+getter!(get_original_code, |k| {
+    let d = k.data();
+    let dif = i64::from(d.code) - i64::from(d.alias);
+    i64::from(if d.alias != 0 && dif > -10 && dif < 10 { d.alias } else { d.code })
+});
+getter!(get_original_type, |k| i64::from(k.data().card_type));
+getter!(get_level, |k| i64::from(k.level()));
+getter!(get_rank, |k| i64::from(k.rank()));
+getter!(get_attack, |k| i64::from(k.attack().max(0)));
+getter!(get_defense, |k| i64::from(k.defense().max(0)));
+getter!(get_owner, |k| i64::from(k.owner.id()));
+getter!(get_controler, |k| k.controller.map_or(2, |p| i64::from(p.id())));
+getter!(get_previous_controler, |k| k.previous.controller.map_or(2, |p| i64::from(p.id())));
+getter!(get_reason, |k| i64::from(k.reason));
+getter!(get_position, |k| i64::from(k.position));
+getter!(get_previous_position, |k| i64::from(k.previous.position));
+getter!(get_previous_location, |k| i64::from(k.previous.location));
+getter!(get_sequence, |k| i64::from(k.sequence));
+getter!(get_previous_sequence, |k| i64::from(k.previous.sequence));
+getter!(get_location, |k| {
+    let hidden = c::STATUS_SUMMONING | c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED | c::STATUS_SPSUMMON_STEP;
+    if u64::from(k.status) & hidden != 0 { 0 } else { i64::from(k.location) }
+});
+
+/// Registers the `Card` table (the functions ported so far).
+pub fn register(state: &mut State) {
+    state.register_library(
+        "Card",
+        &[
+            ("GetCode", get_code),
+            ("GetOriginalCode", get_original_code),
+            ("GetType", get_type),
+            ("GetOriginalType", get_original_type),
+            ("GetLevel", get_level),
+            ("GetRank", get_rank),
+            ("GetAttribute", get_attribute),
+            ("GetRace", get_race),
+            ("GetAttack", get_attack),
+            ("GetDefense", get_defense),
+            ("GetOwner", get_owner),
+            ("GetControler", get_controler),
+            ("GetPreviousControler", get_previous_controler),
+            ("GetReason", get_reason),
+            ("GetPosition", get_position),
+            ("GetPreviousPosition", get_previous_position),
+            ("GetLocation", get_location),
+            ("GetPreviousLocation", get_previous_location),
+            ("GetSequence", get_sequence),
+            ("GetPreviousSequence", get_previous_sequence),
+        ],
+    );
+}
