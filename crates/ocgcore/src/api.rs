@@ -655,6 +655,17 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.field.options
     }
 
+    fn check_lp_cost(&mut self, player: u8, cost: u32) -> bool {
+        use crate::types::constants as c;
+        // LPCOST_CHANGE passes the reason effect to a value function, LPCOST_REPLACE needs the
+        // replace machinery: neither is ported yet.
+        assert!(self.filter_player_effect(player, c::EFFECT_LPCOST_CHANGE).is_empty(), "EFFECT_LPCOST_CHANGE effects are not ported yet");
+        assert!(self.filter_player_effect(player, c::EFFECT_LPCOST_REPLACE).is_empty(), "EFFECT_LPCOST_REPLACE effects are not ported yet");
+        // upstream compares the (int32) cost with the life points; a cost of 0 passes
+        let val = cost as i32;
+        val <= 0 || val <= self.field.players[usize::from(player)].lp
+    }
+
     fn life_points(&self, player: u8) -> Option<i32> {
         self.field.players.get(usize::from(player)).filter(|_| player < 2).map(|p| p.lp)
     }

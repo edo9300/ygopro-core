@@ -1332,3 +1332,22 @@ end",
         activations: Some(4), draws: (0, 0),
     });
 }
+
+#[test]
+fn phase_and_lp_cost_checks_gate_an_activation() {
+    run(&Scenario {
+        name: "phase and lp cost",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp) return Duel.IsPhase(PHASE_MAIN1) and not Duel.IsPhase(PHASE_MAIN2) and Duel.CheckLPCost(tp, 8000) and not Duel.CheckLPCost(tp, 8001) and Duel.CheckLPCost(tp, 0) end)
+  e:SetCost(function(e, tp, eg, ep, ev, re, r, rp, chk) if chk == 0 then return Duel.CheckLPCost(tp, 100) end Debug.Message('cost', Duel.CheckLPCost(1 - tp, 9000), Duel.CheckLPCost(3, 1)) end)
+  e:SetOperation(function(e, tp) Debug.Message('op', Duel.IsPhase(PHASE_MAIN1)) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a],
+        activations: Some(1), draws: (0, 0),
+    });
+}

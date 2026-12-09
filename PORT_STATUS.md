@@ -342,3 +342,13 @@ upstream count maps (general: cleared at Turn step 0; chain: cleared in
 Oracle scenario "count codes" (shared hard code, soft count, oath, recharge on
 turn change) matches the oracle message for message.
 Still open: card-owned continuous effects, DELAY/EVENT_PLAYER continuous effects.
+
+## Natives added after the 2000-card probe
+
+`Card.IsSetCard` (current setcodes incl. EFFECT_ADD_SETCODE, alias and second code; summon-context
+arguments refused), `Duel.CheckLPCost` (LPCOST_CHANGE/REPLACE effects assert as unported),
+`Duel.IsPhase`; oracle scenario "phase and lp cost". Note: the probe's "no activation offered"
+bucket (586 of 2000) is mostly cards whose cost/target is legitimately unmet in an empty duel, so
+it is not a port gap by itself; real signal needs oracle comparison per card.
+Remaining probe leaders: Duel.GetFusionMaterial (47), AddCustomActivityCounter (37),
+GetReleaseGroup (23), GetActivityCount, GetFlagEffect, IsAbleToRemove/Hand, IsAbleToEnterBP.

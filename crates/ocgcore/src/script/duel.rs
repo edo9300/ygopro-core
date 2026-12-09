@@ -17,6 +17,28 @@ fn get_lp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.CheckLPCost(player, cost)`: nothing for a player other than 0 or 1.
+fn check_lp_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let cost = u32::from_lua(cx, 2)?;
+    let ok = duel(cx)?.check_lp_cost(p, cost);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Duel.IsPhase(phase)`.
+fn is_phase(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let phase = u16::from_lua(cx, 1)?;
+    let (_, _, cur) = duel(cx)?.turn_state();
+    cx.push_boolean(cur == u32::from(phase));
+    Ok(Flow::Return)
+}
+
 /// `Duel.RegisterEffect(effect, player)`: players other than 0 and 1 are ignored.
 fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -822,6 +844,8 @@ pub fn register(state: &mut State) {
         &[
             ("LoadScript", load_script),
             ("GetLP", get_lp),
+            ("CheckLPCost", check_lp_cost),
+            ("IsPhase", is_phase),
             ("IsDuelType", is_duel_type),
             ("IsPlayerCanDraw", is_player_can_draw),
             ("RegisterEffect", register_effect),

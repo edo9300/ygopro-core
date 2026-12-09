@@ -270,6 +270,7 @@ pub trait DuelAccess {
     /// The Lua object of an effect.
     fn effect_handle(&self, effect: crate::ids::EffectId) -> super::ObjHandle;
     /// A player's life points; `None` unless the player is 0 or 1.
+    fn check_lp_cost(&mut self, player: u8, cost: u32) -> bool;
     fn life_points(&self, player: u8) -> Option<i32>;
     /// Upstream: `field::temp_card`, the code-0 card that owns global effects.
     fn temp_card(&self) -> Option<crate::ids::CardId>;
