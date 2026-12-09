@@ -144,6 +144,22 @@ impl Cx<'_> {
         })
     }
 
+    /// Element `n` of the table at argument `idx` as an integer (raw access); `None` for nil or a
+    /// non-number.
+    pub fn table_integer(&mut self, idx: i32, n: i64) -> Option<i64> {
+        if !self.reserve_slots(1) {
+            return None;
+        }
+        // SAFETY: valid state; one slot reserved for the element, which is popped again.
+        unsafe {
+            ffi::lua_rawgeti(self.l, idx, n);
+            let mut ok = 0;
+            let v = ffi::lua_tointegerx(self.l, -1, &raw mut ok);
+            ffi::lua_settop(self.l, -2);
+            (ok != 0).then_some(v)
+        }
+    }
+
     /// A new registry reference to the same value; 0 stays 0. Upstream: `clone_lua_ref`.
     pub fn clone_ref(&mut self, reference: i32) -> i32 {
         if reference == 0 || !self.reserve_slots(1) {

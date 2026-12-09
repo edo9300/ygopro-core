@@ -53,6 +53,20 @@ pub struct EffectData {
     pub handler: Option<CardId>,
     /// Upstream: `card_type`: the owner's type at registration.
     pub card_type: u32,
+    /// Remaining uses. Upstream: `count_limit`.
+    pub count_limit: u8,
+    /// Upstream: `count_limit_max`.
+    pub count_limit_max: u8,
+    /// Upstream: `count_code`.
+    pub count_code: u32,
+    /// Upstream: `count_flag` (`EFFECT_COUNT_CODE_*`).
+    pub count_flag: u8,
+    /// Upstream: `count_hopt_index`.
+    pub count_hopt_index: u8,
+    /// Upstream: `reset_flag`.
+    pub reset_flag: u32,
+    /// Upstream: `reset_count`.
+    pub reset_count: u16,
     /// Registry reference of the label object (a script object or table); 0 for none.
     pub label_object: i32,
     /// Upstream: `label`.
@@ -90,6 +104,13 @@ impl EffectData {
             handler: None,
             card_type: 0,
             label_object: 0,
+            count_limit: 0,
+            count_limit_max: 0,
+            count_code: 0,
+            count_flag: 0,
+            count_hopt_index: 0,
+            reset_flag: 0,
+            reset_count: 0,
             label: Vec::new(),
             status: 0,
             owner,
@@ -133,6 +154,84 @@ fn clone_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let e = effect(cx, new_id)?;
     *e = EffectData { handler: None, lua: handle.clone(), condition, cost, target, operation, label_object, value, ..src };
     cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
+/// `Effect:SetCountLimit(count, code = 0 | {code, hopt_index}, flag = 0)`.
+fn set_count_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    const DUEL: u8 = 0x2;
+    const SINGLE: u8 = 0x4;
+    const CHAIN: u8 = 0x8;
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let count = u8::from_lua(cx, 2)?;
+    if count == 0 {
+        return Err(ScriptError::new("The count must not be 0"));
+    }
+    let (code, hopt) = if cx.is_table(3) {
+        // A missing code element reads as 0 here, where upstream would raise a type error.
+        let code = cx.table_integer(3, 1).unwrap_or(0) as u32;
+        let hopt = if code != 0 { cx.table_integer(3, 2).unwrap_or(0) as u8 } else { 0 };
+        (code, hopt)
+    } else {
+        (<Option<u32>>::from_lua(cx, 3)?.unwrap_or(0), 0)
+    };
+    let mut flag = <Option<u8>>::from_lua(cx, 4)?.unwrap_or(0);
+    if flag & CHAIN != 0 && code == 0 {
+        flag |= SINGLE;
+    }
+    if flag & (DUEL | CHAIN) == (DUEL | CHAIN) {
+        return Err(ScriptError::new("Cannot use EFFECT_COUNT_CODE_DUEL together with EFFECT_COUNT_CODE_CHAIN"));
+    }
+    if flag & DUEL != 0 && code == 0 {
+        return Err(ScriptError::new("EFFECT_COUNT_CODE_DUEL must have an associated code"));
+    }
+    let e = effect(cx, id)?;
+    e.flag[0] |= 0x0004;
+    e.count_limit = count;
+    e.count_limit_max = count;
+    e.count_code = code;
+    e.count_flag = flag;
+    e.count_hopt_index = hopt;
+    Ok(Flow::Return)
+}
+
+/// `Effect:SetReset(flags, count = 1)`: phase resets apply to both turns unless one is named.
+fn set_reset(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    const SELF_TURN: u32 = 0x1000_0000;
+    const OPPO_TURN: u32 = 0x2000_0000;
+    const PHASE: u32 = 0x4000_0000;
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let mut v = u32::from_lua(cx, 2)?;
+    let c = <Option<u16>>::from_lua(cx, 3)?.unwrap_or(0).max(1);
+    if v & PHASE != 0 && v & (SELF_TURN | OPPO_TURN) == 0 {
+        v |= SELF_TURN | OPPO_TURN;
+    }
+    let e = effect(cx, id)?;
+    e.reset_flag = v;
+    e.reset_count = c;
+    Ok(Flow::Return)
+}
+
+/// `Effect:GetCountLimit()`: remaining, maximum, code, flag and hopt index.
+fn get_count_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let e = effect(cx, id)?;
+    let v = [i64::from(e.count_limit), i64::from(e.count_limit_max), i64::from(e.count_code), i64::from(e.count_flag), i64::from(e.count_hopt_index)];
+    for x in v {
+        cx.push_integer(x);
+    }
+    Ok(Flow::Return)
+}
+
+/// `Effect:GetReset()`.
+fn get_reset(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let e = effect(cx, id)?;
+    let (f, c) = (i64::from(e.reset_flag), i64::from(e.reset_count));
+    cx.push_integer(f);
+    cx.push_integer(c);
     Ok(Flow::Return)
 }
 
@@ -550,6 +649,10 @@ pub fn register(state: &mut State) {
             ("SetLabel", set_label),
             ("GetLabel", get_label),
             ("Clone", clone_effect),
+            ("SetCountLimit", set_count_limit),
+            ("SetReset", set_reset),
+            ("GetCountLimit", get_count_limit),
+            ("GetReset", get_reset),
             ("GetCondition", get_condition),
             ("GetTarget", get_target),
             ("GetCost", get_cost),

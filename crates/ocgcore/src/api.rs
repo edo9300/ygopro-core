@@ -1067,6 +1067,27 @@ mod tests {
     }
 
     #[test]
+    fn count_limit_and_reset_are_stored() {
+        let card = NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 1,
+            location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(card).build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        let src = b"e = Effect.CreateEffect(c0)
+            e:SetCountLimit(2, {1234, 3}, 8)
+            a, b, c, f, i = e:GetCountLimit()
+            e:SetReset(0x40000000); r, n = e:GetReset()
+            p = e:GetProperty()";
+        assert!(d.load_script("=t", src));
+        let got: Vec<_> = ["a", "b", "c", "f", "i", "r", "n", "p"].iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [2, 2, 1234, 8, 3, 0x7000_0000, 1, 4].map(Some));
+        assert!(!d.load_script("=e", b"e:SetCountLimit(0)"));
+        assert!(!d.load_script("=e", b"e:SetCountLimit(1, 0, 2)"));
+    }
+
+    #[test]
     fn every_card_gets_a_lua_object() {
         let mut d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])
