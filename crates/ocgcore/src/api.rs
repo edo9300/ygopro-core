@@ -1054,7 +1054,7 @@ impl<H: Host> Duel<H> {
         let id = self.field_card(player, u8::try_from(location).ok()?, sequence)?;
         let mut w = Writer::new();
         let related = self.is_related_to_chains(id);
-        self.cards[id.0 as usize].write_infos(flags, related, &mut w);
+        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), &mut w);
         Some(w.finish())
     }
 
@@ -1097,7 +1097,7 @@ impl<H: Host> Duel<H> {
         } else if let Ok(loc) = u8::try_from(location) {
             let pf = &self.field.players[usize::from(player.id())];
             let mut one = |slot: Option<CardId>| match slot {
-                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), &mut body),
+                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), &mut body),
                 None => {
                     body.i16(0);
                 }

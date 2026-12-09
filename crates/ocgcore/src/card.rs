@@ -112,6 +112,8 @@ pub struct Card {
     pub(crate) reason_player: Option<Player>,
     /// Upstream: `current.reason_effect`.
     pub(crate) reason_effect: Option<crate::ids::EffectId>,
+    /// Upstream: `current.reason_card`, the card that caused the reason (battle opponent, summoned card).
+    pub(crate) reason_card: Option<crate::ids::CardId>,
     /// Upstream: `relate_effect`: effects (by chain id) this card is related to.
     pub(crate) relate_effect: std::collections::HashSet<(crate::ids::EffectId, u16)>,
 }
@@ -135,7 +137,7 @@ impl Default for Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, relate_effect: std::collections::HashSet::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
     }
 
     /// The card's printed data.
@@ -264,7 +266,7 @@ impl Card {
     ///
     /// Each requested field is `u16 size, u32 flag, value`; `IS_PUBLIC` and the terminating
     /// `QUERY_END` are always written.
-    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, w: &mut Writer) {
+    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, w: &mut Writer) {
         let field32 = |w: &mut Writer, flag: u32, v: u32| {
             if flags & flag != 0 {
                 w.u16(8).u32(flag).u32(v);
@@ -287,8 +289,17 @@ impl Card {
         field32(w, QUERY_BASE_DEFENSE, self.defense().cast_unsigned());
         field32(w, QUERY_REASON, self.reason);
         field32(w, QUERY_COVER, self.cover);
-        // Reason card and equip card: nothing set, so a zeroed location entry.
-        for flag in [QUERY_REASON_CARD, QUERY_EQUIP_CARD] {
+        if flags & QUERY_REASON_CARD != 0 {
+            w.u16(14).u32(QUERY_REASON_CARD);
+            match reason_card {
+                Some(k) => k.write_info_location(w),
+                None => {
+                    w.u16(0).u64(0);
+                }
+            }
+        }
+        // Equip card: nothing set, so a zeroed location entry.
+        for flag in [QUERY_EQUIP_CARD] {
             if flags & flag != 0 {
                 w.u16(14).u32(flag).u16(0).u64(0);
             }
@@ -398,7 +409,7 @@ mod tests {
     #[test]
     fn query_always_ends_with_public_and_end_markers() {
         let mut w = Writer::new();
-        card(TYPE_MONSTER, 4).write_infos(0, false, &mut w);
+        card(TYPE_MONSTER, 4).write_infos(0, false, None, &mut w);
         // IS_PUBLIC (u16 5, u32 flag, u8) then QUERY_END (u16 4, u32 flag)
         assert_eq!(w.finish().len(), 7 + 6);
     }

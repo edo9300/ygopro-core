@@ -313,6 +313,16 @@ impl<H: Host> Duel<H> {
                 if enable {
                     self.card_enable_field_effect(target, true);
                 }
+                let k = &self.cards[target.0 as usize];
+                let (reason_effect, reason, reason_player, from_grave) = (k.reason_effect, k.reason, k.reason_player.map_or(crate::chain::PLAYER_NONE, |p| p.id()), u64::from(k.previous.location) == c::LOCATION_GRAVE);
+                if from_grave {
+                    self.raise_single_event(target, None, c::EVENT_LEAVE_GRAVE as u32, reason_effect, reason, move_player.id(), 0, 0);
+                    self.raise_event(Some(target), c::EVENT_LEAVE_GRAVE as u32, reason_effect, reason, move_player.id(), 0, 0);
+                }
+                self.raise_single_event(target, None, c::EVENT_MOVE as u32, reason_effect, reason, reason_player, 0, 0);
+                self.raise_event(Some(target), c::EVENT_MOVE as u32, reason_effect, reason, reason_player, 0, 0);
+                self.process_single_event();
+                self.process_instant_event();
                 Flow::Next
             }
             _ => {

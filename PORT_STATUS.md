@@ -408,3 +408,13 @@ SELECT_CHAIN) is ported. Normal summons now record
 `summon.type`/`location`/`sequence`. Oracle scenarios: forced and optional single trigger plus a single
 continuous effect on a Normal Summon (event groups are nil for single events in both cores).
 Not modelled: Xyz materials' effects, `flip_delayed`, `EFFECT_DISABLE_EFFECT` on a queued trigger.
+
+### Raise-site audit for single triggers (battle, move to field)
+A review of the gate found events admitted without all their raise sites. Fixed: `MoveToField` now raises
+`EVENT_LEAVE_GRAVE`/`EVENT_MOVE` (single and group) like upstream, and `BattleCommand` step 34 raises
+`EVENT_BATTLE_DESTROYING`/`EVENT_BATTLE_DESTROYED`/`EVENT_DESTROYED`/`EVENT_DAMAGE_STEP_END`. Battle destruction now
+records `reason_card` (queried through `QUERY_REASON_CARD`) and the `Adjust` attack-cancel check sets
+`STATUS_ATTACK_CANCELED` when the attacker or target left the Monster Zone (the field-id, control-change and
+attack-rollback conditions need the attack-replay state `pre_field`/`attack_controler`/`opp_mzone`, still unported).
+Still missing raise sites for `EVENT_MOVE`: `GetControl`, `SwapControl`, `ControlAdjust`, `DiscardDeck`,
+`Duel.SwapSequence`/`MoveSequence`/`ChangePosition`-family natives (those natives are not ported either).

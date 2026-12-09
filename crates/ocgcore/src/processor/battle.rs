@@ -100,7 +100,34 @@ impl<H: Host> Duel<H> {
                 self.shuffle_hand(crate::types::Player::from_id(p as u8).expect("a player index"));
             }
         }
+        self.adjust_attack_cancel();
         Flow::Done
+    }
+
+    /// Upstream: `Adjust` step 14, "attack cancel". Only the conditions that need no unported state:
+    /// the attacker (or its target) left the Monster Zone, or the attacker is in Defense Position
+    /// during the damage step. The field-id, control and attack-rollback conditions need the
+    /// attack-replay state (`pre_field`, `attack_controler`, `opp_mzone`), which is not ported.
+    fn adjust_attack_cancel(&mut self) {
+        let Some(attacker) = self.core.attacker else { return };
+        let unstoppable = self.card_is_affected_by_effect(attacker, c::EFFECT_UNSTOPPABLE_ATTACK as u32).is_some();
+        if !unstoppable && self.cards[attacker.0 as usize].status & c::STATUS_ATTACK_CANCELED as u32 != 0 {
+            return;
+        }
+        let in_damage = self.infos.phase == c::PHASE_DAMAGE as u32 || self.infos.phase == c::PHASE_DAMAGE_CAL as u32;
+        let k = &self.cards[attacker.0 as usize];
+        let left = k.location != MZONE;
+        if !in_damage {
+            if left {
+                self.cards[attacker.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
+            }
+            return;
+        }
+        let defense = k.position & c::POS_DEFENSE as u32 != 0 && self.card_is_affected_by_effect(attacker, c::EFFECT_DEFENSE_ATTACK as u32).is_none();
+        let target_left = self.core.attack_target.is_some_and(|t| self.cards[t.0 as usize].location != MZONE);
+        if left || defense || target_left {
+            self.cards[attacker.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
+        }
     }
 
     /// Upstream: `field::process(Processors::Damage&)`, effect-free.
@@ -429,6 +456,7 @@ impl<H: Host> Duel<H> {
                     des.push(id);
                     let other_controller = other.and_then(|o| self.cards[o.0 as usize].controller);
                     let card = &mut self.cards[id.0 as usize];
+                    card.reason_card = other;
                     card.reason = c::REASON_BATTLE as u32;
                     card.reason_player = other_controller;
                     card.sendto = super::cards::SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
@@ -473,6 +501,48 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             34 => {
+                let attacker = self.core.attacker.expect("attacking");
+                let target = self.core.attack_target;
+                let destroyed = |s: &Self, id: CardId| {
+                    let k = &s.cards[id.0 as usize];
+                    k.status & c::STATUS_BATTLE_DESTROYED as u32 != 0 && u64::from(k.reason) & c::REASON_BATTLE != 0
+                };
+                let (mut ing, mut ed) = (Vec::new(), Vec::new());
+                if let Some(t) = target.filter(|_| destroyed(self, attacker)) {
+                    let r = self.cards[attacker.0 as usize].reason;
+                    let tc = self.cards[t.0 as usize].controller.map_or(crate::chain::PLAYER_NONE, |p| p.id());
+                    self.raise_single_event(t, None, c::EVENT_BATTLE_DESTROYING as u32, None, r, tc, 0, 1);
+                    self.raise_single_event(attacker, None, c::EVENT_BATTLE_DESTROYED as u32, None, r, tc, 0, 0);
+                    self.raise_single_event(attacker, None, c::EVENT_DESTROYED as u32, None, r, tc, 0, 0);
+                    ing.push(t);
+                    ed.push(attacker);
+                }
+                if let Some(t) = target.filter(|&t| destroyed(self, t)) {
+                    let r = self.cards[t.0 as usize].reason;
+                    let ac = self.cards[attacker.0 as usize].controller.map_or(crate::chain::PLAYER_NONE, |p| p.id());
+                    self.raise_single_event(attacker, None, c::EVENT_BATTLE_DESTROYING as u32, None, r, ac, 0, 0);
+                    self.raise_single_event(t, None, c::EVENT_BATTLE_DESTROYED as u32, None, r, ac, 0, 1);
+                    self.raise_single_event(t, None, c::EVENT_DESTROYED as u32, None, r, ac, 0, 1);
+                    ing.push(attacker);
+                    ed.push(t);
+                }
+                if !ing.is_empty() {
+                    self.raise_event_cards(Some(ing), c::EVENT_BATTLE_DESTROYING as u32, None, 0, 0, 0, 0);
+                }
+                if !ed.is_empty() {
+                    self.raise_event_cards(Some(ed.clone()), c::EVENT_BATTLE_DESTROYED as u32, None, 0, 0, 0, 0);
+                    self.raise_event_cards(Some(ed), c::EVENT_DESTROYED as u32, None, 0, 0, 0, 0);
+                }
+                self.raise_single_event(attacker, None, c::EVENT_DAMAGE_STEP_END as u32, None, 0, 0, 0, 0);
+                if let Some(t) = target {
+                    self.raise_single_event(t, None, c::EVENT_DAMAGE_STEP_END as u32, None, 0, 0, 0, 1);
+                }
+                self.raise_event_cards(None, c::EVENT_DAMAGE_STEP_END as u32, None, 0, 0, 0, 0);
+                for id in [Some(attacker), target].into_iter().flatten() {
+                    self.cards[id.0 as usize].status &= !(c::STATUS_BATTLE_DESTROYED as u32);
+                }
+                self.process_single_event();
+                self.process_instant_event();
                 self.hint_event(44);
                 self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: true });
                 Flow::Jump(38)

@@ -130,6 +130,9 @@ fn run_with(s: &Scenario, utility: bool, real: Option<u32>) {
             let frames = ocgcore::wire::frames(&oracle.messages()).unwrap().iter().map(|f| f.to_vec()).collect::<Vec<_>>();
             let ids: Vec<String> = frames.iter().map(|f| format!("{:#x}", f[0])).collect();
             eprintln!("call {i}: {st:?} {ids:?}");
+            for l in oracle.logs().iter().filter(|l| !l.contains("error function")) {
+                eprintln!("   log {l}");
+            }
             if let Some(f) = frames.last() {
                 eprintln!("   last frame {:02x?}", &f[..f.len().min(400)]);
             }
@@ -1625,12 +1628,16 @@ end",
 }
 
 fn summon_trigger_scenario(name: &'static str, trigger_type: &'static str, property: &'static str, responses: &[Vec<u8>]) {
+    summon_event_scenario(name, "EVENT_SUMMON_SUCCESS", trigger_type, property, responses);
+}
+
+fn summon_event_scenario(name: &'static str, event: &'static str, trigger_type: &'static str, property: &'static str, responses: &[Vec<u8>]) {
     let script: &'static str = Box::leak(
         format!(
             "function s.initial_effect(c)
   local e = Effect.CreateEffect(c)
   e:SetType(EFFECT_TYPE_SINGLE+{trigger_type})
-  e:SetCode(EVENT_SUMMON_SUCCESS)
+  e:SetCode({event})
   {property}
   e:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('summoned', tp, eg and eg:GetCount(), ep, ev, r, rp, e:GetHandler():GetSummonType()) end)
   c:RegisterEffect(e)
@@ -1728,4 +1735,30 @@ fn leaving_the_field_triggers_follow_the_operation_that_moves_the_card() {
         let take = if hidden { resp(0) } else { resp(1) };
         to_grave_trigger_scenario(name, event, op, "EFFECT_TYPE_TRIGGER_O", "e:SetProperty(EFFECT_FLAG_DELAY)", &{ let mut r = vec![act.clone(), resp(-1), resp(-1), take, resp(-1), resp(-1), resp(-1), resp(-1)]; if hidden { r.pop(); } r });
     }
+}
+
+#[test]
+fn single_triggers_on_move_events_fire_on_a_normal_summon() {
+    for event in ["EVENT_MOVE"] {
+        let name: &'static str = Box::leak(format!("summon {event}").into_boxed_str());
+        summon_event_scenario(name, event, "EFFECT_TYPE_TRIGGER_F", "", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    }
+}
+
+#[test]
+fn a_destroyed_trigger_runs_for_a_card_destroyed_by_battle() {
+    run(&Scenario {
+        name: "battle destroyed trigger",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F)
+  e:SetCode(EVENT_DESTROYED)
+  e:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('destroyed', tp, ep, ev, r, rp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
 }
