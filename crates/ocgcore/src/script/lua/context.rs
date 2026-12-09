@@ -220,6 +220,14 @@ pub trait DuelAccess {
     fn filter_effect(&mut self, card: crate::ids::CardId, code: u32) -> Vec<crate::ids::EffectId>;
     /// The Lua object of an effect.
     fn effect_handle(&self, effect: crate::ids::EffectId) -> super::ObjHandle;
+    /// A player's life points; `None` unless the player is 0 or 1.
+    fn life_points(&self, player: u8) -> Option<i32>;
+    /// Sets life points (callers clamp at 0) and emits the update message.
+    fn set_life_points(&mut self, player: u8, lp: i32);
+    /// `(turn_player, turn_id, phase)`.
+    fn turn_state(&self) -> (u8, u32, u32);
+    /// The cards matching a field query, as `field::filter_field_card` selects them.
+    fn field_cards(&self, player: u8, location1: u16, location2: u16) -> Vec<crate::ids::CardId>;
     /// A card; `None` for an unknown card.
     fn card(&self, card: crate::ids::CardId) -> Option<&crate::card::Card>;
     /// The Lua object of a card.

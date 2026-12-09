@@ -257,3 +257,62 @@ impl<H: Host> Duel<H> {
         out
     }
 }
+
+impl<H: crate::api::Host> crate::api::Duel<H> {
+    /// The cards a location query selects for `player` (then the opponent with `location2`).
+    /// Upstream: `field::filter_field_card`. The pendulum zone is not tracked, so
+    /// `LOCATION_PZONE` selects nothing.
+    pub(crate) fn filter_field_card(&self, player: u8, location1: u16, location2: u16) -> Vec<crate::ids::CardId> {
+        use crate::types::constants as c;
+        if player > 1 {
+            return Vec::new();
+        }
+        let three_columns = self.field.is_flag(c::DUEL_3_COLUMNS_FIELD);
+        let mut out = Vec::new();
+        let mut me = usize::from(player);
+        for (round, loc) in [location1, location2].into_iter().enumerate() {
+            let _ = round;
+            let loc = u64::from(loc);
+            let p = &self.field.players[me];
+            let (m_lo, m_hi) = if three_columns { (1, 4) } else { (0, 5) };
+            let hidden = c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP;
+            if loc & c::LOCATION_MZONE != 0 {
+                out.extend(p.mzone.iter().flatten().copied().filter(|id| u64::from(self.cards[id.0 as usize].status) & hidden == 0));
+            } else {
+                if loc & c::LOCATION_MMZONE != 0 {
+                    out.extend(p.mzone[m_lo..m_hi].iter().flatten().copied());
+                }
+                if loc & c::LOCATION_EMZONE != 0 {
+                    out.extend(p.mzone[5..7].iter().flatten().copied());
+                }
+            }
+            if loc & c::LOCATION_SZONE != 0 {
+                out.extend(p.szone.iter().flatten().copied());
+            } else {
+                if loc & c::LOCATION_STZONE != 0 {
+                    out.extend(p.szone[m_lo..m_hi].iter().flatten().copied());
+                }
+                if loc & c::LOCATION_FZONE != 0 {
+                    out.extend(p.szone[5]);
+                }
+            }
+            if loc & c::LOCATION_HAND != 0 {
+                out.extend(p.hand.iter().copied());
+            }
+            if loc & c::LOCATION_DECK != 0 {
+                out.extend(p.main.iter().copied());
+            }
+            if loc & c::LOCATION_EXTRA != 0 {
+                out.extend(p.extra.iter().copied());
+            }
+            if loc & c::LOCATION_GRAVE != 0 {
+                out.extend(p.grave.iter().copied());
+            }
+            if loc & c::LOCATION_REMOVED != 0 {
+                out.extend(p.removed.iter().copied());
+            }
+            me = 1 - me;
+        }
+        out
+    }
+}

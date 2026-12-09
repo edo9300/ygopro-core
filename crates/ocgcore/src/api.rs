@@ -166,6 +166,7 @@ impl<H: Host> DuelBuilder<H> {
         lua.install_object_tables();
         crate::script::debug::register(&mut lua);
         crate::script::group::register(&mut lua);
+        crate::script::duel::register(&mut lua);
         crate::script::effect::register(&mut lua);
         crate::script::card::register(&mut lua);
         let lua_ref = lua.handle();
@@ -285,6 +286,25 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn effect_handle(&self, effect: crate::ids::EffectId) -> crate::script::lua::ObjHandle {
         self.effects.get(effect.0 as usize).map(|e| e.lua.clone()).unwrap_or_default()
+    }
+
+    fn life_points(&self, player: u8) -> Option<i32> {
+        self.field.players.get(usize::from(player)).filter(|_| player < 2).map(|p| p.lp)
+    }
+
+    fn set_life_points(&mut self, player: u8, lp: i32) {
+        self.field.players[usize::from(player)].lp = lp;
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(c::MSG_LPUPDATE as u8).u8(player).u32(lp.cast_unsigned());
+        });
+    }
+
+    fn turn_state(&self) -> (u8, u32, u32) {
+        (self.infos.turn_player.id(), self.infos.turn_id, self.infos.phase)
+    }
+
+    fn field_cards(&self, player: u8, location1: u16, location2: u16) -> Vec<CardId> {
+        self.filter_field_card(player, location1, location2)
     }
 
     fn card(&self, card: CardId) -> Option<&Card> {
@@ -882,6 +902,29 @@ mod tests {
         let got: Vec<_> = names.iter().map(|n| d.script_global_integer(n)).collect();
         assert_eq!(got, [1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1].map(Some));
         assert!(!d.load_script("=e", b"c0:IsType(1, c0, 0)"));
+    }
+
+    #[test]
+    fn duel_library_reads_the_field() {
+        let at = |controller, loc: Location, seq| NewCard {
+            team: controller, duelist: 0, controller, code: 1, location: loc, sequence: seq, position: Position::FACEUP_ATTACK,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4])
+            .card(at(Player::One, Location::MZONE, 0)).card(at(Player::One, Location::MZONE, 5))
+            .card(at(Player::One, Location::HAND, 0)).card(at(Player::Two, Location::GRAVE, 0))
+            .card(at(Player::Two, Location::DECK, 0)).card(at(Player::One, Location::SZONE, 5)).build().unwrap();
+        let src = b"lp = Duel.GetLP(0); lp_bad = Duel.GetLP(2) == nil and 1 or 0
+            Duel.SetLP(1, -50); lp1 = Duel.GetLP(1)
+            tp = Duel.GetTurnPlayer(); mp = Duel.IsMainPhase() and 1 or 0
+            mz = Duel.GetFieldGroupCount(0, 0x4, 0); mz_both = Duel.GetFieldGroupCount(0, 0x4, 0x4)
+            emz = Duel.GetFieldGroupCount(0, 0x1000, 0); mmz = Duel.GetFieldGroupCount(0, 0x800, 0)
+            hand = Duel.GetFieldGroupCount(0, 0x2, 0); opp = Duel.GetFieldGroupCount(0, 0, 0x11)
+            fz = Duel.GetFieldGroupCount(0, 0x100, 0); g = Duel.GetFieldGroup(0, 0xff, 0xff):GetCount()";
+        assert!(d.load_script("=t", src));
+        let names = ["lp_bad", "lp1", "tp", "mp", "mz", "mz_both", "emz", "mmz", "hand", "opp", "fz", "g"];
+        let got: Vec<_> = names.iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [1, 0, 0, 0, 2, 2, 1, 1, 1, 2, 1, 6].map(Some));
+        assert_eq!(d.script_global_integer("lp"), Some(8000));
     }
 
     #[test]

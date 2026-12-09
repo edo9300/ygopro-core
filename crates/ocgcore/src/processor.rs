@@ -206,7 +206,7 @@ pub(crate) struct Core {
 }
 
 /// Appends one framed message. Upstream: `duel::new_message` + `generate_buffer`.
-fn emit(out: &mut Vec<u8>, build: impl FnOnce(&mut Writer)) {
+pub(crate) fn emit(out: &mut Vec<u8>, build: impl FnOnce(&mut Writer)) {
     let mut w = Writer::new();
     build(&mut w);
     push_frame(out, &w.finish());

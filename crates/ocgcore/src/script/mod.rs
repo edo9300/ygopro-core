@@ -3,6 +3,7 @@
 pub mod lua;
 pub mod debug;
 pub mod group;
+pub mod duel;
 
 /// A script group. Upstream: `group`.
 #[derive(Debug, Clone, Default)]
