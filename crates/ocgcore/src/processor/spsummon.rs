@@ -5,7 +5,7 @@
 //! `Processors::SpSummon` and `Processors::SpSummonStep`, plus `field::is_player_can_spsummon` and
 //! `card::is_can_be_special_summoned`. Not ported (each asserts it is absent instead of guessing):
 //! the Extra Monster Zone rules (`DUEL_EMZONE`), the old once-per-turn rules
-//! (`DUEL_CANNOT_SUMMON_OATH_OLD`), `EFFECT_REVIVE_LIMIT`, `EFFECT_SPSUMMON_CONDITION`,
+//! (`DUEL_CANNOT_SUMMON_OATH_OLD`),
 //! `EFFECT_SPSUMMON_COST`, `EFFECT_DEVINE_LIGHT`, the special-summon count limits, custom activity
 //! counters and summon materials.
 
@@ -90,8 +90,18 @@ impl<H: Host> Duel<H> {
         if u64::from(k.location) == c::LOCATION_MZONE {
             return false;
         }
-        if !nolimit {
-            assert!(self.card_is_affected_by_effect(card, t(c::EFFECT_REVIVE_LIMIT)).is_none(), "EFFECT_REVIVE_LIMIT is not ported yet");
+        if !nolimit && self.card_is_affected_by_effect(card, t(c::EFFECT_REVIVE_LIMIT)).is_some() && self.cards[card.0 as usize].status & c::STATUS_PROC_COMPLETE as u32 == 0 {
+            let k = &self.cards[card.0 as usize];
+            let (loc, ty) = (u64::from(k.location), u64::from(k.data.card_type));
+            if loc & (c::LOCATION_GRAVE | c::LOCATION_REMOVED | c::LOCATION_SZONE) != 0 || (!nocheck && loc & (c::LOCATION_DECK | c::LOCATION_HAND) != 0) {
+                return false;
+            }
+            if ty & c::TYPE_PENDULUM != 0 && loc == c::LOCATION_EXTRA && u64::from(k.position) & c::POS_FACEUP != 0 {
+                return false;
+            }
+            if loc == c::LOCATION_OVERLAY {
+                return false;
+            }
         }
         let k = &self.cards[card.0 as usize];
         let ty = u64::from(k.data.card_type);
@@ -116,7 +126,12 @@ impl<H: Host> Duel<H> {
             if u64::from(self.cards[card.0 as usize].data.card_type) & c::TYPE_MONSTER == 0 {
                 return false;
             }
-            assert!(self.card_filter_effect(card, t(c::EFFECT_SPSUMMON_CONDITION), false).is_empty(), "EFFECT_SPSUMMON_CONDITION is not ported yet");
+            for e in self.card_filter_effect(card, t(c::EFFECT_SPSUMMON_CONDITION), false) {
+                let args = [CArg::Effect(Some(reason_effect)), CArg::Int(i64::from(sumplayer)), CArg::Int(i64::from(sumtype)), CArg::Int(i64::from(sumpos)), CArg::Int(i64::from(toplayer))];
+                if !self.effect_check_value_condition(e, &args) {
+                    return false;
+                }
+            }
         }
         true
     }
@@ -195,7 +210,13 @@ impl<H: Host> Duel<H> {
         match step {
             0 => {
                 let sumtype = self.cards[target.0 as usize].summon_type & 0xff00_ffff;
-                assert!(self.card_is_affected_by_effect(target, t(c::EFFECT_REVIVE_LIMIT)).is_none(), "EFFECT_REVIVE_LIMIT is not ported yet");
+                let loc = u64::from(self.cards[target.0 as usize].location);
+                if self.card_is_affected_by_effect(target, t(c::EFFECT_REVIVE_LIMIT)).is_some() && self.cards[target.0 as usize].status & c::STATUS_PROC_COMPLETE as u32 == 0 {
+                    let nolimit = (param >> 8) & 0xff != 0;
+                    if (!nolimit && loc & 0x38 != 0) || (!nocheck && !nolimit && loc & 0x3 != 0) {
+                        return Flow::Jump(4);
+                    }
+                }
                 let reason_effect = self.core.reason_effect;
                 let k = &self.cards[target.0 as usize];
                 let (on_field, not_monster) = (u64::from(k.location) == c::LOCATION_MZONE, u64::from(k.data.card_type) & c::TYPE_MONSTER == 0);
@@ -209,7 +230,13 @@ impl<H: Host> Duel<H> {
                     return Flow::Jump(4);
                 }
                 if !nocheck {
-                    assert!(self.card_filter_effect(target, t(c::EFFECT_SPSUMMON_CONDITION), false).is_empty(), "EFFECT_SPSUMMON_CONDITION is not ported yet");
+                    let (summon_type, reason) = (self.cards[target.0 as usize].summon_type & 0xff00_ffff, self.core.reason_effect);
+                    for e in self.card_filter_effect(target, t(c::EFFECT_SPSUMMON_CONDITION), false) {
+                        let args = [CArg::Effect(reason), CArg::Int(i64::from(sumplayer.id())), CArg::Int(i64::from(summon_type)), CArg::Int(i64::from(positions)), CArg::Int(i64::from(playerid))];
+                        if !self.effect_check_value_condition(e, &args) {
+                            return Flow::Jump(4);
+                        }
+                    }
                 }
                 assert!(self.card_filter_effect(target, t(c::EFFECT_SPSUMMON_COST), false).is_empty(), "EFFECT_SPSUMMON_COST is not ported yet");
                 Flow::Next

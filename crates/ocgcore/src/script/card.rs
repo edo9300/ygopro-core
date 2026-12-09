@@ -552,6 +552,42 @@ fn register_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:EnableUnsummonable()`, `Card:EnableReviveLimit()`: not while the card is copying effects.
+fn enable_marker_effects(cx: &mut Cx<'_>, codes: &[u64]) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let duel = duel_of(cx)?;
+    if duel.card(card).is_some_and(|k| u64::from(k.status) & crate::types::constants::STATUS_COPYING_EFFECT != 0) {
+        return Ok(Flow::Return);
+    }
+    for &code in codes {
+        duel.add_marker_effect(card, code);
+    }
+    Ok(Flow::Return)
+}
+
+fn enable_unsummonable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    enable_marker_effects(cx, &[crate::types::constants::EFFECT_UNSUMMONABLE_CARD])
+}
+
+fn enable_revive_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    enable_marker_effects(cx, &[crate::types::constants::EFFECT_UNSUMMONABLE_CARD, crate::types::constants::EFFECT_REVIVE_LIMIT])
+}
+
+/// `Card:IsSummonableCard()`.
+fn is_summonable_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let r = duel_of(cx)?.is_summonable_card(card);
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
+/// `Card:CompleteProcedure()`.
+fn complete_procedure(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    duel_of(cx)?.set_card_status(card, u32::try_from(crate::types::constants::STATUS_PROC_COMPLETE).expect("fits"), true);
+    Ok(Flow::Return)
+}
+
 /// `Card:GetFlagEffect(code)`.
 fn get_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -739,6 +775,10 @@ pub fn register(state: &mut State) {
             ("IsPreviousControler", is_previous_controler),
             ("IsReason", is_reason),
             ("IsStatus", is_status),
+            ("EnableUnsummonable", enable_unsummonable),
+            ("EnableReviveLimit", enable_revive_limit),
+            ("CompleteProcedure", complete_procedure),
+            ("IsSummonableCard", is_summonable_card),
             ("IsLevelBelow", is_level_below),
             ("IsLevelAbove", is_level_above),
             ("IsRankBelow", is_rank_below),

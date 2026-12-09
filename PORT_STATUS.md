@@ -390,7 +390,7 @@ ACTIVITY_SPSUMMON once per player per summon batch, and sends cards that find no
 Graveyard. Oracle scenarios: hand summon, step + complete on a full field (overflow goes to the
 Graveyard), real-utility summon.
 Asserted unported (panic instead of diverging): DUEL_EMZONE, DUEL_CANNOT_SUMMON_OATH_OLD,
-EFFECT_REVIVE_LIMIT, SPSUMMON_CONDITION, SPSUMMON_COST, DEVINE_LIGHT, special-summon count limits,
+SPSUMMON_COST, DEVINE_LIGHT, special-summon count limits,
 unique-on-field, summon materials / `EVENT_BE_MATERIAL`, custom activity counters, the
 SpSummonRule (summon procedure) path.
 
@@ -507,6 +507,11 @@ Rust arena order does not reproduce.
 ### Group selection natives, and the native backlog (measured against `corpus/CardScripts`, 23 029 scripts)
 `Group:Select`, `FilterSelect`, `RandomSelect` (RNG draws and `MSG_RANDOM_SELECTED` as upstream) and `GetClassCount` are
 ported and oracle-checked (select, cancel, random).
+
+`Card:EnableUnsummonable`, `EnableReviveLimit`, `CompleteProcedure` and `IsSummonableCard` are ported, with the revive-limit and
+`EFFECT_SPSUMMON_CONDITION` (value function, five arguments) checks in `is_can_be_special_summoned` and the special summon step, and
+`EFFECT_UNSUMMONABLE_CARD` in `is_summonable_card`. The support gate admits these three single effects. Oracle scenario: hand and
+Graveyard revive limits with and without `nocheck`/`nolimit`, the condition arguments, and `CompleteProcedure`.
 
 Registered-versus-declared counts (names in `script/names.rs` versus `("Name", fn)` registrations):
 Duel 92/242, Card 90/265, Effect 51/60, Group 38/51, Debug 2/13. Ordered by the number of corpus scripts that use them,

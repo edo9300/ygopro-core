@@ -338,6 +338,13 @@ pub trait DuelAccess {
     fn battle_cards(&self) -> (Option<crate::ids::CardId>, Option<crate::ids::CardId>);
     /// The controller of a card, if it is on the field or in a zone.
     fn card_controller(&self, card: crate::ids::CardId) -> u8;
+    /// A value-less single effect with `code` (`EFFECT_UNSUMMONABLE_CARD`, `EFFECT_REVIVE_LIMIT`) that cannot be
+    /// disabled or copied. Upstream: the effects `Card:EnableReviveLimit` builds.
+    /// `Card:IsSummonableCard`.
+    fn is_summonable_card(&mut self, card: crate::ids::CardId) -> bool;
+    fn add_marker_effect(&mut self, card: crate::ids::CardId, code: u64);
+    /// Upstream: `card::set_status`.
+    fn set_card_status(&mut self, card: crate::ids::CardId, status: u32, enabled: bool);
     fn add_custom_counter(&mut self, id: u32, activity: u8, function: i32) -> bool;
     fn custom_counter_value(&self, id: u32, player: u8, activity: u8) -> u16;
     fn add_chain_limit(&mut self, function: i32, till_chain_end: bool);

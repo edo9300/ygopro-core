@@ -726,6 +726,19 @@ impl<H: Host> Duel<H> {
         out.unwrap_or_default()
     }
 
+    /// Upstream: `effect::check_value_condition`: a plain value is true when non-zero; a function value is called
+    /// with the effect followed by `extra`.
+    pub(crate) fn effect_check_value_condition(&mut self, effect_id: EffectId, extra: &[CArg]) -> bool {
+        let e = &self.effects[effect_id.0 as usize];
+        if e.flag[0] & FLAG_FUNC_VALUE == 0 {
+            return e.value != 0;
+        }
+        let function = e.value;
+        let mut args = vec![CArg::Effect(Some(effect_id))];
+        args.extend_from_slice(extra);
+        self.check_condition_args(function, &args)
+    }
+
     /// `interpreter::check_condition(function, n)` with a mix of effect, card and integer parameters.
     pub(crate) fn check_condition_args(&mut self, function: i32, args: &[CArg]) -> bool {
         if function == 0 {

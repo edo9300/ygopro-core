@@ -2200,3 +2200,39 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn revive_limit_unsummonable_and_spsummon_condition() {
+    let grave = Card { team: 0, code: 0, location: 0x10, sequence: 0, position: 0x1 };
+    run(&Scenario {
+        name: "revive limit",
+        script: "function s.initial_effect(c)
+  c:EnableReviveLimit()
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_SINGLE) e0:SetCode(EFFECT_SPSUMMON_CONDITION)
+  e0:SetProperty(EFFECT_FLAG_CANNOT_DISABLE + EFFECT_FLAG_UNCOPYABLE)
+  e0:SetValue(function(e, se, sp, st, spos, tgp) Debug.Message('cond', se ~= nil, sp, st, spos, tgp) return true end)
+  c:RegisterEffect(e0)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    local hand = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    local gy = Duel.GetFieldGroup(tp, LOCATION_GRAVE, 0):GetFirst()
+    for _, mc in ipairs({hand, gy}) do
+      Debug.Message('can', mc:GetLocation(), mc:IsCanBeSpecialSummoned(e, 0, tp, false, false), mc:IsCanBeSpecialSummoned(e, 0, tp, true, false), mc:IsCanBeSpecialSummoned(e, 0, tp, false, true), mc:IsCanBeSpecialSummoned(e, 0, tp, true, true), mc:IsSummonableCard(), mc:IsStatus(STATUS_PROC_COMPLETE))
+    end
+    Debug.Message('ss hand', Duel.SpecialSummon(hand, 0, tp, tp, false, false, POS_FACEUP_ATTACK), hand:GetLocation())
+    Debug.Message('ss gy', Duel.SpecialSummon(gy, 0, tp, tp, false, false, POS_FACEUP_ATTACK), gy:GetLocation())
+    gy:CompleteProcedure()
+    Debug.Message('complete', gy:IsStatus(STATUS_PROC_COMPLETE), gy:IsCanBeSpecialSummoned(e, 0, tp, false, false))
+    Debug.Message('ss gy2', Duel.SpecialSummon(gy, 0, tp, tp, false, false, POS_FACEUP_ATTACK), gy:GetLocation())
+    Debug.Message('ss hand2', Duel.SpecialSummon(hand, 0, tp, tp, true, false, POS_FACEUP_ATTACK), hand:GetLocation())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0, Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }, grave],
+        responses: &[resp(5), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}

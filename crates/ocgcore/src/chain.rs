@@ -1012,7 +1012,12 @@ impl<H: Host> Duel<H> {
             && d.handler.is_some();
         // The mark `Duel.NegateRelatedChain` puts on a card; read only by `is_chain_disabled` and removed by `RESET_CHAIN`.
         let chain_mark = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_DISABLE_CHAIN && d.handler.is_some();
-        let shape = if flag_effect || setcode_effect || single_trigger || chain_mark {
+        // The summon restrictions `Card:EnableReviveLimit` and the script's own `EFFECT_SPSUMMON_CONDITION` add; read only by
+        // `is_summonable_card`, `is_can_be_special_summoned` and the special summon step.
+        let summon_limit = kind == c::EFFECT_TYPE_SINGLE
+            && [c::EFFECT_UNSUMMONABLE_CARD, c::EFFECT_REVIVE_LIMIT, c::EFFECT_SPSUMMON_CONDITION].contains(&u64::from(d.code))
+            && d.handler.is_some();
+        let shape = if flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so

@@ -1345,11 +1345,12 @@ impl<H: Host> Duel<H> {
 
     // ---- effect-free rules used by the idle command ----
 
-    /// Upstream: `card::is_summonable_card` without effects.
-    fn is_summonable_card(&self, id: CardId) -> bool {
+    /// Upstream: `card::is_summonable_card`.
+    pub(crate) fn is_summonable_card(&mut self, id: CardId) -> bool {
         let t = self.cards[id.0 as usize].data.card_type as u64;
         t & c::TYPE_MONSTER != 0
             && t & (c::TYPE_RITUAL | c::TYPE_SPSUMMON | c::TYPE_FUSION | c::TYPE_SYNCHRO | c::TYPE_XYZ | c::TYPE_LINK | c::TYPE_TOKEN | c::TYPE_TRAPMONSTER) == 0
+            && self.card_is_affected_by_effect(id, u32::try_from(c::EFFECT_UNSUMMONABLE_CARD).expect("fits")).is_none()
     }
 
     /// `get_summon_count_limit` without effects. Upstream: `field::get_summon_count_limit`.
@@ -1403,7 +1404,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `card::is_can_be_summoned(playerid, FALSE, nullptr, 0)` without effects.
-    fn is_can_be_summoned(&self, id: CardId, player: Player) -> bool {
+    fn is_can_be_summoned(&mut self, id: CardId, player: Player) -> bool {
         if !self.is_summonable_card(id) {
             return false;
         }
@@ -1448,7 +1449,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `card::is_setable_mzone(playerid, FALSE, nullptr, 0)` without effects.
-    fn is_setable_mzone(&self, id: CardId, player: Player) -> bool {
+    fn is_setable_mzone(&mut self, id: CardId, player: Player) -> bool {
         if !self.is_summonable_card(id) || self.cards[id.0 as usize].location == MZONE {
             return false;
         }

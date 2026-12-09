@@ -933,6 +933,29 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.cards[card.0 as usize].controller.map_or(crate::types::constants::PLAYER_NONE as u8, crate::types::Player::id)
     }
 
+    fn is_summonable_card(&mut self, card: CardId) -> bool {
+        Duel::is_summonable_card(self, card)
+    }
+
+    fn add_marker_effect(&mut self, card: CardId, code: u64) {
+        let mut e = crate::script::effect::EffectData::new(Some(card), crate::chain::PLAYER_NONE);
+        e.kind = u16::try_from(crate::types::constants::EFFECT_TYPE_SINGLE).expect("fits");
+        e.code = u32::try_from(code).expect("an effect code fits u32");
+        e.flag[0] = 0x0000_0400 | 0x0004_0000; // CANNOT_DISABLE | UNCOPYABLE
+        self.effects.push(e);
+        let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
+        self.card_add_effect(card, id).expect("a marker effect is always registrable");
+    }
+
+    fn set_card_status(&mut self, card: CardId, status: u32, enabled: bool) {
+        let k = &mut self.cards[card.0 as usize];
+        if enabled {
+            k.status |= status;
+        } else {
+            k.status &= !status;
+        }
+    }
+
     fn add_custom_counter(&mut self, id: u32, activity: u8, function: i32) -> bool {
         let Some(slot) = crate::processor::counter_index(activity) else { return false };
         let counters = &mut self.core.custom_counters[slot];
