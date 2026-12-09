@@ -178,6 +178,7 @@ impl<H: Host> DuelBuilder<H> {
             out: Vec::new(),
             returns: Vec::new(),
             return_cards: crate::processor::ReturnCards::default(),
+            lua: crate::script::lua::State::new(),
         };
         for card in self.cards {
             duel.new_card(card)?;
@@ -216,6 +217,8 @@ pub struct Duel<H: Host> {
     pub(crate) returns: Vec<u8>,
     /// Upstream: `field::return_cards`.
     pub(crate) return_cards: crate::processor::ReturnCards,
+    /// The script interpreter. Upstream: `duel::lua`.
+    pub(crate) lua: crate::script::lua::State,
 }
 
 impl<H: Host> Duel<H> {
@@ -245,6 +248,18 @@ impl<H: Host> Duel<H> {
     /// Draws from the duel's RNG; exposed so the generator can be checked against the oracle.
     pub fn next_random(&mut self, lo: i32, hi: i32) -> i32 {
         self.rng.next_in_range(lo, hi)
+    }
+
+    /// Runs a script in the duel's interpreter; errors go to the host log. Upstream:
+    /// `OCG_LoadScript`.
+    pub fn load_script(&mut self, name: &str, source: &[u8]) -> bool {
+        let host = &mut self.host;
+        self.lua.load_script(source, name, &mut |m| host.log(LogKind::Error, m))
+    }
+
+    /// Value of a global integer in the interpreter, if it holds one.
+    pub fn script_global_integer(&mut self, name: &str) -> Option<i64> {
+        self.lua.global_integer(name)
     }
 
     /// The host this duel was built with.
@@ -472,6 +487,14 @@ mod tests {
         fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
             None
         }
+    }
+
+    #[test]
+    fn the_duel_owns_an_interpreter_that_runs_loaded_scripts() {
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).build().unwrap();
+        assert!(d.load_script("=constant", b"X = 40 + 2"));
+        assert_eq!(d.script_global_integer("X"), Some(42));
+        assert!(!d.load_script("=bad", b"error('no')"));
     }
 
     #[test]
