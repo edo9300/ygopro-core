@@ -826,6 +826,34 @@ mod tests {
     }
 
     #[test]
+    fn original_and_base_getters() {
+        struct Data;
+        impl Host for Data {
+            fn card_data(&mut self, code: u32) -> Option<CardData> {
+                Some(CardData { code, card_type: if code == 1 { 0x800001 } else { 0x21 }, level: 4, attribute: 0x10, race: 0x20, attack: 1800, defense: -2, left_scale: 3, right_scale: 5, ..CardData::default() })
+            }
+            fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+                None
+            }
+        }
+        let place = |code| NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code,
+            location: Location::HAND, sequence: 0, position: Position::FACEUP_ATTACK,
+        };
+        let mut d = Duel::builder(Data).seed([1, 2, 3, 4]).card(place(1)).card(place(2)).build().unwrap();
+        for (i, h) in d.cards.iter().map(|c| c.lua.clone()).collect::<Vec<_>>().iter().enumerate() {
+            d.lua_mut().set_global_object(&format!("c{i}"), h);
+        }
+        let src = b"oa = c1:GetOriginalAttribute(); orc = c1:GetOriginalRace(); ol = c1:GetOriginalLevel(); olx = c0:GetOriginalLevel()
+            orank = c0:GetOriginalRank(); orank_n = c1:GetOriginalRank(); ls = c1:GetOriginalLeftScale(); rs = c1:GetOriginalRightScale()
+            ba = c1:GetBaseAttack(); bd = c1:GetBaseDefense(); lk = c0:GetLink(); lk_n = c1:GetLink()";
+        assert!(d.load_script("=t", src));
+        let names = ["oa", "orc", "ol", "olx", "orank", "orank_n", "ls", "rs", "ba", "bd", "lk", "lk_n"];
+        let got: Vec<_> = names.iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [0x10, 0x20, 4, 0, 4, 0, 3, 5, 1800, 0, 0, 0].map(Some));
+    }
+
+    #[test]
     fn effects_register_on_cards_and_the_field() {
         let place = |code, loc: Location, seq| NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code,

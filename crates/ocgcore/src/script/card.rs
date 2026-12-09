@@ -15,6 +15,10 @@ fn card_of<'a>(cx: &'a mut Cx<'_>, id: CardId) -> Result<&'a Card, ScriptError> 
     duel.card(id).ok_or_else(|| ScriptError::new("Attempting to access deleted object."))
 }
 
+fn has_status_bit(k: &Card, mask: u64) -> bool {
+    u64::from(k.status) & mask != 0
+}
+
 /// A getter with no extra parameters that returns one integer.
 macro_rules! getter {
     ($name:ident, |$c:ident| $body:expr) => {
@@ -57,6 +61,18 @@ getter!(get_original_code, |k| {
     i64::from(if d.alias != 0 && dif > -10 && dif < 10 { d.alias } else { d.code })
 });
 getter!(get_original_type, |k| i64::from(k.data().card_type));
+getter!(get_original_attribute, |k| if has_status_bit(k, c::STATUS_NO_LEVEL) { 0 } else { i64::from(k.data().attribute) });
+getter!(get_original_race, |k| if has_status_bit(k, c::STATUS_NO_LEVEL) { 0 } else { i64::try_from(k.data().race).unwrap_or(i64::MAX) });
+getter!(get_original_level, |k| {
+    if k.data().card_type & (c::TYPE_XYZ | c::TYPE_LINK) as u32 != 0 || has_status_bit(k, c::STATUS_NO_LEVEL) { 0 } else { i64::from(k.data().level) }
+});
+getter!(get_original_rank, |k| if k.data().card_type & c::TYPE_XYZ as u32 == 0 { 0 } else { i64::from(k.data().level) });
+getter!(get_original_left_scale, |k| i64::from(k.data().left_scale));
+getter!(get_original_right_scale, |k| i64::from(k.data().right_scale));
+getter!(get_base_attack, |k| i64::from(k.attack().max(0)));
+getter!(get_base_defense, |k| i64::from(k.defense().max(0)));
+getter!(get_link, |k| i64::from(k.link()));
+getter!(get_link_marker, |k| i64::from(k.link_marker()));
 getter!(get_level, |k| i64::from(k.level()));
 getter!(get_rank, |k| i64::from(k.rank()));
 getter!(get_attack, |k| i64::from(k.attack().max(0)));
@@ -214,6 +230,16 @@ pub fn register(state: &mut State) {
             ("GetPosition", get_position),
             ("GetPreviousPosition", get_previous_position),
             ("GetLocation", get_location),
+            ("GetOriginalAttribute", get_original_attribute),
+            ("GetOriginalRace", get_original_race),
+            ("GetOriginalLevel", get_original_level),
+            ("GetOriginalRank", get_original_rank),
+            ("GetOriginalLeftScale", get_original_left_scale),
+            ("GetOriginalRightScale", get_original_right_scale),
+            ("GetBaseAttack", get_base_attack),
+            ("GetBaseDefense", get_base_defense),
+            ("GetLink", get_link),
+            ("GetLinkMarker", get_link_marker),
             ("IsFaceup", is_faceup),
             ("IsPublic", is_faceup),
             ("IsFacedown", is_facedown),
