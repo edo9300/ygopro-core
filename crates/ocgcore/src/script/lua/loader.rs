@@ -141,7 +141,7 @@ mod tests {
     fn guarded(cx: &mut super::super::Cx<'_>) -> Result<super::super::Flow, super::super::ScriptError> {
         cx.check_action_permission()?;
         cx.push_integer(1);
-        Ok(super::super::Flow::Return(1))
+        Ok(super::super::Flow::Return)
     }
 
     #[test]

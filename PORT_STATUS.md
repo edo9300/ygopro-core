@@ -26,7 +26,8 @@ tools/check_constants.sh                 # all generated constants vs the C++ co
 
 ## Verified only by our own tests (not compared with the oracle)
 
-- Native-function trampoline: error/yield/panic drop order, coroutines.
+- Native-function trampoline: error/yield/panic drop order, coroutines, yields with continuations
+  (chained, erroring), resume values, yield outside a coroutine, stack-overflow safety.
 - Object registry: userdata payload, deleted marker, weak group table, pin/unpin, `__gc` queue.
 - `load_card_script` class-table construction.
 - Typed `Message` variants round trip (8 of ~95 message types typed; the rest are `Raw`).
@@ -39,9 +40,9 @@ Data model (Phase 3), processor / state machine (Phases 5-8), the 636 script fun
 
 ## Known gaps / debts
 
-- `Flow::Yield` has no continuation (`lua_yieldk` with `k`); the 57 "then" sites need it.
-- `Cx::push_*` and `Flow::Return(n)` are public and can desync the Lua stack; the typed
-  `FromLua`/`IntoLua` layer and registration macro should make them private.
+- Typed `FromLua`/`IntoLua` layer, `Variadic`, and the registration macro are not written;
+  functions currently use `Cx::int/boolean/...` accessors. (Results are counted by `Cx`, so the
+  stack cannot desync.)
 - The extra-space pointer is derived from a `Box` that is also written through; before the
   `Duel` is lent to natives it must be owned through a raw pointer, saved/restored around
   each Rust->Lua call, with a nested re-entry test.
@@ -50,7 +51,7 @@ Data model (Phase 3), processor / state machine (Phases 5-8), the 636 script fun
 
 ## Next
 
-1. Native-function contract: continuation yields, typed layer, `&mut Duel` lending + re-entry test.
+1. Native-function contract, remaining: `&mut Duel` lending + nested re-entry test, typed layer.
 2. Harness: `Core` trait, `OCG_DuelSetResponse`, query bindings, minimal responder,
    trace patch; vanilla duel to deck-out on the oracle, run in two processes.
 3. First engine target: Rust query bytes == oracle after adding decks (Phase 3 exit).

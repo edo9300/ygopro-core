@@ -129,7 +129,7 @@ mod tests {
         cx.push_integer(i64::from(a));
         cx.push_integer(i64::from(b));
         cx.push_integer(i64::from(c));
-        Ok(Flow::Return(3))
+        Ok(Flow::Return)
     }
 
     fn describe(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
@@ -138,13 +138,13 @@ mod tests {
         let b = cx.boolean_or(3, true);
         cx.push_integer(i64::from(n));
         cx.push_integer(i64::from(b));
-        Ok(Flow::Return(2))
+        Ok(Flow::Return)
     }
 
     fn need_bool(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         let b = cx.boolean(1)?;
         cx.push_integer(i64::from(b));
-        Ok(Flow::Return(1))
+        Ok(Flow::Return)
     }
 
     fn run(s: &mut State, code: &str) -> Result<(), super::super::LuaError> {

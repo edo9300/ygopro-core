@@ -73,6 +73,7 @@ extern "C-unwind" {
     pub fn lua_gc(l: *mut lua_State, what: c_int, ...) -> c_int;
     pub fn lua_rawget(l: *mut lua_State, idx: c_int) -> c_int;
     pub fn lua_rawset(l: *mut lua_State, idx: c_int);
+    pub fn lua_checkstack(l: *mut lua_State, n: c_int) -> c_int;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
     pub fn lua_setglobal(l: *mut lua_State, name: *const c_char);
     pub fn lua_pushcclosure(l: *mut lua_State, f: lua_CFunction, n: c_int);

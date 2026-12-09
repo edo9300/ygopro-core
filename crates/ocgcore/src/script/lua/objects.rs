@@ -146,7 +146,7 @@ fn group_gc(cx: &mut Cx<'_>) -> Result<super::Flow, super::ScriptError> {
     if let Some(ObjRef::Live(ObjKind::Group, id)) = cx.object(1) {
         cx.data().collected_groups.borrow_mut().push(id);
     }
-    Ok(super::Flow::Return(0))
+    Ok(super::Flow::Return)
 }
 
 impl State {
@@ -319,7 +319,7 @@ mod tests {
         };
         cx.push_integer(code);
         cx.push_integer(i64::from(id));
-        Ok(Flow::Return(2))
+        Ok(Flow::Return)
     }
 
     fn set_global_object(s: &mut State, name: &str, h: &ObjHandle) {
@@ -426,7 +426,7 @@ mod tests {
         // reads and writes the shared data: would be a use-after-free if it were already freed
         cx.data().collected_groups.borrow_mut().push(1);
         CLOSE_GC_TOUCHES.with(|c| c.set(c.get() + 1));
-        Ok(Flow::Return(0))
+        Ok(Flow::Return)
     }
 
     #[test]

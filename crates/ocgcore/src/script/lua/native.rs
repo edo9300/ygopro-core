@@ -22,13 +22,19 @@ impl ScriptError {
     }
 }
 
-/// What a native function does when it finishes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a native function does when it finishes. Results are whatever it pushed with
+/// the `Cx::push_*` methods, so the count can never disagree with the stack.
+/// (No `PartialEq`: comparing function pointers is not meaningful.)
+#[derive(Debug, Clone, Copy)]
 pub enum Flow {
-    /// Return the top `n` values pushed on the stack.
-    Return(i32),
-    /// Yield the top `n` values to the resumer (only valid inside a coroutine).
-    Yield(i32),
+    /// Return every pushed value to the caller.
+    Return,
+    /// Yield every pushed value. When the coroutine is resumed, the function returns the
+    /// resume arguments to its caller (`lua_yield` with no continuation).
+    Yield,
+    /// Yield every pushed value; on resume, run the continuation with the resume arguments on
+    /// the stack. Upstream: the `yieldk(...)` macro in `scriptlib.h`.
+    YieldThen(NativeFn),
 }
 
 /// A native function: arguments are read from, and results pushed to, the [`Cx`].
@@ -38,6 +44,10 @@ pub type NativeFn = fn(&mut Cx<'_>) -> Result<Flow, ScriptError>;
 pub struct Cx<'a> {
     pub(super) l: *mut ffi::lua_State,
     pub(super) _state: std::marker::PhantomData<&'a mut State>,
+    /// Values pushed by the function so far; they become its results.
+    pushed: i32,
+    /// Set when a push could not get stack space; turns into a Lua error on return.
+    overflowed: bool,
 }
 
 impl Cx<'_> {
@@ -57,38 +67,66 @@ impl Cx<'_> {
         (ok != 0).then_some(v)
     }
 
+    /// Reserves room for one more result; records an overflow instead of corrupting the stack.
+    fn reserve(&mut self) -> bool {
+        // SAFETY: valid state; `lua_checkstack` reports failure instead of raising.
+        let ok = !self.overflowed && unsafe { ffi::lua_checkstack(self.l, 1) } != 0;
+        if ok {
+            self.pushed += 1;
+        } else {
+            self.overflowed = true;
+        }
+        ok
+    }
+
     /// Pushes an integer result.
     pub fn push_integer(&mut self, v: i64) {
-        // SAFETY: a native function always has at least LUA_MINSTACK free slots.
-        unsafe { ffi::lua_pushinteger(self.l, v) };
+        if self.reserve() {
+            // SAFETY: stack space was reserved above.
+            unsafe { ffi::lua_pushinteger(self.l, v) };
+        }
     }
 
     /// Pushes a string result.
     pub fn push_str(&mut self, s: &str) {
-        // SAFETY: as above; the bytes are copied into Lua.
-        unsafe { ffi::lua_pushlstring(self.l, s.as_ptr().cast(), s.len()) };
+        if self.reserve() {
+            // SAFETY: stack space was reserved; the bytes are copied into Lua.
+            unsafe { ffi::lua_pushlstring(self.l, s.as_ptr().cast(), s.len()) };
+        }
+    }
+
+    /// Pushes `nil` as a result.
+    pub fn push_nil(&mut self) {
+        if self.reserve() {
+            // SAFETY: stack space was reserved above.
+            unsafe { ffi::lua_pushnil(self.l) };
+        }
     }
 }
 
-pub(super) unsafe extern "C-unwind" fn trampoline(l: *mut ffi::lua_State) -> c_int {
-    // SAFETY: upvalue 1 was set by `State::register` to a `NativeFn` cast to a pointer.
-    let f: NativeFn = unsafe { std::mem::transmute::<*mut c_void, NativeFn>(ffi::lua_touserdata(l, ffi::upvalueindex(1))) };
+/// Runs a native function and finishes the call. Shared by the trampoline and by continuations.
+///
+/// # Safety
+/// `l` must be the state of a running C function call.
+unsafe fn run(l: *mut ffi::lua_State, f: NativeFn) -> c_int {
     // Everything owning Rust data lives inside this block and is dropped before we leave it.
-    let outcome: Result<Flow, String> = {
-        let mut cx = Cx { l, _state: std::marker::PhantomData };
+    let outcome: Result<(Flow, i32), String> = {
+        let mut cx = Cx { l, _state: std::marker::PhantomData, pushed: 0, overflowed: false };
         match catch_unwind(AssertUnwindSafe(|| f(&mut cx))) {
-            Ok(Ok(flow)) => Ok(flow),
+            Ok(Ok(_)) if cx.overflowed => Err("stack overflow".to_owned()),
+            Ok(Ok(flow)) => Ok((flow, cx.pushed)),
             Ok(Err(e)) => Err(e.0),
             Err(_) => Err("panic in native function".to_owned()),
         }
     };
     match outcome {
-        Ok(Flow::Return(n)) => n,
-        // SAFETY: no Rust value with a destructor is live in this frame; yield is the last action.
-        Ok(Flow::Yield(n)) => unsafe { ffi::lua_yieldk(l, n, 0, None) },
+        Ok((Flow::Return, n)) => n,
+        // SAFETY (all arms below): no Rust value with a destructor is live in this frame, and
+        // yielding / raising is the last action, as the module docs require.
+        Ok((Flow::Yield, n)) => unsafe { ffi::lua_yieldk(l, n, 0, None) },
+        Ok((Flow::YieldThen(k), n)) => unsafe { ffi::lua_yieldk(l, n, (k as usize).cast_signed(), Some(continuation)) },
         Err(msg) => {
             // Like `luaL_error`: prefix the caller's position (`chunk:line:`), then raise.
-            // SAFETY: copy the message into Lua, drop our copy, then raise as the last action.
             // `luaL_where` / `lua_concat` can only fail on out-of-memory, as `luaL_error` can.
             unsafe {
                 ffi::luaL_where(l, 1);
@@ -101,6 +139,19 @@ pub(super) unsafe extern "C-unwind" fn trampoline(l: *mut ffi::lua_State) -> c_i
     }
 }
 
+unsafe extern "C-unwind" fn continuation(l: *mut ffi::lua_State, _status: c_int, ctx: isize) -> c_int {
+    // SAFETY: `ctx` was produced from a `NativeFn` by `run`.
+    let f = unsafe { std::mem::transmute::<usize, NativeFn>(ctx.cast_unsigned()) };
+    // SAFETY: Lua calls continuations as part of a running C function call.
+    unsafe { run(l, f) }
+}
+
+pub(super) unsafe extern "C-unwind" fn trampoline(l: *mut ffi::lua_State) -> c_int {
+    // SAFETY: upvalue 1 was set by `State::register` to a `NativeFn` cast to a pointer.
+    let f: NativeFn = unsafe { std::mem::transmute::<*mut c_void, NativeFn>(ffi::lua_touserdata(l, ffi::upvalueindex(1))) };
+    // SAFETY: Lua calls this as a C function.
+    unsafe { run(l, f) }
+}
 /// A coroutine anchored in the registry so the GC keeps it alive.
 pub struct Coroutine {
     thread: *mut ffi::lua_State,
@@ -151,10 +202,22 @@ impl State {
     /// # Errors
     /// [`LuaError::Runtime`] if the coroutine raised an error.
     pub fn resume(&mut self, co: &mut Coroutine) -> Result<Resumed, LuaError> {
+        self.resume_with(co, &[])
+    }
+
+    /// Resumes `co`, passing integer `args` (the first resume passes them to the body; later
+    /// ones become the results of the yield, or the stack the continuation sees).
+    ///
+    /// # Errors
+    /// [`LuaError::Runtime`] if the coroutine raised an error.
+    pub fn resume_with(&mut self, co: &mut Coroutine, args: &[i64]) -> Result<Resumed, LuaError> {
         let mut nres = 0;
         // SAFETY: valid threads; results are read before being popped.
         unsafe {
-            let st = ffi::lua_resume(co.thread, self.l, 0, &raw mut nres);
+            for &a in args {
+                ffi::lua_pushinteger(co.thread, a);
+            }
+            let st = ffi::lua_resume(co.thread, self.l, i32::try_from(args.len()).unwrap_or(0), &raw mut nres);
             if st == ffi::LUA_OK || st == ffi::LUA_YIELD {
                 let vals: Vec<i64> = (1..=nres).map(|i| ffi::lua_tointegerx(co.thread, ffi::lua_gettop(co.thread) - nres + i, std::ptr::null_mut())).collect();
                 ffi::lua_settop(co.thread, ffi::lua_gettop(co.thread) - nres);
@@ -183,7 +246,7 @@ mod tests {
         let a = cx.integer(1).ok_or_else(|| ScriptError::new("bad argument #1 to 'add' (integer expected)"))?;
         let b = cx.integer(2).ok_or_else(|| ScriptError::new("bad argument #2 to 'add' (integer expected)"))?;
         cx.push_integer(a + b);
-        Ok(Flow::Return(1))
+        Ok(Flow::Return)
     }
 
     thread_local! {
@@ -214,7 +277,7 @@ mod tests {
         let _g = Guard;
         cx.push_integer(10);
         cx.push_integer(20);
-        Ok(Flow::Yield(2))
+        Ok(Flow::Yield)
     }
 
     #[test]
@@ -276,5 +339,122 @@ mod tests {
         let mut co = s.coroutine("body");
         assert!(matches!(s.resume(&mut co), Err(LuaError::Runtime(m)) if m.contains("nope")));
         s.release(co);
+    }
+
+    // ---- continuations, resume values, overflow ----
+
+    fn double_resume_arg(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        let v = cx.integer(cx.arg_count()).ok_or_else(|| ScriptError::new("no resume value"))?;
+        cx.push_integer(v * 2);
+        Ok(Flow::Return)
+    }
+
+    fn ask(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        let _g = Guard;
+        cx.push_integer(1);
+        Ok(Flow::YieldThen(double_resume_arg))
+    }
+
+    fn ask_again(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        let v = cx.integer(cx.arg_count()).unwrap_or(0);
+        cx.push_integer(v + 1);
+        Ok(Flow::YieldThen(double_resume_arg)) // yields again from inside a continuation
+    }
+
+    fn ask_chain(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        cx.push_integer(100);
+        Ok(Flow::YieldThen(ask_again))
+    }
+
+    fn continuation_fails(_: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        Err(ScriptError::new("continuation failed"))
+    }
+
+    fn ask_then_fail(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        cx.push_integer(1);
+        Ok(Flow::YieldThen(continuation_fails))
+    }
+
+    fn plain_yield(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        cx.push_integer(9);
+        Ok(Flow::Yield)
+    }
+
+    fn overflow(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        for i in 0..1_100_000 {
+            cx.push_integer(i);
+        }
+        Ok(Flow::Return)
+    }
+
+    #[test]
+    fn continuation_runs_on_resume_with_the_resume_arguments() {
+        let mut s = State::new();
+        s.register("ask", ask);
+        s.exec(b"function body() local r = ask(); return r end", "=t").unwrap();
+        let mut co = s.coroutine("body");
+        let before = drops();
+        assert_eq!(s.resume(&mut co), Ok(Resumed::Yielded(vec![1])));
+        assert_eq!(drops(), before + 1, "locals dropped before the yield");
+        assert_eq!(s.resume_with(&mut co, &[21]), Ok(Resumed::Finished(vec![42])));
+        s.release(co);
+    }
+
+    #[test]
+    fn a_continuation_may_yield_again() {
+        let mut s = State::new();
+        s.register("ask_chain", ask_chain);
+        s.exec(b"function body() return ask_chain() end", "=t").unwrap();
+        let mut co = s.coroutine("body");
+        assert_eq!(s.resume(&mut co), Ok(Resumed::Yielded(vec![100])));
+        assert_eq!(s.resume_with(&mut co, &[5]), Ok(Resumed::Yielded(vec![6])));
+        assert_eq!(s.resume_with(&mut co, &[10]), Ok(Resumed::Finished(vec![20])));
+        s.release(co);
+    }
+
+    #[test]
+    fn errors_in_a_continuation_are_reported() {
+        let mut s = State::new();
+        s.register("ask_then_fail", ask_then_fail);
+        s.exec(b"function body() ask_then_fail() end", "=t").unwrap();
+        let mut co = s.coroutine("body");
+        assert_eq!(s.resume(&mut co), Ok(Resumed::Yielded(vec![1])));
+        assert!(matches!(s.resume(&mut co), Err(LuaError::Runtime(m)) if m.contains("continuation failed")));
+        s.release(co);
+    }
+
+    #[test]
+    fn plain_yield_returns_the_resume_arguments_to_the_caller() {
+        let mut s = State::new();
+        s.register("plain_yield", plain_yield);
+        s.exec(b"function body() local r = plain_yield(); return r end", "=t").unwrap();
+        let mut co = s.coroutine("body");
+        assert_eq!(s.resume(&mut co), Ok(Resumed::Yielded(vec![9])));
+        assert_eq!(s.resume_with(&mut co, &[5]), Ok(Resumed::Finished(vec![5])));
+        s.release(co);
+    }
+
+    #[test]
+    fn yielding_outside_a_coroutine_is_a_lua_error_not_ub() {
+        let mut s = State::new();
+        s.register("plain_yield", plain_yield);
+        match s.exec(b"plain_yield()", "=t") {
+            Err(LuaError::Runtime(m)) => assert!(m.contains("outside a coroutine"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+        s.exec(b"z = 1", "=t").unwrap();
+        assert_eq!(s.global_integer("z"), Some(1));
+    }
+
+    #[test]
+    fn pushing_past_the_stack_limit_is_an_error_not_corruption() {
+        let mut s = State::new();
+        s.register("overflow", overflow);
+        match s.exec(b"overflow()", "=t") {
+            Err(LuaError::Runtime(m)) => assert!(m.contains("stack overflow"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+        s.exec(b"z = 2", "=t").unwrap();
+        assert_eq!(s.global_integer("z"), Some(2));
     }
 }

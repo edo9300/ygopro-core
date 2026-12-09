@@ -95,7 +95,7 @@ fn rust_getlp(cx: &mut ocgcore::script::lua::Cx<'_>) -> Result<ocgcore::script::
     cx.check_count(1)?;
     let _player: u8 = cx.int(1)?;
     cx.push_integer(0);
-    Ok(ocgcore::script::lua::Flow::Return(1))
+    Ok(ocgcore::script::lua::Flow::Return)
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn parameter_errors_are_identical_in_oracle_and_rust() {
 fn rust_guarded(cx: &mut ocgcore::script::lua::Cx<'_>) -> Result<ocgcore::script::lua::Flow, ocgcore::script::lua::ScriptError> {
     cx.check_action_permission()?;
     cx.push_integer(0);
-    Ok(ocgcore::script::lua::Flow::Return(1))
+    Ok(ocgcore::script::lua::Flow::Return)
 }
 
 #[test]
