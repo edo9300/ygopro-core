@@ -300,6 +300,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::effect_handler_player(self, effect)
     }
 
+    fn card_get_code(&mut self, card: CardId) -> u32 {
+        Duel::card_get_code(self, card)
+    }
+
+    fn card_get_another_code(&mut self, card: CardId) -> u32 {
+        Duel::card_get_another_code(self, card)
+    }
+
+    fn card_get_type(&mut self, card: CardId) -> u32 {
+        Duel::card_get_type(self, card)
+    }
+
     fn life_points(&self, player: u8) -> Option<i32> {
         self.field.players.get(usize::from(player)).filter(|_| player < 2).map(|p| p.lp)
     }

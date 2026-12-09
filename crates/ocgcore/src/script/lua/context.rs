@@ -234,6 +234,12 @@ pub trait DuelAccess {
     fn turn_state(&self) -> (u8, u32, u32);
     /// The cards matching a field query, as `field::filter_field_card` selects them.
     fn field_cards(&self, player: u8, location1: u16, location2: u16) -> Vec<crate::ids::CardId>;
+    /// The card's current name, type and second name (effects applied).
+    fn card_get_code(&mut self, card: crate::ids::CardId) -> u32;
+    /// See `card_get_code`.
+    fn card_get_another_code(&mut self, card: crate::ids::CardId) -> u32;
+    /// See `card_get_code`.
+    fn card_get_type(&mut self, card: crate::ids::CardId) -> u32;
     /// A card; `None` for an unknown card.
     fn card(&self, card: crate::ids::CardId) -> Option<&crate::card::Card>;
     /// The Lua object of a card.

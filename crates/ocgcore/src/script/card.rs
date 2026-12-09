@@ -51,8 +51,31 @@ macro_rules! summon_getter {
     };
 }
 
-summon_getter!(get_code, |k| i64::from(k.code()));
-summon_getter!(get_type, |k| i64::from(k.card_type()));
+fn duel_of<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut dyn crate::script::lua::DuelAccess, ScriptError> {
+    cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))
+}
+
+/// `Card:GetCode()`: the current name, effects applied. The summon-context arguments are refused.
+fn get_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    if cx.arg_count() > 1 {
+        return Err(ScriptError::new("summon-context arguments are not supported yet"));
+    }
+    let v = duel_of(cx)?.card_get_code(id);
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
+
+/// `Card:GetType()`: the current type, effects applied.
+fn get_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    if cx.arg_count() > 1 {
+        return Err(ScriptError::new("summon-context arguments are not supported yet"));
+    }
+    let v = duel_of(cx)?.card_get_type(id);
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
 summon_getter!(get_attribute, |k| i64::from(k.attribute()));
 summon_getter!(get_race, |k| i64::try_from(k.race()).unwrap_or(i64::MAX));
 
@@ -138,7 +161,24 @@ macro_rules! prop_test {
     };
 }
 
-prop_test!(is_code, |k| k.code());
+/// `Card:IsCode(...)`: the current name or the current second name matches any argument.
+fn is_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let code1 = duel_of(cx)?.card_get_code(id);
+    let code2 = duel_of(cx)?.card_get_another_code(id);
+    let mut found = false;
+    cx.for_each_table_or_stack(2, |cx| {
+        if found || cx.is_nil(-1) {
+            return Ok(());
+        }
+        let t = u32::from_lua(cx, -1)?;
+        found = code1 == t || (code2 != 0 && code2 == t);
+        Ok(())
+    })?;
+    cx.push_boolean(found);
+    Ok(Flow::Return)
+}
 prop_test!(is_level, |k| k.level());
 prop_test!(is_rank, |k| k.rank());
 prop_test!(is_link, |k| k.link());
@@ -188,7 +228,18 @@ macro_rules! summon_test {
         }
     };
 }
-summon_test!(is_type, u32, |k, v| k.card_type() & v != 0);
+/// `Card:IsType(mask)`; the summon-context arguments are refused.
+fn is_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    if cx.arg_count() > 2 {
+        return Err(ScriptError::new("summon-context arguments are not supported yet"));
+    }
+    let mask = u32::from_lua(cx, 2)?;
+    let v = duel_of(cx)?.card_get_type(id);
+    cx.push_boolean(v & mask != 0);
+    Ok(Flow::Return)
+}
 summon_test!(is_race, u64, |k, v| k.race() & v != 0);
 summon_test!(is_attribute, u32, |k, v| k.attribute() & v != 0);
 

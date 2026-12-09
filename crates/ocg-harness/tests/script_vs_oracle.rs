@@ -244,3 +244,36 @@ msg('loadscript', Duel.LoadScript('nonexistent.lua'), pcall(Duel.LoadScript, 'a/
         ),
     )]);
 }
+
+#[test]
+fn effect_modified_code_and_type_match_the_oracle() {
+    compare(&[(
+        "code and type effects",
+        &format!(
+            "{PRELUDE}
+local g = all()
+local cards = {{}}
+local c = g:GetFirst()
+while c do cards[#cards+1] = c c = g:GetNext() end
+local function show(tag) for i, x in ipairs(cards) do msg(tag, i, x:GetCode(), x:GetType(), x:IsCode(111, 222), x:IsType(0x20), x:IsType(0x1)) end end
+show('base')
+local function single(card, code, value, props)
+  local e = Effect.CreateEffect(card) e:SetType(0x1) e:SetCode(code) e:SetValue(value)
+  if props then e:SetProperty(props) end
+  msg('reg', code, card:RegisterEffect(e))
+  return e
+end
+single(cards[1], 114, 111)
+single(cards[2], 113, 222)
+single(cards[3], 115, 0x20)
+single(cards[4], 116, 0x1)
+single(cards[5], 117, 0x4)
+single(cards[6], 115, function(e, c) return c:GetType() & 0x2 ~= 0 and 0 or 0x40 end)
+single(cards[7], 114, function(e, c) return c:GetCode() + 1 end)
+single(cards[8], 115, 0x20) single(cards[8], 116, 0x1) single(cards[8], 117, 0x2)
+show('effects')
+local e9 = single(cards[1], 113, 222) show('again')
+"
+        ),
+    )]);
+}
