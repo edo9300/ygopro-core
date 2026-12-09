@@ -73,6 +73,15 @@ fn compare(probes: &[(&str, &str)]) {
         pick(&|r| r.typ & 0x1 != 0 && r.level == 2, 9),
     ];
     for (name, probe) in probes {
+        // OCG_PROBE_LINES=n runs only the first n lines of each probe (to bisect a crash)
+        let truncated: String;
+        let probe = match std::env::var("OCG_PROBE_LINES").ok().and_then(|n| n.parse::<usize>().ok()) {
+            Some(n) => {
+                truncated = probe.lines().take(n).collect::<Vec<_>>().join("\n");
+                truncated.as_str()
+            }
+            None => probe,
+        };
         let (status, duel) = lib.create_duel(&corpus, [1, 2, 3, 4], 0);
         assert_eq!(status, 0);
         let mut oracle = duel.unwrap();
@@ -130,9 +139,108 @@ while c do
   msg('is', c:IsFaceup(), c:IsFacedown(), c:IsAttackPos(), c:IsDefensePos(), c:IsOnField(), c:IsLocation(0x4), c:IsLocation(0x8), c:IsLocation(0x2), c:IsControler(0), c:IsPosition(0x5))
   msg('is2', c:IsType(0x1), c:IsType(0x2), c:IsRace(0x1), c:IsAttribute(0x10), c:IsLevel(4), c:IsLevelBelow(4), c:IsLevelAbove(7), c:IsAttack(1800), c:IsAttackAbove(2000), c:IsDefense(0), c:IsStatus(0x1))
   msg('is3', c:IsCode(c:GetCode()), c:IsCode(1, 2), c:IsOriginalCode(c:GetCode()), c:IsOriginalType(0x1), c:IsOriginalRace(0x1), c:IsOriginalAttribute(0x10), c:IsReason(0x1), c:IsForbidden())
+  local bits = {{}} for i = 0, 31 do if c:IsStatus(1 << i) then bits[#bits+1] = i end end msg('status', table.concat(bits, ','))
   msg('prev', c:GetPreviousControler(), c:GetPreviousLocation(), c:GetPreviousSequence(), c:GetPreviousPosition(), c:GetFieldID(), c:GetRealFieldID())
   c = g:GetNext()
 end"
+        ),
+    )]);
+}
+
+#[test]
+fn group_functions_match_the_oracle() {
+    compare(&[(
+        "groups",
+        &format!(
+            "{PRELUDE}
+local g = all()
+local cards = {{}}
+local c = g:GetFirst()
+while c do cards[#cards+1] = c c = g:GetNext() end
+local function ids(grp) local t = {{}} local x = grp:GetFirst() while x do t[#t+1] = x:GetCode() x = grp:GetNext() end return table.concat(t, ',') end
+msg('all', ids(g), g:GetCount(), #g)
+local mons = g:Filter(Card.IsType, nil, 0x1)
+msg('filter', ids(mons), mons:GetCount())
+msg('filter_ex', ids(g:Filter(Card.IsType, cards[1], 0x1)), ids(g:Filter(Card.IsType, Group.FromCards(cards[1], cards[2]), 0x1)))
+msg('count', g:FilterCount(Card.IsType, nil, 0x1), g:FilterCount(Card.IsLocation, cards[3], 0x4))
+msg('exists', g:IsExists(Card.IsType, 1, nil, 0x1), g:IsExists(Card.IsType, 99, nil, 0x1), g:IsExists(Card.IsType, 1, g, 0x1))
+local y, n = g:Split(Card.IsType, Group.FromCards(cards[7], cards[8]), 0x1)
+msg('split', ids(y), ids(n))
+local y2, n2 = g:Split(Card.IsType, cards[1], 0x1)
+msg('split1', ids(y2), ids(n2))
+msg('sum', g:GetSum(Card.GetLevel), g:GetBitwiseAnd(Card.GetAttack), g:GetBitwiseOr(Card.GetAttack))
+local mg, mn = g:GetMinGroup(Card.GetAttack)
+local xg, xn = g:GetMaxGroup(Card.GetAttack)
+msg('minmax', ids(mg), mn, ids(xg), xn)
+msg('search', g:SearchCard(Card.IsLocation, 0x10) and g:SearchCard(Card.IsLocation, 0x10):GetCode(), g:SearchCard(Card.IsLocation, 0x100))
+local m1 = g:Clone():Match(Card.IsType, nil, 0x1) msg('match', ids(m1))
+local m2 = g:Clone():Match(Card.IsType, Group.FromCards(cards[2], cards[3]), 0x1) msg('match_ex', ids(m2))
+local m3 = g:Clone():Match(Card.IsType, Group.FromCards(Group.FromCards(cards[1]):GetFirst()), 0x1) msg('match_one', ids(m3))
+local r1 = g:Clone():Remove(Card.IsType, nil, 0x1) msg('remove', ids(r1))
+local r2 = g:Clone():Remove(Card.IsType, Group.FromCards(cards[1], cards[3]), 0x1) msg('remove_ex', ids(r2))
+local r3 = g:Clone():Remove(Card.IsType, Group.FromCards(cards[1]), 0x1) msg('remove_ex1', ids(r3))
+local sub = g:Clone():Sub(Group.FromCards(cards[2], cards[4])) msg('sub', ids(sub))
+local a = Group.FromCards(cards[1], cards[2]); local b = Group.FromCards(cards[2], cards[3])
+msg('ops', ids(a - b), (a == b), (a < b), (a <= b), a:Equal(a), g:Includes(a), a:Includes(g), g:IsContains(cards[2]), a:IsContains(cards[5]))
+msg('take', a:TakeatPos(0) == cards[1], a:TakeatPos(5))
+a:Merge(b) msg('merge', ids(a)) a:RemoveCard(cards[1]) msg('rem', ids(a)) a:Clear() msg('clear', a:GetCount())
+msg('bad', pcall(function() return g:Filter(nil, nil) end))
+msg('bad2', pcall(function() return g:Split(Card.IsType) end))
+"
+        ),
+    )]);
+}
+
+#[test]
+fn effect_functions_match_the_oracle() {
+    compare(&[(
+        "effects",
+        &format!(
+            "{PRELUDE}
+local c = all():GetFirst()
+local e = Effect.CreateEffect(c)
+msg('fresh', e:GetCode(), e:GetType(), e:GetRange(), e:GetProperty(), e:GetCategory(), e:GetDescription(), e:GetOwnerPlayer(), e:GetHandler() == nil, e:GetOwner() == c)
+msg('fresh2', e:GetFieldID(), e:GetLabel(), e:GetLabelObject() == nil, e:GetValue(), e:GetCondition() == nil, e:GetCountLimit())
+msg('fresh3', e:GetReset())
+e:SetCode(1234) e:SetType(0x10) e:SetRange(0x4) e:SetProperty(0x10, 0x2) e:SetCategory(0x30) e:SetDescription(99) e:SetHintTiming(5, 6)
+e:SetTargetRange(1, 2) e:SetLabel(7, 8, 9) e:SetLabelObject(c) e:SetOwnerPlayer(1) e:SetCountLimit(2, {{555, 1}}, 8) e:SetReset(0x40000000, 3)
+msg('set', e:GetCode(), e:GetType(), e:GetRange(), e:GetProperty(), e:GetCategory(), e:GetDescription(), e:GetOwnerPlayer())
+msg('set2', e:GetTargetRange(), e:GetLabel(), e:GetLabelObject() == c, e:GetCountLimit())
+msg('set3', e:GetReset(), e:GetHintTiming(), e:IsHasProperty(0x10), e:IsHasProperty(0x10, 0x4), e:IsHasProperty(0), e:IsHasCategory(0x20), e:IsHasType(0x10), e:IsHasType(0x1))
+local f = function() return true end
+e:SetCondition(f) e:SetTarget(f) e:SetCost(f) e:SetOperation(f) e:SetValue(f)
+msg('fns', e:GetCondition() == f, e:GetTarget() == f, e:GetCost() == f, e:GetOperation() == f)
+e:SetValue(5) msg('val', e:GetValue())
+local d = e:Clone()
+msg('clone', d ~= e, d:GetCode(), d:GetLabel(), d:GetHandler() == nil, d:GetFieldID(), d:GetCondition() == f, d:GetCountLimit())
+msg('bad1', pcall(function() e:SetLabelObject(5) end))
+msg('bad2', pcall(function() e:SetCountLimit(0) end))
+msg('bad3', pcall(function() e:SetCountLimit(1, 0, 2) end))
+msg('bad4', pcall(function() e:SetCondition(5) end))
+local e2 = Effect.CreateEffect(c) e2:SetType(0x1) e2:SetCode(100) e2:SetValue(3)
+msg('reg', c:RegisterEffect(e2), e2:GetHandler() == c, e2:GetFieldID(), e2:GetHandlerPlayer(), c:RegisterEffect(e2), e2:GetOwnerPlayer())
+msg('reg2', pcall(function() return c:RegisterEffect(e) end))
+"
+        ),
+    )]);
+}
+
+#[test]
+fn duel_functions_match_the_oracle() {
+    compare(&[(
+        "duel",
+        &format!(
+            "{PRELUDE}
+msg('lp', Duel.GetLP(0), Duel.GetLP(1), Duel.GetLP(2))
+Duel.SetLP(0, 1234) Duel.SetLP(1, -5) Duel.SetLP(5, 7)
+msg('lp2', Duel.GetLP(0), Duel.GetLP(1))
+msg('turn', Duel.GetTurnPlayer(), Duel.IsTurnPlayer(0), Duel.IsTurnPlayer(1), Duel.GetTurnCount(), Duel.GetCurrentPhase(), Duel.IsMainPhase())
+for _, a in ipairs({{{{0,0x4,0}},{{0,0x4,0x4}},{{0,0x1000,0x1000}},{{1,0x800,0}},{{0,0x2,0x2}},{{0,0x8,0}},{{0,0x100,0}},{{0,0x400,0}},{{0,0x10,0x10}},{{0,0x1,0x1}},{{0,0x20,0x20}},{{1,0xff,0xff}},{{2,0xff,0xff}},{{0,0,0}}}}) do
+  msg('fg', a[1], a[2], a[3], Duel.GetFieldGroupCount(a[1], a[2], a[3]), Duel.GetFieldGroup(a[1], a[2], a[3]):GetCount())
+end
+msg('badlp', pcall(Duel.GetLP))
+msg('loadscript', Duel.LoadScript('nonexistent.lua'), pcall(Duel.LoadScript, 'a/b.lua'), pcall(Duel.LoadScript, ''))
+"
         ),
     )]);
 }

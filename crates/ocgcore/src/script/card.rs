@@ -1,9 +1,10 @@
 //! The `Card` script library. Upstream: `libcard.cpp`.
 //!
-//! Only getters that read plain card state are ported. They return the printed values because no
-//! continuous effects can exist yet (cards with scripts are rejected). When effect registration
-//! lands, the getters that go through `effect` lookups (`GetCode`, `GetType`, `GetAttack`, ...)
-//! must be re-pointed at the effect-aware versions.
+//! The getters and predicates here return the printed values, adjusted for the card's state
+//! (status, position, zone). Continuous effects registered on the card are *not* consulted yet:
+//! a card with a stat-, type- or code-changing effect gets the wrong answer. They must be
+//! re-pointed at the effect-aware versions (`card_filter_effect` / `effect_get_value`).
+//! `script_vs_oracle.rs` checks the ported functions against the C++ core on effect-free cards.
 
 use crate::card::Card;
 use crate::ids::{CardId, EffectId};

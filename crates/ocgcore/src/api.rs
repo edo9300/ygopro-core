@@ -773,7 +773,7 @@ mod tests {
         assert!(!d.load_script("=t5", b"e:SetValue(2^40)"));
         // (the first line is the missing `initial_effect` of this unscripted effect-typed card)
         let got: Vec<_> = log.borrow().iter().filter(|m| m.starts_with('t')).cloned().collect();
-        assert_eq!(got[0], "t3:1: Parameter 2 should be \"function\" but is \"nil\".");
+        assert_eq!(got[0], "t3:1: Parameter 2 should be \"Function\" but is \"nil\".");
         assert_eq!(got[1], "t4:1: 2 Parameters are needed.");
     }
 
@@ -967,7 +967,9 @@ mod tests {
         assert_eq!(d.field.effects.aura.0.len(), 1);
         assert_eq!(d.field.effects.aura.0[0], (200, crate::ids::EffectId(1)));
         assert_eq!(d.effects[0].handler, Some(CardId(0)));
-        assert!(!d.load_script("=e", b"e5 = Effect.CreateEffect(c0); e5:SetType(1); e5:SetProperty(0x80000); c0:RegisterEffect(e5)"));
+        assert!(d.load_script("=e", b"e5 = Effect.CreateEffect(c0); e5:SetType(1); e5:SetProperty(0x80000); c0:RegisterEffect(e5)"));
+        assert_eq!(d.field.effects.oath.len(), 1);
+        assert!(!d.load_script("=e", b"e6 = Effect.CreateEffect(c0); e6:SetType(1); e6:SetProperty(0x4000000); c0:RegisterEffect(e6)"));
     }
 
     #[test]

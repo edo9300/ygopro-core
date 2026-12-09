@@ -65,6 +65,15 @@ pub struct FieldEffects {
     pub activate: EffectContainer,
     /// `EFFECT_TYPE_CONTINUOUS`.
     pub continuous: EffectContainer,
+    /// Oath effects with the effect that was resolving when they were registered.
+    /// Upstream: `effects.oath`.
+    pub oath: Vec<(EffectId, Option<EffectId>)>,
+    /// Effects with a `RESET_PHASE` reset. Upstream: `effects.pheff`.
+    pub pheff: Vec<EffectId>,
+    /// Effects with a `RESET_CHAIN` reset. Upstream: `effects.cheff`.
+    pub cheff: Vec<EffectId>,
+    /// Effects with a count limit. Upstream: `effects.rechargeable`.
+    pub rechargeable: Vec<EffectId>,
 }
 
 const FLAG_FUNC_VALUE: u32 = 0x0002;
@@ -107,8 +116,8 @@ impl<H: Host> Duel<H> {
         if u64::from(card.status) & c::STATUS_COPYING_EFFECT != 0 {
             return unsupported("an effect while copying effects");
         }
-        if flag & (FLAG_OATH | FLAG_COUNT_LIMIT | FLAG_CLIENT_HINT | FLAG_COPY_INHERIT) != 0 {
-            return unsupported("an oath, count-limited, client-hint or copy-inheriting effect");
+        if flag & (FLAG_CLIENT_HINT | FLAG_COPY_INHERIT) != 0 {
+            return unsupported("a client-hint or copy-inheriting effect");
         }
         let code64 = u64::from(code);
         if code64 == c::EFFECT_SELF_TOGRAVE || code64 == c::EVENT_DETACH_MATERIAL || kind & ty(c::EFFECT_TYPE_GRANT) != 0 {
@@ -167,6 +176,27 @@ impl<H: Host> Duel<H> {
             if in_range(e, card, false) || hand_trigger {
                 self.field_add_effect(effect_id)?;
             }
+        }
+        // Bookkeeping the phase-end and chain-end sweeps will use.
+        const RESET_PHASE: u32 = 0x4000_0000;
+        const RESET_CHAIN: u32 = 0x8000_0000;
+        let e = &mut self.effects[effect_id.0 as usize];
+        let (flag, reset_flag) = (e.flag[0], e.reset_flag);
+        if reset_flag & RESET_PHASE != 0 && e.reset_count == 0 {
+            e.reset_count += 1;
+        }
+        let fe = &mut self.field.effects;
+        if flag & FLAG_OATH != 0 {
+            fe.oath.push((effect_id, None));
+        }
+        if reset_flag & RESET_PHASE != 0 && !fe.pheff.contains(&effect_id) {
+            fe.pheff.push(effect_id);
+        }
+        if reset_flag & RESET_CHAIN != 0 && !fe.cheff.contains(&effect_id) {
+            fe.cheff.push(effect_id);
+        }
+        if flag & FLAG_COUNT_LIMIT != 0 && !fe.rechargeable.contains(&effect_id) {
+            fe.rechargeable.push(effect_id);
         }
         Ok(id)
     }

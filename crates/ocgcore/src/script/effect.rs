@@ -391,7 +391,7 @@ macro_rules! function_setter {
             let id = EffectId::from_lua(cx, 1)?;
             cx.check_count(2)?;
             if $required && !cx.is_function(2) {
-                return Err(cx.param_error_for(2, "function"));
+                return Err(cx.param_error_for(2, "Function"));
             }
             let new = cx.function_ref(2).unwrap_or(0);
             let old = std::mem::replace(&mut effect(cx, id)?.$field, new);

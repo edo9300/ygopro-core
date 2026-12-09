@@ -109,7 +109,7 @@ fn cards_of_arg(cx: &mut Cx<'_>, idx: i32) -> Result<Vec<CardId>, ScriptError> {
 /// Runs the filter at argument 2 over `cards` with the extra arguments from `first_extra`.
 fn matching(cx: &mut Cx<'_>, cards: &[CardId], first_extra: i32, stop_at: Option<usize>) -> Result<Vec<CardId>, ScriptError> {
     if !cx.is_function(2) {
-        return Err(cx.param_error_for(2, "function"));
+        return Err(cx.param_error_for(2, "Function"));
     }
     let extra = (cx.arg_count() - first_extra + 1).max(0);
     let mut found = Vec::new();
@@ -134,7 +134,7 @@ fn filter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(3)?;
     if !cx.is_function(2) {
-        return Err(cx.param_error_for(2, "function"));
+        return Err(cx.param_error_for(2, "Function"));
     }
     let cards = without_exception(cx, g, 3)?;
     let found = matching(cx, &cards, 4, None)?;
@@ -148,7 +148,7 @@ fn filter_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(3)?;
     if !cx.is_function(2) {
-        return Err(cx.param_error_for(2, "function"));
+        return Err(cx.param_error_for(2, "Function"));
     }
     let cards = without_exception(cx, g, 3)?;
     let n = matching(cx, &cards, 4, None)?.len();
@@ -161,7 +161,7 @@ fn is_exists(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(4)?;
     if !cx.is_function(2) {
-        return Err(cx.param_error_for(2, "function"));
+        return Err(cx.param_error_for(2, "Function"));
     }
     let count = u16::from_lua(cx, 3)? as usize;
     let cards = without_exception(cx, g, 4)?;
@@ -173,7 +173,7 @@ fn is_exists(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// Reads the filter's per-card integer for every card of `g`; errors are logged and count as 0.
 fn operation_values(cx: &mut Cx<'_>, g: GroupId) -> Result<Vec<(CardId, i64)>, ScriptError> {
     if !cx.is_function(2) {
-        return Err(cx.param_error_for(2, "function"));
+        return Err(cx.param_error_for(2, "Function"));
     }
     let extra = (cx.arg_count() - 2).max(0);
     let mut out = Vec::new();
@@ -224,7 +224,7 @@ fn extreme_group(cx: &mut Cx<'_>, better: fn(i64, i64) -> bool) -> Result<Flow, 
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(2)?;
     if !cx.is_function(2) {
-        return Err(cx.param_error_for(2, "function"));
+        return Err(cx.param_error_for(2, "Function"));
     }
     let values = operation_values(cx, g)?;
     let Some(&(_, mut best)) = values.first() else {
@@ -302,7 +302,7 @@ fn match_in_place(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(3)?;
     if !cx.is_function(2) {
-        return Err(cx.param_error_for(2, "function"));
+        return Err(cx.param_error_for(2, "Function"));
     }
     let cards = duel(cx)?.group_cards(g);
     let excepted = exception_flags(cx, &cards, 3)?;
@@ -322,7 +322,7 @@ fn remove_matching(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(3)?;
     if !cx.is_function(2) {
-        return Err(cx.param_error_for(2, "function"));
+        return Err(cx.param_error_for(2, "Function"));
     }
     let cards = duel(cx)?.group_cards(g);
     let excepted = exception_flags(cx, &cards, 3)?;
@@ -343,7 +343,7 @@ fn split(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(3)?;
     if !cx.is_function(2) {
-        return Err(cx.param_error_for(2, "function"));
+        return Err(cx.param_error_for(2, "Function"));
     }
     let exceptions = if cx.is_nil(3) { Vec::new() } else { cards_of_arg(cx, 3)? };
     let cards = without_exception(cx, g, 3)?;
