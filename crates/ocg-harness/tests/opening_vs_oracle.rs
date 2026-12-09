@@ -58,6 +58,7 @@ static BATTLES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new
 static ATTACKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static BATTLE_MSGS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static DAMAGES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static WINS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static SETS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 fn name(s: OStatus) -> &'static str {
@@ -69,6 +70,11 @@ fn name(s: OStatus) -> &'static str {
 }
 
 fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64, start: u32, per_turn: u32, max_turns: u32, sets_enabled: bool) {
+    check_deck(lib, corpus, codes, seed, flags, start, per_turn, max_turns, sets_enabled, 40);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_deck(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64, start: u32, per_turn: u32, max_turns: u32, sets_enabled: bool, deck: u32) {
     let mut turns = 0u32;
     let mut idle_prompts = 0u32;
     let spells: Vec<u32> = codes.iter().copied().filter(|c| corpus.card(*c).is_some_and(|r| r.typ & 0x6 != 0 && r.typ & 0x1 == 0)).collect();
@@ -81,7 +87,7 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
     let cfg = PlayerConfig { life_points: 8000, starting_draw: start, draw_per_turn: per_turn };
     let mut rust = Duel::builder(CorpusHost(corpus)).seed(duel_seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
     for team in 0..2u8 {
-        for _ in 0..40u32 {
+        for _ in 0..deck {
             // set tests bias the deck toward Spells/Traps, which are rare among script-free cards
             let pool = if sets_enabled && rng.next_in_range(0, 1) == 0 { &spells } else { codes };
             let code = pool[rng.next_in_range(0, i32::try_from(pool.len()).unwrap() - 1) as usize];
@@ -133,6 +139,7 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
             }
         }
         if ocgcore::wire::frames(&ob).unwrap().iter().any(|f| f[0] == 5) {
+            WINS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             return; // MSG_WIN: the oracle keeps adjusting after it, which is not ported
         }
         if os == OStatus::Awaiting {
@@ -328,4 +335,18 @@ fn the_end_phase_hand_limit_discard_matches_the_oracle() {
     let discards = DISCARDS.load(std::sync::atomic::Ordering::Relaxed);
     eprintln!("discard prompts compared: {discards}");
     assert!(discards > 20, "the test must make players discard");
+}
+
+/// Decks that run out: the loss is announced by the next adjust (`MSG_WIN`, reason 2).
+#[test]
+fn drawing_from_an_empty_deck_loses_like_the_oracle() {
+    let Some((lib, corpus)) = setup() else { return };
+    let codes = script_free(&corpus);
+    for seed in 0..15u64 {
+        check_deck(&lib, &corpus, &codes, seed + 1300, 0, 5, 1, 8, false, 8);
+        check_deck(&lib, &corpus, &codes, seed + 1400, NO_HAND_LIMIT, 5, 2, 8, false, 9);
+    }
+    let wins = WINS.load(std::sync::atomic::Ordering::Relaxed);
+    eprintln!("decked-out duels compared: {wins}");
+    assert!(wins > 10, "decks must run out");
 }

@@ -166,6 +166,8 @@ pub(crate) struct Core {
     /// Upstream: `core.attackable_cards`.
     pub(crate) attackable: Vec<CardId>,
     pub(crate) to_m2: bool,
+    /// Upstream: `core.overdraw`.
+    pub(crate) overdraw: [bool; 2],
     /// Upstream: `core.attacker`, `core.attack_target`.
     pub(crate) attacker: Option<CardId>,
     pub(crate) attack_target: Option<CardId>,
@@ -351,6 +353,7 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_NEW_TURN as u8).u8(turn_player.id());
                 });
                 self.infos.phase = c::PHASE_DRAW as u32;
+                self.adjust_all();
                 Flow::Next
             }
             2 => {
@@ -398,6 +401,7 @@ impl<H: Host> Duel<H> {
             }
             7 => {
                 self.infos.phase = c::PHASE_MAIN1 as u32;
+                self.adjust_all();
                 Flow::Next
             }
             8 => Flow::Next,
@@ -419,6 +423,7 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_BATTLE_START as u16);
                 });
+                self.adjust_all();
                 Flow::Next
             }
             11 => {
@@ -434,11 +439,13 @@ impl<H: Host> Duel<H> {
             13 => {
                 // `returns[1]` (a second Battle Phase) needs EFFECT_BP_TWICE
                 if self.field.is_flag(c::DUEL_NO_MAIN_PHASE_2) {
+                    self.adjust_all();
                     return Flow::Jump(15);
                 }
                 self.core.skip_m2 = self.returns_i32() == 3;
                 self.infos.phase = c::PHASE_MAIN2 as u32;
                 self.core.phase_action = false;
+                self.adjust_all();
                 Flow::Next
             }
             14 => Flow::Next,
@@ -456,6 +463,7 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_END as u16);
                 });
+                self.adjust_all();
                 Flow::Next
             }
             17 => Flow::Next,
@@ -463,7 +471,10 @@ impl<H: Host> Duel<H> {
                 self.proc.emplace(Unit::PhaseEvent { phase: c::PHASE_END as u32, is_opponent: false, priority_passed: false });
                 Flow::Next
             }
-            19 => Flow::Next, // EVENT_TURN_END
+            19 => {
+                self.adjust_all(); // EVENT_TURN_END
+                Flow::Next
+            }
             20 => {
                 *turn_player_ref = turn_player.opponent();
                 Flow::Restart
@@ -482,9 +493,10 @@ impl<H: Host> Duel<H> {
         }
         let p = usize::from(player.id());
         let mut drawn: Vec<CardId> = Vec::new();
+        self.core.overdraw[p] = false;
         for _ in 0..count {
             let Some(id) = self.field.players[p].main.pop() else {
-                // `core.overdraw[playerid] = true`; the deck-out loss is decided by Adjust (not ported)
+                self.core.overdraw[p] = true; // the loss is decided by Adjust
                 break;
             };
             let card = &mut self.cards[id.0 as usize];
@@ -581,6 +593,7 @@ impl<H: Host> Duel<H> {
                         self.core.phase_action = true;
                         let npos = if pos == c::POS_FACEUP_ATTACK as u32 { c::POS_FACEUP_DEFENSE } else { c::POS_FACEUP_ATTACK };
                         self.proc.emplace(Unit::ChangePos { target, npos: npos as u32, valid: true });
+                        self.adjust_all();
                         self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                     } else {
                         assert!(pos != c::POS_FACEDOWN_ATTACK as u32, "repositioning a face-down attack monster is not ported yet");
@@ -605,7 +618,10 @@ impl<H: Host> Duel<H> {
                 *phase_to_change_to = ctype as u32;
                 Flow::Jump(9)
             }
-            10 => Flow::Next, // no chain; reset_phase / adjust_all
+            10 => {
+                self.adjust_all(); // no chain
+                Flow::Next
+            }
             11 => {
                 self.set_returns_i32(*phase_to_change_to as i32);
                 self.infos.can_shuffle = true;
@@ -738,6 +754,7 @@ impl<H: Host> Duel<H> {
             }
             25 => {
                 self.core.hint_timing[usize::from(self.infos.turn_player.id())] = 0;
+                self.adjust_all();
                 Flow::Next
             }
             26 => Flow::Done,

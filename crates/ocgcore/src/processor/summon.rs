@@ -72,6 +72,7 @@ impl<H: Host> Duel<H> {
                 let tributes = std::mem::take(&mut self.core.tributes);
                 if !tributes.is_empty() {
                     self.release(tributes, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, player);
+                    self.adjust_all();
                 }
                 self.cards[target.0 as usize].reason_player = Some(player);
                 Flow::Jump(7)
@@ -119,6 +120,7 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             18 => {
+                self.adjust_all();
                 self.core.hint_timing[p] |= timing::SUMMON;
                 self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                 Flow::Done
@@ -157,6 +159,7 @@ impl<H: Host> Duel<H> {
                 let tributes = std::mem::take(&mut self.core.tributes);
                 if !tributes.is_empty() {
                     self.release(tributes, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, player);
+                    self.adjust_all();
                 }
                 self.cards[target.0 as usize].reason_player = Some(player);
                 Flow::Jump(7)
@@ -180,6 +183,7 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_SET as u8).u32(card.data.code);
                     card.write_info_location(w);
                 });
+                self.adjust_all();
                 self.core.hint_timing[p] |= timing::MSET;
                 self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                 Flow::Done
@@ -225,6 +229,7 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_FLIPSUMMONED as u8);
                 });
+                self.adjust_all();
                 self.core.hint_timing[p] |= timing::FLIPSUMMON;
                 self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                 Flow::Done

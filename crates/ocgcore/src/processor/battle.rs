@@ -44,19 +44,31 @@ impl<H: Host> Duel<H> {
             return Flow::Next;
         }
         let (lp0, lp1) = (self.field.players[0].lp, self.field.players[1].lp);
-        let winner = if lp0 <= 0 && lp1 > 0 {
-            Some(1)
-        } else if lp1 <= 0 && lp0 > 0 {
-            Some(0)
-        } else if lp0 <= 0 && lp1 <= 0 {
-            Some(5)
-        } else {
-            None
-        };
-        if let Some(winner) = winner {
+        let [od0, od1] = self.core.overdraw;
+        let mut win: Option<(u8, u8)> = None; // (winner, reason); 2 is "nobody" (a draw)
+        if lp0 <= 0 && lp1 > 0 {
+            win = Some((1, 1));
+        }
+        if od0 && !od1 {
+            win = Some((1, 2));
+        }
+        if lp1 <= 0 && lp0 > 0 {
+            win = Some((0, 1));
+        }
+        if od1 && !od0 {
+            win = Some((0, 2));
+        }
+        if lp0 <= 0 && lp1 <= 0 {
+            win = Some((2, 1));
+        }
+        if od0 && od1 {
+            win = Some((2, 2));
+        }
+        if let Some((winner, reason)) = win {
             emit(&mut self.out, |w| {
-                w.u8(c::MSG_WIN as u8).u8(winner).u8(1);
+                w.u8(c::MSG_WIN as u8).u8(winner).u8(reason);
             });
+            self.core.overdraw = [false; 2];
         }
         Flow::Done
     }

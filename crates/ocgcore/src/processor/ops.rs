@@ -118,7 +118,7 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_SET as u8).u32(card.data.code);
                     card.write_info_location(w);
                 });
-                // no chain: adjust_all, then a free chain window
+                self.adjust_all();
                 self.core.hint_timing[usize::from(setplayer.id())] |= timing::SSET;
                 self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                 Flow::Done
@@ -139,6 +139,7 @@ impl<H: Host> Duel<H> {
                         assert!(!self.field.is_flag(c::DUEL_1_FACEUP_FIELD), "destroying the old Field Spell is not ported yet");
                         let controller = self.cards[old.0 as usize].controller.expect("on the field");
                         self.send_to_grave(vec![old], c::REASON_RULE as u32, controller, None);
+                        self.adjust_all();
                     }
                     // the zone is fixed (step 1 uses sequence 5): no count, no prompt
                     return Flow::Next;
