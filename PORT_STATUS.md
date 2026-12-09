@@ -124,3 +124,21 @@ zone conflicts), `Duel::new_card` + card/location/field queries. Scripted cards 
 - Debt: stack tracebacks reach the host as `LogKind::Error`; upstream logs them as `OCG_LOG_TYPE_FOR_DEBUG`.
 - `nil_event` is now a persistent `Core` field mutated by the phase event and the idle command; the battle-command
   sites (`EVENT_FREE_CHAIN` at upstream 1454/1792) are not mirrored yet.
+
+## Triggers: PointEvent / QuickEffect / SelectChain and field triggers on EVENT_DRAW
+
+- `processor/trigger.rs` is a transliteration of `PointEvent` (steps 0-10, forced and optional triggers, SEGOC),
+  `QuickEffect`, `SelectChain` (real option list, simple-AI path), `SelectEffectYesNo`, plus `is_chainable`,
+  `is_condition_check`, `check_trigger_effect`, `check_nonpublic_trigger`, `check_spself_from_hand_trigger`.
+  It landed first as a pure refactor (suites unchanged), then `process_instant_event` started queueing field
+  `TRIGGER_F` / `TRIGGER_O` effects into `new_fchain` / `new_ochain`.
+- Admitted by `effect_is_supported`: field `TRIGGER_F` / `TRIGGER_O` effects on `EVENT_DRAW` only (its single raise
+  site, `Draw`, is ported), without count limit, card target, limit zone, event-player, delay or single-range flags.
+- Event groups (`eg`) now carry a Lua object so scripts can see them; they are registered strongly and never freed
+  (debt: upstream frees them with the event).
+- Oracle scenarios (byte-identical, log lines and state per prompt): forced trigger after an effect draw; several
+  forced triggers ordered per player (select index 0 and 1); optional trigger yes / no; two optional triggers with
+  a `SELECT_CHAIN` list; optional triggers of both players.
+- Not yet: quick effects and `EFFECT_TYPE_ACTIVATE` (`QuickEffect` step 2 asserts empty registries), single-card
+  triggers, delayed triggers (`EFFECT_FLAG_DELAY`), `MSG_MISSED_EFFECT`, `quick_f_chain` is ordered by effect id (upstream:
+  by pointer), more event codes (each needs all raise sites restored first), the draw-phase draw (the rig draws 0).

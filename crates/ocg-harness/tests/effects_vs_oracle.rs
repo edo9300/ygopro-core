@@ -485,3 +485,9 @@ fn declining_an_optional_trigger_skips_it() {
 fn two_optional_triggers_offer_a_chain_selection() {
     optional_trigger("two optional triggers", &[MZONE0, MZONE1, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(0), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)]);
 }
+
+#[test]
+fn optional_triggers_of_both_players_are_asked_in_turn_order() {
+    optional_trigger("optional triggers both players", &[MZONE0, OPP_MZONE, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+}
+
