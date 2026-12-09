@@ -197,6 +197,13 @@ impl Processor {
     }
 }
 
+/// A function limiting what may be chained. Upstream: `field::chain_limit_t`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ChainLimit {
+    pub(crate) function: i32,
+    pub(crate) player: u8,
+}
+
 /// Turn/phase bookkeeping. Upstream: `field::infos`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Infos {
@@ -287,8 +294,9 @@ pub(crate) struct Core {
     pub(crate) effect_count_code: std::collections::HashMap<u64, u32>,
     pub(crate) effect_count_code_duel: std::collections::HashMap<u64, u32>,
     pub(crate) effect_count_code_chain: std::collections::HashMap<u64, u32>,
-    /// Upstream: `core.chain_limit` (limits are not ported; always empty).
-    pub(crate) chain_limit: Vec<i32>,
+    /// Upstream: `core.chain_limit`, `core.chain_limit_p` (the second lasts till the chain ends).
+    pub(crate) chain_limit: Vec<ChainLimit>,
+    pub(crate) chain_limit_p: Vec<ChainLimit>,
     /// Upstream: `core.just_sent_cards`, `core.leave_confirmed`.
     pub(crate) just_sent_cards: Vec<CardId>,
     pub(crate) leave_confirmed: Vec<CardId>,
@@ -950,7 +958,7 @@ impl<H: Host> Duel<H> {
                 Flow::Jump(9)
             }
             2 => {
-                assert!(self.core.chain_limit.is_empty());
+                self.clear_chain_limit();
                 let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
                 for h in chained {
                     self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
@@ -1155,7 +1163,7 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             3 => {
-                assert!(self.core.chain_limit.is_empty(), "chain limits are not ported yet");
+                self.clear_chain_limit();
                 let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
                 for h in chained {
                     self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);

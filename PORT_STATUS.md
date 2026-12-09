@@ -447,3 +447,10 @@ opponent's activation, and an oath-counted effect usable again after its activat
 `Duel.NegateRelatedChain` (the `EFFECT_DISABLE_CHAIN` mark, admitted by the support gate) are ported and oracle-checked.
 Not ported: restoring chain counters, field effects with
 `EFFECT_CANNOT_INACTIVATE`/`EFFECT_CANNOT_DISEFFECT` (asserted absent).
+
+### Chain limits
+`Duel.SetChainLimit` and `Duel.SetChainLimitTillChainEnd` are ported: `Core.chain_limit`/`chain_limit_p` hold
+`(function, reason_player)`, `effect_is_chainable` evaluates them with `(effect, limit player, chaining player)`,
+and every upstream clear site (chain start, resolution, phase/battle windows, `reset_chain` for the till-end list)
+releases the function handles. Oracle scenario: a limit set from a target function stops the opponent's
+chaining quick effect, for both variants.

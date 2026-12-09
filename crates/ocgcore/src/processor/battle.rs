@@ -363,7 +363,7 @@ impl<H: Host> Duel<H> {
             }
             2 => {
                 // the chain started by a battle-command activation resolves, then the command window restarts
-                assert!(self.core.chain_limit.is_empty(), "chain limits are not ported yet");
+                self.clear_chain_limit();
                 let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
                 for h in chained {
                     self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);

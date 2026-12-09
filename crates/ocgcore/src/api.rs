@@ -776,6 +776,15 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn add_chain_limit(&mut self, function: i32, till_chain_end: bool) {
+        let limit = crate::processor::ChainLimit { function, player: self.core.reason_player };
+        if till_chain_end {
+            self.core.chain_limit_p.push(limit);
+        } else {
+            self.core.chain_limit.push(limit);
+        }
+    }
+
     fn change_chain_effect(&mut self, chaincount: u8, replacement: i32) {
         Self::change_chain_effect(self, chaincount, replacement);
     }

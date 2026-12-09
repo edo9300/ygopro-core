@@ -393,10 +393,10 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `field::reset_chain`. Chain limits and per-chain count maps are not ported;
-    /// both are empty here.
+    /// Upstream: `field::reset_chain`.
     pub(crate) fn reset_chain(&mut self) {
-        assert!(self.core.chain_limit.is_empty(), "chain limits are not ported yet");
+        let limits = std::mem::take(&mut self.core.chain_limit_p);
+        self.release_chain_limits(&limits);
         self.core.effect_count_code_chain.clear();
         let list = self.field.effects.cheff.clone();
         for e in list {

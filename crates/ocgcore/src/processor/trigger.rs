@@ -61,7 +61,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `effect::is_chainable`.
-    pub(crate) fn effect_is_chainable(&mut self, e: EffectId, _player: u8) -> bool {
+    pub(crate) fn effect_is_chainable(&mut self, e: EffectId, player: u8) -> bool {
         let (kind, flags, flag2) = {
             let d = &self.effects[e.0 as usize];
             (u64::from(d.kind), d.flag[0], d.flag[1])
@@ -84,7 +84,13 @@ impl<H: Host> Duel<H> {
                 return false;
             }
         }
-        assert!(self.core.chain_limit.is_empty(), "chain limits are not ported yet");
+        let limits: Vec<crate::processor::ChainLimit> = self.core.chain_limit.iter().chain(&self.core.chain_limit_p).copied().collect();
+        for lim in limits {
+            let args = [crate::effects::CArg::Effect(Some(e)), crate::effects::CArg::Int(i64::from(lim.player)), crate::effects::CArg::Int(i64::from(player))];
+            if !self.check_condition_args(lim.function, &args) {
+                return false;
+            }
+        }
         true
     }
 
@@ -412,7 +418,7 @@ impl<H: Host> Duel<H> {
                 self.core.new_ochain_h.clear();
                 self.events.full_event.clear();
                 self.core.delayed_quick.clear();
-                assert!(self.core.chain_limit.is_empty(), "chain limits are not ported yet");
+                self.clear_chain_limit();
                 if self.core.current_chain.is_empty() {
                     let moved = std::mem::take(&mut self.events.point_event);
                     self.events.used_event.extend(moved);

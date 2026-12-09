@@ -1939,3 +1939,30 @@ fn replacing_a_chain_operation_and_negating_related_chains() {
         &[0x0b, 0x4c],
     );
 }
+
+fn chain_limit_variant(name: &'static str, native: &'static str, responses: &[Vec<u8>]) {
+    let script: &'static str = Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk) if chk == 0 then return true end {native}(function(re2, rp2, tp2) Debug.Message('limit', rp2, tp2) return tp2 == rp2 end) end)
+  e1:SetOperation(function(e, tp) Debug.Message('resolved', tp) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_QUICK_O) e2:SetCode(EVENT_CHAINING) e2:SetRange(LOCATION_MZONE)
+  e2:SetCondition(function(e, tp, eg, ep, ev, re, r, rp) return rp ~= tp end)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('negate', tp, ev, Duel.NegateActivation(ev)) end)
+  c:RegisterEffect(e2)
+end"
+        )
+        .into_boxed_str(),
+    );
+    run(&Scenario { name, script, cards: &[MZONE0, OPP_MZONE], responses, expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn chain_limits_block_the_opponents_chaining() {
+    chain_limit_variant("chain limit", "Duel.SetChainLimit", &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    chain_limit_variant("chain limit till end", "Duel.SetChainLimitTillChainEnd", &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)]);
+}

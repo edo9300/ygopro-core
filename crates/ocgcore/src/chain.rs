@@ -433,6 +433,18 @@ impl<H: Host> Duel<H> {
         false
     }
 
+    /// The `for(ch_lim : core.chain_limit) release_function_handle; core.chain_limit.clear()` of upstream.
+    pub(crate) fn clear_chain_limit(&mut self) {
+        let limits = std::mem::take(&mut self.core.chain_limit);
+        self.release_chain_limits(&limits);
+    }
+
+    pub(crate) fn release_chain_limits(&mut self, limits: &[crate::processor::ChainLimit]) {
+        if !limits.is_empty() {
+            self.with_lua(|lua| limits.iter().for_each(|l| lua.release_function(l.function)));
+        }
+    }
+
     /// Upstream: `field::change_chain_effect`: replace the operation of a chain link (the last one
     /// when `chaincount` is out of range).
     pub(crate) fn change_chain_effect(&mut self, chaincount: u8, replacement: i32) {
@@ -1498,7 +1510,7 @@ impl<H: Host> Duel<H> {
                     w.u8(info.0).u8(info.1).u32(info.2).u32(info.3);
                     w.u8(tc).u8(tl as u8).u32(ts).u64(description).u32(depth);
                 });
-                assert!(self.core.chain_limit.is_empty(), "chain limits are not ported yet");
+                self.clear_chain_limit();
                 let mut ctype = self.card_get_type(handler);
                 if u64::from(ctype) & (c::TYPE_TRAP | c::TYPE_MONSTER) == c::TYPE_TRAP | c::TYPE_MONSTER {
                     ctype -= c::TYPE_TRAP as u32;
@@ -1791,7 +1803,7 @@ impl<H: Host> Duel<H> {
                 self.core.current_chain.pop();
                 self.core.real_chain_count = (self.core.real_chain_count - 1).max(0);
                 if self.core.current_chain.is_empty() {
-                    assert!(self.core.chain_limit.is_empty());
+                    self.clear_chain_limit();
                     return Flow::Next;
                 }
                 Flow::Restart

@@ -39,6 +39,25 @@ fn change_chain_operation(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.SetChainLimit(function)` and `Duel.SetChainLimitTillChainEnd(function)`.
+fn chain_limit_native(cx: &mut Cx<'_>, till_chain_end: bool) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    if !cx.is_function(1) {
+        return Err(cx.param_error_for(1, "Function"));
+    }
+    let f = cx.function_ref(1).unwrap_or(0);
+    duel(cx)?.add_chain_limit(f, till_chain_end);
+    Ok(Flow::Return)
+}
+
+fn set_chain_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    chain_limit_native(cx, false)
+}
+
+fn set_chain_limit_till_chain_end(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    chain_limit_native(cx, true)
+}
+
 /// `Duel.NegateRelatedChain(card, reset)`.
 fn negate_related_chain(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -1179,6 +1198,8 @@ pub fn register(state: &mut State) {
             ("IsChainNegatable", is_chain_negatable),
             ("IsChainDisablable", is_chain_disablable),
             ("ChangeChainOperation", change_chain_operation),
+            ("SetChainLimit", set_chain_limit),
+            ("SetChainLimitTillChainEnd", set_chain_limit_till_chain_end),
             ("NegateRelatedChain", negate_related_chain),
             ("GetOperatedGroup", get_operated_group),
             ("SpecialSummon", special_summon),
