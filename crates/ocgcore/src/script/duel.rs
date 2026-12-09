@@ -138,6 +138,63 @@ fn load_script(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Creates a group of `cards` and pushes it. Upstream: `pduel->new_group` + `pushobject`.
+fn push_new_group(cx: &mut Cx<'_>, cards: Vec<crate::ids::CardId>) -> Result<(), ScriptError> {
+    use crate::script::lua::ObjKind;
+    let id = duel(cx)?.new_group(cards);
+    let handle = cx.register_object(ObjKind::Group, id.0, true);
+    duel(cx)?.set_group_handle(id, handle.clone());
+    cx.push_object(&handle);
+    Ok(())
+}
+
+/// `Duel.GetFieldCard(player, location, sequence)`.
+fn get_field_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(3)?;
+    let (p, l, s) = (u8::from_lua(cx, 1)?, u16::from_lua(cx, 2)?, u32::from_lua(cx, 3)?);
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let Some(c) = duel(cx)?.field_card_at(p, l, s) else { return Ok(Flow::Return) };
+    let h = duel(cx)?.card_handle(c);
+    cx.push_object(&h);
+    Ok(Flow::Return)
+}
+
+/// Shared body of the deck-end groups: `count` cards from the top (`top`) or bottom.
+fn deck_end(cx: &mut Cx<'_>, extra: bool, top: bool) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let p = u8::from_lua(cx, 1)?;
+    let n = u32::from_lua(cx, 2)? as usize;
+    if p > 1 {
+        return Err(ScriptError::new("Parameter 1 should be a player (0 or 1)."));
+    }
+    let list = duel(cx)?.deck_list(p, extra);
+    let n = n.min(list.len());
+    let cards = match (top, extra) {
+        (false, _) => list[..n].to_vec(),
+        (true, false) => list[list.len() - n..].to_vec(),
+        (true, true) => list.iter().rev().take(n).copied().collect(),
+    };
+    push_new_group(cx, cards)?;
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetDecktopGroup(player, count)`.
+fn get_decktop_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    deck_end(cx, false, true)
+}
+
+/// `Duel.GetDeckbottomGroup(player, count)`.
+fn get_deckbottom_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    deck_end(cx, false, false)
+}
+
+/// `Duel.GetExtraTopGroup(player, count)`; the pendulum extra count is not tracked (zero).
+fn get_extratop_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    deck_end(cx, true, true)
+}
+
 /// What a matching query returns.
 enum MatchMode {
     /// A new group of every match.
@@ -209,12 +266,7 @@ fn matching_query(cx: &mut Cx<'_>, mode: &MatchMode, exception: i32) -> Result<F
         }
     }
     match mode {
-        MatchMode::Group => {
-            let id = duel(cx)?.new_group(found);
-            let handle = cx.register_object(ObjKind::Group, id.0, true);
-            duel(cx)?.set_group_handle(id, handle.clone());
-            cx.push_object(&handle);
-        }
+        MatchMode::Group => push_new_group(cx, found)?,
         MatchMode::Count => cx.push_integer(i64::try_from(found.len()).unwrap_or(i64::MAX)),
         MatchMode::First => match found.first() {
             Some(&c) if hit => {
@@ -267,6 +319,10 @@ pub fn register(state: &mut State) {
             ("IsMainPhase", is_main_phase),
             ("GetFieldGroup", get_field_group),
             ("GetFieldGroupCount", get_field_group_count),
+            ("GetFieldCard", get_field_card),
+            ("GetDecktopGroup", get_decktop_group),
+            ("GetDeckbottomGroup", get_deckbottom_group),
+            ("GetExtraTopGroup", get_extratop_group),
             ("GetMatchingGroup", get_matching_group),
             ("GetMatchingGroupCount", get_matching_group_count),
             ("GetFirstMatchingCard", get_first_matching_card),

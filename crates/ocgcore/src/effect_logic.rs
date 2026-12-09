@@ -393,4 +393,35 @@ impl<H: crate::api::Host> crate::api::Duel<H> {
         }
         out
     }
+
+    /// The card at a location and sequence, with upstream's symbolic zones. Upstream:
+    /// `field::get_field_card`. The pendulum zone is not tracked, so it yields nothing.
+    pub(crate) fn field_card_at(&self, player: u8, location: u16, sequence: u32) -> Option<crate::ids::CardId> {
+        use crate::types::constants as c;
+        let p = self.field.players.get(usize::from(player))?;
+        let three = self.field.is_flag(c::DUEL_3_COLUMNS_FIELD);
+        let seq = sequence as usize;
+        let nth = |v: &[crate::ids::CardId]| v.get(seq).copied();
+        match u64::from(location) {
+            c::LOCATION_MZONE => p.mzone.get(seq).copied().flatten(),
+            c::LOCATION_MMZONE if three => (seq < 3).then(|| p.mzone[seq + 1]).flatten(),
+            c::LOCATION_MMZONE => (seq < 5).then(|| p.mzone[seq]).flatten(),
+            c::LOCATION_EMZONE => (seq < 2).then(|| p.mzone[seq + 5]).flatten(),
+            c::LOCATION_SZONE => p.szone.get(seq).copied().flatten(),
+            c::LOCATION_STZONE if three => (seq < 3).then(|| p.szone[seq + 1]).flatten(),
+            c::LOCATION_STZONE => (seq < 5).then(|| p.szone[seq]).flatten(),
+            c::LOCATION_FZONE => (seq == 0).then(|| p.szone[5]).flatten(),
+            c::LOCATION_DECK => nth(&p.main),
+            c::LOCATION_HAND => nth(&p.hand),
+            c::LOCATION_GRAVE => nth(&p.grave),
+            c::LOCATION_REMOVED => nth(&p.removed),
+            c::LOCATION_EXTRA => nth(&p.extra),
+            _ => None,
+        }
+    }
+
+    /// A player's main deck or extra deck, bottom first (upstream's `list_main` / `list_extra`).
+    pub(crate) fn deck_list(&self, player: u8, extra: bool) -> Vec<crate::ids::CardId> {
+        self.field.players.get(usize::from(player)).map_or_else(Vec::new, |p| if extra { p.extra.clone() } else { p.main.clone() })
+    }
 }

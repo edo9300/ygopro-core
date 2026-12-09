@@ -342,6 +342,17 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::matching_candidates(self, player, location1, location2)
     }
 
+    fn field_card_at(&self, player: u8, location: u16, sequence: u32) -> Option<CardId> {
+        use crate::types::constants as c;
+        // `Duel.GetFieldCard` hides cards that are mid-summon.
+        Duel::field_card_at(self, player, location, sequence)
+            .filter(|id| u64::from(self.cards[id.0 as usize].status) & (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) == 0)
+    }
+
+    fn deck_list(&self, player: u8, extra: bool) -> Vec<CardId> {
+        Duel::deck_list(self, player, extra)
+    }
+
     fn life_points(&self, player: u8) -> Option<i32> {
         self.field.players.get(usize::from(player)).filter(|_| player < 2).map(|p| p.lp)
     }

@@ -385,3 +385,29 @@ msg('few', pcall(Duel.GetMatchingGroup, nil, 0, 0x7f))
         ),
     )]);
 }
+
+#[test]
+fn field_card_and_deck_groups_match_the_oracle() {
+    compare(&[(
+        "field card",
+        &format!(
+            "{PRELUDE}
+local function order(g) local t = {{}} local c = g:GetFirst() while c do t[#t+1] = c:GetCode() c = g:GetNext() end return table.concat(t, ',') end
+for _, p in ipairs({{0, 1, 2}}) do
+  for _, l in ipairs({{0x1,0x2,0x4,0x8,0x10,0x20,0x40,0x80,0x100,0x200,0x400,0x1000}}) do
+    for s = 0, 7 do
+      local c = Duel.GetFieldCard(p, l, s)
+      msg('fc', p, l, s, c and c:GetCode())
+    end
+  end
+end
+for _, p in ipairs({{0, 1}}) do
+  for _, n in ipairs({{0, 1, 2, 99}}) do
+    msg('deck', p, n, order(Duel.GetDecktopGroup(p, n)), order(Duel.GetDeckbottomGroup(p, n)), order(Duel.GetExtraTopGroup(p, n)))
+  end
+end
+msg('few', pcall(Duel.GetFieldCard, 0, 4))
+"
+        ),
+    )]);
+}
