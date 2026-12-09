@@ -324,6 +324,11 @@ pub trait DuelAccess {
     fn location_useable(&self, player: u8, location: u8, sequence: u32) -> bool;
     /// `Group:RandomSelect`: draws from the duel RNG and emits `MSG_RANDOM_SELECTED`.
     fn random_select(&mut self, player: u8, cards: &[crate::ids::CardId], count: usize) -> Vec<crate::ids::CardId>;
+    fn set_shuffle_check_disabled(&mut self, disabled: bool);
+    /// `MSG_CARD_SELECTED` or `MSG_BECOME_TARGET` for `Duel.HintSelection`.
+    fn hint_selection(&mut self, cards: &[crate::ids::CardId], selection: bool);
+    /// `Duel.ConfirmDecktop`: emits the message and returns the revealed cards (the top `count`).
+    fn confirm_decktop(&mut self, player: u8, count: u32) -> Vec<crate::ids::CardId>;
     fn discard_deck(&mut self, player: u8, count: u16, reason: u32);
     fn shuffle(&mut self, player: u8, location: u8);
     fn release_cards(&mut self, cards: Vec<crate::ids::CardId>, reason: u32, reason_player: Option<u8>);
@@ -393,11 +398,11 @@ pub trait DuelAccess {
     /// Whether `field::get_chain(chain_count)` finds a chain link.
     fn chain_exists(&self, chain_count: u32) -> bool;
     /// `chain.opinfos[category] = ...` on `get_chain(chain_count)`.
-    fn set_operation_info(&mut self, chain_count: u32, category: u64, cards: Option<crate::ids::GroupId>, count: u8, player: u8, param: i32);
+    fn set_operation_info(&mut self, chain_count: u32, category: u64, cards: Option<crate::ids::GroupId>, count: u8, player: u8, param: i32, possible: bool);
     /// `(cards, count, player, param)` of `get_chain(chain_count)->opinfos[category]`; the outer
     /// option is `None` without a chain link.
     #[allow(clippy::type_complexity)]
-    fn get_operation_info(&self, chain_count: u32, category: u64) -> Option<Option<(Option<crate::ids::GroupId>, u8, u8, i32)>>;
+    fn get_operation_info(&self, chain_count: u32, category: u64, possible: bool) -> Option<Option<(Option<crate::ids::GroupId>, u8, u8, i32)>>;
     /// `get_chain(chain_count)->opinfos.clear()`.
     fn clear_operation_info(&mut self, chain_count: u32);
     /// Upstream: `card::is_capable_be_effect_target(core.reason_effect, core.reason_player)`.

@@ -151,6 +151,8 @@ pub(crate) struct Chain {
     pub(crate) disable_reason: Option<EffectId>,
     pub(crate) applied_chain_counters: Option<Vec<u32>>,
     pub(crate) opinfos: HashMap<u64, OpTarget>,
+    /// `chain::possibleopinfos` (`Duel.SetPossibleOperationInfo`).
+    pub(crate) possible_opinfos: HashMap<u64, OpTarget>,
     pub(crate) state: TriggeringState,
 }
 
@@ -180,6 +182,7 @@ impl Chain {
             disable_reason: None,
             applied_chain_counters: None,
             opinfos: HashMap::new(),
+            possible_opinfos: HashMap::new(),
             state: TriggeringState::default(),
         }
     }

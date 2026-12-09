@@ -508,15 +508,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.chain_index(chain_count).is_some()
     }
 
-    fn set_operation_info(&mut self, chain_count: u32, category: u64, cards: Option<crate::ids::GroupId>, count: u8, player: u8, param: i32) {
+    fn set_operation_info(&mut self, chain_count: u32, category: u64, cards: Option<crate::ids::GroupId>, count: u8, player: u8, param: i32, possible: bool) {
         if let Some(i) = self.chain_index(chain_count) {
-            self.core.current_chain[i].opinfos.insert(category, crate::chain::OpTarget { op_cards: cards, op_count: count, op_player: player, op_param: param });
+            let info = crate::chain::OpTarget { op_cards: cards, op_count: count, op_player: player, op_param: param };
+            let ch = &mut self.core.current_chain[i];
+            if possible { &mut ch.possible_opinfos } else { &mut ch.opinfos }.insert(category, info);
         }
     }
 
-    fn get_operation_info(&self, chain_count: u32, category: u64) -> Option<Option<(Option<crate::ids::GroupId>, u8, u8, i32)>> {
+    fn get_operation_info(&self, chain_count: u32, category: u64, possible: bool) -> Option<Option<(Option<crate::ids::GroupId>, u8, u8, i32)>> {
         let i = self.chain_index(chain_count)?;
-        Some(self.core.current_chain[i].opinfos.get(&category).map(|o| (o.op_cards, o.op_count, o.op_player, o.op_param)))
+        let ch = &self.core.current_chain[i];
+        Some(if possible { &ch.possible_opinfos } else { &ch.opinfos }.get(&category).map(|o| (o.op_cards, o.op_count, o.op_player, o.op_param)))
     }
 
     fn clear_operation_info(&mut self, chain_count: u32) {
@@ -859,6 +862,39 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             }
         });
         picked
+    }
+
+    fn set_shuffle_check_disabled(&mut self, disabled: bool) {
+        self.core.shuffle_check_disabled = disabled;
+    }
+
+    fn hint_selection(&mut self, cards: &[CardId], selection: bool) {
+        use crate::types::constants as c;
+        let infos: Vec<_> = cards.iter().map(|id| self.cards[id.0 as usize].clone()).collect();
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(if selection { c::MSG_CARD_SELECTED } else { c::MSG_BECOME_TARGET } as u8).u32(infos.len() as u32);
+            for k in &infos {
+                k.write_info_location(w);
+            }
+        });
+    }
+
+    fn confirm_decktop(&mut self, player: u8, count: u32) -> Vec<CardId> {
+        use crate::types::constants as c;
+        let main = &self.field.players[usize::from(player)].main;
+        let count = (count as usize).min(main.len());
+        // `deck_reversed` is only set by `EFFECT_REVERSE_DECK`, which registration refuses
+        let top: Vec<CardId> = main.iter().rev().take(count).copied().collect();
+        let infos: Vec<_> = top.iter().map(|id| self.cards[id.0 as usize].clone()).collect();
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(c::MSG_CONFIRM_DECKTOP as u8).u8(player).u32(infos.len() as u32);
+            for k in &infos {
+                w.u32(k.data.code).u8(k.controller.map_or(2, crate::types::Player::id)).u8(k.location).u32(k.sequence);
+            }
+        });
+        let mut revealed = top;
+        revealed.sort_unstable();
+        revealed
     }
 
     fn discard_deck(&mut self, player: u8, count: u16, reason: u32) {

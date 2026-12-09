@@ -2168,3 +2168,35 @@ end",
         activations: Some(1), draws: (0, 0),
     });
 }
+
+#[test]
+fn hints_confirmations_and_possible_operation_info() {
+    let deck = |sequence: u32| Card { team: 0, code: 1, location: 0x01, sequence, position: 0x8 };
+    run(&Scenario {
+        name: "hints and possible info",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, LOCATION_MZONE)
+    Duel.HintSelection(g)
+    Duel.HintSelection(g:GetFirst(), false)
+    local top = Duel.ConfirmDecktop(tp, 3)
+    Debug.Message('top', top:GetCount(), top:GetFirst():GetLocation(), Duel.ConfirmDecktop(1 - tp, 2):GetCount(), Duel.ConfirmDecktop(tp, 500):GetCount())
+    Duel.DisableShuffleCheck()
+    Duel.DisableShuffleCheck(false)
+    local ct = Duel.GetCurrentChain()
+    Duel.SetPossibleOperationInfo(ct, CATEGORY_DESTROY, g, 2, tp, 5)
+    Duel.SetPossibleOperationInfo(ct, CATEGORY_DRAW, nil, 1, 1, 0)
+    local ok, cg, n, p, param = Duel.GetPossibleOperationInfo(ct, CATEGORY_DESTROY)
+    Debug.Message('possible', ok, cg and cg:GetCount(), n, p, param, Duel.GetPossibleOperationInfo(ct, CATEGORY_DRAW))
+    Debug.Message('absent', Duel.GetPossibleOperationInfo(ct, CATEGORY_TOHAND), (Duel.GetOperationInfo(ct, CATEGORY_DESTROY)), (Duel.GetPossibleOperationInfo(ct + 4, CATEGORY_DESTROY)))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0, OPP_MZONE, deck(0), deck(0)],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}

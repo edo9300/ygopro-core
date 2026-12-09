@@ -1189,6 +1189,38 @@ fn destroy(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.HintSelection(cards[, selection])`.
+fn hint_selection(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let selection = Option::<bool>::from_lua(cx, 2)?.unwrap_or(true);
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.hint_selection(&cards, selection);
+    Ok(Flow::Return)
+}
+
+/// `Duel.DisableShuffleCheck([disable])`.
+fn disable_shuffle_check(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let disable = Option::<bool>::from_lua(cx, 1)?.unwrap_or(true);
+    duel(cx)?.set_shuffle_check_disabled(disable);
+    Ok(Flow::Return)
+}
+
+fn confirm_decktop_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    deck_end(cx, false, true)
+}
+
+/// `Duel.ConfirmDecktop(player, count)`.
+fn confirm_decktop(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let count = u32::from_lua(cx, 2)?;
+    duel(cx)?.confirm_decktop(player, count);
+    Ok(Flow::YieldThen(confirm_decktop_done))
+}
+
 /// `Duel.GetRandomNumber(max)` or `Duel.GetRandomNumber(min, max)`.
 fn get_random_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -1337,6 +1369,15 @@ fn get_current_chain(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Duel.SetOperationInfo(chain, category, cards, count, player, param)`.
 fn set_operation_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    set_operation_info_impl(cx, false)
+}
+
+/// `Duel.SetPossibleOperationInfo(chain, category, cards, count, player, param)`.
+fn set_possible_operation_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    set_operation_info_impl(cx, true)
+}
+
+fn set_operation_info_impl(cx: &mut Cx<'_>, possible: bool) -> Result<Flow, ScriptError> {
     use crate::script::lua::{ObjKind, ObjRef};
     cx.check_action_permission()?;
     cx.check_count(6)?;
@@ -1354,7 +1395,7 @@ fn set_operation_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let group = match cards {
         Some(cards) => {
             // `CATEGORY_SPECIAL_SUMMON` with `PLAYER_ALL` assumes exactly two cards
-            if cate == 0x200 && player == 3 && cards.len() != 2 {
+            if !possible && cate == 0x200 && player == 3 && cards.len() != 2 {
                 return Err(ScriptError::new("Called Duel.SetOperationInfo with CATEGORY_SPECIAL_SUMMON and PLAYER_ALL but the group size wasn't exactly 2."));
             }
             let id = duel(cx)?.new_group(cards);
@@ -1367,15 +1408,24 @@ fn set_operation_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         }
         None => None,
     };
-    duel(cx)?.set_operation_info(ct, cate, group, count, player, param);
+    duel(cx)?.set_operation_info(ct, cate, group, count, player, param, possible);
     Ok(Flow::Return)
 }
 
 /// `Duel.GetOperationInfo(chain, category)`.
 fn get_operation_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    get_operation_info_impl(cx, false)
+}
+
+/// `Duel.GetPossibleOperationInfo(chain, category)`.
+fn get_possible_operation_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    get_operation_info_impl(cx, true)
+}
+
+fn get_operation_info_impl(cx: &mut Cx<'_>, possible: bool) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
     let (ct, cate) = (u32::from_lua(cx, 1)?, u64::from_lua(cx, 2)?);
-    match duel(cx)?.get_operation_info(ct, cate) {
+    match duel(cx)?.get_operation_info(ct, cate, possible) {
         None => Ok(Flow::Return),
         Some(None) => {
             cx.push_boolean(false);
@@ -1425,6 +1475,11 @@ pub fn register(state: &mut State) {
             ("Release", release),
             ("DiscardDeck", discard_deck),
             ("Sendto", sendto),
+            ("HintSelection", hint_selection),
+            ("DisableShuffleCheck", disable_shuffle_check),
+            ("ConfirmDecktop", confirm_decktop),
+            ("SetPossibleOperationInfo", set_possible_operation_info),
+            ("GetPossibleOperationInfo", get_possible_operation_info),
             ("GetRandomNumber", get_random_number),
             ("CheckLocation", check_location),
             ("GetPlayersCount", get_players_count),

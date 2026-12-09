@@ -519,3 +519,8 @@ the biggest unregistered natives are:
   `IsCanBeEffectTarget` (581), `GetEquipTarget` (542), `IsSSetable` (495), `CompleteProcedure` (397), `AddCounter` (369).
 - Group: `SelectUnselect`, `CheckWithSumEqual`/`SelectWithSumEqual`, `GetBinClassCount`, `GetClass`, `...SumGreater`.
 - Effect: `IsActiveType` (323), `IsActivated` (165), `IsActivatable` (54).
+
+### Hint and info natives (corpus-ranked batch)
+`Duel.HintSelection` (2449 corpus scripts), `SetPossibleOperationInfo`/`GetPossibleOperationInfo` (`chain::possibleopinfos`),
+`ConfirmDecktop` and `DisableShuffleCheck` are registered; oracle scenario checks the messages (`MSG_CARD_SELECTED`,
+`MSG_BECOME_TARGET`, `MSG_CONFIRM_DECKTOP`) and the returned values. Duel is now 97/242 registered.
