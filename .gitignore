@@ -26,3 +26,4 @@ devenv.local.yaml
 # pre-commit
 .pre-commit-config.yaml
 target/
+oracle/build/

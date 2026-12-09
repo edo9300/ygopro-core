@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ocgcore"]
+members = ["crates/ocgcore", "crates/ocg-harness"]
 
 [workspace.package]
 version = "0.1.0"

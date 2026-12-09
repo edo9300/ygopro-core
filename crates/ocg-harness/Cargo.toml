@@ -1,0 +1,10 @@
+[package]
+name = "ocg-harness"
+description = "Differential test harness: drives the C++ oracle (and later the Rust core)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+libloading = "0.8"
