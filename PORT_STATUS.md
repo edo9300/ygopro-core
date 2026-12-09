@@ -285,3 +285,12 @@ The port as a whole is still unfinished.
   "Attempting to access deleted object". `effect_count_code` is not ported.
 - Scenario `foreign draw and same-location moves` runs the `Draw` foreign-card hint with `RESET_TOHAND`, deck top/bottom
   reorders, and `SendtoDeck`/`SendtoGrave` on a card already there (the oracle returns 0 for those).
+
+### Measured worklist for real scripts (probe `real_cards_probe`, ignored test; `PROBE_CODES=<codes>`)
+- `Effect.GlobalEffect` (lazy temp card, owner player 0), `Duel.IsDuelType`, `Duel.GetDuelType` ported. `field::is_flag`
+  now tests all bits (`(options & flag) == flag`) as upstream does; it tested any bit before.
+- Loading the real `utility.lua` (and the `proc_*.lua`/`chain.lua` it pulls in) next needs `Duel.RegisterEffect` and
+  `Duel.GetReasonEffect`. The scripts register global continuous effects at load (`EVENT_CHAIN_END`, `EVENT_CHAIN_SOLVING`,
+  `EVENT_STARTUP`) and an `EFFECT_EXTRA_FUSION_MATERIAL` aura, so continuous effects (`process_instant_event` continuous
+  loop, `SolveContinuous`, count limits) must be ported before any real card runs. That is the next slice.
+- After utility loads, Pot of Greed first needs `Duel.IsPlayerCanDraw`.

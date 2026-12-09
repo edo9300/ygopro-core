@@ -17,6 +17,22 @@ fn get_lp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.IsDuelType(flags)`: true when all of the bits are set (upstream `is_flag`).
+fn is_duel_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let flags = u64::from_lua(cx, 1)?;
+    let set = duel(cx)?.duel_flags() & flags == flags;
+    cx.push_boolean(set);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetDuelType()`.
+fn get_duel_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let flags = duel(cx)?.duel_flags();
+    cx.push_integer(i64::try_from(flags).unwrap_or(i64::MAX));
+    Ok(Flow::Return)
+}
+
 /// `Duel.SetLP(player, lp)`: negative values clamp to 0; players other than 0 or 1 are ignored.
 fn set_lp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -771,6 +787,8 @@ pub fn register(state: &mut State) {
         &[
             ("LoadScript", load_script),
             ("GetLP", get_lp),
+            ("IsDuelType", is_duel_type),
+            ("GetDuelType", get_duel_type),
             ("SetLP", set_lp),
             ("GetTurnPlayer", get_turn_player),
             ("IsTurnPlayer", is_turn_player),

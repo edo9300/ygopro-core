@@ -84,7 +84,7 @@ fn idx(p: Player) -> usize {
 
 impl Field {
     pub(crate) fn is_flag(&self, flag: u64) -> bool {
-        self.options & flag != 0
+        self.options & flag == flag
     }
 
     /// Types that go to the Extra Deck. Upstream: `field::get_extra_deck_types`.

@@ -258,6 +258,14 @@ pub trait DuelAccess {
     fn effect_handle(&self, effect: crate::ids::EffectId) -> super::ObjHandle;
     /// A player's life points; `None` unless the player is 0 or 1.
     fn life_points(&self, player: u8) -> Option<i32>;
+    /// Upstream: `field::temp_card`, the code-0 card that owns global effects.
+    fn temp_card(&self) -> Option<crate::ids::CardId>;
+    /// The id the next created card gets.
+    fn next_card_id(&self) -> crate::ids::CardId;
+    /// Creates the temporary card with its Lua object.
+    fn add_temp_card(&mut self, handle: super::ObjHandle) -> crate::ids::CardId;
+    /// The `DUEL_*` flags. Upstream: `core.duel_options`.
+    fn duel_flags(&self) -> u64;
     /// Sets life points (callers clamp at 0) and emits the update message.
     fn set_life_points(&mut self, player: u8, lp: i32);
     /// `(turn_player, turn_id, phase)`.

@@ -147,6 +147,25 @@ fn create_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Effect.GlobalEffect()`: an effect owned by the temporary card, belonging to player 0.
+fn global_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let temp = match duel(cx)?.temp_card() {
+        Some(id) => id,
+        None => {
+            let next = duel(cx)?.next_card_id();
+            let card_handle = cx.register_object(ObjKind::Card, next.0, false);
+            duel(cx)?.add_temp_card(card_handle)
+        }
+    };
+    let id = duel(cx)?.new_effect(temp);
+    let handle = cx.register_object(ObjKind::Effect, id.0, false);
+    let e = effect(cx, id)?;
+    e.effect_owner = 0;
+    e.lua = handle.clone();
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
 /// `Effect:Clone()`: a copy that is not registered on any card; function references are
 /// duplicated so both effects own theirs.
 fn clone_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
@@ -633,6 +652,7 @@ pub fn register(state: &mut State) {
         "Effect",
         &[
             ("CreateEffect", create_effect),
+            ("GlobalEffect", global_effect),
             ("SetDescription", set_description),
             ("SetCode", set_code),
             ("SetRange", set_range),

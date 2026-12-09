@@ -201,6 +201,8 @@ impl Default for Infos {
 /// The parts of `processor` the supported units read. Upstream: `field::core`.
 #[derive(Debug, Default)]
 pub(crate) struct Core {
+    /// Upstream: `field::temp_card`, created on first use.
+    pub(crate) temp_card: Option<CardId>,
     pub(crate) summon_count: [u32; 2],
     pub(crate) extra_summon: [bool; 2],
     pub(crate) to_bp: bool,

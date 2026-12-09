@@ -595,6 +595,27 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn temp_card(&self) -> Option<CardId> {
+        self.core.temp_card
+    }
+
+    fn next_card_id(&self) -> CardId {
+        CardId(u32::try_from(self.cards.len()).expect("card count fits u32"))
+    }
+
+    fn add_temp_card(&mut self, handle: crate::script::lua::ObjHandle) -> CardId {
+        let id = self.next_card_id();
+        let mut card = Card::new(CardData::default(), Player::One);
+        card.lua = handle;
+        self.cards.push(card);
+        self.core.temp_card = Some(id);
+        id
+    }
+
+    fn duel_flags(&self) -> u64 {
+        self.field.options
+    }
+
     fn life_points(&self, player: u8) -> Option<i32> {
         self.field.players.get(usize::from(player)).filter(|_| player < 2).map(|p| p.lp)
     }
@@ -705,6 +726,12 @@ impl<H: Host> Duel<H> {
         }
         let mut handle = crate::script::lua::DuelHandle::new(self);
         lua.lend(&mut handle, || f(&lua))
+    }
+
+    /// Upstream script functions that scripts called which are not ported yet.
+    #[must_use]
+    pub fn unported_calls(&self) -> &[String] {
+        &self.unported_calls
     }
 
     pub(crate) fn lua_mut(&mut self) -> &mut crate::script::lua::State {
