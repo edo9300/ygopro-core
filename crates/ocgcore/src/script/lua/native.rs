@@ -67,6 +67,33 @@ impl Cx<'_> {
         (ok != 0).then_some(v)
     }
 
+    /// Argument `idx` rendered like `tostring` for nil, booleans, numbers and strings. Other
+    /// types give `None`: a `__tostring` metamethod could raise, and raising across the Rust
+    /// frame is not allowed yet.
+    #[must_use]
+    pub fn display_string(&mut self, idx: i32) -> Option<String> {
+        // SAFETY: valid state; `lua_tolstring` converts a number in place, so a copy is
+        // converted; the copy is popped before returning; the string bytes are copied out.
+        unsafe {
+            match ffi::lua_type(self.l, idx) {
+                ffi::LUA_TNIL | ffi::LUA_TNONE => Some("nil".to_owned()),
+                ffi::LUA_TBOOLEAN => Some((ffi::lua_toboolean(self.l, idx) != 0).to_string()),
+                ffi::LUA_TNUMBER | ffi::LUA_TSTRING => {
+                    if ffi::lua_checkstack(self.l, 1) == 0 {
+                        return None;
+                    }
+                    ffi::lua_pushvalue(self.l, idx);
+                    let mut len = 0usize;
+                    let p = ffi::lua_tolstring(self.l, -1, &raw mut len);
+                    let out = (!p.is_null()).then(|| String::from_utf8_lossy(std::slice::from_raw_parts(p.cast::<u8>(), len)).into_owned());
+                    ffi::lua_settop(self.l, -2);
+                    out
+                }
+                _ => None,
+            }
+        }
+    }
+
     /// Reserves room for one more result; records an overflow instead of corrupting the stack.
     fn reserve(&mut self) -> bool {
         // SAFETY: valid state; `lua_checkstack` reports failure instead of raising.

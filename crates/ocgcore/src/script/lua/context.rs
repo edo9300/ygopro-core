@@ -186,3 +186,29 @@ mod tests {
         assert_eq!(l.0, ["log 7"]);
     }
 }
+
+/// What native functions may do to the duel that is running them. Implemented by `Duel`; the
+/// trait object keeps native functions non-generic over the host type.
+pub trait DuelAccess {
+    /// Sends a line to the host log. Upstream: `duel::handle_message`.
+    fn log_from_script(&mut self, message: &str);
+}
+
+/// The duel lent to native functions while a script runs ([`crate::api::Duel::run_script`]).
+pub struct DuelHandle(*mut dyn DuelAccess);
+
+impl DuelHandle {
+    /// Wraps an exclusive borrow of the duel. The handle must not outlive the lend it is made
+    /// for; `run_script` creates it, lends it, and drops it before returning.
+    pub(crate) fn new(duel: &mut (dyn DuelAccess + 'static)) -> Self {
+        Self(std::ptr::from_mut(duel))
+    }
+
+    /// The duel. Taking `&mut self` keeps at most one reference alive at a time.
+    pub fn duel(&mut self) -> &mut dyn DuelAccess {
+        // SAFETY: `new` was given an exclusive borrow that `run_script` keeps unused for as long
+        // as the handle is lent, and `&mut self` (reached only through `Cx::context`, itself
+        // `&mut`) rules out a second live reference.
+        unsafe { &mut *self.0 }
+    }
+}

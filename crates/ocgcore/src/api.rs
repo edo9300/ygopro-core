@@ -178,9 +178,12 @@ impl<H: Host> DuelBuilder<H> {
             out: Vec::new(),
             returns: Vec::new(),
             return_cards: crate::processor::ReturnCards::default(),
-            lua: crate::script::lua::State::new(),
+            lua: None,
         };
-        duel.lua.install_object_tables();
+        let mut lua = crate::script::lua::State::new();
+        lua.install_object_tables();
+        crate::script::debug::register(&mut lua);
+        duel.lua = Some(lua);
         for card in self.cards {
             duel.new_card(card)?;
         }
@@ -219,7 +222,13 @@ pub struct Duel<H: Host> {
     /// Upstream: `field::return_cards`.
     pub(crate) return_cards: crate::processor::ReturnCards,
     /// The script interpreter. Upstream: `duel::lua`.
-    pub(crate) lua: crate::script::lua::State,
+    pub(crate) lua: Option<crate::script::lua::State>,
+}
+
+impl<H: Host + 'static> crate::script::lua::DuelAccess for Duel<H> {
+    fn log_from_script(&mut self, message: &str) {
+        self.host.log(LogKind::FromScript, message);
+    }
 }
 
 impl<H: Host> Duel<H> {
@@ -253,14 +262,40 @@ impl<H: Host> Duel<H> {
 
     /// Runs a script in the duel's interpreter; errors go to the host log. Upstream:
     /// `OCG_LoadScript`.
-    pub fn load_script(&mut self, name: &str, source: &[u8]) -> bool {
-        let host = &mut self.host;
-        self.lua.load_script(source, name, &mut |m| host.log(LogKind::Error, m))
+    pub fn load_script(&mut self, name: &str, source: &[u8]) -> bool
+    where
+        H: 'static,
+    {
+        let mut errors = Vec::new();
+        let ok = self.run_script(|lua| lua.load_script(source, name, &mut |m| errors.push(m.to_owned())));
+        for e in errors {
+            self.host.log(LogKind::Error, &e);
+        }
+        ok
+    }
+
+    pub(crate) fn lua_mut(&mut self) -> &mut crate::script::lua::State {
+        self.lua.as_mut().expect("the interpreter is only taken out during run_script")
+    }
+
+    /// Runs `f` with the interpreter while this duel is lent to native functions. The
+    /// interpreter is moved out of the duel meanwhile, and `f` gets no duel reference, so the
+    /// only path to the duel during `f` is the lent handle.
+    pub(crate) fn run_script<R>(&mut self, f: impl FnOnce(&mut crate::script::lua::State) -> R) -> R
+    where
+        H: 'static,
+    {
+        let mut lua = self.lua.take().expect("run_script is not re-entered");
+        let mut handle = crate::script::lua::DuelHandle::new(self);
+        let r = lua.lend(&mut handle, f);
+        drop(handle);
+        self.lua = Some(lua);
+        r
     }
 
     /// Value of a global integer in the interpreter, if it holds one.
     pub fn script_global_integer(&mut self, name: &str) -> Option<i64> {
-        self.lua.global_integer(name)
+        self.lua_mut().global_integer(name)
     }
 
     /// The host this duel was built with.
@@ -301,7 +336,7 @@ impl<H: Host> Duel<H> {
         }
         let id = CardId(u32::try_from(self.cards.len()).expect("card count fits u32"));
         let mut card = Card::new(data, info.team);
-        card.lua = self.lua.register_object(crate::script::lua::ObjKind::Card, id.0, false);
+        card.lua = self.lua_mut().register_object(crate::script::lua::ObjKind::Card, id.0, false);
         self.cards.push(card);
         let placed = self.field.add_card(&mut self.cards, info.controller, id, loc, info.sequence);
         let card = &mut self.cards[id.0 as usize];
@@ -501,6 +536,29 @@ mod tests {
     }
 
     #[test]
+    fn debug_message_reaches_the_host_log() {
+        struct Logging(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+        impl Host for Logging {
+            fn card_data(&mut self, _: u32) -> Option<CardData> {
+                None
+            }
+            fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+                None
+            }
+            fn log(&mut self, kind: LogKind, m: &str) {
+                self.0.borrow_mut().push(format!("{kind:?}:{m}"));
+            }
+        }
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut d = Duel::builder(Logging(log.clone())).seed([1, 2, 3, 4]).build().unwrap();
+        assert!(d.load_script("=t", b"Debug.Message('a', 7, nil, true, 1.5)"));
+        assert!(!d.load_script("=e", b"error('boom')"));
+        let got = log.borrow().clone();
+        assert_eq!(&got[..5], ["FromScript:a", "FromScript:7", "FromScript:nil", "FromScript:true", "FromScript:1.5"]);
+        assert!(got[5].starts_with("Error:") && got[5].contains("boom"));
+    }
+
+    #[test]
     fn every_card_gets_a_lua_object() {
         let mut d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])
@@ -512,7 +570,7 @@ mod tests {
             .unwrap();
         let h = d.cards[0].lua.clone();
         assert_ne!(h.strong, 0);
-        d.lua.set_global_object("c", &h);
+        d.lua_mut().set_global_object("c", &h);
         assert!(d.load_script("=t", b"ok = (c ~= nil) and 1 or 0"));
         assert_eq!(d.script_global_integer("ok"), Some(1));
     }

@@ -15,6 +15,7 @@ mod typed;
 pub use convert::FromLuaInt;
 pub use objects::{ObjHandle, ObjKind, ObjRef};
 pub use typed::{FromLua, IntoLua, Variadic};
+pub use context::{DuelAccess, DuelHandle};
 pub use native::{Cx, Flow, NativeFn, ScriptError};
 
 use std::ffi::{c_int, CStr, CString};
