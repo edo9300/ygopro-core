@@ -255,48 +255,101 @@ fn get_max_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     extreme_group(cx, |new, best| new > best)
 }
 
-/// `Group:Match(f, exception, ...)`: keeps the matching cards in place and returns the group.
+/// Which cards of `g` the exception argument at `idx` excludes, one flag per card in container
+/// order. A single card is compared by identity; a group is walked in step with the container
+/// exactly like upstream's `should_remove` / `should_keep`, so an exception card that is not in
+/// `g` blocks every later exception.
+fn exception_flags(cx: &mut Cx<'_>, cards: &[CardId], idx: i32) -> Result<Vec<bool>, ScriptError> {
+    if cx.is_nil(idx) {
+        return Ok(vec![false; cards.len()]);
+    }
+    Ok(match card_or_group(cx, idx)? {
+        CardOrGroup::Card(ex) => cards.iter().map(|&c| c == ex).collect(),
+        CardOrGroup::Group(eg) => {
+            let ex = duel(cx)?.group_cards(eg);
+            let mut next = 0;
+            cards
+                .iter()
+                .map(|&c| {
+                    if next < ex.len() && ex[next] == c {
+                        next += 1;
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .collect()
+        }
+    })
+}
+
+/// Calls the filter for one card; errors are logged and count as no match.
+fn match_one(cx: &mut Cx<'_>, card: CardId, first_extra: i32) -> Result<bool, ScriptError> {
+    let extra = (cx.arg_count() - first_extra + 1).max(0);
+    let h = duel(cx)?.card_handle(card);
+    match cx.check_matching(2, &h, first_extra, extra) {
+        Ok(r) => Ok(r),
+        Err(msg) => {
+            duel(cx)?.log_from_script(&msg);
+            Ok(false)
+        }
+    }
+}
+
+/// `Group:Match(f, exception, ...)`: keeps the matching cards in place (dropping the exceptions)
+/// and returns the group.
 fn match_in_place(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(3)?;
     if !cx.is_function(2) {
         return Err(cx.param_error_for(2, "function"));
     }
-    let cards = without_exception(cx, g, 3)?;
-    let keep = matching(cx, &cards, 4, None)?;
-    let data = group(cx, g)?;
-    data.iterator_dirty = true;
-    data.container.retain(|c| keep.contains(c));
+    let cards = duel(cx)?.group_cards(g);
+    let excepted = exception_flags(cx, &cards, 3)?;
+    group(cx, g)?.iterator_dirty = true;
+    let mut gone = Vec::new();
+    for (&c, ex) in cards.iter().zip(excepted) {
+        if ex || !match_one(cx, c, 4)? {
+            gone.push(c);
+        }
+    }
+    group(cx, g)?.container.retain(|c| !gone.contains(c));
     push_self(cx, g)
 }
 
-/// `Group:Remove(f, exception, ...)`: removes the matching cards (except the exception) in place.
+/// `Group:Remove(f, exception, ...)`: removes the matching cards, except the exceptions, in place.
 fn remove_matching(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(3)?;
     if !cx.is_function(2) {
         return Err(cx.param_error_for(2, "function"));
     }
-    let cards = without_exception(cx, g, 3)?;
-    let gone = matching(cx, &cards, 4, None)?;
-    let data = group(cx, g)?;
-    data.iterator_dirty = true;
-    data.container.retain(|c| !gone.contains(c));
+    let cards = duel(cx)?.group_cards(g);
+    let excepted = exception_flags(cx, &cards, 3)?;
+    group(cx, g)?.iterator_dirty = true;
+    let mut gone = Vec::new();
+    for (&c, ex) in cards.iter().zip(excepted) {
+        if !ex && match_one(cx, c, 4)? {
+            gone.push(c);
+        }
+    }
+    group(cx, g)?.container.retain(|c| !gone.contains(c));
     push_self(cx, g)
 }
 
-/// `Group:Split(f, exception, ...)`: the matching cards and everything else (the exception
-/// goes to the second group).
+/// `Group:Split(f, exception, ...)`: the matching cards, and everything else. Every exception
+/// card goes to the second group, whether or not it was in this group.
 fn split(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(3)?;
     if !cx.is_function(2) {
         return Err(cx.param_error_for(2, "function"));
     }
-    let all = duel(cx)?.group_cards(g);
+    let exceptions = if cx.is_nil(3) { Vec::new() } else { cards_of_arg(cx, 3)? };
     let cards = without_exception(cx, g, 3)?;
     let yes = matching(cx, &cards, 4, None)?;
-    let no: Vec<CardId> = all.into_iter().filter(|c| !yes.contains(c)).collect();
+    let mut no: Vec<CardId> = cards.into_iter().filter(|c| !yes.contains(c)).collect();
+    no.extend(exceptions);
     let (a, b) = (duel(cx)?.new_group(yes), duel(cx)?.new_group(no));
     push_group(cx, a)?;
     push_group(cx, b)?;

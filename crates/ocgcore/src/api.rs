@@ -288,6 +288,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.effects.get(effect.0 as usize).map(|e| e.lua.clone()).unwrap_or_default()
     }
 
+    fn effect_handler_player(&self, effect: crate::ids::EffectId) -> u8 {
+        Duel::effect_handler_player(self, effect)
+    }
+
     fn life_points(&self, player: u8) -> Option<i32> {
         self.field.players.get(usize::from(player)).filter(|_| player < 2).map(|p| p.lp)
     }
@@ -1122,7 +1126,7 @@ mod tests {
             p1 = e:IsHasProperty(0x10) and 1 or 0; p2 = e:IsHasProperty(0x10, 0x2) and 1 or 0
             p3 = e:IsHasProperty(0x10, 0x4) and 1 or 0; ty = e:IsHasType(0x10) and 1 or 0
             gc = e:GetCategory(); h1, h2 = e:GetHintTiming()
-            own = (e:GetHandler() == c0) and 1 or 0; op = e:GetOwnerPlayer(); hp = e:GetHandlerPlayer()";
+            own = (e:GetHandler() == nil) and 1 or 0; op = e:GetOwnerPlayer(); hp = e:GetHandlerPlayer()";
         assert!(d.load_script("=t", src));
         let got: Vec<_> = ["cat", "nocat", "p1", "p2", "p3", "ty", "gc", "h1", "h2", "own"].iter().map(|n| d.script_global_integer(n)).collect();
         assert_eq!(got, [1, 0, 1, 1, 0, 1, 0x30, 5, 6, 1].map(Some));
@@ -1162,7 +1166,7 @@ mod tests {
             local f = function() return 1 end; e:SetCondition(f)
             c = e:Clone(); c:SetCode(43)
             diff = (c ~= e) and 1 or 0; k = c:GetCode(); o = e:GetCode(); l = c:GetLabel()
-            same = (c:GetCondition() == f) and 1 or 0; h = (c:GetHandler() == c0) and 1 or 0";
+            same = (c:GetCondition() == f) and 1 or 0; h = (c:GetHandler() == nil) and 1 or 0";
         assert!(d.load_script("=t", src));
         let got: Vec<_> = ["diff", "k", "o", "l", "same", "h"].iter().map(|n| d.script_global_integer(n)).collect();
         assert_eq!(got, [1, 43, 42, 9, 1, 1].map(Some));
@@ -1245,6 +1249,15 @@ mod tests {
         let names = ["sum", "orv", "andv", "mn", "xn", "minc", "maxc", "sy", "sn", "found", "nof", "hm", "rm"];
         let got: Vec<_> = names.iter().map(|n| d.script_global_integer(n)).collect();
         assert_eq!(got, [39, 5, 0, 1, 4, 1, 2, 1, 2, 1, 1, 2, 1].map(Some));
+        // an exception that is not in the group still lands in Split's second group, and blocks
+        // the merge-walk of Match/Remove for exceptions after it
+        let src = b"g = Group.FromCards(c1, c2); outside = Group.FromCards(c0, c2)
+            y, n = g:Split(function(c) return true end, outside); split_n = n:GetCount(); split_y = y:GetCount()
+            local r = g:Clone():Remove(function(c) return true end, outside); rm_after = r:GetCount()
+            local m = g:Clone():Match(function(c) return true end, outside); m_after = m:GetCount()";
+        assert!(d.load_script("=t", src));
+        let got: Vec<_> = ["split_n", "split_y", "rm_after", "m_after"].iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [2, 1, 0, 2].map(Some));
     }
 
     #[test]

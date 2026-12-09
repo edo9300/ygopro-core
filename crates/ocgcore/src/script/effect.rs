@@ -546,11 +546,11 @@ fn get_hint_timing(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Effect:GetHandler()`: the card the effect is registered on, else its owner.
+/// `Effect:GetHandler()`: the card the effect is registered on, nil until it is. (Upstream also
+/// consults the chain's "real handler", which does not exist until chains are ported.)
 fn get_handler(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
-    let e = effect(cx, id)?;
-    match e.handler.or(e.owner) {
+    match effect(cx, id)?.handler {
         Some(card) => {
             let h = duel(cx)?.card_handle(card);
             cx.push_object(&h);
@@ -579,10 +579,9 @@ fn get_owner_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Effect:GetHandlerPlayer()`.
 fn get_handler_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
-    let e = effect(cx, id)?;
-    let (field_only, eo, h) = (e.flag[0] & 0x0008 != 0, e.effect_owner, e.handler.or(e.owner));
-    let v = if field_only { i64::from(eo) } else { controller_of(cx, h)? };
-    cx.push_integer(v);
+    effect(cx, id)?;
+    let v = duel(cx)?.effect_handler_player(id);
+    cx.push_integer(i64::from(v));
     Ok(Flow::Return)
 }
 

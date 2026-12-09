@@ -218,6 +218,8 @@ pub trait DuelAccess {
     fn register_effect(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId) -> Result<u32, String>;
     /// The effects of `code` that apply to the card, sorted by id. Upstream: `card::filter_effect`.
     fn filter_effect(&mut self, card: crate::ids::CardId, code: u32) -> Vec<crate::ids::EffectId>;
+    /// Upstream: `effect::get_handler_player`.
+    fn effect_handler_player(&self, effect: crate::ids::EffectId) -> u8;
     /// The Lua object of an effect.
     fn effect_handle(&self, effect: crate::ids::EffectId) -> super::ObjHandle;
     /// A player's life points; `None` unless the player is 0 or 1.

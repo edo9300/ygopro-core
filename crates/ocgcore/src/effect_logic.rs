@@ -59,7 +59,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `effect::get_handler_player`.
-    fn effect_handler_player(&self, e: EffectId) -> u8 {
+    pub(crate) fn effect_handler_player(&self, e: EffectId) -> u8 {
         let d = &self.effects[e.0 as usize];
         if d.flag[0] & flag::FIELD_ONLY != 0 {
             return d.effect_owner;
