@@ -141,3 +141,34 @@ fn action_guard_message_and_load_errors_match_the_oracle() {
         assert_eq!(Some(oracle_msg), rust_msg, "case {oracle_src}");
     }
 }
+
+#[test]
+fn sandbox_globals_match_the_oracle() {
+    let Some((l, corpus)) = setup() else { return };
+    let (_, duel) = l.create_duel(&corpus, [1, 2, 3, 4], 0);
+    let mut d = duel.unwrap();
+    let mut rust = ocgcore::script::lua::State::new();
+    let names = [
+        "_G", "string", "table", "math", "io", "os", "debug", "package", "coroutine", "utf8", "require",
+        "collectgarbage", "dofile", "loadfile", "load", "loadstring", "print", "select", "pcall", "setmetatable",
+        "rawget", "tostring", "next", "unpack", "getmetatable",
+    ];
+    for n in names {
+        let before = d.logs().len();
+        assert!(!d.exec(&format!("error(type({n}))"), "=p"));
+        let oracle = d.logs()[before..].last().cloned().unwrap();
+        let mut got = None;
+        assert!(!rust.load_script(format!("error(type({n}))").as_bytes(), "=p", &mut |m| got = Some(m.to_owned())));
+        assert_eq!(Some(oracle), got, "type of global `{n}`");
+    }
+    // spot-check library contents too: same function sets in string/table/math
+    for lib in ["string", "table", "math"] {
+        let code = format!("local t = {{}} for k in pairs({lib}) do t[#t+1] = k end table.sort(t) error(table.concat(t, ','))");
+        let before = d.logs().len();
+        assert!(!d.exec(&code, "=p"));
+        let oracle = d.logs()[before..].last().cloned().unwrap();
+        let mut got = None;
+        assert!(!rust.load_script(code.as_bytes(), "=p", &mut |m| got = Some(m.to_owned())));
+        assert_eq!(Some(oracle), got, "members of `{lib}`");
+    }
+}

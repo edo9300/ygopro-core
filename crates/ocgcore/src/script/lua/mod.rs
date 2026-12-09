@@ -42,17 +42,54 @@ pub struct State {
 unsafe impl Send for State {}
 
 impl State {
-    /// Creates a state with the standard libraries opened.
+    /// Creates a sandboxed state: only `base`, `string`, `table` and `math` are opened, and
+    /// `collectgarbage`, `dofile` and `loadfile` are removed. Upstream: the `interpreter`
+    /// constructor with `enableUnsafeLibraries == 0`.
     ///
     /// # Panics
     /// Panics if Lua cannot allocate the state.
     #[must_use]
     pub fn new() -> Self {
+        Self::with_options(false)
+    }
+
+    /// Like [`State::new`]; with `unsafe_libraries` the `io` library is also opened and
+    /// `dofile` / `loadfile` are kept. Upstream: `OCG_DuelOptions::enableUnsafeLibraries`.
+    ///
+    /// # Panics
+    /// Panics if Lua cannot allocate the state.
+    #[must_use]
+    pub fn with_options(unsafe_libraries: bool) -> Self {
         // SAFETY: luaL_newstate has no preconditions; the result is checked.
         let l = unsafe { ffi::luaL_newstate() };
         assert!(!l.is_null(), "lua: out of memory creating state");
-        // SAFETY: `l` is a valid state; luaL_openlibs runs unprotected, but only allocates.
-        unsafe { ffi::luaL_openlibs(l) };
+        let open = |name: &CStr, f: ffi::lua_CFunction| {
+            // SAFETY: `l` is a valid state; library openers only allocate. The module table
+            // left by `luaL_requiref` is popped.
+            unsafe {
+                ffi::luaL_requiref(l, name.as_ptr(), f, 1);
+                ffi::lua_settop(l, -2);
+            }
+        };
+        open(c"_G", ffi::luaopen_base);
+        open(c"string", ffi::luaopen_string);
+        open(c"table", ffi::luaopen_table);
+        open(c"math", ffi::luaopen_math);
+        if unsafe_libraries {
+            open(c"io", ffi::luaopen_io);
+        }
+        let nil_out = |name: &CStr| {
+            // SAFETY: valid state; pushes nil and pops it into the global.
+            unsafe {
+                ffi::lua_pushnil(l);
+                ffi::lua_setglobal(l, name.as_ptr());
+            }
+        };
+        nil_out(c"collectgarbage");
+        if !unsafe_libraries {
+            nil_out(c"dofile");
+            nil_out(c"loadfile");
+        }
         let mut state = Self { l, data: Box::default() };
         // SAFETY: the extra space is pointer-sized and owned by us; the box outlives the state
         // (fields drop after `Drop::drop`, which closes Lua first).

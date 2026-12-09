@@ -42,7 +42,12 @@ pub type lua_KFunction = unsafe extern "C-unwind" fn(*mut lua_State, c_int, isiz
 
 extern "C-unwind" {
     pub fn luaL_newstate() -> *mut lua_State;
-    pub fn luaL_openlibs(l: *mut lua_State);
+    pub fn luaL_requiref(l: *mut lua_State, modname: *const c_char, openf: lua_CFunction, glb: c_int);
+    pub fn luaopen_base(l: *mut lua_State) -> c_int;
+    pub fn luaopen_string(l: *mut lua_State) -> c_int;
+    pub fn luaopen_table(l: *mut lua_State) -> c_int;
+    pub fn luaopen_math(l: *mut lua_State) -> c_int;
+    pub fn luaopen_io(l: *mut lua_State) -> c_int;
     pub fn lua_close(l: *mut lua_State);
     pub fn luaL_loadbufferx(l: *mut lua_State, buf: *const c_char, sz: usize, name: *const c_char, mode: *const c_char) -> c_int;
     pub fn lua_pcallk(l: *mut lua_State, nargs: c_int, nresults: c_int, msgh: c_int, ctx: isize, k: Option<lua_KFunction>) -> c_int;

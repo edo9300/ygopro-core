@@ -124,7 +124,7 @@ impl Cx<'_> {
     #[must_use]
     pub fn object(&self, idx: i32) -> Option<ObjRef> {
         // SAFETY: valid state. We only read the payload if the userdata is exactly our size and
-        // carries our magic, so foreign userdata (files, ...) is never misinterpreted.
+        // carries our magic, so foreign userdata is never misinterpreted.
         unsafe {
             if ffi::lua_type(self.l, idx) != ffi::LUA_TUSERDATA {
                 return None;
@@ -344,12 +344,21 @@ mod tests {
         let eff = s.register_object(ObjKind::Effect, 7, false);
         set_global_object(&mut s, "c", &card);
         set_global_object(&mut s, "e", &eff);
-        s.exec(b"k1, i1 = probe(c); k2, i2 = probe(e); k3 = probe(5); k4 = probe(io.stdout)", "=t").unwrap();
+        // foreign userdata: one of a different size, one of our size but without our magic
+        // SAFETY: test-only; creates two userdata and stores them as globals.
+        unsafe {
+            for (name, size) in [(c"foreign_small", 4usize), (c"foreign_same_size", PAYLOAD)] {
+                let p = ffi::lua_newuserdatauv(s.l, size, 0);
+                std::ptr::write_bytes(p.cast::<u8>(), 0xAB, size);
+                ffi::lua_setglobal(s.l, name.as_ptr());
+            }
+        }
+        s.exec(b"k1, i1 = probe(c); k2, i2 = probe(e); k3 = probe(5); k4 = probe(foreign_small); k5 = probe(foreign_same_size)", "=t").unwrap();
         let g = |s: &mut State, n| s.global_integer(n);
         assert_eq!((g(&mut s, "k1"), g(&mut s, "i1")), (Some(1), Some(42)));
         assert_eq!((g(&mut s, "k2"), g(&mut s, "i2")), (Some(2), Some(7)));
         // numbers and foreign userdata (a file handle) are never mistaken for objects
-        assert_eq!((g(&mut s, "k3"), g(&mut s, "k4")), (Some(0), Some(0)));
+        assert_eq!((g(&mut s, "k3"), g(&mut s, "k4"), g(&mut s, "k5")), (Some(0), Some(0), Some(0)));
     }
 
     #[test]
