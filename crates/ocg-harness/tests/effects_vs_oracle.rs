@@ -2236,3 +2236,26 @@ end",
         activations: Some(1), draws: (0, 0),
     });
 }
+
+#[test]
+fn field_triggers_on_summon_and_graveyard_events() {
+    run(&Scenario {
+        name: "field triggers",
+        script: "function s.initial_effect(c)
+  for _, code in ipairs({EVENT_SUMMON_SUCCESS, EVENT_TO_GRAVE, EVENT_SPSUMMON_SUCCESS, EVENT_MOVE}) do
+    local e = Effect.CreateEffect(c)
+    e:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_F) e:SetCode(code) e:SetRange(LOCATION_MZONE) e:SetProperty(EFFECT_FLAG_DELAY)
+    e:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('field', code, eg:GetCount(), ep, ev, r, rp) end)
+    c:RegisterEffect(e)
+  end
+  local o = Effect.CreateEffect(c)
+  o:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_O) o:SetCode(EVENT_SUMMON_SUCCESS) o:SetRange(LOCATION_MZONE) o:SetProperty(EFFECT_FLAG_DELAY)
+  o:SetOperation(function(e) Debug.Message('optional') end)
+  c:RegisterEffect(o)
+end",
+        cards: &[MZONE0, HAND_MONSTER],
+        responses: &[resp(0), vec![0, 0x04, 1], resp(-1), resp(-1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}

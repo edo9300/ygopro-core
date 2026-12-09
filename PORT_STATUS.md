@@ -513,6 +513,10 @@ ported and oracle-checked (select, cancel, random).
 `EFFECT_UNSUMMONABLE_CARD` in `is_summonable_card`. The support gate admits these three single effects. Oracle scenario: hand and
 Graveyard revive limits with and without `nocheck`/`nolimit`, the condition arguments, and `CompleteProcedure`.
 
+Field triggers (`EFFECT_TYPE_FIELD` + `TRIGGER_F`/`TRIGGER_O`, range on the field) are now admitted for every event in the single-trigger list
+(summon, flip, special summon success, to-grave, leave-field, move, destroyed, remove, to-hand, to-deck) as well as `EVENT_DRAW`. Oracle scenario:
+forced and optional delayed field triggers on summon success and move. Hand/deck-range field triggers still need `new_ochain_h`.
+
 Registered-versus-declared counts (names in `script/names.rs` versus `("Name", fn)` registrations):
 Duel 92/242, Card 90/265, Effect 51/60, Group 38/51, Debug 2/13. Ordered by the number of corpus scripts that use them,
 the biggest unregistered natives are:

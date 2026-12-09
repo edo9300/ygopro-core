@@ -1036,8 +1036,9 @@ impl<H: Host> Duel<H> {
                 && (free_chain || (code != c::EVENT_FREE_CHAIN && CONTINUOUS_EVENTS.contains(&code)))
                 && d.handler.is_some()
         } else {
-            // a field trigger on `EVENT_DRAW`, whose only raise site (`Draw`) is ported
-            kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && u64::from(d.code) == c::EVENT_DRAW
+            // a field trigger on `EVENT_DRAW` or on an event whose raise sites are all ported (the single-trigger list)
+            kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
+                && (u64::from(d.code) == c::EVENT_DRAW || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)))
                 && u64::from(d.range) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_EXTRA) == 0 // hand and deck triggers need `new_ochain_h`
         };
         // A global effect (`Duel.RegisterEffect`): a continuous effect on an event every raise site of which is
