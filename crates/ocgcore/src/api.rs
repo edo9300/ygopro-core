@@ -304,6 +304,22 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::card_get_code(self, card)
     }
 
+    fn card_get_attribute(&mut self, card: CardId) -> u32 {
+        Duel::card_get_attribute(self, card)
+    }
+
+    fn card_get_race(&mut self, card: CardId) -> u64 {
+        Duel::card_get_race(self, card)
+    }
+
+    fn card_get_level(&mut self, card: CardId) -> u32 {
+        Duel::card_get_level(self, card)
+    }
+
+    fn card_get_rank(&mut self, card: CardId) -> u32 {
+        Duel::card_get_rank(self, card)
+    }
+
     fn card_get_another_code(&mut self, card: CardId) -> u32 {
         Duel::card_get_another_code(self, card)
     }

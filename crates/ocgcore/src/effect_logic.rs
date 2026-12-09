@@ -237,6 +237,23 @@ impl<H: Host> Duel<H> {
         true
     }
 
+    /// Upstream: `card::is_affected_by_effect(code)`: the first available effect with that code
+    /// that applies to the card (single effects, then the field's aura effects; the equip, target
+    /// and Xyz-material sources are not modelled).
+    pub(crate) fn card_is_affected_by_effect(&mut self, card: CardId, code: u32) -> Option<EffectId> {
+        for e in self.cards[card.0 as usize].effects.single.range(code) {
+            if self.effect_is_available(e) && (!self.eflag(e, flag::SINGLE_RANGE) || self.card_is_affected_by(card, Some(e))) {
+                return Some(e);
+            }
+        }
+        for e in self.field.effects.aura.range(code) {
+            if !self.eflag(e, flag::PLAYER_TARGET) && self.effect_is_target(e, card) && self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) {
+                return Some(e);
+            }
+        }
+        None
+    }
+
     /// Upstream: `card::filter_effect(code, eset, sort)` over the single effects and the field's
     /// aura effects.
     pub(crate) fn card_filter_effect(&mut self, card: CardId, code: u32, sort: bool) -> Vec<EffectId> {

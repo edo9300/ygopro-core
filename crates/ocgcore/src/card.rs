@@ -87,6 +87,14 @@ pub struct Card {
     pub(crate) temp_code: u32,
     /// Upstream: `temp.type`.
     pub(crate) temp_type: u32,
+    /// Upstream: `temp.attribute`.
+    pub(crate) temp_attribute: u64,
+    /// Upstream: `temp.race`.
+    pub(crate) temp_race: u64,
+    /// Upstream: `temp.level`.
+    pub(crate) temp_level: u32,
+    /// Upstream: `temp.rank`.
+    pub(crate) temp_rank: u32,
     /// Upstream: `current.reason_player`.
     pub(crate) reason_player: Option<Player>,
 }
@@ -110,7 +118,7 @@ impl Default for Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, sendto: crate::processor::SendToParam::default(), temp_code: u32::MAX, temp_type: u32::MAX }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, sendto: crate::processor::SendToParam::default(), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX }
     }
 
     /// The card's printed data.

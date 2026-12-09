@@ -277,3 +277,40 @@ local e9 = single(cards[1], 113, 222) show('again')
         ),
     )]);
 }
+
+#[test]
+fn effect_modified_attribute_race_level_match_the_oracle() {
+    compare(&[(
+        "attribute race level effects",
+        &format!(
+            "{PRELUDE}
+local g = all()
+local cards = {{}}
+local c = g:GetFirst()
+while c do cards[#cards+1] = c c = g:GetNext() end
+local function show(tag) for i, x in ipairs(cards) do msg(tag, i, x:GetAttribute(), x:GetRace(), x:GetLevel(), x:GetRank(), x:IsAttribute(0x20), x:IsRace(0x2000), x:IsLevel(5), x:IsLevelBelow(3)) end end
+show('base')
+local function single(card, code, value, props)
+  local e = Effect.CreateEffect(card) e:SetType(0x1) e:SetCode(code) e:SetValue(value)
+  if props then e:SetProperty(props) end
+  msg('reg', code, card:RegisterEffect(e))
+  return e
+end
+single(cards[1], 125, 0x20)
+single(cards[2], 126, 0x20)
+single(cards[3], 127, 0x40)
+single(cards[4], 120, 0x2000)
+single(cards[5], 121, 0x1) single(cards[5], 122, 0x4)
+single(cards[6], 131, 5)
+single(cards[7], 314, 2)
+single(cards[8], 131, -3)
+single(cards[1], 130, function(e, c) return c:GetCode() > 0 and 2 or 0 end, 0x20000):SetRange(0x4)
+single(cards[2], 250, 1)
+single(cards[3], 409, 1)
+single(cards[4], 405, 1)
+single(cards[5], 131, function(e, c) return c:GetLevel() + 1 end)
+show('effects')
+"
+        ),
+    )]);
+}

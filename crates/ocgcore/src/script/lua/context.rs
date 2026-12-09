@@ -237,6 +237,14 @@ pub trait DuelAccess {
     /// The card's current name, type and second name (effects applied).
     fn card_get_code(&mut self, card: crate::ids::CardId) -> u32;
     /// See `card_get_code`.
+    fn card_get_attribute(&mut self, card: crate::ids::CardId) -> u32;
+    /// See `card_get_code`.
+    fn card_get_race(&mut self, card: crate::ids::CardId) -> u64;
+    /// See `card_get_code`.
+    fn card_get_level(&mut self, card: crate::ids::CardId) -> u32;
+    /// See `card_get_code`.
+    fn card_get_rank(&mut self, card: crate::ids::CardId) -> u32;
+    /// See `card_get_code`.
     fn card_get_another_code(&mut self, card: crate::ids::CardId) -> u32;
     /// See `card_get_code`.
     fn card_get_type(&mut self, card: crate::ids::CardId) -> u32;

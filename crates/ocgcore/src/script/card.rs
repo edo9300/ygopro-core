@@ -66,6 +66,26 @@ fn get_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// A getter that goes through the duel (effects applied); `$refuse` rejects the optional
+/// summon-context arguments that are not supported yet.
+macro_rules! effect_getter {
+    ($name:ident, $method:ident, $refuse:expr) => {
+        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+            let id = CardId::from_lua(cx, 1)?;
+            if $refuse && cx.arg_count() > 1 {
+                return Err(ScriptError::new("summon-context arguments are not supported yet"));
+            }
+            let v = duel_of(cx)?.$method(id);
+            cx.push_integer(i64::try_from(v).unwrap_or(i64::MAX));
+            Ok(Flow::Return)
+        }
+    };
+}
+effect_getter!(get_attribute, card_get_attribute, true);
+effect_getter!(get_race, card_get_race, true);
+effect_getter!(get_level, card_get_level, false);
+effect_getter!(get_rank, card_get_rank, false);
+
 /// `Card:GetType()`: the current type, effects applied.
 fn get_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -76,8 +96,6 @@ fn get_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.push_integer(i64::from(v));
     Ok(Flow::Return)
 }
-summon_getter!(get_attribute, |k| i64::from(k.attribute()));
-summon_getter!(get_race, |k| i64::try_from(k.race()).unwrap_or(i64::MAX));
 
 getter!(get_original_code, |k| {
     let d = k.data();
@@ -97,8 +115,6 @@ getter!(get_base_attack, |k| i64::from(k.attack().max(0)));
 getter!(get_base_defense, |k| i64::from(k.defense().max(0)));
 getter!(get_link, |k| i64::from(k.link()));
 getter!(get_link_marker, |k| i64::from(k.link_marker()));
-getter!(get_level, |k| i64::from(k.level()));
-getter!(get_rank, |k| i64::from(k.rank()));
 getter!(get_attack, |k| i64::from(k.attack().max(0)));
 getter!(get_defense, |k| i64::from(k.defense().max(0)));
 getter!(get_owner, |k| i64::from(k.owner.id()));
@@ -179,8 +195,21 @@ fn is_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.push_boolean(found);
     Ok(Flow::Return)
 }
-prop_test!(is_level, |k| k.level());
-prop_test!(is_rank, |k| k.rank());
+/// `Card:IsLevel(...)` / `Card:IsRank(...)`: the current value matches any argument.
+fn level_or_rank_is(cx: &mut Cx<'_>, rank: bool) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let v = if rank { duel_of(cx)?.card_get_rank(id) } else { duel_of(cx)?.card_get_level(id) };
+    let found = find_value(cx, v)?;
+    cx.push_boolean(found);
+    Ok(Flow::Return)
+}
+fn is_level(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    level_or_rank_is(cx, false)
+}
+fn is_rank(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    level_or_rank_is(cx, true)
+}
 prop_test!(is_link, |k| k.link());
 prop_test!(is_original_code, |k| {
     let d = k.data();
@@ -240,8 +269,31 @@ fn is_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.push_boolean(v & mask != 0);
     Ok(Flow::Return)
 }
-summon_test!(is_race, u64, |k, v| k.race() & v != 0);
-summon_test!(is_attribute, u32, |k, v| k.attribute() & v != 0);
+/// `Card:IsRace(mask)`; the summon-context arguments are refused.
+fn is_race(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    if cx.arg_count() > 2 {
+        return Err(ScriptError::new("summon-context arguments are not supported yet"));
+    }
+    let mask = u64::from_lua(cx, 2)?;
+    let v = duel_of(cx)?.card_get_race(id);
+    cx.push_boolean(v & mask != 0);
+    Ok(Flow::Return)
+}
+
+/// `Card:IsAttribute(mask)`; the summon-context arguments are refused.
+fn is_attribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    if cx.arg_count() > 2 {
+        return Err(ScriptError::new("summon-context arguments are not supported yet"));
+    }
+    let mask = u32::from_lua(cx, 2)?;
+    let v = duel_of(cx)?.card_get_attribute(id);
+    cx.push_boolean(v & mask != 0);
+    Ok(Flow::Return)
+}
 
 /// `IsAttackAbove/Below`, `IsDefenseAbove/Below`: false for non-monsters (and Link monsters for
 /// defense). `IsDefenseBelow` tests the monster zone where the others test `EFFECT_PRE_MONSTER`.
@@ -303,10 +355,23 @@ test_with!(is_controler, u8, |k, v| k.controller.map_or(2, |p| p.id()) == v);
 test_with!(is_previous_controler, u8, |k, v| k.previous.controller.map_or(2, |p| p.id()) == v);
 test_with!(is_reason, u32, |k, v| k.reason & v != 0);
 test_with!(is_status, u32, |k, v| k.status & v != 0);
-test_with!(is_level_below, u32, |k, v| k.level() > 0 && k.level() <= v);
-test_with!(is_level_above, u32, |k, v| k.level() > 0 && k.level() >= v);
-test_with!(is_rank_below, u32, |k, v| k.rank() > 0 && k.rank() <= v);
-test_with!(is_rank_above, u32, |k, v| k.rank() > 0 && k.rank() >= v);
+/// `IsLevelBelow/Above`, `IsRankBelow/Above`: a positive current value within the bound.
+macro_rules! level_bound {
+    ($name:ident, $method:ident, |$cur:ident, $v:ident| $cmp:expr) => {
+        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+            let id = CardId::from_lua(cx, 1)?;
+            cx.check_count(2)?;
+            let $v = u32::from_lua(cx, 2)?;
+            let $cur = duel_of(cx)?.$method(id);
+            cx.push_boolean($cur > 0 && $cmp);
+            Ok(Flow::Return)
+        }
+    };
+}
+level_bound!(is_level_below, card_get_level, |cur, v| cur <= v);
+level_bound!(is_level_above, card_get_level, |cur, v| cur >= v);
+level_bound!(is_rank_below, card_get_rank, |cur, v| cur <= v);
+level_bound!(is_rank_above, card_get_rank, |cur, v| cur >= v);
 test_with!(is_link_below, u32, |k, v| k.link() > 0 && k.link() <= v);
 test_with!(is_link_above, u32, |k, v| k.link() > 0 && k.link() >= v);
 test_with!(is_location, u16, |k, v| {

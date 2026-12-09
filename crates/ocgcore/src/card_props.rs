@@ -102,4 +102,155 @@ impl<H: Host> Duel<H> {
         self.cards[i].temp_type = u32::MAX;
         kind
     }
+
+    fn affected(&mut self, card: CardId, code: u64) -> bool {
+        self.card_is_affected_by_effect(card, u32::try_from(code).unwrap()).is_some()
+    }
+
+    fn is_monster_now(&mut self, card: CardId) -> bool {
+        self.cards[card.0 as usize].data.card_type & c::TYPE_MONSTER as u32 != 0
+            || self.card_get_type(card) & c::TYPE_MONSTER as u32 != 0
+            || self.affected(card, c::EFFECT_PRE_MONSTER)
+    }
+
+    /// The add / remove / change pattern shared by attribute and race (no summon context).
+    fn bitfield_property(&mut self, card: CardId, base: u64, codes: [u64; 3], temp: fn(&mut crate::card::Card) -> &mut u64) -> u64 {
+        let i = card.0 as usize;
+        *temp(&mut self.cards[i]) = base;
+        let mut effects = self.card_filter_effect(card, u32::try_from(codes[0]).unwrap(), false);
+        effects.extend(self.card_filter_effect(card, u32::try_from(codes[1]).unwrap(), false));
+        effects.extend(self.card_filter_effect(card, u32::try_from(codes[2]).unwrap(), true));
+        let mut value = base;
+        for e in effects {
+            let (code, operation) = {
+                let d = &self.effects[e.0 as usize];
+                (u64::from(d.code), d.operation)
+            };
+            if operation != 0 {
+                continue;
+            }
+            let v = self.effect_get_value(e, Some(card), &[PLAYER_NONE]).cast_unsigned();
+            if code == codes[0] {
+                value |= v;
+            } else if code == codes[1] {
+                value &= !v;
+            } else if code == codes[2] {
+                value = v;
+            }
+            *temp(&mut self.cards[i]) = value;
+        }
+        *temp(&mut self.cards[i]) = u64::MAX;
+        value
+    }
+
+    /// Upstream: `card::get_attribute` without the summon-context arguments.
+    pub(crate) fn card_get_attribute(&mut self, card: CardId) -> u32 {
+        let i = card.0 as usize;
+        if !self.is_monster_now(card) {
+            return 0;
+        }
+        if self.cards[i].temp_attribute != u64::MAX {
+            return self.cards[i].temp_attribute as u32;
+        }
+        let base = u64::from(self.cards[i].data.attribute);
+        let codes = [c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_REMOVE_ATTRIBUTE, c::EFFECT_CHANGE_ATTRIBUTE];
+        self.bitfield_property(card, base, codes, |k| &mut k.temp_attribute) as u32
+    }
+
+    /// Upstream: `card::get_race` without the summon-context arguments.
+    pub(crate) fn card_get_race(&mut self, card: CardId) -> u64 {
+        let i = card.0 as usize;
+        if !self.is_monster_now(card) {
+            return 0;
+        }
+        if self.cards[i].temp_race != u64::MAX {
+            return self.cards[i].temp_race;
+        }
+        let base = self.cards[i].data.race;
+        self.bitfield_property(card, base, [c::EFFECT_ADD_RACE, c::EFFECT_REMOVE_RACE, c::EFFECT_CHANGE_RACE], |k| &mut k.temp_race)
+    }
+
+    /// Level or rank: `rank` selects which of the two upstream functions runs.
+    fn level_or_rank(&mut self, card: CardId, rank: bool) -> u32 {
+        let i = card.0 as usize;
+        let (kind, status) = (self.cards[i].data.card_type, u64::from(self.cards[i].status));
+        let (xyz, link) = (kind & c::TYPE_XYZ as u32 != 0, kind & c::TYPE_LINK as u32 != 0);
+        let s_mode = self.affected(card, c::EFFECT_RANK_LEVEL_S) || self.affected(card, c::EFFECT_LEVEL_RANK_S);
+        if rank {
+            let level_as_rank = self.affected(card, c::EFFECT_LEVEL_RANK) || self.affected(card, c::EFFECT_LEVEL_RANK_S);
+            if ((!xyz || status & c::STATUS_NO_LEVEL != 0) && !level_as_rank) || link {
+                return 0;
+            }
+            if u64::from(self.cards[i].location) & c::LOCATION_MZONE == 0 {
+                return self.cards[i].data.level;
+            }
+        } else {
+            let rank_as_level = self.affected(card, c::EFFECT_RANK_LEVEL) || self.affected(card, c::EFFECT_RANK_LEVEL_S);
+            if (xyz && !rank_as_level) || link || status & c::STATUS_NO_LEVEL != 0 {
+                return 0;
+            }
+            if kind & c::TYPE_MONSTER as u32 == 0 && self.card_get_type(card) & c::TYPE_MONSTER as u32 == 0 && !self.affected(card, c::EFFECT_PRE_MONSTER) {
+                return 0;
+            }
+        }
+        let guard = |k: &mut crate::card::Card| if rank { k.temp_rank } else { k.temp_level };
+        let cur = guard(&mut self.cards[i]);
+        if cur != u32::MAX {
+            return cur;
+        }
+        let set_guard = |k: &mut crate::card::Card, v: u32| if rank { k.temp_rank = v } else { k.temp_level = v };
+        let mut value = i64::from(self.cards[i].data.level);
+        let printed_level = self.cards[i].data.level;
+        set_guard(&mut self.cards[i], printed_level);
+        let codes: &[(u64, bool)] = if s_mode {
+            &[(c::EFFECT_UPDATE_RANK, false), (c::EFFECT_UPDATE_LEVEL, false), (c::EFFECT_CHANGE_RANK, false), (c::EFFECT_CHANGE_LEVEL, false), (c::EFFECT_CHANGE_RANK_FINAL, false), (c::EFFECT_CHANGE_LEVEL_FINAL, true)]
+        } else if rank {
+            &[(c::EFFECT_UPDATE_RANK, false), (c::EFFECT_CHANGE_RANK, false), (c::EFFECT_CHANGE_RANK_FINAL, true)]
+        } else {
+            &[(c::EFFECT_UPDATE_LEVEL, false), (c::EFFECT_CHANGE_LEVEL, false), (c::EFFECT_CHANGE_LEVEL_FINAL, true)]
+        };
+        let mut effects = Vec::new();
+        for &(code, sort) in codes {
+            effects.extend(self.card_filter_effect(card, u32::try_from(code).unwrap(), sort));
+        }
+        let (mut up, mut upc) = (0i64, 0i64);
+        for e in effects {
+            let (code, kind, single_range) = {
+                let d = &self.effects[e.0 as usize];
+                (u64::from(d.code), d.kind, d.flag[0] & 0x20000 != 0)
+            };
+            let v = self.effect_get_value(e, Some(card), &[]);
+            if code == c::EFFECT_UPDATE_RANK || code == c::EFFECT_UPDATE_LEVEL {
+                if kind & (c::EFFECT_TYPE_SINGLE as u16) != 0 && !single_range {
+                    up += v;
+                } else {
+                    upc += v;
+                }
+            } else if code == c::EFFECT_CHANGE_RANK || code == c::EFFECT_CHANGE_LEVEL {
+                value = v;
+                up = 0;
+            } else if code == c::EFFECT_CHANGE_RANK_FINAL || code == c::EFFECT_CHANGE_LEVEL_FINAL {
+                value = v;
+                up = 0;
+                upc = 0;
+            }
+            set_guard(&mut self.cards[i], (value + up + upc) as u32);
+        }
+        value += up + upc;
+        if value < 1 && self.card_get_type(card) & c::TYPE_MONSTER as u32 != 0 && !self.affected(card, c::EFFECT_ALLOW_NEGATIVE) {
+            value = 1;
+        }
+        set_guard(&mut self.cards[i], u32::MAX);
+        value as u32
+    }
+
+    /// Upstream: `card::get_level`.
+    pub(crate) fn card_get_level(&mut self, card: CardId) -> u32 {
+        self.level_or_rank(card, false)
+    }
+
+    /// Upstream: `card::get_rank`.
+    pub(crate) fn card_get_rank(&mut self, card: CardId) -> u32 {
+        self.level_or_rank(card, true)
+    }
 }
