@@ -6,5 +6,6 @@
 pub mod api;
 pub mod message;
 pub mod rng;
+pub mod script;
 pub mod types;
 pub mod wire;

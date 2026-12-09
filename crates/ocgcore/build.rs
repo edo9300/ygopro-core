@@ -1,0 +1,25 @@
+//! Compiles the pinned Lua (submodule `lua/src`) as C and links it in.
+
+use std::path::PathBuf;
+
+fn main() {
+    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..");
+    let src = root.join("lua/src");
+    let custom = root.join("lua/luaconf-customize.h");
+    assert!(
+        src.join("lua.h").exists(),
+        "lua/src is empty: run `git submodule update --init lua/src`"
+    );
+    let mut build = cc::Build::new();
+    build.include(&src).flag("-include").flag(custom.to_str().unwrap()).warnings(false).opt_level(2);
+    for entry in std::fs::read_dir(&src).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name.ends_with(".c") && !matches!(name.as_str(), "lua.c" | "luac.c" | "onelua.c" | "ltests.c") {
+            build.file(&path);
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
+    println!("cargo:rerun-if-changed={}", custom.display());
+    build.compile("lua");
+}
