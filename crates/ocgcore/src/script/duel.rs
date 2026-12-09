@@ -27,6 +27,27 @@ fn chain_native(cx: &mut Cx<'_>, op: fn(&mut dyn crate::script::lua::DuelAccess,
     Ok(Flow::Return)
 }
 
+/// `Duel.ChangeChainOperation(chaincount, function)`.
+fn change_chain_operation(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let n = u8::from_lua(cx, 1)?;
+    if !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "Function"));
+    }
+    let f = cx.function_ref(2).unwrap_or(0);
+    duel(cx)?.change_chain_effect(n, f);
+    Ok(Flow::Return)
+}
+
+/// `Duel.NegateRelatedChain(card, reset)`.
+fn negate_related_chain(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let card = crate::ids::CardId::from_lua(cx, 1)?;
+    let reset = u32::from_lua(cx, 2)?;
+    duel(cx)?.negate_related_chain(card, reset).map_err(|m| ScriptError::new(&m))?;
+    Ok(Flow::Return)
+}
+
 fn negate_activation(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     chain_native(cx, |d, n| d.negate_chain(n))
 }
@@ -1157,6 +1178,8 @@ pub fn register(state: &mut State) {
             ("NegateEffect", negate_effect),
             ("IsChainNegatable", is_chain_negatable),
             ("IsChainDisablable", is_chain_disablable),
+            ("ChangeChainOperation", change_chain_operation),
+            ("NegateRelatedChain", negate_related_chain),
             ("GetOperatedGroup", get_operated_group),
             ("SpecialSummon", special_summon),
             ("SpecialSummonStep", special_summon_step),

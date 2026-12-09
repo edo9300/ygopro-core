@@ -36,6 +36,12 @@ impl LuaRef {
         self.data().current.get().expect("the state has a running thread").as_ptr()
     }
 
+    /// Releases a registry reference to a function. Upstream: `release_function_handle`.
+    pub fn release_function(&self, function: i32) {
+        // SAFETY: valid state; `luaL_unref` ignores `LUA_NOREF` and does not raise.
+        unsafe { ffi::luaL_unref(self.l(), ffi::LUA_REGISTRYINDEX, function) };
+    }
+
     /// Whether a context is lent right now (so natives can reach the duel already).
     #[must_use]
     pub fn is_lent(&self) -> bool {

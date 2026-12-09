@@ -443,6 +443,7 @@ is raised) and disabled links (`EVENT_CHAIN_DISABLED`, `MSG_CHAIN_DISABLED`; the
 as upstream), and the natives `Duel.NegateActivation`, `Duel.NegateEffect`, `Duel.IsChainNegatable`,
 `Duel.IsChainDisablable`. Oracle scenarios: a `QUICK_O` on `EVENT_CHAINING` negating or disabling an
 opponent's activation, and an oath-counted effect usable again after its activation was negated.
-Not ported: `Duel.NegateRelatedChain` (`EFFECT_DISABLE_CHAIN` marks are honoured by `is_chain_disabled`),
-`Duel.ChangeChainOperation` (`replace_op`), restoring chain counters, field effects with
+`Duel.ChangeChainOperation` (`replace_op`, with `backed_up_operation` restored at step 4) and
+`Duel.NegateRelatedChain` (the `EFFECT_DISABLE_CHAIN` mark, admitted by the support gate) are ported and oracle-checked.
+Not ported: restoring chain counters, field effects with
 `EFFECT_CANNOT_INACTIVATE`/`EFFECT_CANNOT_DISEFFECT` (asserted absent).

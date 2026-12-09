@@ -1920,3 +1920,22 @@ fn negating_the_effect_disables_the_link_and_negating_restores_oath_counts() {
     // a once-per-turn effect (code-counted oath) can be activated again after its activation was negated
     negate_variant("negate oath", "Duel.NegateActivation", "e1:SetCountLimit(1, id, EFFECT_COUNT_CODE_OATH)", &[resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1)], &[0x0b, 0x4b]);
 }
+
+#[test]
+fn replacing_a_chain_operation_and_negating_related_chains() {
+    let r = || vec![resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)];
+    negate_variant(
+        "change operation",
+        "(function(n) Duel.ChangeChainOperation(n, function() Debug.Message('replaced') end) return 0 end)",
+        "",
+        &r(),
+        &[0x0b],
+    );
+    negate_variant(
+        "negate related chain",
+        "(function(n) Duel.NegateRelatedChain(re:GetHandler(), RESET_TURN_SET) return 0 end)",
+        "",
+        &r(),
+        &[0x0b, 0x4c],
+    );
+}

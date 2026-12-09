@@ -776,6 +776,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn change_chain_effect(&mut self, chaincount: u8, replacement: i32) {
+        Self::change_chain_effect(self, chaincount, replacement);
+    }
+
+    fn negate_related_chain(&mut self, card: CardId, reset_flag: u32) -> Result<(), String> {
+        Self::negate_related_chain(self, card, reset_flag)
+    }
+
     fn negate_chain(&mut self, chaincount: u8) -> bool {
         Self::negate_chain(self, chaincount)
     }

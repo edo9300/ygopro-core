@@ -141,6 +141,8 @@ pub(crate) struct Chain {
     pub(crate) triggering_sequence: u32,
     pub(crate) triggering_status: u32,
     pub(crate) replace_op: i32,
+    /// `arg.backed_up_operation` of `SolveChain`: the operation a replacement displaced.
+    pub(crate) backed_up_operation: i32,
     pub(crate) target_param: i32,
     pub(crate) flag: u32,
     pub(crate) event_id: u32,
@@ -169,6 +171,7 @@ impl Chain {
             triggering_sequence: 0,
             triggering_status: 0,
             replace_op: 0,
+            backed_up_operation: 0,
             target_param: 0,
             flag: 0,
             event_id: 0,
@@ -428,6 +431,44 @@ impl<H: Host> Duel<H> {
             }
         }
         false
+    }
+
+    /// Upstream: `field::change_chain_effect`: replace the operation of a chain link (the last one
+    /// when `chaincount` is out of range).
+    pub(crate) fn change_chain_effect(&mut self, chaincount: u8, replacement: i32) {
+        let len = self.core.current_chain.len();
+        if len == 0 {
+            return;
+        }
+        let idx = if chaincount == 0 || usize::from(chaincount) > len { len - 1 } else { usize::from(chaincount) - 1 };
+        self.core.current_chain[idx].replace_op = replacement;
+        let e = self.core.current_chain[idx].triggering_effect;
+        let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+        if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0 && u64::from(self.cards[handler.0 as usize].location) == c::LOCATION_SZONE {
+            self.cards[handler.0 as usize].status |= c::STATUS_LEAVE_CONFIRMED as u32;
+        }
+    }
+
+    /// `Duel.NegateRelatedChain`: mark every link of `card` still related to it as disabled.
+    pub(crate) fn negate_related_chain(&mut self, card: CardId, reset_flag: u32) -> Result<(), String> {
+        if self.core.current_chain.len() < 2 || !self.card_is_affected_by(card, self.core.reason_effect) {
+            return Ok(());
+        }
+        let links: Vec<(EffectId, u16)> = self.core.current_chain.iter().rev().map(|ch| (ch.triggering_effect, ch.chain_id)).collect();
+        for (e, chain_id) in links {
+            if self.effects[e.0 as usize].handler == Some(card) && self.cards[card.0 as usize].relate_effect.contains(&(e, chain_id)) {
+                let owner = self.core.reason_effect.and_then(|r| self.effects[r.0 as usize].handler);
+                let neg = EffectId(u32::try_from(self.effects.len()).expect("effect count fits u32"));
+                let mut data = crate::script::effect::EffectData::new(owner, self.core.reason_player);
+                data.kind = c::EFFECT_TYPE_SINGLE as u16;
+                data.code = c::EFFECT_DISABLE_CHAIN as u32;
+                data.value = i32::from(chain_id);
+                data.reset_flag = (c::RESET_CHAIN | c::RESET_EVENT) as u32 | reset_flag;
+                self.effects.push(data);
+                self.card_add_effect(card, neg)?;
+            }
+        }
+        Ok(())
     }
 
     /// Upstream: `field::dec_effect_code`.
@@ -903,7 +944,9 @@ impl<H: Host> Duel<H> {
             && kind & c::EFFECT_TYPE_SINGLE != 0
             && SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code))
             && d.handler.is_some();
-        let shape = if flag_effect || setcode_effect || single_trigger {
+        // The mark `Duel.NegateRelatedChain` puts on a card; read only by `is_chain_disabled` and removed by `RESET_CHAIN`.
+        let chain_mark = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_DISABLE_CHAIN && d.handler.is_some();
+        let shape = if flag_effect || setcode_effect || single_trigger || chain_mark {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
@@ -1692,7 +1735,10 @@ impl<H: Host> Duel<H> {
                 if cait.flag & CHAIN_CONTINUOUS_CARD != 0 && !self.cards[handler.0 as usize].relate_effect.contains(&(e, cait.chain_id)) {
                     return Flow::Next;
                 }
-                assert!(cait.replace_op == 0, "replaced operations are not ported yet");
+                if cait.replace_op != 0 {
+                    let backup = std::mem::replace(&mut self.effects[e.0 as usize].operation, cait.replace_op);
+                    self.core.current_chain.last_mut().expect("solving a chain").backed_up_operation = backup;
+                }
                 if self.effects[e.0 as usize].operation != 0 {
                     self.events.sub_solving_event.push(cait.evt.clone());
                     self.proc.emplace(Unit::ExecuteOperation { effect: e, player: cait.triggering_player });
@@ -1701,8 +1747,14 @@ impl<H: Host> Duel<H> {
             }
             4 => {
                 // `core.special_summoning.clear(); core.equiping_cards.clear();`
+                if cait.backed_up_operation != 0 {
+                    let replaced = std::mem::replace(&mut self.effects[e.0 as usize].operation, cait.backed_up_operation);
+                    if replaced != 0 {
+                        self.with_lua(|lua| lua.release_function(replaced));
+                    }
+                }
                 assert!(
-                    cait.opinfos.get(&0x200).is_none_or(|o| o.op_count == 0) || !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD),
+                    cait.backed_up_operation != 0 || cait.opinfos.get(&0x200).is_none_or(|o| o.op_count == 0) || !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD),
                     "special summon counters of the old oath rulings are not ported yet"
                 );
                 Flow::Next
