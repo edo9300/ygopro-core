@@ -322,6 +322,10 @@ pub trait DuelAccess {
     fn card_has_relation(&self, card: crate::ids::CardId, effect: Option<crate::ids::EffectId>, chain_count: u8) -> bool;
     /// One `CHAININFO_*` value of `get_chain(chain_count)`.
     fn chain_info(&mut self, chain_count: u8, flag: i64) -> ChainInfo;
+    /// Queues `field::send_to(cards, core.reason_effect, reason, reason_player, player,
+    /// LOCATION_GRAVE, 0, POS_FACEUP)`; a `reason_player` of `None` means `core.reason_player`.
+    fn destroy(&mut self, cards: Vec<crate::ids::CardId>, reason: u32, dest: u16, reason_player: Option<u8>);
+    fn send_to_grave(&mut self, cards: Vec<crate::ids::CardId>, reason: u32, player: u8, reason_player: Option<u8>);
     /// `core.current_chain.size()`, or `core.real_chain_count`.
     fn current_chain_count(&self, real: bool) -> i32;
     /// Records a call to an upstream script function that is not ported.

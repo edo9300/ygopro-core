@@ -501,6 +501,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn destroy(&mut self, cards: Vec<CardId>, reason: u32, dest: u16, reason_player: Option<u8>) {
+        let rp = reason_player.unwrap_or(self.core.reason_player);
+        let effect = self.core.reason_effect;
+        self.destroy_cards(cards, effect, reason, rp, dest);
+    }
+
+    fn send_to_grave(&mut self, cards: Vec<CardId>, reason: u32, player: u8, reason_player: Option<u8>) {
+        let rp = reason_player.unwrap_or(self.core.reason_player);
+        let effect = self.core.reason_effect;
+        self.send_to_grave_by(cards, effect, reason, crate::types::Player::from_id(rp), crate::types::Player::from_id(player));
+    }
+
     fn current_chain_count(&self, real: bool) -> i32 {
         if real { self.core.real_chain_count } else { i32::try_from(self.core.current_chain.len()).unwrap_or(i32::MAX) }
     }

@@ -535,6 +535,41 @@ fn get_chain_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// The cards of a card-or-group argument. Upstream: `lua_get_card_or_group`.
+fn card_or_group(cx: &mut Cx<'_>, idx: i32) -> Result<Vec<crate::ids::CardId>, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    match cx.object(idx) {
+        Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(ObjKind::Card, id)) => Ok(vec![crate::ids::CardId(id)]),
+        Some(ObjRef::Live(ObjKind::Group, id)) => Ok(duel(cx)?.group_cards(crate::ids::GroupId(id))),
+        _ => Err(cx.param_error_for(idx, "Card or Group")),
+    }
+}
+
+/// `Duel.SendtoGrave(cards, reason[, player[, reason_player]])`.
+fn sendto_grave(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let reason = u32::from_lua(cx, 2)?;
+    let player = Option::<u8>::from_lua(cx, 3)?.unwrap_or(2);
+    let reason_player = Option::<u8>::from_lua(cx, 4)?;
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.send_to_grave(cards, reason, player, reason_player);
+    Ok(Flow::YieldThen(draw_done))
+}
+
+/// `Duel.Destroy(cards, reason[, dest[, reason_player]])`.
+fn destroy(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let reason = u32::from_lua(cx, 2)?;
+    let dest = Option::<u16>::from_lua(cx, 3)?.unwrap_or(crate::types::constants::LOCATION_GRAVE as u16);
+    let reason_player = Option::<u8>::from_lua(cx, 4)?;
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.destroy(cards, reason, dest, reason_player);
+    Ok(Flow::YieldThen(draw_done))
+}
+
 /// `Duel.Hint(type, player, description)`.
 fn hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
@@ -648,6 +683,8 @@ pub fn register(state: &mut State) {
             ("GetFieldCard", get_field_card),
             ("Draw", draw),
             ("Hint", hint),
+            ("SendtoGrave", sendto_grave),
+            ("Destroy", destroy),
             ("GetChainInfo", get_chain_info),
             ("GetFirstTarget", get_first_target),
             ("SetTargetCard", set_target_card),

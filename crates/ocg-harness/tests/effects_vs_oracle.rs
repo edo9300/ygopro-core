@@ -866,3 +866,77 @@ end",
         activations: Some(1), draws: (0, 0),
     });
 }
+
+#[test]
+fn spell_sends_a_target_and_the_hand_to_the_graveyard() {
+    run(&Scenario {
+        name: "sendtograve",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetProperty(EFFECT_FLAG_CARD_TARGET)
+  e1:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+    if chk == 0 then return Duel.IsExistingTarget(nil, tp, 0, LOCATION_MZONE, 1, nil) end
+    local g = Duel.SelectTarget(tp, nil, tp, 0, LOCATION_MZONE, 1, 1, nil)
+    Duel.SetOperationInfo(0, CATEGORY_TOGRAVE, g, 1, 0, 0)
+  end)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFirstTarget()
+    if tc and tc:IsRelateToEffect(e) then
+      Debug.Message('sent', Duel.SendtoGrave(tc, REASON_EFFECT))
+    end
+    local hand = Duel.GetFieldGroup(tp, LOCATION_HAND, 0)
+    Debug.Message('hand', hand:GetCount())
+    Debug.Message('discarded', Duel.SendtoGrave(hand, REASON_EFFECT + REASON_DISCARD))
+    Debug.Message('again', Duel.SendtoGrave(tc, REASON_EFFECT))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            OPP_MZONE,
+            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x02, sequence: 2, position: 0x8 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x0f, 0x53],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn spell_destroys_a_target_and_repeats_on_it() {
+    run(&Scenario {
+        name: "destroy",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetProperty(EFFECT_FLAG_CARD_TARGET)
+  e1:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+    if chk == 0 then return Duel.IsExistingTarget(nil, tp, 0, LOCATION_MZONE, 1, nil) end
+    local g = Duel.SelectTarget(tp, nil, tp, 0, LOCATION_MZONE, 1, 1, nil)
+    Duel.SetOperationInfo(0, CATEGORY_DESTROY, g, 1, 0, 0)
+  end)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFirstTarget()
+    if tc and tc:IsRelateToEffect(e) then
+      Debug.Message('destroyed', Duel.Destroy(tc, REASON_EFFECT))
+      Debug.Message('reason', tc:GetReason() & (REASON_EFFECT | REASON_DESTROY))
+    end
+    Debug.Message('again', Duel.Destroy(tc, REASON_EFFECT))
+    Debug.Message('own', Duel.Destroy(Duel.GetFieldGroup(tp, LOCATION_HAND, 0), REASON_EFFECT))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            OPP_MZONE,
+            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x0f, 0x53],
+        activations: Some(1), draws: (0, 0),
+    });
+}

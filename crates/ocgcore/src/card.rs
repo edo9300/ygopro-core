@@ -82,6 +82,8 @@ pub struct Card {
     pub(crate) summon_player: Option<Player>,
     /// Upstream: `sendto_param`.
     pub(crate) sendto: crate::processor::SendToParam,
+    /// Upstream: `temp.reason`, `temp.reason_effect`, `temp.reason_player`: saved by `send_to`.
+    pub(crate) temp_reason: (u32, Option<crate::ids::EffectId>, Option<Player>),
     /// Upstream: `temp.code`: the value being computed while an effect function runs (so a
     /// re-entrant read sees the base value), `u32::MAX` when nothing is being computed.
     pub(crate) temp_code: u32,
@@ -125,7 +127,7 @@ impl Default for Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, relate_effect: std::collections::HashSet::new(), sendto: crate::processor::SendToParam::default(), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4] }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, relate_effect: std::collections::HashSet::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4] }
     }
 
     /// The card's printed data.

@@ -197,3 +197,17 @@ sendto/destroy operations, then `Duel.RegisterEffect` and global effects (unbloc
 - Bug found by `chain_ids_follow_the_shared_field_id_counter`: `Duel::new_card` only set `STATUS_EFFECT_ENABLED`
   instead of calling `enable_field_effect(true)`, so effect ids were not renumbered and every later chain id was
   off by the number of in-range effects. Fixed.
+
+## SendTo and Destroy (effect-free)
+
+- `SendTo` is a full effect-free port: leave-field/leave-grave/to-grave/discard/release/destroyed/move events,
+  `temp_reason`, `operated_set`, returned count. `Duel.SendtoGrave` and `Duel.Destroy` natives are verified against the
+  oracle (`sendtograve`, `destroy` scenarios, including repeating on an already-moved card and a hand discard).
+- `Unit::Destroy` is generalised (reason effect/reason/player); battle destruction enters it at step 3 as before.
+  Indestructible / substitute / replace lookups find nothing because no admitted effect shape can answer them.
+- Debts: `previous.*` snapshots in SendTo step 2; hand, deck and banished destinations (`SendtoHand`/`SendtoDeck`/
+  `Remove` need the hint effect and reset machinery); `Destroy` to those destinations asserts.
+- Next: `Duel.Remove`, `SendtoHand`/`SendtoDeck`, `SpecialSummon`, `ConfirmCards`, `SelectYesNo`, `BreakEffect`,
+  `Duel.RegisterEffect`.
+
+The port as a whole is still unfinished.

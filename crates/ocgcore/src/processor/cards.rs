@@ -140,31 +140,106 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
-    /// Upstream: `field::send_to(card_set, ..., LOCATION_GRAVE, ...)` for rule moves.
-    pub(crate) fn send_to_grave(&mut self, mut targets: Vec<CardId>, reason: u32, reason_player: Option<Player>, playerid: Option<Player>) {
-        targets.sort_unstable();
-        for &id in &targets {
-            let card = &mut self.cards[id.0 as usize];
-            card.reason = reason;
-            card.reason_player = reason_player;
-            let owner = playerid.unwrap_or(card.owner);
-            card.sendto = SendToParam { player: Some(owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
-        }
-        self.proc.emplace(Unit::SendTo { targets, reason, cv: Vec::new(), cvit: 0 });
+    /// Upstream: `field::send_to(card_set, nullptr, ..., LOCATION_GRAVE, ...)` for rule moves.
+    pub(crate) fn send_to_grave(&mut self, targets: Vec<CardId>, reason: u32, reason_player: Option<Player>, playerid: Option<Player>) {
+        self.send_to_grave_by(targets, None, reason, reason_player, playerid);
     }
 
-    /// Upstream: `field::process(Processors::SendTo&)`, effect-free, destination Graveyard.
-    pub(super) fn send_to_unit(&mut self, targets: &[CardId], reason: u32, cv: &mut Vec<CardId>, cvit: &mut usize, step: u16) -> Flow {
+    /// Upstream: `field::send_to(card_set, reason_effect, ..., LOCATION_GRAVE, 0, POS_FACEUP)`.
+    pub(crate) fn send_to_grave_by(&mut self, mut targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, playerid: Option<Player>) {
+        targets.sort_unstable();
+        targets.dedup();
+        for &id in &targets {
+            let card = &mut self.cards[id.0 as usize];
+            card.temp_reason = (card.reason, card.reason_effect, card.reason_player);
+            card.reason = reason;
+            card.reason_effect = reason_effect;
+            card.reason_player = reason_player;
+            let owner = playerid.unwrap_or(card.owner);
+            if card.location == crate::field::REMOVED {
+                card.reason |= c::REASON_RETURN as u32;
+            }
+            card.sendto = SendToParam { player: Some(owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
+        }
+        self.proc.emplace(Unit::send_to(targets, reason_effect, reason, reason_player));
+    }
+
+    /// Upstream: `field::process(Processors::SendTo&)`, destination Graveyard. Every effect lookup
+    /// the upstream makes (immunity, `EFFECT_CANNOT_TO_GRAVE`, replacement and redirect effects,
+    /// continuous effects on the events) finds nothing: [`Duel::effect_is_supported`] admits no
+    /// effect that could answer them.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn send_to_unit(
+        &mut self,
+        targets: &mut Vec<CardId>,
+        reason_effect: Option<crate::ids::EffectId>,
+        reason: u32,
+        reason_player: Option<Player>,
+        cv: &mut Vec<CardId>,
+        cvit: &mut usize,
+        leave_field: &mut Vec<CardId>,
+        leave_grave: &mut Vec<CardId>,
+        step: u16,
+    ) -> Flow {
+        let rp = reason_player.map_or(crate::chain::PLAYER_NONE, Player::id);
+        let card_rp = |k: &crate::card::Card| k.reason_player.map_or(crate::chain::PLAYER_NONE, Player::id);
         match step {
             0 => {
-                assert!(
-                    reason & (c::REASON_RULE | c::REASON_SUMMON | c::REASON_MATERIAL | c::REASON_BATTLE) as u32 != 0,
-                    "effect sends need the effect checks, not ported yet"
-                );
+                let mut kept = Vec::with_capacity(targets.len());
+                for &id in targets.iter() {
+                    let card = &self.cards[id.0 as usize];
+                    let blocked = reason & c::REASON_RULE as u32 == 0
+                        && (card.status & (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) as u32 != 0
+                            || (card.reason & (c::REASON_COST | c::REASON_SUMMON | c::REASON_MATERIAL) as u32 == 0 && !self.card_is_affected_by(id, card.reason_effect)));
+                    if blocked {
+                        let card = &mut self.cards[id.0 as usize];
+                        (card.reason, card.reason_effect, card.reason_player) = card.temp_reason;
+                    } else {
+                        kept.push(id);
+                    }
+                }
+                *targets = kept;
+                Flow::Next
+            }
+            1 => {
+                // `SendToReplace` per target: a card already at its destination is dropped
+                let mut kept = Vec::with_capacity(targets.len());
+                for &id in targets.iter() {
+                    let card = &self.cards[id.0 as usize];
+                    if card.location == card.sendto.location && card.controller == card.sendto.player {
+                        let card = &mut self.cards[id.0 as usize];
+                        (card.reason, card.reason_effect, card.reason_player) = card.temp_reason;
+                    } else {
+                        kept.push(id);
+                    }
+                }
+                *targets = kept;
+                Flow::Next
+            }
+            2 => {
+                if targets.is_empty() {
+                    self.set_returns_i32(0);
+                    self.core.operated_set.clear();
+                    return Flow::Done;
+                }
+                let mut leave_p = Vec::new();
+                for &id in targets.iter() {
+                    let card = &self.cards[id.0 as usize];
+                    if u64::from(card.location) & c::LOCATION_ONFIELD != 0 && card.status & (c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED) as u32 == 0 {
+                        let (e, r, p) = (card.reason_effect, card.reason, card_rp(card));
+                        self.raise_single_event(id, None, c::EVENT_LEAVE_FIELD_P as u32, e, r, p, 0, 0);
+                        leave_p.push(id);
+                    }
+                }
+                if !leave_p.is_empty() {
+                    self.raise_event_cards(Some(leave_p), c::EVENT_LEAVE_FIELD_P as u32, reason_effect, reason, rp, 0, 0);
+                }
+                self.process_single_event();
+                self.process_instant_event();
                 Flow::Next
             }
             4 => {
-                *cv = targets.to_vec();
+                *cv = targets.clone();
                 if cv.len() > 1 {
                     cv.sort_by(|&a, &b| self.card_operation_less(a, b));
                 }
@@ -172,7 +247,7 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             3 => {
-                for &id in targets {
+                for &id in targets.iter() {
                     self.card_enable_field_effect(id, false);
                 }
                 Flow::Next
@@ -191,12 +266,17 @@ impl<H: Host> Duel<H> {
                         card.write_info_location(w);
                         w.u8(0).u8(0).u32(0).u32(0).u32(card.reason);
                     });
+                    if !self.core.current_chain.is_empty() {
+                        self.core.just_sent_cards.push(id);
+                    }
                     let fieldid = self.field.next_field_id();
                     let card = &mut self.cards[id.0 as usize];
                     card.fieldid = fieldid;
                     card.fieldid_r = fieldid;
+                    card.relate_effect.clear();
                     self.unplace_card(id);
                     self.cards[id.0 as usize].status &= !(c::STATUS_LEAVE_CONFIRMED as u32);
+                    leave_field.push(id);
                     *cvit += 1;
                     return Flow::Jump(4);
                 }
@@ -208,6 +288,7 @@ impl<H: Host> Duel<H> {
                 let card = &self.cards[id.0 as usize];
                 let (dest, owner) = (card.sendto.location, card.sendto.player.expect("set by send_to"));
                 assert!(dest == GRAVE, "only the Graveyard is ported");
+                let oloc = card.location;
                 let control = card.controller.unwrap_or(card.owner);
                 self.core.hint_timing[usize::from(control.id())] |= timing::TOGRAVE;
                 if card.controller != Some(owner) || card.location != dest {
@@ -226,22 +307,80 @@ impl<H: Host> Duel<H> {
                     });
                 }
                 self.cards[id.0 as usize].status &= !(c::STATUS_LEAVE_CONFIRMED as u32);
+                if self.cards[id.0 as usize].status & (c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED) as u32 != 0 {
+                    self.cards[id.0 as usize].status &= !((c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED) as u32);
+                    self.cards[id.0 as usize].previous.location = 0;
+                } else if u64::from(oloc) & c::LOCATION_ONFIELD != 0 {
+                    leave_field.push(id);
+                } else if oloc == GRAVE {
+                    leave_grave.push(id);
+                }
                 *cvit += 1;
                 Flow::Jump(4)
             }
             9 => {
-                for &id in targets {
+                for &id in targets.iter() {
                     if u64::from(self.cards[id.0 as usize].data.card_type) & c::TYPE_TOKEN == 0 {
                         self.card_enable_field_effect(id, true);
                     }
                 }
+                for (list, code) in [(leave_field.clone(), c::EVENT_LEAVE_FIELD), (leave_grave.clone(), c::EVENT_LEAVE_GRAVE)] {
+                    for &id in &list {
+                        let card = &self.cards[id.0 as usize];
+                        let (e, r, p) = (card.reason_effect, card.reason, card_rp(card));
+                        self.raise_single_event(id, None, code as u32, e, r, p, 0, 0);
+                    }
+                }
+                self.process_single_event();
+                for (list, code) in [(std::mem::take(leave_field), c::EVENT_LEAVE_FIELD), (std::mem::take(leave_grave), c::EVENT_LEAVE_GRAVE)] {
+                    if !list.is_empty() {
+                        self.raise_event_cards(Some(list), code as u32, reason_effect, reason, rp, 0, 0);
+                    }
+                }
+                self.process_instant_event();
+                self.adjust_instant();
+                Flow::Next
+            }
+            10 => {
+                let (mut tograve, mut discard, mut released, mut destroyed) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+                for &id in targets.iter() {
+                    let card = &self.cards[id.0 as usize];
+                    let (e, r, p, nloc) = (card.reason_effect, card.reason, card_rp(card), card.location);
+                    if nloc == GRAVE && r & c::REASON_RETURN as u32 == 0 {
+                        tograve.push(id);
+                        self.raise_single_event(id, None, c::EVENT_TO_GRAVE as u32, e, r, p, 0, 0);
+                    }
+                    if r & c::REASON_DISCARD as u32 != 0 {
+                        discard.push(id);
+                        self.raise_single_event(id, None, c::EVENT_DISCARD as u32, e, r, p, 0, 0);
+                    }
+                    if r & c::REASON_RELEASE as u32 != 0 {
+                        released.push(id);
+                        self.raise_single_event(id, None, c::EVENT_RELEASE as u32, e, r, p, 0, 0);
+                    }
+                    if r & c::REASON_DESTROY as u32 != 0 && r & c::REASON_BATTLE as u32 == 0 {
+                        destroyed.push(id);
+                        self.raise_single_event(id, None, c::EVENT_DESTROYED as u32, e, r, p, 0, 0);
+                    }
+                    self.raise_single_event(id, None, c::EVENT_MOVE as u32, e, r, p, 0, 0);
+                }
+                for (list, code) in [(tograve, c::EVENT_TO_GRAVE), (discard, c::EVENT_DISCARD), (released, c::EVENT_RELEASE), (destroyed, c::EVENT_DESTROYED)] {
+                    if !list.is_empty() {
+                        self.raise_event_cards(Some(list), code as u32, reason_effect, reason, rp, 0, 0);
+                    }
+                }
+                self.raise_event_cards(Some(targets.clone()), c::EVENT_MOVE as u32, reason_effect, reason, rp, 0, 0);
+                self.process_single_event();
+                self.process_instant_event();
+                self.adjust_instant();
                 Flow::Next
             }
             11 => {
+                self.core.operated_set = targets.clone();
                 self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));
                 Flow::Done
             }
-            _ => Flow::Next, // replacement, events and resets only matter with effects
+            _ => Flow::Next, // resets and effect-bearing sub-steps only matter with effects
         }
     }
 
@@ -269,7 +408,7 @@ impl<H: Host> Duel<H> {
             }
             3 => {
                 let reason = reason | c::REASON_RELEASE as u32;
-                self.proc.emplace(Unit::SendTo { targets: targets.to_vec(), reason, cv: Vec::new(), cvit: 0 });
+                self.proc.emplace(Unit::send_to(targets.to_vec(), None, reason, None));
                 Flow::Next
             }
             4 => {

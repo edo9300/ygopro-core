@@ -84,7 +84,7 @@ pub(crate) enum Unit {
     SummonRule { player: Player, target: CardId, zone: u32 },
     MonsterSet { player: Player, target: CardId, zone: u32 },
     BattleCommand { phase_to_change_to: u32 },
-    Destroy { targets: Vec<CardId> },
+    Destroy { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8 },
     Damage { player: Player, amount: u32 },
     Adjust,
     SelectBattleCmd { player: Player },
@@ -92,7 +92,7 @@ pub(crate) enum Unit {
     SelectTribute { player: Player, cancelable: bool, min: u8, max: u8, zone: u32 },
     SelectTributeP { player: Player, cancelable: bool, min: u8, max: u8 },
     Release { targets: Vec<CardId>, reason: u32, reason_player: Player },
-    SendTo { targets: Vec<CardId>, reason: u32, cv: Vec<CardId>, cvit: usize },
+    SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId> },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
     MoveToField { target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32 },
     SelectPlace { player: Player, flag: u32, count: u8, disable_field: bool },
@@ -117,6 +117,11 @@ impl Core {
 }
 
 impl Unit {
+    /// A fresh `Processors::SendTo`.
+    pub(crate) fn send_to(targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>) -> Self {
+        Self::SendTo { targets, reason_effect, reason, reason_player, cv: Vec::new(), cvit: 0, leave_field: Vec::new(), leave_grave: Vec::new() }
+    }
+
     /// The player a prompt unit asks.
     fn asks(&self) -> Option<Player> {
         match self {
@@ -397,16 +402,15 @@ impl<H: Host> Duel<H> {
             Unit::MonsterSet { player, target, zone } => self.monster_set(*player, *target, *zone, step),
             Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
             Unit::BattleCommand { phase_to_change_to } => self.battle_command(phase_to_change_to, step),
-            Unit::Destroy { targets } => self.destroy_unit(targets, step),
+            Unit::Destroy { targets, reason_effect, reason, reason_player } => self.destroy_unit(targets, *reason_effect, *reason, *reason_player, step),
             Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),
             Unit::Adjust => self.adjust_unit(step),
             Unit::SelectBattleCmd { player } => self.select_battle_cmd(*player, step),
             Unit::SelectTribute { player, cancelable, min, max, zone } => self.select_tribute(*player, *cancelable, *min, *max, *zone, step),
             Unit::SelectTributeP { player, cancelable, min, max } => self.select_tribute_p(*player, *cancelable, min, max, step),
             Unit::Release { targets, reason, reason_player } => self.release_unit(targets, *reason, *reason_player, step),
-            Unit::SendTo { targets, reason, cv, cvit } => {
-                let targets = targets.clone();
-                self.send_to_unit(&targets, *reason, cv, cvit, step)
+            Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave } => {
+                self.send_to_unit(targets, *reason_effect, *reason, *reason_player, cv, cvit, leave_field, leave_grave, step)
             }
             Unit::SpellSet { setplayer, toplayer, target } => self.spell_set(*setplayer, *toplayer, *target, step),
             Unit::MoveToField { target, move_player, player, location, positions, enable, zone } => {
