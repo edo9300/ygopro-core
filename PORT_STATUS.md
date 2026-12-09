@@ -352,3 +352,18 @@ bucket (586 of 2000) is mostly cards whose cost/target is legitimately unmet in 
 it is not a port gap by itself; real signal needs oracle comparison per card.
 Remaining probe leaders: Duel.GetFusionMaterial (47), AddCustomActivityCounter (37),
 GetReleaseGroup (23), GetActivityCount, GetFlagEffect, IsAbleToRemove/Hand, IsAbleToEnterBP.
+
+## More natives (oracle-checked scenarios for each)
+
+- `Card.IsAbleToHand/Grave/Remove`: only the unrestricted case; any CANNOT_TO_* card or player effect
+  raises a script error ("not ported yet") instead of guessing.
+- Player flag effects: `Duel.RegisterFlagEffect/GetFlagEffect/ResetFlagEffect/SetFlagEffectLabel/
+  GetFlagEffectLabel` (field-only effects owned by the temp card; the support gate admits codes with
+  bit 0x10000000 as global auras).
+- `Duel.GetActivityCount` with summon/normal/flip/attack/battle-phase state counts (`Core::activity`,
+  cleared each turn). Special-summon count and the custom/chain counters (`AddCustomActivityCounter`,
+  `check_card_counter`, `check_chain_counter`) are NOT ported yet; ACTIVITY_SPSUMMON stays 0 until
+  `Duel.SpecialSummon` exists.
+- `Duel.IsAbleToEnterBP`.
+Next on the probe list: GetFusionMaterial (47), AddCustomActivityCounter (37), GetReleaseGroup (23),
+Duel.Damage/Recover, GetPlayerEffect.
