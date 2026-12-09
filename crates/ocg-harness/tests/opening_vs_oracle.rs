@@ -54,6 +54,7 @@ static KINDS: [std::sync::atomic::AtomicU32; 8] = [const { std::sync::atomic::At
 static DISCARDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static REPLACED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static TRIBUTES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static BATTLES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static SETS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 fn name(s: OStatus) -> &'static str {
@@ -149,7 +150,11 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
                 };
                 let (summons, msets, ssets) = (usable(&lists[0], true), usable(&lists[3], true), usable(&lists[4], false));
                 let pick = |v: &[usize]| (v[idle_prompts as usize % v.len()] << 16) as i32;
-                let answer: i32 = if sets_enabled && idle_prompts % 4 == 1 && !lists[2].is_empty() {
+                let last_frame = *ocgcore::wire::frames(&ob).unwrap().last().unwrap();
+                let bp_offered = last_frame[last_frame.len() - 3] == 1;
+                let answer: i32 = if sets_enabled && bp_offered && idle_prompts % 3 == 0 {
+                    6
+                } else if sets_enabled && idle_prompts % 4 == 1 && !lists[2].is_empty() {
                     ((idle_prompts as usize % lists[2].len()) << 16) as i32 | 2
                 } else if sets_enabled && idle_prompts % 5 != 0 && !(summons.is_empty() && msets.is_empty() && ssets.is_empty()) {
                     SETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -199,6 +204,16 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
                 } else {
                     DISCARDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
+                continue;
+            }
+            if last == Some(0x0a) {
+                // SELECT_BATTLECMD: attacking is not ported; go to Main Phase 2 or the End Phase
+                let f = *ocgcore::wire::frames(&ob).unwrap().last().unwrap();
+                let m2_offered = f[f.len() - 2] == 1;
+                let answer: i32 = if m2_offered && call % 2 == 0 { 2 } else { 3 };
+                BATTLES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                oracle.set_response(&answer.to_le_bytes());
+                rust.respond(&answer.to_le_bytes());
                 continue;
             }
             if last == Some(0x13) {
@@ -265,6 +280,9 @@ fn summoning_and_setting_matches_the_oracle() {
     eprintln!("Field Spell replacements compared: {replaced}");
     let tributes = TRIBUTES.load(std::sync::atomic::Ordering::Relaxed);
     eprintln!("tribute prompts compared: {tributes}");
+    let battles = BATTLES.load(std::sync::atomic::Ordering::Relaxed);
+    eprintln!("battle prompts compared: {battles}");
+    assert!(battles > 10, "the Battle Phase must be entered");
     assert!(tributes > 10, "Advance Summons and Sets must be exercised");
     assert!(replaced > 0, "a Field Spell must be replaced at least once");
     assert!(sets > 50, "the test must actually set cards");

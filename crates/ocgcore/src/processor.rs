@@ -32,6 +32,7 @@ mod timing {
     pub const STANDBY_PHASE: u32 = 0x2;
     pub const BATTLE_START: u32 = 0x8;
     pub const BATTLE_END: u32 = 0x10;
+    pub const BATTLE_STEP_END: u32 = 0x400_0000;
     pub const MAIN_END: u32 = 0x4;
     pub const END_PHASE: u32 = 0x20;
     pub const DAMAGE_STEP: u32 = 0x2000;
@@ -73,6 +74,8 @@ pub(crate) enum Unit {
     ChangePos { target: CardId, npos: u32, valid: bool },
     SummonRule { player: Player, target: CardId, zone: u32 },
     MonsterSet { player: Player, target: CardId, zone: u32 },
+    BattleCommand { phase_to_change_to: u32 },
+    SelectBattleCmd { player: Player },
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
     SelectTribute { player: Player, cancelable: bool, min: u8, max: u8, zone: u32 },
     SelectTributeP { player: Player, cancelable: bool, min: u8, max: u8 },
@@ -87,7 +90,7 @@ pub(crate) enum Unit {
 impl Unit {
     /// Upstream: `needs_answer`.
     fn needs_answer(&self) -> bool {
-        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectTributeP { .. })
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
     }
 }
 
@@ -151,6 +154,10 @@ pub(crate) struct Core {
     pub(crate) hint_timing: [u32; 2],
     pub(crate) hand_adjusted: bool,
     pub(crate) select_cards: Vec<CardId>,
+    /// Upstream: `core.attackable_cards`.
+    pub(crate) attackable: Vec<CardId>,
+    pub(crate) to_m2: bool,
+    pub(crate) skip_m2: bool,
     /// Upstream: `SummonRule::tributes` (one Summon or Set at a time without effects).
     pub(crate) tributes: Vec<CardId>,
     /// Upstream: `core.summon_cancelable`.
@@ -259,6 +266,8 @@ impl<H: Host> Duel<H> {
             Unit::SummonRule { player, target, zone } => self.summon_rule(*player, *target, *zone, step),
             Unit::MonsterSet { player, target, zone } => self.monster_set(*player, *target, *zone, step),
             Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
+            Unit::BattleCommand { phase_to_change_to } => self.battle_command(phase_to_change_to, step),
+            Unit::SelectBattleCmd { player } => self.select_battle_cmd(*player, step),
             Unit::SelectTribute { player, cancelable, min, max, zone } => self.select_tribute(*player, *cancelable, *min, *max, *zone, step),
             Unit::SelectTributeP { player, cancelable, min, max } => self.select_tribute_p(*player, *cancelable, min, max, step),
             Unit::Release { targets, reason, reason_player } => self.release_unit(targets, *reason, *reason_player, step),
@@ -309,6 +318,7 @@ impl<H: Host> Duel<H> {
                     for id in on_field {
                         let card = &mut self.cards[id.0 as usize];
                         card.status &= !(c::STATUS_SUMMON_TURN | c::STATUS_FLIP_SUMMON_TURN | c::STATUS_SPSUMMON_TURN | c::STATUS_SET_TURN | c::STATUS_FORM_CHANGED) as u32;
+                        card.announce_count = 0;
                     }
                 }
                 Flow::Next
@@ -381,8 +391,45 @@ impl<H: Host> Duel<H> {
             }
             10 => {
                 // `returns` holds the phase chosen in the idle command
-                assert!(self.returns_i32() == 7, "battle phase is not ported yet");
-                Flow::Jump(15)
+                if self.returns_i32() == 7 {
+                    return Flow::Jump(15);
+                }
+                self.infos.phase = c::PHASE_BATTLE_START as u32;
+                self.core.phase_action = false;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_BATTLE_START as u16);
+                });
+                Flow::Next
+            }
+            11 => {
+                self.proc.emplace(Unit::PhaseEvent { phase: c::PHASE_BATTLE_START as u32, is_opponent: false, priority_passed: false });
+                Flow::Next
+            }
+            12 => {
+                self.infos.phase = c::PHASE_BATTLE_STEP as u32;
+                self.core.phase_action = false;
+                self.proc.emplace(Unit::BattleCommand { phase_to_change_to: 0 });
+                Flow::Next
+            }
+            13 => {
+                // `returns[1]` (a second Battle Phase) needs EFFECT_BP_TWICE
+                if self.field.is_flag(c::DUEL_NO_MAIN_PHASE_2) {
+                    return Flow::Jump(15);
+                }
+                self.core.skip_m2 = self.returns_i32() == 3;
+                self.infos.phase = c::PHASE_MAIN2 as u32;
+                self.core.phase_action = false;
+                Flow::Next
+            }
+            14 => Flow::Next,
+            15 => {
+                let phase = self.infos.phase as u16;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
+                });
+                self.infos.can_shuffle = true;
+                self.proc.emplace(Unit::IdleCommand { phase_to_change_to: 0 });
+                Flow::Next
             }
             16 => {
                 self.infos.phase = c::PHASE_END as u32;
@@ -454,6 +501,11 @@ impl<H: Host> Duel<H> {
                 self.core.to_bp = !(!self.field.is_flag(c::DUEL_ATTACK_FIRST_TURN) && self.infos.turn_id == 1
                     || self.infos.phase == c::PHASE_MAIN2 as u32);
                 self.core.to_ep = true;
+                if self.infos.phase == c::PHASE_MAIN2 as u32 && self.core.skip_m2 {
+                    self.core.skip_m2 = false;
+                    self.set_returns_i32(7);
+                    return Flow::Next;
+                }
                 let hand = self.field.players[usize::from(tp.id())].hand.clone();
                 self.core.summonable = hand.iter().copied().filter(|&id| self.is_can_be_summoned(id, tp)).collect();
                 // Cards on the field that can be summoned again (Gemini) need effects.
@@ -599,6 +651,91 @@ impl<H: Host> Duel<H> {
             }
             w.u32(0); // activations: need effects
             w.u8(u8::from(to_bp)).u8(u8::from(to_ep)).u8(u8::from(shuffle));
+        });
+        self.proc.awaiting = Some(player);
+        Flow::Next
+    }
+
+    /// Upstream: `field::process(Processors::BattleCommand&)`: the Battle Step prompt, leaving it
+    /// for Main Phase 2 or the End Phase. Attacks are not ported yet.
+    fn battle_command(&mut self, phase_to_change_to: &mut u32, step: u16) -> Flow {
+        let tp = self.infos.turn_player;
+        match step {
+            0 => {
+                let mzone: Vec<CardId> = self.field.players[usize::from(tp.id())].mzone.iter().flatten().copied().collect();
+                // face-up attack position monsters that have not announced an attack yet
+                self.core.attackable = mzone
+                    .into_iter()
+                    .filter(|&id| {
+                        let card = &self.cards[id.0 as usize];
+                        card.position == c::POS_FACEUP_ATTACK as u32 && card.announce_count == 0
+                    })
+                    .collect();
+                self.core.to_m2 = !self.field.is_flag(c::DUEL_NO_MAIN_PHASE_2);
+                self.core.to_ep = true;
+                self.proc.emplace(Unit::SelectBattleCmd { player: tp });
+                Flow::Next
+            }
+            1 => {
+                let choice = self.returns_i32();
+                let ctype = choice & 0xffff;
+                assert!(ctype != 0 && ctype != 1, "attacking is not ported yet");
+                *phase_to_change_to = ctype as u32;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(tp.opponent().id()).u64(29);
+                });
+                self.core.hint_timing[usize::from(tp.id())] = timing::BATTLE_STEP_END;
+                self.proc.emplace(Unit::QuickEffect { skip_freechain: false, priority_player: tp.opponent(), is_opponent: false });
+                self.core.priorities[usize::from(tp.id())] = true;
+                self.core.priorities[usize::from(tp.opponent().id())] = false;
+                Flow::Jump(39)
+            }
+            // 40: no chain to resolve
+            41 => {
+                self.infos.phase = c::PHASE_BATTLE as u32;
+                self.proc.emplace(Unit::PhaseEvent { phase: c::PHASE_BATTLE as u32, is_opponent: false, priority_passed: false });
+                Flow::Next
+            }
+            42 => {
+                self.returns = [phase_to_change_to.to_le_bytes(), 0u32.to_le_bytes()].concat();
+                Flow::Done
+            }
+            _ => Flow::Next,
+        }
+    }
+
+    /// Upstream: `field::process(Processors::SelectBattleCmd&)`, effect-free.
+    fn select_battle_cmd(&mut self, player: Player, step: u16) -> Flow {
+        if step != 0 {
+            let choice = self.returns_i32();
+            let (t, sel) = ((choice & 0xffff) as u32, ((choice as u32) >> 16) as usize);
+            let invalid = t > 3
+                || t == 0
+                || (t == 1 && sel >= self.core.attackable.len())
+                || (t == 2 && !self.core.to_m2)
+                || (t == 3 && !self.core.to_ep);
+            if invalid {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_RETRY as u8);
+                });
+                return Flow::Next;
+            }
+            return Flow::Done;
+        }
+        let attackers = self.core.attackable.clone();
+        let (to_m2, to_ep) = (self.core.to_m2, self.core.to_ep);
+        let opponent_monsters = self.field.players[usize::from(player.opponent().id())].mzone.iter().flatten().count();
+        let cards = &self.cards;
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_SELECT_BATTLECMD as u8).u8(player.id());
+            w.u32(0); // activations: need effects
+            w.u32(attackers.len() as u32);
+            for &id in &attackers {
+                let card = &cards[id.0 as usize];
+                w.u32(card.data.code).u8(card.controller.map_or(2, Player::id)).u8(card.location).u8(card.sequence as u8);
+                w.u8(u8::from(opponent_monsters == 0));
+            }
+            w.u8(u8::from(to_m2)).u8(u8::from(to_ep));
         });
         self.proc.awaiting = Some(player);
         Flow::Next
@@ -883,7 +1020,7 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let t = u64::from(card.data.card_type);
-        !(t & c::TYPE_LINK != 0 && t & c::TYPE_MONSTER != 0)
+        !(t & c::TYPE_LINK != 0 && t & c::TYPE_MONSTER != 0) && card.announce_count == 0
     }
 
     /// Upstream: `card::is_can_be_flip_summoned` without effects.
