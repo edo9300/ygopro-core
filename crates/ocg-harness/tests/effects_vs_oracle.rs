@@ -174,6 +174,7 @@ fn run(s: &Scenario) {
         }
     }
     assert_eq!(next, s.responses.len(), "{}: responses were not all consumed", s.name);
+    assert!(!seen.contains(&0x01), "{}: the oracle answered a response with MSG_RETRY (a scenario response is invalid)", s.name);
     for m in s.expect {
         assert!(seen.contains(m), "{}: the oracle never produced message {m:#x} (saw {seen:02x?})", s.name);
     }
@@ -301,7 +302,7 @@ end",
 
 #[test]
 fn two_effects_are_listed_in_order_and_both_can_be_used() {
-    let responses = vec![resp((1 << 16) | 5), resp(-1), resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1)];
+    let responses = vec![resp((1 << 16) | 5), resp(-1), resp(-1), resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1)];
     run(&Scenario {
         name: "two effects",
         script: "function s.initial_effect(c)
@@ -983,8 +984,8 @@ fn yes_no_prompts_return_booleans() {
   c:RegisterEffect(e1)
 end",
         cards: &[SPELL_HAND],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(1), resp(0), resp(1), resp(-1), resp(-1), resp(-1)],
-        expect: &[0x0b, 0x0d],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(1), resp(0), resp(1)],
+        expect: &[0x0b, 0x0c, 0x0d, 0x49],
         activations: Some(1), draws: (0, 0),
     });
 }
