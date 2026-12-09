@@ -180,11 +180,13 @@ impl<H: Host> DuelBuilder<H> {
             return_cards: crate::processor::ReturnCards::default(),
             lua: None,
             groups: Vec::new(),
+            effects: Vec::new(),
         };
         let mut lua = crate::script::lua::State::new();
         lua.install_object_tables();
         crate::script::debug::register(&mut lua);
         crate::script::group::register(&mut lua);
+        crate::script::effect::register(&mut lua);
         duel.lua = Some(lua);
         for card in self.cards {
             duel.new_card(card)?;
@@ -227,6 +229,8 @@ pub struct Duel<H: Host> {
     pub(crate) lua: Option<crate::script::lua::State>,
     /// Script groups by id. Upstream: `duel::groups`.
     pub(crate) groups: Vec<crate::script::GroupData>,
+    /// Script effects by id. Upstream: `duel::effects`.
+    pub(crate) effects: Vec<crate::script::effect::EffectData>,
 }
 
 impl<H: Host + 'static> crate::script::lua::DuelAccess for Duel<H> {
@@ -250,6 +254,20 @@ impl<H: Host + 'static> crate::script::lua::DuelAccess for Duel<H> {
         if let Some(g) = self.groups.get_mut(group.0 as usize) {
             g.lua = handle;
         }
+    }
+
+    fn new_effect(&mut self, owner: CardId) -> crate::ids::EffectId {
+        // `core.reason_player` is not ported yet: it is PLAYER_NONE outside of a processing step.
+        self.effects.push(crate::script::effect::EffectData::new(Some(owner), crate::script::effect::DEFAULT_EFFECT_OWNER));
+        crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"))
+    }
+
+    fn effect_mut(&mut self, effect: crate::ids::EffectId) -> Option<&mut crate::script::effect::EffectData> {
+        self.effects.get_mut(effect.0 as usize)
+    }
+
+    fn card_handle(&self, card: CardId) -> crate::script::lua::ObjHandle {
+        self.cards.get(card.0 as usize).map(|c| c.lua.clone()).unwrap_or_default()
     }
 
     fn group_handle(&self, group: crate::ids::GroupId) -> crate::script::lua::ObjHandle {
@@ -598,6 +616,29 @@ mod tests {
         assert!(d.load_script("=t", src));
         assert_eq!([d.script_global_integer("n"), d.script_global_integer("m"), d.script_global_integer("k")], [Some(2), Some(2), Some(1)]);
         assert!(!d.load_script("=e", b"Group.CreateGroup(5)"));
+    }
+
+    #[test]
+    fn effect_setters_and_getters_follow_the_c_rules() {
+        let card = NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 1,
+            location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(card).build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c", &h);
+        let src = b"e = Effect.CreateEffect(c); e:SetType(EFFECT_TYPE_ACTIVATE); t = e:GetType(); r = e:GetRange()
+            e:SetRange(0x800|0x1000); r2 = e:GetRange(); e:SetProperty(0xff, 5); p = e:GetProperty()
+            e:SetCode(1002); k = e:GetCode(); e:SetAbsoluteRange(1, 3, 4); tr = e:GetTargetRange(); same = e:GetOwner() == c and 1 or 0";
+        d.load_script("=consts", b"EFFECT_TYPE_ACTIVATE = 0x10");
+        assert!(d.load_script("=t", src));
+        let g = |d: &mut Duel<NoHost>, n: &str| d.script_global_integer(n);
+        assert_eq!(g(&mut d, "t"), Some(0x10 | 0x8 | 0x2)); // ACTIONS and FIELD are implied
+        assert_eq!(g(&mut d, "r"), Some(0x08 + 0x100 + 0x02));
+        assert_eq!(g(&mut d, "r2"), Some(0x04)); // MMZONE|EMZONE collapse into MZONE
+        assert_eq!(g(&mut d, "p"), Some(0xb0)); // 0xff & !0x4f
+        assert_eq!((g(&mut d, "k"), g(&mut d, "tr"), g(&mut d, "same")), (Some(1002), Some(4), Some(1)));
+        assert!(!d.load_script("=e", b"e = Effect.CreateEffect(c); e:SetCode()"));
     }
 
     #[test]
