@@ -96,6 +96,9 @@ pub struct StateData {
     pub collected_groups: Rc<RefCell<Vec<u32>>>,
     /// Registry index of the weak-valued table holding unpinned groups.
     pub(super) weak_table: i32,
+    /// Non-zero while a script is being loaded; actions are forbidden then.
+    /// Upstream: `interpreter::no_action`.
+    pub(super) no_action: std::cell::Cell<u32>,
 }
 
 impl Cx<'_> {
@@ -104,6 +107,17 @@ impl Cx<'_> {
         // SAFETY: `State::new` stored a pointer to its boxed `StateData` in the extra space of the
         // main thread, and threads copy it at creation; the box outlives the Lua state.
         unsafe { &**ffi::extraspace(self.l).cast::<*const StateData>() }
+    }
+
+    /// Fails with the C++ message while a script is loading. Upstream: `check_action_permission`.
+    ///
+    /// # Errors
+    /// `Action is not allowed here.`
+    pub fn check_action_permission(&self) -> Result<(), super::ScriptError> {
+        if self.data().no_action.get() > 0 {
+            return Err(super::ScriptError::new("Action is not allowed here."));
+        }
+        Ok(())
     }
 
     /// Reads argument `idx` as a script object, if it is one created by [`State::register_object`].

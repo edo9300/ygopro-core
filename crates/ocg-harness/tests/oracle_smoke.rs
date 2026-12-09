@@ -114,3 +114,30 @@ fn parameter_errors_are_identical_in_oracle_and_rust() {
         }
     }
 }
+
+fn rust_guarded(cx: &mut ocgcore::script::lua::Cx<'_>) -> Result<ocgcore::script::lua::Flow, ocgcore::script::lua::ScriptError> {
+    cx.check_action_permission()?;
+    cx.push_integer(0);
+    Ok(ocgcore::script::lua::Flow::Return(1))
+}
+
+#[test]
+fn action_guard_message_and_load_errors_match_the_oracle() {
+    let Some((l, corpus)) = setup() else { return };
+    let (_, duel) = l.create_duel(&corpus, [1, 2, 3, 4], 0);
+    let mut d = duel.unwrap();
+    assert!(d.load_script("constant.lua") && d.load_script("utility.lua"));
+    let mut rust = ocgcore::script::lua::State::new();
+    rust.register("guarded", rust_guarded);
+
+    // (oracle chunk, rust chunk): an action-only call, a plain runtime error, a syntax error
+    let cases = [("Duel.Draw(0, 1, 0)", "guarded()"), ("error('boom')", "error('boom')"), ("x =", "x =")];
+    for (oracle_src, rust_src) in cases {
+        let before = d.logs().len();
+        assert!(!d.exec(oracle_src, "=probe"));
+        let oracle_msg = d.logs()[before..].last().cloned().expect("oracle logged an error");
+        let mut rust_msg = None;
+        assert!(!rust.load_script(rust_src.as_bytes(), "=probe", &mut |m| rust_msg = Some(m.to_owned())));
+        assert_eq!(Some(oracle_msg), rust_msg, "case {oracle_src}");
+    }
+}

@@ -6,6 +6,7 @@
 
 mod ffi;
 mod convert;
+mod loader;
 mod native;
 mod objects;
 
