@@ -21,6 +21,7 @@ pub(crate) const CHAIN_DISABLE_ACTIVATE: u32 = 0x01;
 pub(crate) const CHAIN_HAND_EFFECT: u32 = 0x04;
 pub(crate) const CHAIN_CONTINUOUS_CARD: u32 = 0x08;
 pub(crate) const CHAIN_ACTIVATING: u32 = 0x10;
+pub(crate) const CHAIN_HAND_TRIGGER: u32 = 0x20;
 
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {
@@ -34,7 +35,11 @@ pub(crate) mod eflag {
     pub const NO_TURN_RESET: u32 = 0x40_0000;
     pub const EVENT_PLAYER: u32 = 0x80_0000;
     pub const LIMIT_ZONE: u32 = 0x1000_0000;
+    pub const DELAY: u32 = 0x1_0000;
+    pub const SINGLE_RANGE: u32 = 0x2_0000;
     pub const FLAG2_CONTINUOUS_EQUIP: u32 = 0x0001;
+    pub const FLAG2_COF: u32 = 0x0002;
+    pub const FLAG2_CHECK_SIMULTANEOUS: u32 = 0x0004;
 }
 
 /// Which function of an effect a coroutine unit runs.
@@ -268,7 +273,7 @@ impl<H: Host> Duel<H> {
     /// `interpreter::check_condition(function, n)` for the usual event parameter list:
     /// `(effect, player, event_cards, event_player, event_value, reason_effect, reason,
     /// reason_player[, chk])`.
-    fn check_event_function(&mut self, function: i32, effect: EffectId, player: u8, evt: &TEvent, chk: Option<i64>) -> bool {
+    pub(crate) fn check_event_function(&mut self, function: i32, effect: EffectId, player: u8, evt: &TEvent, chk: Option<i64>) -> bool {
         let (eh, gh, rh) = (self.handle_of_effect(Some(effect)), self.handle_of_group(evt.event_cards), self.handle_of_effect(evt.reason_effect));
         let mut errors = Vec::new();
         let result = self.with_lua(|lua| {
@@ -415,7 +420,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `effect::is_in_range_of_symbolic_mzone`.
-    fn effect_in_symbolic_mzone_range(&self, e: EffectId, card: CardId) -> bool {
+    pub(crate) fn effect_in_symbolic_mzone_range(&self, e: EffectId, card: CardId) -> bool {
         let range = u64::from(self.effects[e.0 as usize].range);
         if range & (c::LOCATION_MMZONE | c::LOCATION_EMZONE) == 0 {
             return true;

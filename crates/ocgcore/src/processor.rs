@@ -17,6 +17,7 @@ mod cards;
 pub(crate) use cards::{ReturnCards, SendToParam};
 mod ops;
 mod summon;
+mod trigger;
 
 use std::collections::VecDeque;
 
@@ -239,6 +240,20 @@ pub(crate) struct Core {
     pub(crate) shuffle_check_was_disabled: Vec<bool>,
     /// Upstream: `field::nil_event`, a persistent event the idle and phase code mutate.
     pub(crate) nil_event: crate::chain::TEvent,
+    /// Upstream: `core.new_fchain`, `new_ochain` and their `_s` (sorted for the window) and `_h`
+    /// (non-public) variants.
+    pub(crate) new_fchain: Vec<crate::chain::Chain>,
+    pub(crate) new_ochain: Vec<crate::chain::Chain>,
+    pub(crate) new_fchain_s: Vec<crate::chain::Chain>,
+    pub(crate) new_ochain_s: Vec<crate::chain::Chain>,
+    pub(crate) new_ochain_h: Vec<crate::chain::Chain>,
+    /// Upstream: `core.quick_f_chain` (a map keyed by effect, here in effect-id order).
+    pub(crate) quick_f_chain: Vec<(crate::ids::EffectId, crate::chain::Chain)>,
+    /// Upstream: `core.delayed_quick` and `delayed_quick_tmp`.
+    pub(crate) delayed_quick: Vec<(crate::ids::EffectId, crate::chain::TEvent)>,
+    pub(crate) delayed_quick_tmp: Vec<(crate::ids::EffectId, crate::chain::TEvent)>,
+    /// Upstream: `core.ignition_priority_chains`.
+    pub(crate) ignition_priority_chains: Vec<crate::chain::Chain>,
     pub(crate) shuffle_hand_check: [bool; 2],
     pub(crate) shuffle_deck_check: [bool; 2],
     /// Upstream: `core.spe_effect`.
@@ -367,7 +382,7 @@ impl<H: Host> Duel<H> {
             Unit::IdleCommand { phase_to_change_to } => self.idle_command(phase_to_change_to, step),
             Unit::SelectIdleCmd { player } => self.select_idle_cmd(*player, step),
             Unit::PhaseEvent { phase, is_opponent, priority_passed } => self.phase_event(*phase, is_opponent, priority_passed, step),
-            Unit::PointEvent { skip_trigger, skip_freechain, .. } => self.point_event(*skip_trigger, *skip_freechain, step),
+            Unit::PointEvent { skip_trigger, skip_freechain, skip_new } => self.point_event(*skip_trigger, *skip_freechain, *skip_new, step),
             Unit::QuickEffect { skip_freechain, priority_player, is_opponent } => self.quick_effect(*skip_freechain, *priority_player, is_opponent, step),
             Unit::SelectChain { player, spe_count, forced } => self.select_chain(*player, *spe_count, *forced, step),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
@@ -962,104 +977,6 @@ impl<H: Host> Duel<H> {
             }
             26 => Flow::Done,
             _ => Flow::Next,
-        }
-    }
-
-    /// Upstream: `field::process(Processors::PointEvent&)`, effect-free.
-    fn point_event(&mut self, skip_trigger: bool, skip_freechain: bool, step: u16) -> Flow {
-        match step {
-            0 => {
-                if skip_trigger {
-                    return Flow::Jump(7);
-                }
-                self.core.current_player = Some(self.infos.turn_player);
-                Flow::Jump(1)
-            }
-            2 => {
-                self.set_returns_i32(-1); // no forced triggers
-                Flow::Next
-            }
-            3 => {
-                self.core.current_player = Some(self.infos.turn_player);
-                Flow::Next
-            }
-            4 => {
-                self.set_returns_i32(-2); // no optional triggers
-                Flow::Jump(5)
-            }
-            6 => {
-                self.core.current_player = Some(self.infos.turn_player);
-                Flow::Jump(6)
-            }
-            9 => {
-                self.core.priorities = [false; 2];
-                if !self.core.hand_adjusted {
-                    let tp = self.infos.turn_player;
-                    let priority_player = if self.field.is_flag(c::DUEL_INVERTED_QUICK_PRIORITY) { tp.opponent() } else { tp };
-                    self.proc.emplace(Unit::QuickEffect { skip_freechain, priority_player, is_opponent: false });
-                }
-                Flow::Next
-            }
-            10 => {
-                self.set_returns_i32(0);
-                Flow::Done
-            }
-            30 => Flow::Jump(31), // no continuous free-chain effects
-            32 => Flow::Restart,
-            // steps 1, 5, 7, 8 only look at effects (the obsolete-ignition ruling needs ignition effects)
-            _ => Flow::Next,
-        }
-    }
-
-    /// Upstream: `field::process(Processors::QuickEffect&)`, effect-free.
-    fn quick_effect(&mut self, skip_freechain: bool, priority: Player, _is_opponent: &mut bool, step: u16) -> Flow {
-        match step {
-            0 => {
-                self.set_returns_i32(-1); // no quick forced chains
-                Flow::Next
-            }
-            1 => Flow::Next, // returns == -1 with no quick_f_chain and no new chains
-            2 => {
-                self.proc.emplace(Unit::SelectChain { player: priority, spe_count: 0, forced: false });
-                Flow::Next
-            }
-            3 => {
-                self.core.priorities[usize::from(priority.id())] = true;
-                if !self.core.priorities[0] || !self.core.priorities[1] {
-                    // `QuickEffect(Step{1}, skip_freechain, 1 - priority)`
-                    self.proc.subunits.push(Frame { unit: Unit::QuickEffect { skip_freechain, priority_player: priority.opponent(), is_opponent: false }, step: 1 });
-                } else {
-                    self.core.hint_timing[0] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
-                    self.core.hint_timing[1] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
-                }
-                Flow::Done
-            }
-            _ => Flow::Done,
-        }
-    }
-
-    /// Upstream: `field::process(Processors::SelectChain&)`; the option list is always empty.
-    fn select_chain(&mut self, player: Player, spe_count: u8, forced: bool, step: u16) -> Flow {
-        if step == 0 {
-            self.set_returns_i32(-1);
-            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
-                return Flow::Done;
-            }
-            let timing = self.core.hint_timing;
-            let p = usize::from(player.id());
-            emit(&mut self.out, |w| {
-                w.u8(c::MSG_SELECT_CHAIN as u8).u8(player.id()).u8(spe_count).u8(u8::from(forced));
-                w.u32(timing[p]).u32(timing[1 - p]).u32(0);
-            });
-            Flow::Next
-        } else if !forced && self.returns_i32() == -1 {
-            Flow::Done
-        } else {
-            // every index is out of range for an empty option list
-            emit(&mut self.out, |w| {
-                w.u8(c::MSG_RETRY as u8);
-            });
-            Flow::Next
         }
     }
 
