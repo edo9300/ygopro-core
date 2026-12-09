@@ -1351,3 +1351,25 @@ end",
         activations: Some(1), draws: (0, 0),
     });
 }
+
+#[test]
+fn able_to_checks_gate_an_activation() {
+    run(&Scenario {
+        name: "able to",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('able', c:IsAbleToHand(), c:IsAbleToGrave(), c:IsAbleToRemove(), c:IsAbleToRemove(tp, POS_FACEDOWN), c:IsAbleToHand(1 - tp, REASON_COST), c:IsAbleToGrave(REASON_COST, tp))
+    return c:IsAbleToHand() and c:IsAbleToGrave() and c:IsAbleToRemove()
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}

@@ -655,6 +655,52 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.field.options
     }
 
+    fn card_able_to(&mut self, card: CardId, to: crate::script::lua::SendTo, player: Option<u8>, pos: u32) -> Option<bool> {
+        use crate::script::lua::SendTo;
+        use crate::types::constants as c;
+        let i = card.0 as usize;
+        let ed = self.field.extra_deck_types();
+        let extra_monster = self.cards[i].is_extra_deck_monster(ed);
+        let status = u64::from(self.cards[i].status);
+        let in_extra = u64::from(self.cards[i].location) == c::LOCATION_EXTRA;
+        let mut codes: Vec<u64> = Vec::new();
+        match to {
+            SendTo::Hand => {
+                if status & c::STATUS_LEAVE_CONFIRMED != 0 || (in_extra && extra_monster) {
+                    return Some(false);
+                }
+                codes.push(c::EFFECT_CANNOT_TO_HAND);
+                if extra_monster {
+                    codes.push(c::EFFECT_CANNOT_TO_DECK);
+                }
+            }
+            SendTo::Grave => codes.push(c::EFFECT_CANNOT_TO_GRAVE),
+            SendTo::Remove => {
+                if self.cards[i].data.card_type & c::TYPE_TOKEN as u32 != 0 && u64::from(pos) & c::POS_FACEDOWN != 0 {
+                    // the player-level EFFECT_CANNOT_REMOVE check comes first upstream but has no side effects
+                    return Some(false);
+                }
+                codes.push(c::EFFECT_CANNOT_REMOVE);
+            }
+        }
+        // Their value functions take the reason effect (an object argument): not ported yet.
+        let players: Vec<u8> = match player {
+            Some(p) if p < 2 => vec![p],
+            _ => vec![0, 1],
+        };
+        for code in codes {
+            if !self.card_filter_effect(card, u32::try_from(code).unwrap(), false).is_empty() {
+                return None;
+            }
+            for &p in &players {
+                if !self.filter_player_effect(p, code).is_empty() {
+                    return None;
+                }
+            }
+        }
+        Some(true)
+    }
+
     fn check_lp_cost(&mut self, player: u8, cost: u32) -> bool {
         use crate::types::constants as c;
         // LPCOST_CHANGE passes the reason effect to a value function, LPCOST_REPLACE needs the

@@ -223,6 +223,14 @@ pub enum ChainInfo {
 
 /// What native functions may do to the duel that is running them. Implemented by `Duel`; the
 /// trait object keeps native functions non-generic over the host type.
+/// The destination asked by `Card.IsAbleTo*`.
+#[derive(Debug, Clone, Copy)]
+pub enum SendTo {
+    Hand,
+    Grave,
+    Remove,
+}
+
 pub trait DuelAccess {
     /// Sends a line to the host log. Upstream: `duel::handle_message`.
     fn log_from_script(&mut self, message: &str);
@@ -270,6 +278,8 @@ pub trait DuelAccess {
     /// The Lua object of an effect.
     fn effect_handle(&self, effect: crate::ids::EffectId) -> super::ObjHandle;
     /// A player's life points; `None` unless the player is 0 or 1.
+    /// `Card.IsAbleTo{Hand,Grave,Remove}`; `None` when a CANNOT_TO_* effect exists (not ported).
+    fn card_able_to(&mut self, card: crate::ids::CardId, to: SendTo, player: Option<u8>, pos: u32) -> Option<bool>;
     fn check_lp_cost(&mut self, player: u8, cost: u32) -> bool;
     fn life_points(&self, player: u8) -> Option<i32>;
     /// Upstream: `field::temp_card`, the code-0 card that owns global effects.

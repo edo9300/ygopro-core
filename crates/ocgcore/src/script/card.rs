@@ -206,6 +206,31 @@ fn is_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.push_boolean(found);
     Ok(Flow::Return)
 }
+/// `Card:IsAbleToHand/Grave/Remove`: only the no-restriction case is ported.
+fn is_able_to(cx: &mut Cx<'_>, to: crate::script::lua::SendTo) -> Result<Flow, ScriptError> {
+    use crate::script::lua::SendTo;
+    let id = CardId::from_lua(cx, 1)?;
+    // argument positions: Hand(player, reason, effect), Grave(reason, player, effect),
+    // Remove(player, pos, reason, effect)
+    let player_idx = if matches!(to, SendTo::Grave) { 3 } else { 2 };
+    let player = if cx.arg_count() >= player_idx && !cx.is_nil(player_idx) { Some(u8::from_lua(cx, player_idx)?) } else { None };
+    let pos = if matches!(to, SendTo::Remove) && cx.arg_count() >= 3 && !cx.is_nil(3) { u32::from_lua(cx, 3)? } else { 1 };
+    let r = duel_of(cx)?.card_able_to(id, to, player, pos);
+    match r {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("CANNOT_TO_* effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+fn is_able_to_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_able_to(cx, crate::script::lua::SendTo::Hand)
+}
+fn is_able_to_grave(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_able_to(cx, crate::script::lua::SendTo::Grave)
+}
+fn is_able_to_remove(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_able_to(cx, crate::script::lua::SendTo::Remove)
+}
 /// `Card:IsSetCard(...)`: any current setcode matches any argument (`match_setcode`).
 fn is_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -631,6 +656,9 @@ pub fn register(state: &mut State) {
             ("GetLocation", get_location),
             ("IsCode", is_code),
             ("IsSetCard", is_set_card),
+            ("IsAbleToHand", is_able_to_hand),
+            ("IsAbleToGrave", is_able_to_grave),
+            ("IsAbleToRemove", is_able_to_remove),
             ("IsLevel", is_level),
             ("IsRank", is_rank),
             ("IsLink", is_link),
