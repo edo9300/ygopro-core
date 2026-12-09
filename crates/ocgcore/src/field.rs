@@ -126,6 +126,59 @@ impl Field {
         }
     }
 
+    /// Takes a card out of its location, remembering where it was. Upstream: `field::remove_card`.
+    pub(crate) fn remove_card(&mut self, cards: &mut [Card], id: CardId) {
+        let (Some(player), location, sequence) = ({ let c = &cards[id.0 as usize]; c.controller }, cards[id.0 as usize].location, cards[id.0 as usize].sequence) else {
+            return;
+        };
+        if location == 0 {
+            return;
+        }
+        let pf = &mut self.players[idx(player)];
+        let remove_at = |v: &mut Vec<CardId>| {
+            v.remove(sequence as usize);
+        };
+        match location {
+            MZONE => {
+                pf.mzone[sequence as usize] = None;
+                pf.used_location &= !(1 << sequence);
+            }
+            SZONE => {
+                pf.szone[sequence as usize] = None;
+                pf.used_location &= !(0x100 << sequence);
+            }
+            DECK => {
+                remove_at(&mut pf.main);
+                self.reset_sequence(cards, player, DECK);
+            }
+            HAND => {
+                remove_at(&mut pf.hand);
+                self.reset_sequence(cards, player, HAND);
+            }
+            GRAVE => {
+                remove_at(&mut pf.grave);
+                self.reset_sequence(cards, player, GRAVE);
+            }
+            REMOVED => {
+                remove_at(&mut pf.removed);
+                self.reset_sequence(cards, player, REMOVED);
+            }
+            EXTRA => {
+                remove_at(&mut pf.extra);
+                if cards[id.0 as usize].is_pendulum() && cards[id.0 as usize].position & c::POS_FACEUP as u32 != 0 {
+                    pf.extra_p_count -= 1;
+                }
+                self.reset_sequence(cards, player, EXTRA);
+            }
+            _ => {}
+        }
+        let card = &mut cards[id.0 as usize];
+        card.previous = crate::card::Previous { controller: card.controller, location: card.location, sequence: card.sequence, position: card.position };
+        card.controller = None;
+        card.location = 0;
+        card.sequence = 0;
+    }
+
     /// Places `id` for `player` at `location`/`sequence`. Upstream: `field::add_card`.
     ///
     /// Returns `false` (and does nothing) if the card is already placed or the zone is taken.

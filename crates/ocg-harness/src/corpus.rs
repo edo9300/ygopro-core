@@ -60,9 +60,18 @@ impl CardRow {
 pub struct Corpus {
     cards: HashMap<u32, CardRow>,
     script_dirs: Vec<PathBuf>,
+    card_scripts_hidden: bool,
 }
 
 impl Corpus {
+    /// Makes every per-card script (`c<code>.lua`) invisible, so that any card is inert in both
+    /// cores. Lets effect-free duels use real Spells and Traps, which all have scripts.
+    #[must_use]
+    pub fn with_card_scripts_hidden(mut self) -> Self {
+        self.card_scripts_hidden = true;
+        self
+    }
+
     /// Loads the given `.cdb` files (later files do not override earlier ones)
     /// and records the directories searched for scripts, in order.
     ///
@@ -81,7 +90,7 @@ impl Corpus {
                 cards.entry(row.code).or_insert(row);
             }
         }
-        Ok(Self { cards, script_dirs })
+        Ok(Self { cards, script_dirs, card_scripts_hidden: false })
     }
 
     /// Looks up a card.
@@ -113,6 +122,9 @@ impl Corpus {
     pub fn script(&self, name: &str) -> Option<Vec<u8>> {
         let name = name.strip_prefix("./script/").unwrap_or(name);
         if name.contains("..") {
+            return None;
+        }
+        if self.card_scripts_hidden && name.starts_with('c') && name.ends_with(".lua") && name[1..name.len() - 4].bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
         self.script_dirs.iter().find_map(|d| std::fs::read(d.join(name)).ok())

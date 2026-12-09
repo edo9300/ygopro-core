@@ -198,7 +198,7 @@ pub enum Step {
 /// A running duel.
 pub struct Duel<H: Host> {
     host: H,
-    rng: Xoshiro256StarStar,
+    pub(crate) rng: Xoshiro256StarStar,
     pub(crate) players: [PlayerConfig; 2],
     pub(crate) cards: Vec<Card>,
     pub(crate) field: Field,

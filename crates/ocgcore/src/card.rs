@@ -64,11 +64,24 @@ pub struct Card {
     pub(crate) reason: u32,
     pub(crate) status: u32,
     pub(crate) cover: u32,
+    /// Where the card was before its last move. Upstream: `previous`.
+    pub(crate) previous: Previous,
+    /// Upstream: `temp.sequence`, the zone chosen for a pending move to the field.
+    pub(crate) temp_sequence: u32,
+}
+
+/// Upstream: the `previous` placement of a card.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Previous {
+    pub(crate) controller: Option<Player>,
+    pub(crate) location: u8,
+    pub(crate) sequence: u32,
+    pub(crate) position: u32,
 }
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0 }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0 }
     }
 
     /// The card's printed data.
@@ -247,6 +260,11 @@ impl Card {
             w.u16(5).u32(QUERY_IS_HIDDEN).u8(0);
         }
         w.u16(4).u32(QUERY_END);
+    }
+
+    /// Upstream: `card::get_info_location` (a card is never an overlay here).
+    pub(crate) fn write_info_location(&self, w: &mut Writer) {
+        w.u8(self.controller.map_or(2, Player::id)).u8(self.location).u32(self.sequence).u32(self.position);
     }
 
     pub(crate) fn is_in_mzone(&self) -> bool {

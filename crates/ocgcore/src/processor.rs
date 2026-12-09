@@ -12,6 +12,8 @@
 // fit the narrower wire fields they are written to.
 #![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
 
+mod ops;
+
 use std::collections::VecDeque;
 
 use crate::api::{Duel, Host};
@@ -31,6 +33,7 @@ mod timing {
     pub const END_PHASE: u32 = 0x20;
     pub const DAMAGE_STEP: u32 = 0x2000;
     pub const DAMAGE_CAL: u32 = 0x4000;
+    pub const SSET: u32 = 0x400;
     pub const DRAW: u32 = 0x10000;
     pub const TOHAND: u32 = 0x20_0000;
 }
@@ -58,12 +61,16 @@ pub(crate) enum Unit {
     PointEvent { skip_trigger: bool, skip_freechain: bool, skip_new: bool },
     QuickEffect { skip_freechain: bool, priority_player: Player, is_opponent: bool },
     SelectChain { player: Player, spe_count: u8, forced: bool },
+    SpellSet { setplayer: Player, toplayer: Player, target: CardId },
+    MoveToField { target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32 },
+    SelectPlace { player: Player, flag: u32, count: u8, disable_field: bool },
+    SelectPosition { player: Player, code: u32, positions: u32 },
 }
 
 impl Unit {
     /// Upstream: `needs_answer`.
     fn needs_answer(self) -> bool {
-        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. })
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. })
     }
 }
 
@@ -126,6 +133,7 @@ pub(crate) struct Core {
     /// Upstream: `core.hint_timing`.
     pub(crate) hint_timing: [u32; 2],
     pub(crate) hand_adjusted: bool,
+    pub(crate) phase_action: bool,
     pub(crate) current_player: Option<Player>,
     /// Upstream: `infos.priorities`.
     pub(crate) priorities: [bool; 2],
@@ -222,6 +230,12 @@ impl<H: Host> Duel<H> {
             Unit::PointEvent { skip_trigger, skip_freechain, .. } => self.point_event(skip_trigger, skip_freechain, step),
             Unit::QuickEffect { skip_freechain, priority_player, ref mut is_opponent } => self.quick_effect(skip_freechain, priority_player, is_opponent, step),
             Unit::SelectChain { player, spe_count, forced } => self.select_chain(player, spe_count, forced, step),
+            Unit::SpellSet { setplayer, toplayer, target } => self.spell_set(setplayer, toplayer, target, step),
+            Unit::MoveToField { target, move_player, player, location, positions, enable, zone } => {
+                self.move_to_field_unit(target, move_player, player, location, positions, enable, zone, step)
+            }
+            Unit::SelectPlace { player, flag, count, disable_field } => self.select_place(player, flag, count, disable_field, step),
+            Unit::SelectPosition { player, code, positions } => self.select_position(player, code, positions, step),
         }
     }
 
@@ -370,6 +384,7 @@ impl<H: Host> Duel<H> {
                 break;
             };
             let card = &mut self.cards[id.0 as usize];
+            card.previous = crate::card::Previous { controller: card.controller, location: card.location, sequence: card.sequence, position: card.position };
             card.controller = None;
             card.reason = reason | c::REASON_DRAW as u32;
             card.location = 0;
@@ -413,8 +428,21 @@ impl<H: Host> Duel<H> {
             1 => {
                 let choice = self.returns_i32();
                 let ctype = choice & 0xffff;
-                if ctype < 6 || ctype == 8 {
-                    unimplemented!("idle command {ctype} (summon, set, reposition, shuffle) is not ported yet");
+                if ctype == 8 {
+                    let tp = self.infos.turn_player;
+                    self.shuffle_hand(tp);
+                    self.infos.can_shuffle = false;
+                    return Flow::Restart;
+                }
+                if ctype == 4 {
+                    // `ssetable_cards[sel]`: set a Spell/Trap
+                    let target = self.core.ssetable[(choice >> 16) as usize];
+                    let controller = self.cards[target.0 as usize].controller.expect("in hand");
+                    self.proc.emplace(Unit::SpellSet { setplayer: controller, toplayer: controller, target });
+                    return Flow::Restart;
+                }
+                if ctype < 6 {
+                    unimplemented!("idle command {ctype} (summon, monster set, reposition) is not ported yet");
                 }
                 // BP (6) or EP (7): the opponent gets a window first
                 let tp = self.infos.turn_player;
@@ -633,6 +661,33 @@ impl<H: Host> Duel<H> {
             });
             Flow::Next
         }
+    }
+
+    /// Upstream: `field::shuffle(playerid, LOCATION_HAND)`.
+    fn shuffle_hand(&mut self, player: Player) {
+        let p = usize::from(player.id());
+        if self.field.players[p].hand.is_empty() {
+            return;
+        }
+        let all_faceup = self.field.players[p].hand.iter().all(|id| self.cards[id.0 as usize].position & c::POS_FACEUP as u32 != 0);
+        if all_faceup {
+            return;
+        }
+        let len = self.field.players[p].hand.len();
+        if len > 1 {
+            for i in 0..len - 1 {
+                let r = self.rng.next_in_range(i32::try_from(i).expect("small"), i32::try_from(len - 1).expect("small"));
+                self.field.players[p].hand.swap(i, usize::try_from(r).expect("in range"));
+            }
+            self.field.reset_sequence(&mut self.cards, player, HAND);
+        }
+        let codes: Vec<u32> = self.field.players[p].hand.iter().map(|id| self.cards[id.0 as usize].data.code).collect();
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_SHUFFLE_HAND as u8).u8(player.id()).u32(codes.len() as u32);
+            for code in &codes {
+                w.u32(*code);
+            }
+        });
     }
 
     // ---- effect-free rules used by the idle command ----
