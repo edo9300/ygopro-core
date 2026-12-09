@@ -205,7 +205,9 @@ impl<H: Host> Duel<H> {
             }
             1 => {
                 self.core.phase_action = true;
+                let fieldid = self.field.next_field_id();
                 let card = &mut self.cards[target.0 as usize];
+                card.fieldid = fieldid;
                 card.previous.position = card.position;
                 card.position = c::POS_FACEUP_ATTACK as u32;
                 card.summon_player = Some(player);
@@ -263,17 +265,21 @@ impl<H: Host> Duel<H> {
                 if !*valid {
                     return Flow::Next;
                 }
-                let card = &mut self.cards[target.0 as usize];
-                let (opos, mut npos) = (card.position, npos & 0xff);
-                if u64::from(card.data.card_type) & c::TYPE_TOKEN != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
+                let (opos, mut npos) = (self.cards[target.0 as usize].position, npos & 0xff);
+                if u64::from(self.cards[target.0 as usize].data.card_type) & c::TYPE_TOKEN != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
                     npos = c::POS_FACEUP_DEFENSE as u32;
                 }
+                let fieldid_for_flip = if opos & c::POS_FACEDOWN as u32 != 0 && npos & c::POS_FACEUP as u32 != 0 { self.field.next_field_id() } else { 0 };
+                let card = &mut self.cards[target.0 as usize];
                 card.previous.position = opos;
                 card.position = npos;
                 if npos & c::POS_DEFENSE as u32 != 0 {
                     card.status |= c::STATUS_ATTACK_CANCELED as u32;
                 }
                 card.status |= c::STATUS_JUST_POS as u32;
+                if fieldid_for_flip != 0 {
+                    card.fieldid = fieldid_for_flip;
+                }
                 if opos & c::POS_FACEUP as u32 != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
                     card.status |= c::STATUS_SET_TURN as u32;
                     card.previous.location = 0;

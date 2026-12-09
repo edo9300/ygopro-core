@@ -70,6 +70,8 @@ getter!(get_previous_position, |k| i64::from(k.previous.position));
 getter!(get_previous_location, |k| i64::from(k.previous.location));
 getter!(get_sequence, |k| i64::from(k.sequence));
 getter!(get_previous_sequence, |k| i64::from(k.previous.sequence));
+getter!(get_field_id, |k| i64::from(k.fieldid));
+getter!(get_real_field_id, |k| i64::from(k.fieldid_r));
 getter!(get_location, |k| {
     let hidden = c::STATUS_SUMMONING | c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED | c::STATUS_SPSUMMON_STEP;
     if u64::from(k.status) & hidden != 0 { 0 } else { i64::from(k.location) }
@@ -98,6 +100,8 @@ pub fn register(state: &mut State) {
             ("GetPreviousPosition", get_previous_position),
             ("GetLocation", get_location),
             ("GetPreviousLocation", get_previous_location),
+            ("GetFieldID", get_field_id),
+            ("GetRealFieldID", get_real_field_id),
             ("GetSequence", get_sequence),
             ("GetPreviousSequence", get_previous_sequence),
         ],

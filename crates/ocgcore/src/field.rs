@@ -72,6 +72,8 @@ impl PlayerField {
 pub(crate) struct Field {
     pub(crate) players: [PlayerField; 2],
     pub(crate) options: u64,
+    /// The id counter shared by cards, effects and chains. Upstream: `infos.field_id`.
+    pub(crate) field_id: u32,
 }
 
 fn idx(p: Player) -> usize {
@@ -179,6 +181,13 @@ impl Field {
         card.sequence = 0;
     }
 
+    /// Takes the next id. Upstream: `infos.field_id++`.
+    pub(crate) fn next_field_id(&mut self) -> u32 {
+        let id = self.field_id;
+        self.field_id += 1;
+        id
+    }
+
     /// Places `id` for `player` at `location`/`sequence`. Upstream: `field::add_card`.
     ///
     /// Returns `false` (and does nothing) if the card is already placed or the zone is taken.
@@ -262,6 +271,10 @@ impl Field {
         if location == SZONE {
             pf.used_location |= 0x100 << sequence;
         }
+        let fieldid = self.next_field_id();
+        let card = &mut cards[id.0 as usize];
+        card.fieldid = fieldid;
+        card.fieldid_r = fieldid;
         true
     }
 }
@@ -272,7 +285,7 @@ mod tests {
     use crate::api::CardData;
 
     fn setup(n: u32) -> (Field, Vec<Card>) {
-        let f = Field { players: [PlayerField::new(8000), PlayerField::new(8000)], options: 0 };
+        let f = Field { players: [PlayerField::new(8000), PlayerField::new(8000)], options: 0, field_id: 1 };
         let cards = (0..n).map(|i| Card::new(CardData { code: 100 + i, card_type: 0x11, ..CardData::default() }, Player::One)).collect();
         (f, cards)
     }

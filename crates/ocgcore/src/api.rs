@@ -169,6 +169,7 @@ impl<H: Host> DuelBuilder<H> {
             field: Field {
                 players: [PlayerField::new(self.players[0].life_points), PlayerField::new(self.players[1].life_points)],
                 options: self.flags,
+                field_id: 1,
             },
             started: false,
             pending_prompt: None,
@@ -757,11 +758,11 @@ mod tests {
         }
         let src = b"code = c0:GetCode(); orig = c0:GetOriginalCode(); typ = c0:GetType(); lv = c0:GetLevel()
             atk = c0:GetAttack(); def_m = c0:GetDefense(); def_h = c1:GetDefense(); own = c0:GetOwner(); ctl = c0:GetControler()
-            loc = c0:GetLocation(); seq = c0:GetSequence(); pos = c0:GetPosition(); loc_h = c1:GetLocation(); rk = c0:GetRank()";
+            loc = c0:GetLocation(); seq = c0:GetSequence(); pos = c0:GetPosition(); loc_h = c1:GetLocation(); rk = c0:GetRank(); fid0 = c0:GetFieldID(); fid1 = c1:GetRealFieldID()";
         assert!(d.load_script("=t", src));
-        let got: Vec<_> = ["code", "orig", "typ", "lv", "atk", "def_m", "def_h", "own", "ctl", "loc", "seq", "pos", "loc_h", "rk"]
+        let got: Vec<_> = ["code", "orig", "typ", "lv", "atk", "def_m", "def_h", "own", "ctl", "loc", "seq", "pos", "loc_h", "rk", "fid0", "fid1"]
             .iter().map(|n| d.script_global_integer(n)).collect();
-        assert_eq!(got, [1000, 1000, 0x21, 4, 1800, 0, 0, 1, 1, 4, 1, 1, 2, 0].map(Some));
+        assert_eq!(got, [1000, 1000, 0x21, 4, 1800, 0, 0, 1, 1, 4, 1, 1, 2, 0, 1, 2].map(Some));
         assert!(!d.load_script("=e", b"c0:GetCode(c1)"));
     }
 

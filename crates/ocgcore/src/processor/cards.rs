@@ -184,6 +184,10 @@ impl<H: Host> Duel<H> {
                         card.write_info_location(w);
                         w.u8(0).u8(0).u32(0).u32(0).u32(card.reason);
                     });
+                    let fieldid = self.field.next_field_id();
+                    let card = &mut self.cards[id.0 as usize];
+                    card.fieldid = fieldid;
+                    card.fieldid_r = fieldid;
                     self.field.remove_card(&mut self.cards, id);
                     self.cards[id.0 as usize].status &= !(c::STATUS_LEAVE_CONFIRMED as u32);
                     *cvit += 1;
