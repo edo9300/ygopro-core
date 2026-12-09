@@ -70,6 +70,8 @@ pub struct Card {
     pub(crate) temp_sequence: u32,
     /// Upstream: `announce_count`: attacks announced this turn.
     pub(crate) announce_count: u32,
+    /// The card's Lua object (strong reference). Upstream: `lua_obj::ref_handle`.
+    pub(crate) lua: crate::script::lua::ObjHandle,
     /// Upstream: `summon.player`.
     pub(crate) summon_player: Option<Player>,
     /// Upstream: `sendto_param`.
@@ -89,7 +91,7 @@ pub(crate) struct Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, summon_player: None, reason_player: None, sendto: crate::processor::SendToParam::default() }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, sendto: crate::processor::SendToParam::default() }
     }
 
     /// The card's printed data.

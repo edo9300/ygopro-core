@@ -77,7 +77,7 @@ zone conflicts), `Duel::new_card` + card/location/field queries. Scripted cards 
 
 ## Next
 
-1. Native-function contract, remaining: `Duel` now owns a Lua `State` and `Duel::load_script` runs scripts (own unit test only); next the per-card/effect/group handles lent to natives, then the Debug/Effect/Group/Card function tables.
+1. Native-function contract, remaining: `Duel` owns a Lua `State`, `Duel::load_script` runs scripts, every card gets a Lua object (own unit tests only); next effect/group handles and lending the duel to natives, then the Debug/Effect/Group/Card function tables.
 2. Harness remaining: oracle trace patch (`(unit, step)` per dispatch), location queries, real-effect
    decks for the self-check, `Core` impl for the Rust duel.
 3. First engine target: Rust query bytes == oracle after adding decks (Phase 3 exit).

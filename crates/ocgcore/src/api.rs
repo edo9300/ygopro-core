@@ -180,6 +180,7 @@ impl<H: Host> DuelBuilder<H> {
             return_cards: crate::processor::ReturnCards::default(),
             lua: crate::script::lua::State::new(),
         };
+        duel.lua.install_object_tables();
         for card in self.cards {
             duel.new_card(card)?;
         }
@@ -299,7 +300,9 @@ impl<H: Host> Duel<H> {
             return Err(BuildError::ScriptedCard(info.code));
         }
         let id = CardId(u32::try_from(self.cards.len()).expect("card count fits u32"));
-        self.cards.push(Card::new(data, info.team));
+        let mut card = Card::new(data, info.team);
+        card.lua = self.lua.register_object(crate::script::lua::ObjKind::Card, id.0, false);
+        self.cards.push(card);
         let placed = self.field.add_card(&mut self.cards, info.controller, id, loc, info.sequence);
         let card = &mut self.cards[id.0 as usize];
         card.position = u32::from(info.position.bits());
@@ -495,6 +498,23 @@ mod tests {
         assert!(d.load_script("=constant", b"X = 40 + 2"));
         assert_eq!(d.script_global_integer("X"), Some(42));
         assert!(!d.load_script("=bad", b"error('no')"));
+    }
+
+    #[test]
+    fn every_card_gets_a_lua_object() {
+        let mut d = Duel::builder(NoHost)
+            .seed([1, 2, 3, 4])
+            .card(NewCard {
+                team: Player::One, duelist: 0, controller: Player::One, code: 1,
+                location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE,
+            })
+            .build()
+            .unwrap();
+        let h = d.cards[0].lua.clone();
+        assert_ne!(h.strong, 0);
+        d.lua.set_global_object("c", &h);
+        assert!(d.load_script("=t", b"ok = (c ~= nil) and 1 or 0"));
+        assert_eq!(d.script_global_integer("ok"), Some(1));
     }
 
     #[test]
