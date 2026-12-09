@@ -10,3 +10,4 @@ workspace = true
 
 [dependencies]
 bitflags = "2.13.2"
+thiserror = "2.0.21"
