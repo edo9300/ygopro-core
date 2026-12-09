@@ -777,7 +777,7 @@ impl<H: Host> Duel<H> {
         let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
         let shape = if global { global_continuous || global_aura } else { shape };
         shape
-            && d.flag[0] & (eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::DELAY | eflag::SINGLE_RANGE) == 0
+            && d.flag[0] & (eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::SINGLE_RANGE) == 0
             && self.reset_is_supported(d.reset_flag)
     }
 

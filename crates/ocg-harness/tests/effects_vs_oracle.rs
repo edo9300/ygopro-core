@@ -1624,13 +1624,14 @@ end",
     );
 }
 
-fn summon_trigger_scenario(name: &'static str, trigger_type: &'static str, responses: &[Vec<u8>]) {
+fn summon_trigger_scenario(name: &'static str, trigger_type: &'static str, property: &'static str, responses: &[Vec<u8>]) {
     let script: &'static str = Box::leak(
         format!(
             "function s.initial_effect(c)
   local e = Effect.CreateEffect(c)
   e:SetType(EFFECT_TYPE_SINGLE+{trigger_type})
   e:SetCode(EVENT_SUMMON_SUCCESS)
+  {property}
   e:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('summoned', tp, eg and eg:GetCount(), ep, ev, r, rp, e:GetHandler():GetSummonType()) end)
   c:RegisterEffect(e)
   local f = Effect.CreateEffect(c)
@@ -1654,11 +1655,17 @@ end"
 
 #[test]
 fn a_forced_single_trigger_runs_when_its_card_is_summoned() {
-    summon_trigger_scenario("single trigger f", "EFFECT_TYPE_TRIGGER_F", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    summon_trigger_scenario("single trigger f", "EFFECT_TYPE_TRIGGER_F", "", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
 }
 
 #[test]
 fn an_optional_single_trigger_is_offered_when_its_card_is_summoned() {
     // summon, then answer the SELECT_CHAIN for the optional trigger with the first entry
-    summon_trigger_scenario("single trigger o", "EFFECT_TYPE_TRIGGER_O", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    summon_trigger_scenario("single trigger o", "EFFECT_TYPE_TRIGGER_O", "", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+}
+
+#[test]
+fn a_delayed_single_trigger_runs_when_its_card_is_summoned() {
+    summon_trigger_scenario("single trigger f delay", "EFFECT_TYPE_TRIGGER_F", "e:SetProperty(EFFECT_FLAG_DELAY)", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    summon_trigger_scenario("single trigger o delay", "EFFECT_TYPE_TRIGGER_O", "e:SetProperty(EFFECT_FLAG_DELAY)", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)]);
 }

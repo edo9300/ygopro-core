@@ -399,8 +399,9 @@ SpSummonRule (summon procedure) path.
 `process_single_event` is ported: a card's own `EFFECT_TYPE_SINGLE` trigger (O/F) or continuous effect
 keyed by a raised event is queued (`new_fchain` / `new_ochain`) or solved (`SolveContinuous`), including
 the card-owned branch of `effect::is_activateable` for continuous effects. The gate admits them for
-`EVENT_SUMMON_SUCCESS`, `EVENT_FLIP_SUMMON_SUCCESS` and `EVENT_SPSUMMON_SUCCESS` (no `EFFECT_FLAG_DELAY`
-yet, so the common "sent to the Graveyard" triggers still stop the duel). Normal summons now record
+`EVENT_SUMMON_SUCCESS`, `EVENT_FLIP_SUMMON_SUCCESS` and `EVENT_SPSUMMON_SUCCESS` (`EFFECT_FLAG_DELAY` is now admitted; the
+delayed paths were already ported and a delayed forced/optional summon trigger matches the oracle. The
+"sent to the Graveyard" events are still not in the single-trigger event list). Normal summons now record
 `summon.type`/`location`/`sequence`. Oracle scenarios: forced and optional single trigger plus a single
 continuous effect on a Normal Summon (event groups are nil for single events in both cores).
 Not modelled: Xyz materials' effects, `flip_delayed`, `EFFECT_DISABLE_EFFECT` on a queued trigger.
