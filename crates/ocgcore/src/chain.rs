@@ -768,6 +768,14 @@ impl<H: Host> Duel<H> {
             ok_card && kind & !(c::EFFECT_TYPE_ACTIVATE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && d.flag[1] == 0
         } else if kind & c::EFFECT_TYPE_IGNITION != 0 {
             kind & !(c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
+        } else if kind & (c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F) != 0 {
+            // A quick effect of a card on the field: listed by the free-chain windows (`QUICK_O` on
+            // `EVENT_FREE_CHAIN`) or keyed by an event whose raise sites are all ported.
+            let code = u64::from(d.code);
+            let free_chain = kind & c::EFFECT_TYPE_QUICK_O != 0 && code == c::EVENT_FREE_CHAIN;
+            kind & !(c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
+                && (free_chain || (code != c::EVENT_FREE_CHAIN && CONTINUOUS_EVENTS.contains(&code)))
+                && d.handler.is_some()
         } else {
             // a field trigger on `EVENT_DRAW`, whose only raise site (`Draw`) is ported
             kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && u64::from(d.code) == c::EVENT_DRAW
@@ -933,10 +941,6 @@ impl<H: Host> Duel<H> {
         let (mut tp, mut ntp): (Vec<Chain>, Vec<Chain>) = (Vec::new(), Vec::new());
         for ev in &queued {
             let code = ev.event_code;
-            assert!(
-                self.field.effects.quick_f.range(code).is_empty() && self.field.effects.quick_o.range(code).is_empty(),
-                "an effect listens to event {code}, but quick effects are not ported yet"
-            );
             // continuous effects
             for e in self.field.effects.continuous.range(code) {
                 let mut owner_player = self.effect_handler_player(e);
@@ -967,7 +971,37 @@ impl<H: Host> Duel<H> {
                     self.queue_trigger(e, ev, forced);
                 }
             }
+            // instant_f
+            for e in self.field.effects.quick_f.range(code) {
+                let handler = self.effects[e.0 as usize].handler.expect("a quick effect has a handler");
+                self.effect_set_activate_location(e);
+                let controller = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
+                if self.effect_is_activateable(e, controller, ev, [false; 5]) {
+                    let mut ch = Chain::new(e);
+                    ch.flag = 0;
+                    ch.chain_id = u16::try_from(self.field.next_field_id() & 0xffff).expect("masked");
+                    ch.evt = ev.clone();
+                    self.chain_set_triggering_state(&mut ch, handler);
+                    ch.triggering_player = if self.effects[e.0 as usize].flag[0] & eflag::EVENT_PLAYER != 0 && ev.event_player <= 1 { ev.event_player } else { controller };
+                    self.cards[handler.0 as usize].relate_effect.insert((e, ch.chain_id));
+                    match self.core.quick_f_chain.iter_mut().find(|(k, _)| *k == e) {
+                        Some(slot) => slot.1 = ch,
+                        None => {
+                            self.core.quick_f_chain.push((e, ch));
+                            self.core.quick_f_chain.sort_by_key(|(k, _)| k.0);
+                        }
+                    }
+                }
+            }
             self.events.delayed_activate_event.push(ev.clone());
+            // delayed quick effect
+            for e in self.field.effects.quick_o.range(code) {
+                let handler = self.effects[e.0 as usize].handler.expect("a quick effect has a handler");
+                let controller = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
+                if self.effects[e.0 as usize].flag[0] & eflag::DELAY != 0 && self.effect_is_condition_check(e, controller, ev) && !self.core.delayed_quick_tmp.iter().any(|(k, kev)| *k == e && kev == ev) {
+                    self.core.delayed_quick_tmp.push((e, ev.clone()));
+                }
+            }
         }
         for ch in tp.into_iter().chain(ntp) {
             self.core.sub_solving_continuous.push(ch);

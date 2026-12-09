@@ -1762,3 +1762,109 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+const QUICK_SCRIPT: &str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_QUICK_O) e1:SetCode(EVENT_FREE_CHAIN) e1:SetRange(LOCATION_MZONE)
+  e1:SetCondition(function(e, tp) Debug.Message('qcond', tp) return true end)
+  e1:SetOperation(function(e, tp) Debug.Message('quick', tp, Duel.GetCurrentChain(), Duel.GetCurrentPhase()) end)
+  c:RegisterEffect(e1)
+end";
+
+#[test]
+fn a_quick_effect_is_offered_in_phase_windows_and_activated_from_the_idle_list() {
+    run(&Scenario {
+        name: "quick free chain",
+        script: QUICK_SCRIPT,
+        cards: &[MZONE0],
+        responses: &[resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn quick_effects_of_both_players_chain_on_each_other() {
+    run(&Scenario {
+        name: "quick both sides",
+        script: QUICK_SCRIPT,
+        cards: &[MZONE0, OPP_MZONE],
+        responses: &[resp(-1), resp(-1), resp(-1), resp(-1), resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+fn quick_variant(name: &'static str, extra: &'static str, cards: &'static [Card], responses: &[Vec<u8>]) {
+    let script: &'static str = Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_QUICK_O) e1:SetCode(EVENT_FREE_CHAIN) e1:SetRange(LOCATION_MZONE)
+  {extra}
+  e1:SetOperation(function(e, tp) Debug.Message('quick', tp, Duel.GetCurrentChain(), Duel.GetCurrentPhase()) end)
+  c:RegisterEffect(e1)
+end"
+        )
+        .into_boxed_str(),
+    );
+    run(&Scenario { name, script, cards, responses, expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn quick_effect_hint_timing_and_count_limit() {
+    // hint timings put the effect in the `spe_count` of the phase windows it is hinted for
+    quick_variant("quick hint", "e1:SetHintTiming(TIMING_DRAW_PHASE, TIMING_STANDBY_PHASE)", &[MZONE0], &[resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    // after its one activation the effect is neither listed in the windows nor the idle prompt
+    quick_variant("quick count limit", "e1:SetCountLimit(1)", &[MZONE0], &[resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), resp(-1)]);
+}
+
+#[test]
+fn quick_effects_follow_the_damage_step_restrictions() {
+    let m = || resp(-1);
+    let mut r = vec![m(), m(), m(), m(), resp(7), m(), m(), m(), m(), m(), m(), m(), resp(6), m(), m(), m(), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0]];
+    r.extend((0..14).map(|_| m()));
+    quick_variant("quick battle", "", &[MZONE0, OPP_MZONE], &r);
+}
+
+#[test]
+fn a_quick_effect_activated_in_a_phase_window_restarts_the_window() {
+    quick_variant("quick in phase window", "e1:SetCountLimit(1)", &[MZONE0], &[resp(0), resp(-1), resp(-1), resp(-1), resp(-1)]);
+}
+
+fn event_quick(name: &'static str, kind: &'static str, code: &'static str, extra: &'static str, cards: &'static [Card], responses: &[Vec<u8>]) {
+    let script: &'static str = Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType({kind}) e1:SetCode({code}) e1:SetRange(LOCATION_MZONE)
+  {extra}
+  e1:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('quick', tp, ep, ev, r, rp, eg and eg:GetCount(), Duel.GetCurrentChain()) end)
+  c:RegisterEffect(e1)
+end"
+        )
+        .into_boxed_str(),
+    );
+    run(&Scenario { name, script, cards, responses, expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
+const HAND_MONSTER: Card = Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x8 };
+
+#[test]
+fn a_quick_effect_keyed_by_an_event_is_offered_when_it_is_raised() {
+    let m = || resp(-1);
+    let mut r = vec![resp(0), vec![0, 0x04, 0], m(), m(), m(), resp(0)];
+    r.extend((0..4).map(|_| m()));
+    event_quick("quick on summon", "EFFECT_TYPE_QUICK_O", "EVENT_SUMMON_SUCCESS", "", &[HAND_MONSTER, OPP_MZONE], &r);
+}
+
+#[test]
+fn delayed_and_forced_quick_effects_keyed_by_an_event() {
+    let m = || resp(-1);
+    let mut r = vec![resp(0), vec![0, 0x04, 0], m(), m(), m(), resp(0)];
+    r.extend((0..4).map(|_| m()));
+    event_quick("quick on summon delay", "EFFECT_TYPE_QUICK_O", "EVENT_SUMMON_SUCCESS", "e1:SetProperty(EFFECT_FLAG_DELAY)", &[HAND_MONSTER, OPP_MZONE], &r);
+    let mut r = vec![resp(0), vec![0, 0x04, 0]];
+    r.extend((0..6).map(|_| m()));
+    event_quick("quick f on summon", "EFFECT_TYPE_QUICK_F", "EVENT_SUMMON_SUCCESS", "", &[HAND_MONSTER, OPP_MZONE], &r);
+}

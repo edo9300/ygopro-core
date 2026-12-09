@@ -290,6 +290,21 @@ impl<H: Host> Duel<H> {
             0 => {
                 self.core.attacker = None;
                 self.core.attack_target = None;
+                self.core.select_chains.clear();
+                self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
+                {
+                    let fe = &self.field.effects;
+                    assert!(fe.continuous.range(c::EVENT_FREE_CHAIN as u32).is_empty(), "free-chain continuous effects are not ported yet");
+                }
+                // `activate` effects are Normal Spells (speed 1): only quick effects are listed
+                let nil_event = self.core.nil_event.clone();
+                let quick: Vec<crate::ids::EffectId> = self.field.effects.quick_o.range(c::EVENT_FREE_CHAIN as u32);
+                for e in quick {
+                    self.effect_set_activate_location(e);
+                    if self.effect_is_activateable(e, tp.id(), &nil_event, [false; 5]) {
+                        self.core.select_chains.push(crate::chain::Chain::new(e));
+                    }
+                }
                 let mzone: Vec<CardId> = self.field.players[ti].mzone.iter().flatten().copied().collect();
                 // face-up attack position monsters that have not announced an attack yet
                 self.core.attackable = mzone
@@ -315,16 +330,46 @@ impl<H: Host> Duel<H> {
                     self.cards[attacker.0 as usize].status &= !(c::STATUS_ATTACK_CANCELED as u32);
                     return Flow::Jump(2);
                 }
-                assert!(ctype != 0, "activations need effects");
+                if ctype == 0 {
+                    let sel = ((choice as u32) >> 16) as usize;
+                    let mut chain = self.core.select_chains.remove(sel);
+                    let e = chain.triggering_effect;
+                    assert!(u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS == 0, "continuous effects in the battle list are not ported yet");
+                    let handler = self.handler_of(e);
+                    chain.flag = 0;
+                    chain.chain_id = u16::try_from(self.field.next_field_id() & 0xffff).expect("masked");
+                    chain.evt = crate::chain::TEvent { event_code: self.effects[e.0 as usize].code, event_player: crate::chain::PLAYER_NONE, reason_player: crate::chain::PLAYER_NONE, ..Default::default() };
+                    self.chain_set_triggering_state(&mut chain, handler);
+                    chain.triggering_player = tp.id();
+                    self.core.new_chains.push(chain);
+                    self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
+                    self.effect_dec_count(e, tp.id());
+                    self.core.select_chains.clear();
+                    self.proc.emplace(Unit::AddChain);
+                    self.proc.emplace(Unit::QuickEffect { skip_freechain: false, priority_player: tp.opponent(), is_opponent: false });
+                    self.core.priorities = [false; 2];
+                    return Flow::Next;
+                }
                 *phase_to_change_to = ctype as u32;
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(tp.opponent().id()).u64(29);
                 });
+                self.core.select_chains.clear();
                 self.core.hint_timing[ti] = timing::BATTLE_STEP_END;
                 self.proc.emplace(Unit::QuickEffect { skip_freechain: false, priority_player: tp.opponent(), is_opponent: false });
                 self.core.priorities[ti] = true;
                 self.core.priorities[usize::from(tp.opponent().id())] = false;
                 Flow::Jump(39)
+            }
+            2 => {
+                // the chain started by a battle-command activation resolves, then the command window restarts
+                assert!(self.core.chain_limit.is_empty(), "chain limits are not ported yet");
+                let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
+                for h in chained {
+                    self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
+                }
+                self.proc.emplace(Unit::SolveChain { skip_trigger: false, skip_freechain: false, skip_new: false });
+                Flow::Restart
             }
             // 3: no attack cost and the attack is not canceled
             4 => {
@@ -650,7 +695,7 @@ impl<H: Host> Duel<H> {
             let choice = self.returns_i32();
             let (t, sel) = ((choice & 0xffff) as u32, ((choice as u32) >> 16) as usize);
             let invalid = t > 3
-                || t == 0
+                || (t == 0 && sel >= self.core.select_chains.len())
                 || (t == 1 && sel >= self.core.attackable.len())
                 || (t == 2 && !self.core.to_m2)
                 || (t == 3 && !self.core.to_ep);
@@ -662,13 +707,34 @@ impl<H: Host> Duel<H> {
             }
             return Flow::Done;
         }
+        self.core.select_chains.sort_by_key(|ch| self.effects[ch.triggering_effect.0 as usize].id);
+        let activations: Vec<(u32, u8, u8, u32, u64, u8)> = self
+            .core
+            .select_chains
+            .iter()
+            .map(|ch| {
+                let d = &self.effects[ch.triggering_effect.0 as usize];
+                let k = &self.cards[d.handler.expect("an activated effect has a handler").0 as usize];
+                let mode = if d.flag[0] & crate::chain::eflag::FIELD_ONLY != 0 {
+                    c::EFFECT_CLIENT_MODE_RESOLVE
+                } else if u64::from(d.kind) & c::EFFECT_TYPE_ACTIONS == 0 {
+                    c::EFFECT_CLIENT_MODE_RESET
+                } else {
+                    c::EFFECT_CLIENT_MODE_NORMAL
+                };
+                (k.data.code, k.controller.map_or(2, Player::id), k.location, k.sequence, d.description, mode as u8)
+            })
+            .collect();
         let attackers = self.core.attackable.clone();
         let (to_m2, to_ep) = (self.core.to_m2, self.core.to_ep);
         let opponent_monsters = self.field.players[usize::from(player.opponent().id())].mzone.iter().flatten().count();
         let cards = &self.cards;
         emit(&mut self.out, |w| {
             w.u8(c::MSG_SELECT_BATTLECMD as u8).u8(player.id());
-            w.u32(0); // activations: need effects
+            w.u32(activations.len() as u32);
+            for &(code, controler, location, sequence, description, mode) in &activations {
+                w.u32(code).u8(controler).u8(location).u32(sequence).u64(description).u8(mode);
+            }
             w.u32(attackers.len() as u32);
             for &id in &attackers {
                 let card = &cards[id.0 as usize];

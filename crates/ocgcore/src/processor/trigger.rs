@@ -20,7 +20,7 @@ impl<H: Host> Duel<H> {
         self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id())
     }
 
-    fn handler_of(&self, e: EffectId) -> CardId {
+    pub(crate) fn handler_of(&self, e: EffectId) -> CardId {
         self.effects[e.0 as usize].handler.expect("an effect on a chain has a handler")
     }
 
@@ -117,6 +117,18 @@ impl<H: Host> Duel<H> {
             return true;
         }
         loc & (c::LOCATION_DECK | c::LOCATION_HAND | c::LOCATION_EXTRA) == 0 || k.position & c::POS_FACEUP as u32 != 0
+    }
+
+    /// The chain option the `QuickEffect` window lists for a quick effect.
+    fn push_quick_option(&mut self, e: EffectId, evt: crate::chain::TEvent, priority: Player) {
+        let handler = self.handler_of(e);
+        let mut ch = Chain::new(e);
+        ch.flag = 0;
+        ch.chain_id = u16::try_from(self.field.next_field_id() & 0xffff).expect("masked");
+        ch.evt = evt;
+        self.chain_set_triggering_state(&mut ch, handler);
+        ch.triggering_player = priority.id();
+        self.core.select_chains.push(ch);
     }
 
     /// Upstream: `field::check_nonpublic_trigger`.
@@ -472,6 +484,18 @@ impl<H: Host> Duel<H> {
                 Flow::Restart
             }
             2 => {
+                assert!(self.core.ignition_priority_chains.is_empty(), "the obsolete ignition priority is not ported");
+                // quick effects keyed by a raised event (`activate` effects are Normal Spells, never chainable)
+                let raised: Vec<crate::chain::TEvent> = self.events.point_event.iter().chain(self.events.instant_event.iter()).cloned().collect();
+                for ev in &raised {
+                    let quick: Vec<EffectId> = self.field.effects.quick_o.range(ev.event_code);
+                    for e in quick {
+                        self.effect_set_activate_location(e);
+                        if self.effects[e.0 as usize].flag[0] & eflag::DELAY == 0 && self.effect_is_chainable(e, priority.id()) && self.effect_is_activateable(e, priority.id(), ev, [false; 5]) {
+                            self.push_quick_option(e, ev.clone(), priority);
+                        }
+                    }
+                }
                 // hand and deck triggers whose card has not shown itself yet
                 let hand_chains = self.core.new_ochain_h.clone();
                 for (idx, mut ch) in hand_chains.into_iter().enumerate() {
@@ -505,15 +529,29 @@ impl<H: Host> Duel<H> {
                         self.core.select_chains.push(ch);
                     }
                 }
-                let fe = &self.field.effects;
-                assert!(
-                    fe.quick_o.is_empty() && self.core.delayed_quick.is_empty() && self.core.ignition_priority_chains.is_empty(),
-                    "quick effects are not ported yet (activate effects are Normal Spells, which are never chainable)"
-                );
+                // delayed quick effects
+                let delayed: Vec<(EffectId, crate::chain::TEvent)> = self.core.delayed_quick.clone();
+                for (e, evt) in delayed {
+                    self.effect_set_activate_location(e);
+                    if self.effect_is_chainable(e, priority.id()) && self.effect_is_activateable(e, priority.id(), &evt, [true, false, false, false, false]) {
+                        self.push_quick_option(e, evt, priority);
+                    }
+                }
                 let p = usize::from(priority.id());
                 self.core.spe_effect[p] = i32::try_from(self.core.select_chains.len()).expect("small");
                 if !skip_freechain {
                     self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
+                    let nil_event = self.core.nil_event.clone();
+                    let quick: Vec<EffectId> = self.field.effects.quick_o.range(c::EVENT_FREE_CHAIN as u32);
+                    for e in quick {
+                        self.effect_set_activate_location(e);
+                        if self.effect_is_chainable(e, priority.id()) && self.effect_is_activateable(e, priority.id(), &nil_event, [false; 5]) {
+                            self.push_quick_option(e, nil_event.clone(), priority);
+                            if self.check_hint_timing(e) {
+                                self.core.spe_effect[p] += 1;
+                            }
+                        }
+                    }
                 }
                 let attack_timing = (self.core.hint_timing[0] | self.core.hint_timing[1]) & timing::ATTACK != 0;
                 if !self.core.current_chain.is_empty() || attack_timing {
@@ -528,6 +566,7 @@ impl<H: Host> Duel<H> {
                 if !self.core.select_chains.is_empty() && ret != -1 {
                     let newchain = self.core.select_chains.remove(usize::try_from(ret).expect("a selected index"));
                     let e = newchain.triggering_effect;
+                    self.core.delayed_quick.retain(|(de, devt)| !(*de == e && *devt == newchain.evt));
                     self.core.new_chains.push(newchain);
                     let handler = self.handler_of(e);
                     self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;

@@ -821,15 +821,19 @@ impl<H: Host> Duel<H> {
                 {
                     let fe = &self.field.effects;
                     let free = c::EVENT_FREE_CHAIN as u32;
-                    assert!(
-                        fe.quick_o.range(free).is_empty() && fe.continuous.range(free).is_empty(),
-                        "free-chain quick and continuous effects are not ported yet"
-                    );
+                    assert!(fe.continuous.range(free).is_empty(), "free-chain continuous effects are not ported yet");
                 }
                 self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
                 let nil_event = self.core.nil_event.clone();
                 let activates: Vec<crate::ids::EffectId> = self.field.effects.activate.range(c::EVENT_FREE_CHAIN as u32);
                 for e in activates {
+                    self.effect_set_activate_location(e);
+                    if self.effect_is_activateable(e, tp.id(), &nil_event, [false; 5]) {
+                        self.core.select_chains.push(crate::chain::Chain::new(e));
+                    }
+                }
+                let quick: Vec<crate::ids::EffectId> = self.field.effects.quick_o.range(c::EVENT_FREE_CHAIN as u32);
+                for e in quick {
                     self.effect_set_activate_location(e);
                     if self.effect_is_activateable(e, tp.id(), &nil_event, [false; 5]) {
                         self.core.select_chains.push(crate::chain::Chain::new(e));
@@ -1065,8 +1069,56 @@ impl<H: Host> Duel<H> {
                         _ => timing::END_PHASE,
                     };
                 }
-                // nothing can be activated: `returns = -1; step = 1`
-                self.set_returns_i32(-1);
+                let tp = self.infos.turn_player;
+                let check_player = if *is_opponent { tp.opponent() } else { tp };
+                self.core.select_chains.clear();
+                {
+                    // trigger, continuous and `pheff` effects keyed by a phase event are refused by the support gate
+                    let fe = &self.field.effects;
+                    let code = self.core.nil_event.event_code;
+                    assert!(
+                        fe.trigger_f.range(code).is_empty() && fe.trigger_o.range(code).is_empty() && fe.continuous.range(code).is_empty(),
+                        "effects keyed by a phase event are not ported yet"
+                    );
+                    let free = c::EVENT_FREE_CHAIN as u32;
+                    assert!(fe.continuous.range(free).is_empty(), "continuous free-chain effects are not ported yet");
+                }
+                let mut free_chain_count = 0;
+                self.core.spe_effect[usize::from(check_player.id())] = 0;
+                if !self.core.hand_adjusted {
+                    // (the hint timing was set above) `activate` effects are Normal Spells and never chainable
+                    let free_event = self.core.nil_event.clone();
+                    let quick: Vec<crate::ids::EffectId> = self.field.effects.quick_o.range(c::EVENT_FREE_CHAIN as u32);
+                    for e in quick {
+                        self.effect_set_activate_location(e);
+                        if !self.effect_is_chainable(e, check_player.id()) || !self.effect_is_activateable(e, check_player.id(), &free_event, [false; 5]) {
+                            continue;
+                        }
+                        self.effects[e.0 as usize].id = self.field.next_field_id();
+                        self.core.select_chains.push(crate::chain::Chain::new(e));
+                        if self.check_hint_timing(e) {
+                            self.core.spe_effect[usize::from(check_player.id())] += 1;
+                        }
+                        free_chain_count += 1;
+                    }
+                }
+                if self.core.select_chains.is_empty() {
+                    self.set_returns_i32(-1);
+                    return Flow::Jump(1);
+                }
+                let hint = match self.infos.phase as u64 {
+                    c::PHASE_DRAW => 20,
+                    c::PHASE_STANDBY => 21,
+                    c::PHASE_BATTLE_START => 28,
+                    c::PHASE_BATTLE => 25,
+                    _ => 26,
+                };
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(check_player.id()).u64(hint);
+                });
+                let spe_count = u8::try_from(self.core.spe_effect[usize::from(check_player.id())]).unwrap_or(u8::MAX);
+                let _ = free_chain_count;
+                self.proc.emplace(Unit::SelectChain { player: check_player, spe_count, forced: false });
                 Flow::Jump(1)
             }
             2 => {
@@ -1078,7 +1130,38 @@ impl<H: Host> Duel<H> {
                     *is_opponent = !*is_opponent;
                     return Flow::Restart;
                 }
-                unreachable!("an activation needs effects")
+                *priority_passed = false;
+                let sel = usize::try_from(self.returns_i32()).expect("a selected index");
+                let mut chain = self.core.select_chains.remove(sel);
+                let e = chain.triggering_effect;
+                let kind = u64::from(self.effects[e.0 as usize].kind);
+                assert!(kind & c::EFFECT_TYPE_ACTIONS != 0 && kind & c::EFFECT_TYPE_CONTINUOUS == 0, "continuous and hint effects in a phase window are not ported yet");
+                let handler = self.handler_of(e);
+                let tp = self.infos.turn_player;
+                let check_player = if *is_opponent { tp.opponent() } else { tp };
+                chain.flag = 0;
+                chain.chain_id = u16::try_from(self.field.next_field_id() & 0xffff).expect("masked");
+                chain.evt = self.core.nil_event.clone();
+                self.chain_set_triggering_state(&mut chain, handler);
+                chain.triggering_player = check_player.id();
+                self.core.new_chains.push(chain);
+                self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
+                self.effect_dec_count(e, check_player.id());
+                self.core.select_chains.clear();
+                self.proc.emplace(Unit::AddChain);
+                let quick_player = if self.field.is_flag(c::DUEL_INVERTED_QUICK_PRIORITY) { check_player } else { check_player.opponent() };
+                self.proc.emplace(Unit::QuickEffect { skip_freechain: false, priority_player: quick_player, is_opponent: false });
+                self.core.priorities = [false; 2];
+                Flow::Next
+            }
+            3 => {
+                assert!(self.core.chain_limit.is_empty(), "chain limits are not ported yet");
+                let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
+                for h in chained {
+                    self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
+                }
+                self.proc.emplace(Unit::SolveChain { skip_trigger: false, skip_freechain: false, skip_new: false });
+                Flow::Restart
             }
             20 => {
                 if phase as u64 != c::PHASE_END {
@@ -1120,6 +1203,17 @@ impl<H: Host> Duel<H> {
             }
             26 => Flow::Done,
             _ => Flow::Next,
+        }
+    }
+
+    /// Upstream: `field::check_hint_timing`.
+    pub(crate) fn check_hint_timing(&self, e: crate::ids::EffectId) -> bool {
+        let d = &self.effects[e.0 as usize];
+        let ht = self.core.hint_timing;
+        if self.effect_handler_player(e) == 0 {
+            d.hint_timing[0] & ht[0] != 0 || d.hint_timing[1] & ht[1] != 0
+        } else {
+            d.hint_timing[0] & ht[1] != 0 || d.hint_timing[1] & ht[0] != 0
         }
     }
 

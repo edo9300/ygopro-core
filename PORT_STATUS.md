@@ -418,3 +418,18 @@ records `reason_card` (queried through `QUERY_REASON_CARD`) and the `Adjust` att
 attack-rollback conditions need the attack-replay state `pre_field`/`attack_controler`/`opp_mzone`, still unported).
 Still missing raise sites for `EVENT_MOVE`: `GetControl`, `SwapControl`, `ControlAdjust`, `DiscardDeck`,
 `Duel.SwapSequence`/`MoveSequence`/`ChangePosition`-family natives (those natives are not ported either).
+
+### Quick effects (`QUICK_O`, `QUICK_F`)
+Ported: the `PhaseEvent` window (quick effect listing, `check_hint_timing`, activation, solve-and-restart), the
+free-chain quick lists of `IdleCommand` and `BattleCommand` (with battle-command activations and the
+`SelectBattleCmd` activation list), the event-keyed, delayed and free-chain quick lists of `QuickEffect` step 2
+(`delayed_quick` entries are erased when chosen), and `process_instant_event`'s `quick_f` map and delayed
+`quick_o` set. The gate admits a quick effect of a card on the field: `QUICK_O` on `EVENT_FREE_CHAIN`, or either
+kind on a `CONTINUOUS_EVENTS` code. Oracle scenarios: free-chain quick effect through the phase windows and the
+idle list, both players' quick effects chaining on each other, hint timings (`spe_count`), count limits,
+activation inside a phase window, the Damage Step flag restrictions during an attack, and event-keyed
+`QUICK_O` (plain and delayed) and `QUICK_F` on a Normal Summon.
+Still refused/asserted: continuous effects on `EVENT_FREE_CHAIN` or a phase event, trigger effects keyed by a
+phase event, `pheff` `EFFECT_SET_CONTROL` entries in the phase window, the obsolete ignition priority, chain limits
+(`SetChainLimit`), `check_cteffect_hint` (Continuous Traps), and quick effects with field-only/global
+registration.
