@@ -180,6 +180,13 @@ fn get_activity_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.IsAbleToEnterBP()`.
+fn is_able_to_enter_bp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let ok = duel(cx)?.is_able_to_enter_bp();
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
 /// `Duel.RegisterEffect(effect, player)`: players other than 0 and 1 are ignored.
 fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -986,6 +993,7 @@ pub fn register(state: &mut State) {
             ("LoadScript", load_script),
             ("GetLP", get_lp),
             ("CheckLPCost", check_lp_cost),
+            ("IsAbleToEnterBP", is_able_to_enter_bp),
             ("GetActivityCount", get_activity_count),
             ("RegisterFlagEffect", register_flag_effect),
             ("GetFlagEffect", get_flag_effect),

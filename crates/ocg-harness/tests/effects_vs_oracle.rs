@@ -1420,3 +1420,21 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn enter_bp_check_depends_on_the_turn() {
+    run(&Scenario {
+        name: "enter bp",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp) return Duel.IsAbleToEnterBP() end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(0), draws: (0, 0),
+    });
+}

@@ -326,6 +326,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(self.core.activity[usize::from(player)][idx])
     }
 
+    fn is_able_to_enter_bp(&mut self) -> bool {
+        use crate::types::constants as c;
+        let tp = self.infos.turn_player.id();
+        (self.field.is_flag(c::DUEL_ATTACK_FIRST_TURN) || self.infos.turn_id != 1 || !self.filter_player_effect(tp, c::EFFECT_BP_FIRST_TURN).is_empty())
+            && self.infos.phase < c::PHASE_BATTLE_START as u32
+            && self.filter_player_effect(tp, c::EFFECT_CANNOT_BP).is_empty()
+    }
+
     fn effect_check_count(&mut self, effect: crate::ids::EffectId, player: u8) -> bool {
         self.effect_check_count_limit(effect, player)
     }
