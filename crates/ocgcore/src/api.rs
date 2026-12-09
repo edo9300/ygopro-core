@@ -1289,7 +1289,11 @@ mod tests {
         assert_eq!(d.effects[0].handler, Some(CardId(0)));
         assert!(d.load_script("=e", b"e5 = Effect.CreateEffect(c0); e5:SetType(1); e5:SetProperty(0x80000); c0:RegisterEffect(e5)"));
         assert_eq!(d.field.effects.oath.len(), 1);
-        assert!(!d.load_script("=e", b"e6 = Effect.CreateEffect(c0); e6:SetType(1); e6:SetProperty(0x4000000); c0:RegisterEffect(e6)"));
+        // a client hint is registered and announced
+        assert!(d.load_script("=e", b"e6 = Effect.CreateEffect(c0); e6:SetType(1); e6:SetProperty(0x4000000); c0:RegisterEffect(e6)"));
+        assert!(d.out.iter().any(|&b| b == crate::types::constants::MSG_CARD_HINT as u8));
+        // a copy-inheriting effect still is not
+        assert!(!d.load_script("=e", b"e7 = Effect.CreateEffect(c0); e7:SetType(1); e7:SetProperty(0x2000); c0:RegisterEffect(e7)"));
     }
 
     #[test]
