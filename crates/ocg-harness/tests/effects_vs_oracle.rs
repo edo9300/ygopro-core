@@ -491,3 +491,33 @@ fn optional_triggers_of_both_players_are_asked_in_turn_order() {
     optional_trigger("optional triggers both players", &[MZONE0, OPP_MZONE, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
 }
 
+
+fn trigger_after_cost_draw(name: &'static str, trigger_type: &'static str, responses: &[Vec<u8>]) {
+    let script: &'static str = Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetCost(function(e, tp, eg, ep, ev, re, r, rp, chk) if chk == 0 then return true end Duel.Draw(tp, 1, REASON_COST) end)
+  e1:SetOperation(function(e, tp) Debug.Message('operation') end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD + {trigger_type}) e2:SetCode(EVENT_DRAW) e2:SetRange(LOCATION_MZONE)
+  e2:SetOperation(function(e, tp) Debug.Message('trigger operation', tp) end)
+  c:RegisterEffect(e2)
+end"
+        )
+        .into_boxed_str(),
+    );
+    run(&Scenario { name, script, cards: &[MZONE0, DECK0, DECK1], responses, expect: &[0x0b, 0x46, 0x47, 0x48, 0x5a], activations: Some(1) });
+}
+
+#[test]
+fn an_optional_trigger_raised_by_a_cost_misses_its_timing() {
+    trigger_after_cost_draw("optional trigger missed", "EFFECT_TYPE_TRIGGER_O", &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)]);
+}
+
+#[test]
+fn a_forced_trigger_raised_by_a_cost_still_fires() {
+    trigger_after_cost_draw("forced trigger after cost", "EFFECT_TYPE_TRIGGER_F", &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+}

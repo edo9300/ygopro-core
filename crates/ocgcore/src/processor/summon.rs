@@ -21,9 +21,33 @@ impl<H: Host> Duel<H> {
         }
         self.core.hint_timing[0] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
         self.core.hint_timing[1] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
+        // optional triggers that did not get their window are missed
+        let pending = std::mem::take(&mut self.core.new_ochain);
+        for ch in pending {
+            let e = ch.triggering_effect;
+            let (delay, field_only, is_field, range, handler) = {
+                let d = &self.effects[e.0 as usize];
+                (d.flag[0] & crate::chain::eflag::DELAY != 0, d.flag[0] & crate::chain::eflag::FIELD_ONLY != 0, u64::from(d.kind) & c::EFFECT_TYPE_FIELD != 0, u64::from(d.range), d.handler.expect("a trigger has a handler"))
+            };
+            if delay {
+                self.core.new_ochain.push(ch);
+                continue;
+            }
+            if field_only || !is_field || range & u64::from(ch.triggering_location) != 0 {
+                let (k, code) = (&self.cards[handler.0 as usize], self.cards[handler.0 as usize].data.code);
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_MISSED_EFFECT as u8);
+                    k.write_info_location(w);
+                    w.u32(code);
+                });
+            }
+        }
         let instant = std::mem::take(&mut self.events.instant_event);
         self.events.used_event.extend(instant);
         self.adjust_instant();
+        if !self.field.is_flag(c::DUEL_RELAY) {
+            self.win_check();
+        }
     }
 
     /// The tribute part of `SummonRule` step 2 / `MonsterSet` step 2 without effects: clears

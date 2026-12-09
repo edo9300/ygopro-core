@@ -45,11 +45,8 @@ impl<H: Host> Duel<H> {
         self.infos.event_id += 1;
     }
 
-    /// Upstream: `field::process(Processors::Adjust&)`, step 1.
-    pub(super) fn adjust_unit(&mut self, step: u16) -> Flow {
-        if step == 0 {
-            return Flow::Next;
-        }
+    /// The win check shared by `Adjust` step 1 and `break_effect`.
+    pub(crate) fn win_check(&mut self) {
         let (lp0, lp1) = (self.field.players[0].lp, self.field.players[1].lp);
         let [od0, od1] = self.core.overdraw;
         let mut win: Option<(u8, u8)> = None; // (winner, reason); 2 is "nobody" (a draw)
@@ -77,6 +74,14 @@ impl<H: Host> Duel<H> {
             });
             self.core.overdraw = [false; 2];
         }
+    }
+
+    /// Upstream: `field::process(Processors::Adjust&)`, step 1.
+    pub(super) fn adjust_unit(&mut self, step: u16) -> Flow {
+        if step == 0 {
+            return Flow::Next;
+        }
+        self.win_check();
         // step 12: hand cards are face-down unless public; a face-up card that is not public
         // asks for a shuffle of that hand
         for p in 0..2usize {
