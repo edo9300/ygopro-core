@@ -45,7 +45,7 @@ pub struct Cx<'a> {
     pub(super) l: *mut ffi::lua_State,
     pub(super) _state: std::marker::PhantomData<&'a mut State>,
     /// Values pushed by the function so far; they become its results.
-    pushed: i32,
+    pub(super) pushed: i32,
     /// Set when a push could not get stack space; turns into a Lua error on return.
     overflowed: bool,
 }
@@ -74,6 +74,16 @@ impl Cx<'_> {
         if ok {
             self.pushed += 1;
         } else {
+            self.overflowed = true;
+        }
+        ok
+    }
+
+    /// Reserves `n` stack slots for a push that nets one result; false on overflow.
+    pub(super) fn reserve_slots(&mut self, n: i32) -> bool {
+        // SAFETY: valid state; `lua_checkstack` reports failure instead of raising.
+        let ok = !self.overflowed && unsafe { ffi::lua_checkstack(self.l, n) } != 0;
+        if !ok {
             self.overflowed = true;
         }
         ok
@@ -187,6 +197,32 @@ impl State {
             ffi::lua_pushlightuserdata(self.l, f as *mut c_void);
             ffi::lua_pushcclosure(self.l, trampoline, 1);
             ffi::lua_setglobal(self.l, cname.as_ptr());
+        }
+    }
+
+    /// Registers every function of a library into the global table `table` (created when
+    /// missing), like the C++ `scriptlib` registration arrays.
+    ///
+    /// # Panics
+    /// Panics if a name contains a NUL byte.
+    pub fn register_library(&mut self, table: &str, functions: &[(&str, NativeFn)]) {
+        let ctable = CString::new(table).expect("no NUL in table name");
+        // SAFETY: valid state; the table is on top of the stack while it is filled and popped
+        // afterwards; each closure's one upvalue is the function pointer.
+        unsafe {
+            if ffi::lua_getglobal(self.l, ctable.as_ptr()) != ffi::LUA_TTABLE {
+                ffi::lua_settop(self.l, -2);
+                ffi::lua_createtable(self.l, 0, 0);
+                ffi::lua_pushvalue(self.l, -1);
+                ffi::lua_setglobal(self.l, ctable.as_ptr());
+            }
+            for (name, f) in functions {
+                let cname = CString::new(*name).expect("no NUL in function name");
+                ffi::lua_pushlightuserdata(self.l, *f as *mut c_void);
+                ffi::lua_pushcclosure(self.l, trampoline, 1);
+                ffi::lua_setfield(self.l, -2, cname.as_ptr());
+            }
+            ffi::lua_settop(self.l, -2);
         }
     }
 

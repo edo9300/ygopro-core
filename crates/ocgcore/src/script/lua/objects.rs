@@ -140,6 +140,31 @@ impl Cx<'_> {
     }
 }
 
+impl Cx<'_> {
+    /// Pushes an object's userdata (or nil if it has no reference) as a result.
+    /// Upstream: `interpreter::pushobject` from a native function.
+    pub fn push_object(&mut self, h: &ObjHandle) {
+        if !self.reserve_slots(2) {
+            return;
+        }
+        let weak_table = self.data().weak_table;
+        // SAFETY: valid state; two stack slots were reserved and exactly one value is left.
+        unsafe {
+            if h.strong != 0 {
+                ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(h.strong));
+            } else if h.weak != 0 {
+                ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(weak_table));
+                ffi::lua_rawgeti(self.l, -1, i64::from(h.weak));
+                ffi::lua_rotate(self.l, -2, 1);
+                ffi::lua_settop(self.l, -2);
+            } else {
+                ffi::lua_pushnil(self.l);
+            }
+        }
+        self.pushed += 1;
+    }
+}
+
 /// `__gc` for groups: queue the id so the core can free the group.
 /// Upstream: `libgroup.cpp: __gc`.
 // The signature is fixed by `NativeFn`.

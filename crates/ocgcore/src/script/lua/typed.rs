@@ -66,6 +66,13 @@ impl IntoLua for bool {
     }
 }
 
+/// An object result: its userdata, or nil if the handle holds no reference.
+impl IntoLua for &super::ObjHandle {
+    fn push(self, cx: &mut Cx<'_>) {
+        cx.push_object(self);
+    }
+}
+
 impl IntoLua for () {
     fn push(self, _: &mut Cx<'_>) {}
 }
@@ -257,5 +264,44 @@ mod tests {
         assert_eq!(err(&mut s, "card_id(nil)"), "t:1: Parameter 1 should be \"Card\" but is \"nil\".");
         s.delete_object(&mut effect);
         assert_eq!(err(&mut s, "card_id(c, e)"), "t:1: Attempting to access deleted object.");
+    }
+
+    struct Cards(Vec<super::super::ObjHandle>);
+
+    /// `get_card(i)`: pushes the i-th registered card from the lent context.
+    fn get_card(cx: &mut Cx<'_>, i: i32) -> Result<(), ScriptError> {
+        let handle = {
+            let cards = cx.context::<Cards>().ok_or_else(|| ScriptError::new("no context"))?;
+            cards.0.get(usize::try_from(i).unwrap_or(usize::MAX)).cloned()
+        };
+        match handle {
+            Some(h) => cx.push_object(&h),
+            None => cx.push_nil(),
+        }
+        Ok(())
+    }
+    lua_fn!(get_card_lua = get_card(i: i32));
+
+    #[test]
+    fn objects_are_pushed_back_as_results() {
+        let mut s = State::new();
+        s.install_object_tables();
+        s.register("get_card", get_card_lua);
+        s.register("card_id", card_id_lua);
+        let mut cards = Cards(vec![s.register_object(ObjKind::Card, 11, false), s.register_object(ObjKind::Card, 12, true)]);
+        s.lend(&mut cards, |s| {
+            s.exec(b"a = card_id(get_card(0)); b = card_id(get_card(1)); n = get_card(2)", "=t").unwrap();
+            assert_eq!((s.global_integer("a"), s.global_integer("b")), (Some(110), Some(120)));
+            assert_eq!(s.global_integer("n"), None);
+        });
+    }
+
+    #[test]
+    fn libraries_register_into_a_table() {
+        let mut s = State::new();
+        s.register_library("Debug", &[("add", add_lua), ("pair", pair_lua)]);
+        s.register_library("Debug", &[("count", count_wrapper)]); // a second call extends the table
+        s.exec(b"a = Debug.add(1, 2); n = Debug.count(1, 2)", "=t").unwrap();
+        assert_eq!((s.global_integer("a"), s.global_integer("n")), (Some(3), Some(101 + 2)));
     }
 }

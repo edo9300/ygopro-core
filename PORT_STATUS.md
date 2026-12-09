@@ -69,7 +69,7 @@ zone conflicts), `Duel::new_card` + card/location/field queries. Scripted cards 
 
 - Typed `FromLua`/`IntoLua`, `Variadic` and `lua_fn!` exist (`script/lua/typed.rs`, own tests only);
   `CardId`/`EffectId`/`GroupId` arguments exist (kind check, deleted-object error, optional form);
-  pushing objects as results and the per-library registration table are not written yet.
+  object results (`Cx::push_object`) and `State::register_library` exist; the library function tables themselves are not written.
 - `Cx::exec` is the only re-entry point so far; typed calls (condition/filter/value/operation)
   that a native makes into Lua still need writing and will go through the same borrow rule.
 - Oracle self-check across separate processes with ASLR is not done (same-process only).
@@ -77,7 +77,7 @@ zone conflicts), `Duel::new_card` + card/location/field queries. Scripted cards 
 
 ## Next
 
-1. Native-function contract, remaining: pushing objects as results and the per-library registration table, then the Effect/Group/Debug/Card functions.
+1. Native-function contract, remaining: the Duel owning a Lua `State` with its card/effect/group handles, then the Debug/Effect/Group/Card function tables.
 2. Harness remaining: oracle trace patch (`(unit, step)` per dispatch), location queries, real-effect
    decks for the self-check, `Core` impl for the Rust duel.
 3. First engine target: Rust query bytes == oracle after adding decks (Phase 3 exit).
