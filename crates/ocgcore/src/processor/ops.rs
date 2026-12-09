@@ -86,9 +86,9 @@ impl<H: Host> Duel<H> {
                 location = crate::field::EXTRA;
                 self.cards[id.0 as usize].sendto.position = c::POS_FACEUP_DEFENSE as u32;
             }
-            self.field.remove_card(&mut self.cards, id);
+            self.unplace_card(id);
         }
-        self.field.add_card(&mut self.cards, player, id, location, sequence)
+        self.place_card(player, id, location, sequence)
     }
 
     /// Upstream: `field::process(Processors::SpellSet&)`, effect-free.
@@ -107,6 +107,7 @@ impl<H: Host> Duel<H> {
             }
             1 => {
                 let zone = if is_field { 1 << 5 } else { 0xff };
+                self.card_enable_field_effect(target, false);
                 self.move_to_field(target, setplayer, toplayer, SZONE, c::POS_FACEDOWN as u32, false, zone);
                 Flow::Next
             }
@@ -211,7 +212,9 @@ impl<H: Host> Duel<H> {
                     card.write_info_location(w);
                     w.u32(card.reason);
                 });
-                let _ = enable; // enable_field_effect: no effects to enable
+                if enable {
+                    self.card_enable_field_effect(target, true);
+                }
                 Flow::Next
             }
             _ => {

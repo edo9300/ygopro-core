@@ -395,7 +395,7 @@ impl<H: Host> Duel<H> {
         let mut card = Card::new(data, info.team);
         card.lua = self.lua_mut().register_object(crate::script::lua::ObjKind::Card, id.0, false);
         self.cards.push(card);
-        let placed = self.field.add_card(&mut self.cards, info.controller, id, loc, info.sequence);
+        let placed = self.place_card(info.controller, id, loc, info.sequence);
         let card = &mut self.cards[id.0 as usize];
         card.position = u32::from(info.position.bits());
         if placed {
@@ -416,6 +416,12 @@ impl<H: Host> Duel<H> {
             }
         }
         Ok(())
+    }
+
+    #[cfg(test)]
+    fn place_card_for_test(&mut self, id: CardId) -> bool {
+        self.unplace_card(id);
+        self.place_card(Player::One, id, field::MZONE, 0)
     }
 
     /// Number of cards in a location. Upstream: `OCG_DuelQueryCount`.
@@ -800,6 +806,31 @@ mod tests {
         assert_eq!(d.field.effects.aura.0[0], (200, crate::ids::EffectId(1)));
         assert_eq!(d.effects[0].handler, Some(CardId(0)));
         assert!(!d.load_script("=e", b"e5 = Effect.CreateEffect(c0); e5:SetType(1); e5:SetProperty(0x80000); c0:RegisterEffect(e5)"));
+    }
+
+    #[test]
+    fn field_effects_follow_the_card_between_locations() {
+        let place = |code, loc: Location, seq| NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code,
+            location: loc, sequence: seq, position: Position::FACEUP_ATTACK,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(place(1, Location::HAND, 0)).build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        // a field effect that is active in the monster zone, and a single-range effect
+        assert!(d.load_script("=t", b"e = Effect.CreateEffect(c0); e:SetType(2); e:SetCode(200); e:SetRange(0x4); c0:RegisterEffect(e)"));
+        assert!(d.field.effects.aura.is_empty(), "the card is in hand: out of range");
+        let id = CardId(0);
+        assert!(d.place_card_for_test(id));
+        assert_eq!(d.field.effects.aura.0.len(), 1, "entering the monster zone applies it");
+        let before = d.effects[0].id;
+        d.card_enable_field_effect(id, false);
+        let counter = d.field.field_id;
+        d.card_enable_field_effect(id, true);
+        assert_eq!(d.effects[0].id, counter, "enabling renumbers in-range effects from the shared counter");
+        assert!(d.effects[0].id > before);
+        d.unplace_card(id);
+        assert!(d.field.effects.aura.is_empty(), "leaving the field cancels it");
     }
 
     #[test]

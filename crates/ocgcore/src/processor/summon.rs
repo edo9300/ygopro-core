@@ -84,6 +84,7 @@ impl<H: Host> Duel<H> {
             }
             9 => {
                 let positions = if self.field.is_flag(c::DUEL_NORMAL_SUMMON_FACEUP_DEF) { c::POS_FACEUP } else { c::POS_FACEUP_ATTACK };
+                self.card_enable_field_effect(target, false);
                 self.move_to_field(target, player, player, MZONE, positions as u32, false, zone);
                 Flow::Jump(11)
             }
@@ -111,6 +112,7 @@ impl<H: Host> Duel<H> {
                 let card = &mut self.cards[target.0 as usize];
                 card.status &= !(c::STATUS_SUMMONING as u32);
                 card.status |= c::STATUS_SUMMON_TURN as u32;
+                self.card_enable_field_effect(target, true);
                 Flow::Next
             }
             17 => {
@@ -170,6 +172,7 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             9 => {
+                self.card_enable_field_effect(target, false);
                 self.move_to_field(target, player, player, MZONE, c::POS_FACEDOWN_DEFENSE as u32, false, zone);
                 Flow::Next
             }
@@ -224,7 +227,8 @@ impl<H: Host> Duel<H> {
             3 => {
                 let card = &mut self.cards[target.0 as usize];
                 card.status &= !(c::STATUS_SUMMONING as u32);
-                card.status |= c::STATUS_FLIP_SUMMON_TURN as u32;
+                self.card_enable_field_effect(target, true);
+                self.cards[target.0 as usize].status |= c::STATUS_FLIP_SUMMON_TURN as u32;
                 Flow::Next
             }
             4 => {
@@ -282,7 +286,8 @@ impl<H: Host> Duel<H> {
                 }
                 if opos & c::POS_FACEUP as u32 != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
                     card.status |= c::STATUS_SET_TURN as u32;
-                    card.previous.location = 0;
+                    self.card_enable_field_effect(target, false);
+                    self.cards[target.0 as usize].previous.location = 0;
                 }
                 let card = &self.cards[target.0 as usize];
                 let control = card.controller.expect("on the field");

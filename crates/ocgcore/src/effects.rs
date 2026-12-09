@@ -208,3 +208,108 @@ impl<H: Host> Duel<H> {
         Ok(())
     }
 }
+
+impl<H: Host> Duel<H> {
+    /// Whether the effect belongs in the field registry for this card's current place.
+    /// Upstream: the condition shared by `apply_field_effect` and `cancel_field_effect`.
+    fn registers_on_field(&self, effect_id: EffectId, card_id: CardId) -> bool {
+        let e = &self.effects[effect_id.0 as usize];
+        let card = &self.cards[card_id.0 as usize];
+        in_range(e, card, false)
+            || (e.range & u16::try_from(c::LOCATION_HAND).unwrap() != 0
+                && e.kind & ty(c::EFFECT_TYPE_TRIGGER_O) != 0
+                && u64::from(e.code) & c::EVENT_PHASE == 0)
+    }
+
+    /// Upstream: `card::apply_field_effect`. Unique-card handling and the summon counters are not
+    /// ported (no card can carry them yet).
+    pub(crate) fn card_apply_field_effect(&mut self, card_id: CardId) -> Result<(), String> {
+        if self.cards[card_id.0 as usize].controller.is_none() {
+            return Ok(());
+        }
+        let list = self.cards[card_id.0 as usize].effects.field.0.clone();
+        for (_, effect) in list {
+            if self.registers_on_field(effect, card_id) {
+                self.field_add_effect(effect)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Upstream: `card::cancel_field_effect`.
+    pub(crate) fn card_cancel_field_effect(&mut self, card_id: CardId) {
+        if self.cards[card_id.0 as usize].controller.is_none() {
+            return;
+        }
+        let list = self.cards[card_id.0 as usize].effects.field.0.clone();
+        for (_, effect) in list {
+            if self.registers_on_field(effect, card_id) {
+                self.field_remove_effect(effect);
+            }
+        }
+    }
+
+    /// Upstream: `field::remove_effect` for card effects.
+    fn field_remove_effect(&mut self, effect_id: EffectId) {
+        let fe = &mut self.field.effects;
+        for container in [&mut fe.aura, &mut fe.ignition, &mut fe.trigger_o, &mut fe.trigger_f, &mut fe.quick_o, &mut fe.quick_f, &mut fe.activate, &mut fe.continuous] {
+            if let Some(at) = container.0.iter().position(|&(_, e)| e == effect_id) {
+                container.0.remove(at);
+                return;
+            }
+        }
+    }
+
+    /// Upstream: `card::enable_field_effect` without the disable bookkeeping (nothing can be
+    /// disabled yet): flips `STATUS_EFFECT_ENABLED` and, when enabling, gives the in-range
+    /// effects fresh ids from the shared counter.
+    pub(crate) fn card_enable_field_effect(&mut self, card_id: CardId, enabled: bool) {
+        let card = &self.cards[card_id.0 as usize];
+        if card.location == 0 {
+            return;
+        }
+        let on = u64::from(card.status) & c::STATUS_EFFECT_ENABLED != 0;
+        if enabled == on {
+            return;
+        }
+        let bit = u32::try_from(c::STATUS_EFFECT_ENABLED).unwrap();
+        if !enabled {
+            self.cards[card_id.0 as usize].status &= !bit;
+            return;
+        }
+        self.cards[card_id.0 as usize].status |= bit;
+        let fx = self.cards[card_id.0 as usize].effects.clone();
+        let in_szone = self.cards[card_id.0 as usize].location == crate::field::SZONE;
+        let mut renumber = |ids: &EffectContainer, only_in_range: bool, single_range_only: bool, effects: &mut Vec<EffectData>, field: &mut crate::field::Field, card: &Card| {
+            for &(_, e) in &ids.0 {
+                let data = &mut effects[e.0 as usize];
+                let ok = (!single_range_only || data.flag[0] & FLAG_SINGLE_RANGE != 0) && (!only_in_range || in_range(data, card, false));
+                if ok {
+                    data.id = field.next_field_id();
+                }
+            }
+        };
+        let card = self.cards[card_id.0 as usize].clone();
+        renumber(&fx.single, true, true, &mut self.effects, &mut self.field, &card);
+        renumber(&fx.field, true, false, &mut self.effects, &mut self.field, &card);
+        if in_szone {
+            renumber(&fx.equip, false, false, &mut self.effects, &mut self.field, &card);
+        }
+        renumber(&fx.target, true, false, &mut self.effects, &mut self.field, &card);
+    }
+
+    /// Places a card and applies its field effects. Upstream: `field::add_card`.
+    pub(crate) fn place_card(&mut self, player: crate::types::Player, id: CardId, location: u8, sequence: u32) -> bool {
+        let placed = self.field.add_card(&mut self.cards, player, id, location, sequence);
+        if placed {
+            self.card_apply_field_effect(id).expect("field effects were validated at registration");
+        }
+        placed
+    }
+
+    /// Takes a card off the field after cancelling its field effects. Upstream: `field::remove_card`.
+    pub(crate) fn unplace_card(&mut self, id: CardId) {
+        self.card_cancel_field_effect(id);
+        self.field.remove_card(&mut self.cards, id);
+    }
+}

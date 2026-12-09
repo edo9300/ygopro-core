@@ -519,13 +519,16 @@ impl<H: Host> Duel<H> {
                 self.core.overdraw[p] = true; // the loss is decided by Adjust
                 break;
             };
+            self.card_enable_field_effect(id, false);
+            self.card_cancel_field_effect(id);
             let card = &mut self.cards[id.0 as usize];
             card.previous = crate::card::Previous { controller: card.controller, location: card.location, sequence: card.sequence, position: card.position };
             card.controller = None;
             card.reason = reason | c::REASON_DRAW as u32;
             card.location = 0;
-            let placed = self.field.add_card(&mut self.cards, player, id, HAND, 0);
+            let placed = self.place_card(player, id, HAND, 0);
             debug_assert!(placed);
+            self.card_enable_field_effect(id, true);
             self.cards[id.0 as usize].position = c::POS_FACEDOWN as u32;
             drawn.push(id);
         }

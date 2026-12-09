@@ -171,11 +171,18 @@ impl<H: Host> Duel<H> {
                 *cvit = 0;
                 Flow::Next
             }
+            3 => {
+                for &id in targets {
+                    self.card_enable_field_effect(id, false);
+                }
+                Flow::Next
+            }
             5 => {
                 if *cvit == cv.len() {
                     return Flow::Jump(8);
                 }
                 let id = cv[*cvit];
+                self.card_enable_field_effect(id, false);
                 let card = &self.cards[id.0 as usize];
                 if u64::from(card.data.card_type) & c::TYPE_TOKEN != 0 {
                     // a token leaves the game: moved to a zeroed location
@@ -188,7 +195,7 @@ impl<H: Host> Duel<H> {
                     let card = &mut self.cards[id.0 as usize];
                     card.fieldid = fieldid;
                     card.fieldid_r = fieldid;
-                    self.field.remove_card(&mut self.cards, id);
+                    self.unplace_card(id);
                     self.cards[id.0 as usize].status &= !(c::STATUS_LEAVE_CONFIRMED as u32);
                     *cvit += 1;
                     return Flow::Jump(4);
@@ -221,6 +228,14 @@ impl<H: Host> Duel<H> {
                 self.cards[id.0 as usize].status &= !(c::STATUS_LEAVE_CONFIRMED as u32);
                 *cvit += 1;
                 Flow::Jump(4)
+            }
+            9 => {
+                for &id in targets {
+                    if u64::from(self.cards[id.0 as usize].data.card_type) & c::TYPE_TOKEN == 0 {
+                        self.card_enable_field_effect(id, true);
+                    }
+                }
+                Flow::Next
             }
             11 => {
                 self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));

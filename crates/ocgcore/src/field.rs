@@ -138,7 +138,6 @@ impl Field {
         if location == 0 {
             return;
         }
-        assert!(cards[id.0 as usize].effects.field.is_empty(), "moving a card that owns field effects is not ported yet");
         let pf = &mut self.players[idx(player)];
         let remove_at = |v: &mut Vec<CardId>| {
             v.remove(sequence as usize);
@@ -198,7 +197,6 @@ impl Field {
         if cards[id.0 as usize].location != 0 || !self.is_location_useable(player, location, sequence) {
             return false;
         }
-        assert!(cards[id.0 as usize].effects.field.is_empty(), "placing a card that owns field effects is not ported yet");
         let ed_types = self.extra_deck_types();
         let (extra_monster, fusion, pendulum, faceup_sendto) = {
             let card = &cards[id.0 as usize];
