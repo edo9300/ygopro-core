@@ -107,6 +107,17 @@ extern "C" fn log_handler(payload: *mut c_void, msg: *const c_char, _ty: c_int) 
     }
 }
 
+#[repr(C)]
+struct RawNewCard {
+    team: u8,
+    duelist: u8,
+    code: u32,
+    con: u8,
+    loc: u32,
+    seq: u32,
+    pos: u32,
+}
+
 /// Outcome of `OCG_DuelProcess`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -202,6 +213,25 @@ impl Duel<'_> {
         // SAFETY: valid duel pointer; buffers outlive the call.
         unsafe { (self.ctx.load_script)(self.ptr, src.as_ptr().cast(), u32::try_from(src.len()).unwrap_or(u32::MAX), cname.as_ptr()) != 0 }
     }
+    /// Adds a card (`OCG_DuelNewCard`).
+    pub fn new_card(&mut self, team: u8, code: u32, controller: u8, location: u32, sequence: u32, position: u32) {
+        let info = RawNewCard { team, duelist: 0, code, con: controller, loc: location, seq: sequence, pos: position };
+        // SAFETY: valid duel pointer; `info` outlives the call.
+        unsafe {
+            let f: Symbol<unsafe extern "C" fn(*mut c_void, *const RawNewCard)> = self.lib.0.get(b"OCG_DuelNewCard").unwrap();
+            f(self.ptr, &info);
+        }
+    }
+
+    /// Starts the duel (`OCG_StartDuel`).
+    pub fn start(&mut self) {
+        // SAFETY: valid duel pointer.
+        unsafe {
+            let f: Symbol<unsafe extern "C" fn(*mut c_void)> = self.lib.0.get(b"OCG_StartDuel").unwrap();
+            f(self.ptr);
+        }
+    }
+
     /// Runs `OCG_DuelProcess`.
     pub fn process(&mut self) -> Status {
         // SAFETY: valid duel pointer.

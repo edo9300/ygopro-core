@@ -90,6 +90,11 @@ impl Corpus {
         self.cards.get(&code)
     }
 
+    /// All card codes loaded (unordered).
+    pub fn codes(&self) -> impl Iterator<Item = u32> + '_ {
+        self.cards.keys().copied()
+    }
+
     /// Number of cards loaded.
     #[must_use]
     pub fn len(&self) -> usize {

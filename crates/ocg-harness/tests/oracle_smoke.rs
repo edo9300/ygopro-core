@@ -38,3 +38,48 @@ fn startup_scripts_load_in_the_oracle() {
     assert!(missing.iter().all(|m| m == "c0.lua"), "{missing:?}");
     assert!(d.logs().is_empty(), "{:?}", d.logs());
 }
+
+/// Runs a duel of vanilla-monster decks to the first prompt and returns every
+/// message byte and log line produced.
+fn run_to_first_prompt(l: &OracleLib, corpus: &Corpus, seed: [u64; 4]) -> (Vec<u8>, Vec<String>) {
+    use ocg_harness::oracle::Status;
+    // Deterministic deck: first 40 vanilla (normal, non-tuner-ish) monsters by code.
+    let mut codes: Vec<u32> = corpus.codes().filter(|c| corpus.card(*c).is_some_and(|r| r.typ == 0x11 && r.level <= 4 && *c > 100_000)).collect();
+    codes.sort_unstable();
+    let deck = &codes[..40];
+    let (status, duel) = l.create_duel(corpus, seed, 0);
+    assert_eq!(status, 0);
+    let mut d = duel.unwrap();
+    assert!(d.load_script("constant.lua") && d.load_script("utility.lua"));
+    for team in 0..2u8 {
+        for (i, code) in deck.iter().enumerate() {
+            d.new_card(team, *code, team, 0x01, i as u32, 0x8); // LOCATION_DECK, facedown defense
+        }
+    }
+    d.start();
+    let mut bytes = Vec::new();
+    for _ in 0..10_000 {
+        let st = d.process();
+        bytes.extend(d.messages());
+        if st != Status::Continue {
+            break;
+        }
+    }
+    (bytes, d.logs())
+}
+
+#[test]
+fn oracle_is_deterministic_for_a_seed() {
+    let Some((l, corpus)) = setup() else { return };
+    let a = run_to_first_prompt(&l, &corpus, [11, 22, 33, 44]);
+    let b = run_to_first_prompt(&l, &corpus, [11, 22, 33, 44]);
+    assert!(!a.0.is_empty(), "no messages; logs {:?}", a.1);
+    assert_eq!(a, b);
+    // NOTE: the core does not shuffle at start (hosts do), so seeds only matter once a
+    // shuffle/random effect runs; that is covered by later scenarios.
+    // Every frame must decode and re-encode losslessly through the Rust wire layer.
+    for frame in ocgcore::wire::frames(&a.0).unwrap() {
+        let m = ocgcore::message::Message::decode(frame).unwrap();
+        assert_eq!(m.encode(), frame);
+    }
+}
