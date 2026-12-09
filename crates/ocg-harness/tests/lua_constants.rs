@@ -8,7 +8,10 @@ use std::path::PathBuf;
 fn constant_lua_agrees_with_generated_constants() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../corpus/CardScripts/constant.lua");
     let Ok(src) = std::fs::read(&path) else {
-        eprintln!("skipping: corpus not present");
+        assert!(
+            std::env::var_os("OCG_SKIP_ORACLE_TESTS").is_some(),
+            "corpus missing: run tools/fetch_corpus.sh (or set OCG_SKIP_ORACLE_TESTS=1)"
+        );
         return;
     };
     let mut lua = State::new();

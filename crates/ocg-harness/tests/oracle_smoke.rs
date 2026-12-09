@@ -12,7 +12,13 @@ fn setup() -> Option<(OracleLib, Corpus)> {
     let cs = r.join("corpus/CardScripts");
     let cdb = r.join("corpus/BabelCDB/cards.cdb");
     if !(lib.exists() && cs.exists() && cdb.exists()) {
-        eprintln!("skipping: oracle or corpus not built");
+        // Passing silently here would hide that nothing was compared.
+        assert!(
+            std::env::var_os("OCG_SKIP_ORACLE_TESTS").is_some(),
+            "oracle or corpus missing: run oracle/build.sh and tools/fetch_corpus.sh \
+             (or set OCG_SKIP_ORACLE_TESTS=1 to skip these tests knowingly)"
+        );
+        eprintln!("skipping: OCG_SKIP_ORACLE_TESTS is set");
         return None;
     }
     let corpus = Corpus::load(&[&cdb], vec![cs.clone(), cs.join("official"), cs.join("unofficial")]).unwrap();

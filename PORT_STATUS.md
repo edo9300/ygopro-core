@@ -1,0 +1,56 @@
+# Rust port status
+
+Branch `rust-port`. Plan: `RUST_PORT_PLAN.md`. This file records what is true *now*;
+keep it current with every slice.
+
+Reproduce the environment:
+
+```
+git submodule update --init lua/src      # Lua 5.4.8 (pinned)
+oracle/build.sh                          # C++ core -> oracle/build/libocgcore.so
+tools/fetch_corpus.sh                    # CardScripts + BabelCDB at pinned commits
+cargo test --workspace                   # harness tests FAIL if oracle/corpus are missing
+tools/check_constants.sh                 # all generated constants vs the C++ compiler
+```
+
+## Verified against the C++ oracle (byte/string identical)
+
+| Area | How |
+|---|---|
+| All 774 constants (`types/constants.rs`) | `tools/check_constants.sh` (C++ compiler vs generated Rust) |
+| RNG stream incl. `get_next_integer` ranges | 300 `Duel.GetRandomNumber` draws vs `Xoshiro256StarStar::next_in_range` |
+| Script argument errors (`Int`/`boolean`/`Group`/`Effect` names, count check, position prefix) | `parameter_errors_are_identical_in_oracle_and_rust` |
+| `load_script` error text, `check_action_permission` | `action_guard_message_and_load_errors_match_the_oracle` |
+| Lua sandbox: which globals/libs exist, members of string/table/math | `sandbox_globals_match_the_oracle` |
+| Message framing/decoding on real oracle output (lossless) | `oracle_is_deterministic_for_a_seed` |
+
+## Verified only by our own tests (not compared with the oracle)
+
+- Native-function trampoline: error/yield/panic drop order, coroutines.
+- Object registry: userdata payload, deleted marker, weak group table, pin/unpin, `__gc` queue.
+- `load_card_script` class-table construction.
+- Typed `Message` variants round trip (8 of ~95 message types typed; the rest are `Raw`).
+- `Host` / `DuelBuilder` validation.
+
+## Not started
+
+Data model (Phase 3), processor / state machine (Phases 5-8), the 636 script functions,
+`Duel::advance` (is `todo!()`), queries, responses, the harness `Core` trait, trace patch.
+
+## Known gaps / debts
+
+- `Flow::Yield` has no continuation (`lua_yieldk` with `k`); the 57 "then" sites need it.
+- `Cx::push_*` and `Flow::Return(n)` are public and can desync the Lua stack; the typed
+  `FromLua`/`IntoLua` layer and registration macro should make them private.
+- The extra-space pointer is derived from a `Box` that is also written through; before the
+  `Duel` is lent to natives it must be owned through a raw pointer, saved/restored around
+  each Rust->Lua call, with a nested re-entry test.
+- Oracle self-check across separate processes with ASLR is not done (same-process only).
+- No trace patch in the oracle yet.
+
+## Next
+
+1. Native-function contract: continuation yields, typed layer, `&mut Duel` lending + re-entry test.
+2. Harness: `Core` trait, `OCG_DuelSetResponse`, query bindings, minimal responder,
+   trace patch; vanilla duel to deck-out on the oracle, run in two processes.
+3. First engine target: Rust query bytes == oracle after adding decks (Phase 3 exit).
