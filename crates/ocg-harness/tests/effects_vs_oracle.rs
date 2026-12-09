@@ -533,3 +533,72 @@ fn a_forced_trigger_fires_on_the_starting_hand_draw() {
 fn a_forced_trigger_fires_on_the_draw_phase_draw() {
     run(&Scenario { name: "draw phase trigger", script: DRAW_TRIGGER_SCRIPT, cards: &[OPP_MZONE], responses: &[resp(7), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)], expect: &[0x5a, 0x46], activations: None, draws: (0, 1) });
 }
+
+fn custom_trigger(name: &'static str, ignition_op: &str, trigger: &str, cards: &'static [Card], responses: &[Vec<u8>]) {
+    let script: &'static str = Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) {ignition_op} end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  {trigger}
+  c:RegisterEffect(e2)
+end"
+        )
+        .into_boxed_str(),
+    );
+    run(&Scenario { name, script, cards, responses, expect: &[0x0b, 0x46], activations: None, draws: (0, 0) });
+}
+
+const FORCED_DRAW: &str = "e2:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_F) e2:SetCode(EVENT_DRAW) e2:SetRange(LOCATION_MZONE)";
+
+#[test]
+fn two_draws_in_one_operation_queue_two_trigger_events() {
+    custom_trigger(
+        "two draws",
+        "Duel.Draw(tp, 1, REASON_EFFECT) Duel.Draw(tp, 1, REASON_EFFECT)",
+        &format!("{FORCED_DRAW} e2:SetOperation(function(e, tp, eg, ep, ev) Debug.Message('trigger', tp, ev) end)"),
+        &[MZONE0],
+        &[resp(5), resp(-1), resp(-1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
+    );
+}
+
+#[test]
+fn a_trigger_condition_that_fails_is_never_queued() {
+    custom_trigger(
+        "condition false",
+        "Duel.Draw(tp, 1, REASON_EFFECT)",
+        &format!("{FORCED_DRAW} e2:SetCondition(function() Debug.Message('condition') return false end) e2:SetOperation(function() Debug.Message('never') end)"),
+        &[MZONE0],
+        &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+    );
+}
+
+#[test]
+fn a_trigger_cost_that_fails_at_check_is_dropped_before_selection() {
+    custom_trigger(
+        "cost false",
+        "Duel.Draw(tp, 1, REASON_EFFECT)",
+        &format!("{FORCED_DRAW} e2:SetCost(function(e, tp, eg, ep, ev, re, r, rp, chk) Debug.Message('cost', chk) return false end) e2:SetOperation(function() Debug.Message('never') end)"),
+        &[MZONE0],
+        &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+    );
+}
+
+#[test]
+fn a_trigger_whose_operation_draws_retriggers_until_the_deck_is_empty() {
+    custom_trigger(
+        "retrigger",
+        "Duel.Draw(tp, 1, REASON_EFFECT)",
+        &format!("{FORCED_DRAW} e2:SetOperation(function(e, tp) Debug.Message('trigger', Duel.Draw(tp, 1, REASON_EFFECT)) end)"),
+        &[MZONE0],
+        &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+    );
+}
+
+#[test]
+fn the_opponent_can_accept_their_optional_trigger() {
+    optional_trigger("opponent accepts", &[MZONE0, OPP_MZONE, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)]);
+}
