@@ -439,6 +439,7 @@ impl<H: Host> Duel<H> {
         } else {
             // a field trigger on `EVENT_DRAW`, whose only raise site (`Draw`) is ported
             kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && u64::from(d.code) == c::EVENT_DRAW
+                && u64::from(d.range) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_EXTRA) == 0 // hand and deck triggers need `new_ochain_h`
         };
         shape
             && d.flag[0] & (eflag::COUNT_LIMIT | eflag::CARD_TARGET | eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::DELAY | eflag::SINGLE_RANGE) == 0

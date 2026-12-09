@@ -32,6 +32,8 @@ struct Scenario<'a> {
     expect: &'a [u8],
     /// How many activations the first idle prompt offers, when the scenario cares.
     activations: Option<u32>,
+    /// `(starting draw, draw per turn)` for both teams.
+    draws: (u32, u32),
 }
 
 fn setup() -> Option<(PathBuf, PathBuf, PathBuf)> {
@@ -64,13 +66,13 @@ fn run(s: &Scenario) {
     let flags = 0x100_0000u64; // DUEL_NO_HAND_LIMIT
     let seed = [7u64, 2, 3, 4];
     let lib = OracleLib::load(&lib).unwrap();
-    let (status, duel) = lib.create_duel_with(&corpus, seed, flags, [(8000, 0, 0); 2]);
+    let (status, duel) = lib.create_duel_with(&corpus, seed, flags, [(8000, s.draws.0, s.draws.1); 2]);
     assert_eq!(status, 0);
     let mut oracle = duel.unwrap();
     // utility.lua is not loaded: it registers global effects (Effect.GlobalEffect, Duel.RegisterEffect)
     // that are not ported, and the synthetic scripts only need the constants.
     assert!(oracle.load_script("constant.lua"), "{:?}", oracle.logs());
-    let cfg = PlayerConfig { life_points: 8000, starting_draw: 0, draw_per_turn: 0 };
+    let cfg = PlayerConfig { life_points: 8000, starting_draw: s.draws.0, draw_per_turn: s.draws.1 };
     let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(&corpus), log: log.clone() }).seed(seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
     assert!(rust.load_script("constant.lua", &corpus.script("constant.lua").unwrap()));
@@ -190,7 +192,7 @@ end",
         // skip to the first idle prompt, activate effect 0 (command 5), then pass
         responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(1),
+        activations: Some(1), draws: (0, 0),
     });
 }
 
@@ -216,7 +218,7 @@ end",
         cards: &[MZONE0],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: Some(0),
+        activations: Some(0), draws: (0, 0),
     });
 }
 
@@ -234,7 +236,7 @@ end",
         cards: &[MZONE0],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: Some(0),
+        activations: Some(0), draws: (0, 0),
     });
 }
 
@@ -264,7 +266,7 @@ end",
         cards: &[MZONE0],
         responses: &flow(5),
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(1),
+        activations: Some(1), draws: (0, 0),
     });
 }
 
@@ -287,7 +289,7 @@ end",
         ],
         responses: &flow(5),
         expect: &[0x0b, 0x46, 0x47, 0x49, 0x4a, 0x21],
-        activations: Some(1),
+        activations: Some(1), draws: (0, 0),
     });
 }
 
@@ -305,7 +307,7 @@ end",
         cards: &[MZONE0, MZONE1],
         responses: &responses,
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(2),
+        activations: Some(2), draws: (0, 0),
     });
     let _ = CHAIN_FLOW;
 }
@@ -323,7 +325,7 @@ end",
         cards: &[MZONE0],
         responses: &flow(5),
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(1),
+        activations: Some(1), draws: (0, 0),
     });
 }
 
@@ -340,7 +342,7 @@ end",
         cards: &[MZONE0, Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x1 }],
         responses: &flow(5),
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x5a, 0x05, 0x21],
-        activations: Some(1),
+        activations: Some(1), draws: (0, 0),
     });
 }
 
@@ -354,7 +356,7 @@ end",
         cards: &[MZONE0],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: Some(0),
+        activations: Some(0), draws: (0, 0),
     });
 }
 
@@ -375,7 +377,7 @@ end",
         cards: &[OPP_MZONE],
         responses: &[resp(7), resp(-1), resp(5), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: None,
+        activations: None, draws: (0, 0),
     });
 }
 
@@ -399,7 +401,7 @@ fn a_forced_trigger_on_draw_chains_after_the_drawing_effect() {
         cards: &[MZONE0, Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 }, Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 }],
         responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(1),
+        activations: Some(1), draws: (0, 0),
     });
 }
 
@@ -429,7 +431,7 @@ fn several_forced_triggers_are_ordered_per_player() {
         ],
         responses: &[resp(5), resp(-1), resp(-1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(2),
+        activations: Some(2), draws: (0, 0),
     });
 }
 
@@ -447,7 +449,7 @@ fn the_second_forced_trigger_can_be_chained_first() {
         ],
         responses: &[resp(5), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(2),
+        activations: Some(2), draws: (0, 0),
     });
 }
 
@@ -465,7 +467,7 @@ const OPTIONAL_TRIGGER_SCRIPT: &str = "function s.initial_effect(c)
 end";
 
 fn optional_trigger(name: &'static str, cards: &'static [Card], responses: &[Vec<u8>]) {
-    run(&Scenario { name, script: OPTIONAL_TRIGGER_SCRIPT, cards, responses, expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a], activations: None });
+    run(&Scenario { name, script: OPTIONAL_TRIGGER_SCRIPT, cards, responses, expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a], activations: None, draws: (0, 0) });
 }
 
 const DECK0: Card = Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 };
@@ -509,7 +511,7 @@ end"
         )
         .into_boxed_str(),
     );
-    run(&Scenario { name, script, cards: &[MZONE0, DECK0, DECK1], responses, expect: &[0x0b, 0x46, 0x47, 0x48, 0x5a], activations: Some(1) });
+    run(&Scenario { name, script, cards: &[MZONE0, DECK0, DECK1], responses, expect: &[0x0b, 0x46, 0x47, 0x48, 0x5a], activations: Some(1), draws: (0, 0) });
 }
 
 #[test]
@@ -520,4 +522,14 @@ fn an_optional_trigger_raised_by_a_cost_misses_its_timing() {
 #[test]
 fn a_forced_trigger_raised_by_a_cost_still_fires() {
     trigger_after_cost_draw("forced trigger after cost", "EFFECT_TYPE_TRIGGER_F", &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+}
+
+#[test]
+fn a_forced_trigger_fires_on_the_starting_hand_draw() {
+    run(&Scenario { name: "starting draw trigger", script: DRAW_TRIGGER_SCRIPT, cards: &[MZONE0], responses: &[resp(7)], expect: &[0x5a], activations: None, draws: (1, 0) });
+}
+
+#[test]
+fn a_forced_trigger_fires_on_the_draw_phase_draw() {
+    run(&Scenario { name: "draw phase trigger", script: DRAW_TRIGGER_SCRIPT, cards: &[OPP_MZONE], responses: &[resp(7), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)], expect: &[0x5a, 0x46], activations: None, draws: (0, 1) });
 }

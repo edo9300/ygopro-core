@@ -482,7 +482,7 @@ impl<H: Host> Duel<H> {
                         count = 5u32.saturating_sub(hand).max(count);
                     }
                     if count > 0 {
-                        self.proc.emplace(Unit::Draw { player: turn_player, count, reason: c::REASON_RULE as u32, reason_effect: None, reason_player: crate::chain::PLAYER_NONE, drawn_set: Vec::new() });
+                        self.proc.emplace(Unit::Draw { player: turn_player, count, reason: c::REASON_RULE as u32, reason_effect: None, reason_player: turn_player.id(), drawn_set: Vec::new() });
                         self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                     }
                 }
