@@ -105,6 +105,7 @@ pub(crate) enum Unit {
     ExecuteCost { effect: crate::ids::EffectId, player: u8 },
     ExecuteOperation { effect: crate::ids::EffectId, player: u8 },
     ExecuteTarget { effect: crate::ids::EffectId, player: u8 },
+    SolveContinuous { reason_effect: Option<crate::ids::EffectId>, reason_player: u8 },
 }
 
 impl Core {
@@ -112,6 +113,7 @@ impl Core {
     pub(crate) fn new() -> Self {
         Self {
             reason_player: crate::chain::PLAYER_NONE,
+            conti_player: crate::chain::PLAYER_NONE,
             is_activated_effect: false,
             nil_event: crate::chain::TEvent { event_player: crate::chain::PLAYER_NONE, reason_player: crate::chain::PLAYER_NONE, ..Default::default() },
             ..Self::default()
@@ -243,6 +245,15 @@ pub(crate) struct Core {
     pub(crate) real_chain_count: i32,
     /// Upstream: `core.chain_solving`.
     pub(crate) chain_solving: bool,
+    /// Upstream: `core.sub_solving_continuous`, `solving_continuous`, `continuous_chain`,
+    /// `delayed_continuous_tp`, `delayed_continuous_ntp`, `conti_solving`, `conti_player`.
+    pub(crate) sub_solving_continuous: Vec<crate::chain::Chain>,
+    pub(crate) solving_continuous: Vec<crate::chain::Chain>,
+    pub(crate) continuous_chain: Vec<crate::chain::Chain>,
+    pub(crate) delayed_continuous_tp: Vec<crate::chain::Chain>,
+    pub(crate) delayed_continuous_ntp: Vec<crate::chain::Chain>,
+    pub(crate) conti_solving: bool,
+    pub(crate) conti_player: u8,
     /// Upstream: `core.chain_limit` (limits are not ported; always empty).
     pub(crate) chain_limit: Vec<i32>,
     /// Upstream: `core.just_sent_cards`, `core.leave_confirmed`.
@@ -393,6 +404,7 @@ impl<H: Host> Duel<H> {
             Unit::ExecuteCost { effect, player } => self.execute_cost(*effect, *player, step),
             Unit::ExecuteOperation { effect, player } => self.execute_operation(*effect, *player, step),
             Unit::ExecuteTarget { effect, player } => self.execute_target(*effect, *player, step),
+            Unit::SolveContinuous { reason_effect, reason_player } => self.solve_continuous(reason_effect, reason_player, step),
             Unit::Turn { turn_player } => self.turn(turn_player, step),
             Unit::Draw { player, count, reason, reason_effect, reason_player, drawn_set } => self.draw(*player, count, *reason, *reason_effect, *reason_player, drawn_set, step),
             Unit::IdleCommand { phase_to_change_to } => self.idle_command(phase_to_change_to, step),
@@ -431,10 +443,11 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::process(Processors::Startup&)`.
     fn startup(&mut self, step: u16) -> Flow {
         match step {
-            // step 0 only raises EVENT_STARTUP, which nothing can listen to yet
             0 => {
                 self.core.shuffle_hand_check = [false; 2];
                 self.core.shuffle_deck_check = [false; 2];
+                self.raise_event(None, c::EVENT_STARTUP as u32, None, 0, 0, 0, 0);
+                self.process_instant_event();
                 Flow::Next
             }
             1 => {
@@ -481,6 +494,7 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             1 => {
+                self.recharge_effects();
                 self.core.hand_adjusted = false;
                 self.infos.turn_id += 1;
                 self.infos.turn_player = turn_player;

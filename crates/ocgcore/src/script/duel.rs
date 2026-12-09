@@ -17,6 +17,31 @@ fn get_lp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.RegisterEffect(effect, player)`: players other than 0 and 1 are ignored.
+fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let effect = crate::ids::EffectId::from_lua(cx, 1)?;
+    let player = u8::from_lua(cx, 2)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    if duel(cx)?.effect_mut(effect).is_none() {
+        return Err(ScriptError::new("Attempting to access deleted object."));
+    }
+    duel(cx)?.register_global_effect(effect, player).map_err(ScriptError::new)?;
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetReasonEffect()`: the effect being resolved, or nil.
+fn get_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let handle = match duel(cx)?.reason_effect() {
+        Some(e) => duel(cx)?.effect_handle(e),
+        None => crate::script::lua::ObjHandle::default(),
+    };
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsDuelType(flags)`: true when all of the bits are set (upstream `is_flag`).
 fn is_duel_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -788,6 +813,8 @@ pub fn register(state: &mut State) {
             ("LoadScript", load_script),
             ("GetLP", get_lp),
             ("IsDuelType", is_duel_type),
+            ("RegisterEffect", register_effect),
+            ("GetReasonEffect", get_reason_effect),
             ("GetDuelType", get_duel_type),
             ("SetLP", set_lp),
             ("GetTurnPlayer", get_turn_player),

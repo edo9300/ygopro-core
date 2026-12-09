@@ -296,6 +296,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.card_add_effect(card, effect)
     }
 
+    fn register_global_effect(&mut self, effect: crate::ids::EffectId, player: u8) -> Result<(), String> {
+        self.field_add_effect_for(effect, player)
+    }
+
+    fn reset_effect_object(&mut self, effect: crate::ids::EffectId) {
+        self.effect_object_reset(effect);
+    }
+
+    fn reason_effect(&self) -> Option<crate::ids::EffectId> {
+        self.core.reason_effect
+    }
+
     fn reset_card(&mut self, card: CardId, id: u32, reset_type: u32) {
         self.card_reset(card, id, reset_type);
     }

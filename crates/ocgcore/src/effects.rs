@@ -7,6 +7,7 @@
 //! or raise events on registration. Disable checks are not tracked (nothing can be disabled yet).
 
 use crate::api::{Duel, Host};
+use crate::processor::emit;
 use crate::card::Card;
 use crate::ids::{CardId, EffectId};
 use crate::script::effect::EffectData;
@@ -86,6 +87,8 @@ const FLAG_OATH: u32 = 0x0008_0000;
 const FLAG_CLIENT_HINT: u32 = 0x0400_0000;
 const FLAG_INITIAL: u32 = 0x0001;
 const FLAG_FIELD_ONLY: u32 = 0x0008;
+const FLAG_PLAYER_TARGET: u32 = 0x0800;
+const FLAG_NO_TURN_RESET: u32 = 0x40_0000;
 
 fn ty(x: u64) -> u16 {
     u16::try_from(x).expect("effect type bits fit u16")
@@ -358,17 +361,26 @@ impl<H: Host> Duel<H> {
         }
     }
 
+    /// Takes an effect off the field or its card: upstream's
+    /// `if FIELD_ONLY remove_effect(e) else e->handler->remove_effect(e)` of the sweeps.
+    fn remove_swept_effect(&mut self, e: EffectId) {
+        let (field_only, handler) = {
+            let d = &self.effects[e.0 as usize];
+            (d.flag[0] & FLAG_FIELD_ONLY != 0, d.handler)
+        };
+        if field_only {
+            self.field_remove_global_effect(e);
+        } else {
+            self.card_remove_effect(handler.expect("a registered effect has a handler"), e).expect("registration refused effects that cannot be removed");
+        }
+    }
+
     /// Upstream: `field::reset_phase(phase)`.
     pub(crate) fn reset_phase(&mut self, phase: u32) {
         let list = self.field.effects.pheff.clone();
         for e in list {
             if self.effect_reset(e, phase, u32::try_from(c::RESET_PHASE).unwrap()) {
-                let (field_only, handler) = {
-                    let d = &self.effects[e.0 as usize];
-                    (d.flag[0] & FLAG_FIELD_ONLY != 0, d.handler)
-                };
-                assert!(!field_only, "field-only effects are not ported yet");
-                self.card_remove_effect(handler.expect("a registered effect has a handler"), e).expect("registration refused effects that cannot be removed");
+                self.remove_swept_effect(e);
             }
         }
     }
@@ -379,12 +391,130 @@ impl<H: Host> Duel<H> {
         assert!(self.core.chain_limit.is_empty(), "chain limits are not ported yet");
         let list = self.field.effects.cheff.clone();
         for e in list {
-            let (field_only, handler) = {
-                let d = &self.effects[e.0 as usize];
-                (d.flag[0] & FLAG_FIELD_ONLY != 0, d.handler)
-            };
-            assert!(!field_only, "field-only effects are not ported yet");
-            self.card_remove_effect(handler.expect("a registered effect has a handler"), e).expect("registration refused effects that cannot be removed");
+            self.remove_swept_effect(e);
+        }
+    }
+
+    /// Upstream: `effect::recharge`.
+    pub(crate) fn effect_recharge(&mut self, e: EffectId) {
+        let d = &mut self.effects[e.0 as usize];
+        if d.flag[0] & FLAG_COUNT_LIMIT != 0 {
+            d.count_limit = d.count_limit_max;
+        }
+    }
+
+    /// The turn-start recharge of `Turn` step 1: count-limited effects not marked `NO_TURN_RESET`.
+    pub(crate) fn recharge_effects(&mut self) {
+        let list = self.field.effects.rechargeable.clone();
+        for e in list {
+            if self.effects[e.0 as usize].flag[0] & FLAG_NO_TURN_RESET == 0 {
+                self.effect_recharge(e);
+            }
+        }
+    }
+
+    /// Upstream: `field::add_effect(peffect, owner_player)`, the `Duel.RegisterEffect` path. An
+    /// effect without a handler becomes a field-only effect owned by `owner_player`.
+    pub(crate) fn field_add_effect_for(&mut self, effect_id: EffectId, owner_player: u8) -> Result<(), String> {
+        if self.effects[effect_id.0 as usize].handler.is_none() {
+            let owner = self.effects[effect_id.0 as usize].owner.ok_or("an effect without an owner cannot be registered")?;
+            let id = self.field.next_field_id();
+            let e = &mut self.effects[effect_id.0 as usize];
+            e.flag[0] |= FLAG_FIELD_ONLY;
+            e.handler = Some(owner);
+            e.effect_owner = owner_player;
+            e.id = id;
+            e.initial_id = id;
+        }
+        self.field_add_effect(effect_id)?;
+        let (flag, reset_flag, description, s_range, o_range, owner_player) = {
+            let e = &self.effects[effect_id.0 as usize];
+            (e.flag[0], e.reset_flag, e.description, e.s_range, e.o_range, e.effect_owner)
+        };
+        if flag & FLAG_FIELD_ONLY == 0 {
+            return Ok(());
+        }
+        let reason = self.core.reason_effect;
+        let fe = &mut self.field.effects;
+        if flag & FLAG_OATH != 0 {
+            fe.oath.push((effect_id, reason));
+        }
+        if reset_flag & 0x4000_0000 != 0 {
+            fe.pheff.push(effect_id);
+        }
+        if reset_flag & 0x8000_0000 != 0 {
+            fe.cheff.push(effect_id);
+        }
+        if flag & FLAG_COUNT_LIMIT != 0 {
+            fe.rechargeable.push(effect_id);
+        }
+        self.emit_player_hints(flag, description, s_range, o_range, owner_player, c::PHINT_DESC_ADD as u8);
+        Ok(())
+    }
+
+    /// The `MSG_PLAYER_HINT` pair of `add_effect` / `remove_effect` for a player-targeted hint.
+    fn emit_player_hints(&mut self, flag: u32, description: u64, s_range: u16, o_range: u16, owner_player: u8, hint: u8) {
+        if flag & FLAG_PLAYER_TARGET == 0 || flag & FLAG_CLIENT_HINT == 0 {
+            return;
+        }
+        let mut target = [false; 2];
+        if s_range != 0 {
+            target[usize::from(owner_player & 1)] = true;
+        }
+        if o_range != 0 {
+            target[usize::from(1 - (owner_player & 1))] = true;
+        }
+        for (player, hit) in target.into_iter().enumerate() {
+            if hit {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_PLAYER_HINT as u8).u8(player as u8).u8(hint).u64(description);
+                });
+            }
+        }
+    }
+
+    /// Upstream: `field::remove_effect` for a field-only effect (and the container part of any).
+    pub(crate) fn field_remove_global_effect(&mut self, effect_id: EffectId) {
+        if !self.field_remove_effect(effect_id) {
+            return;
+        }
+        let (flag, reset_flag, description, s_range, o_range, owner_player) = {
+            let e = &self.effects[effect_id.0 as usize];
+            (e.flag[0], e.reset_flag, e.description, e.s_range, e.o_range, e.effect_owner)
+        };
+        if flag & FLAG_FIELD_ONLY == 0 {
+            return;
+        }
+        let fe = &mut self.field.effects;
+        fe.oath.retain(|&(e, _)| e != effect_id);
+        if reset_flag & 0x4000_0000 != 0 {
+            fe.pheff.retain(|&e| e != effect_id);
+        }
+        if reset_flag & 0x8000_0000 != 0 {
+            fe.cheff.retain(|&e| e != effect_id);
+        }
+        if flag & FLAG_COUNT_LIMIT != 0 {
+            fe.rechargeable.retain(|&e| e != effect_id);
+        }
+        fe.reseted.push(effect_id);
+        self.emit_player_hints(flag, description, s_range, o_range, owner_player, c::PHINT_DESC_REMOVE as u8);
+    }
+
+    /// `Effect:Reset()`.
+    pub(crate) fn effect_object_reset(&mut self, effect_id: EffectId) {
+        let (owner, flag, handler) = {
+            let d = &self.effects[effect_id.0 as usize];
+            (d.owner, d.flag[0], d.handler)
+        };
+        if owner.is_none() {
+            return;
+        }
+        if flag & FLAG_FIELD_ONLY != 0 {
+            self.field_remove_global_effect(effect_id);
+        } else if let Some(h) = handler {
+            self.card_remove_effect(h, effect_id).expect("registration refused effects that cannot be removed");
+        } else {
+            self.field.effects.reseted.push(effect_id);
         }
     }
 
@@ -467,15 +597,16 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `field::remove_effect` for card effects.
-    fn field_remove_effect(&mut self, effect_id: EffectId) {
+    /// Upstream: `field::remove_effect`'s container part; whether the effect was registered.
+    fn field_remove_effect(&mut self, effect_id: EffectId) -> bool {
         let fe = &mut self.field.effects;
         for container in [&mut fe.aura, &mut fe.ignition, &mut fe.trigger_o, &mut fe.trigger_f, &mut fe.quick_o, &mut fe.quick_f, &mut fe.activate, &mut fe.continuous] {
             if let Some(at) = container.0.iter().position(|&(_, e)| e == effect_id) {
                 container.0.remove(at);
-                return;
+                return true;
             }
         }
+        false
     }
 
     /// Upstream: `card::enable_field_effect` without the disable bookkeeping (nothing can be

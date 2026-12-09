@@ -1209,3 +1209,58 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+const GLOBAL_EFFECTS_SCRIPT: &str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp) Debug.Message('resolve', tp, Duel.GetCurrentChain()) end)
+  c:RegisterEffect(e1)
+  local function global(code, who, name, limit, reset)
+    local g = Effect.GlobalEffect()
+    g:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_CONTINUOUS)
+    g:SetCode(code)
+    if limit then g:SetCountLimit(limit) end
+    g:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+      Debug.Message(name, e:GetOwnerPlayer(), e:GetHandlerPlayer(), tp, ep, ev, r, rp, eg and eg:GetCount() or -1, re and 1 or 0, Duel.GetCurrentChain())
+      if s.kept then Debug.Message('kept', pcall(Effect.GetOwnerPlayer, s.kept)) end
+      if reset then e:Reset() end
+    end)
+    Duel.RegisterEffect(g, who)
+    if reset then s.kept = g end
+    return g
+  end
+  if s.done then return end -- only the first copy registers the globals
+  s.done = true
+  global(EVENT_STARTUP, 0, 'startup')
+  global(EVENT_CHAIN_SOLVING, 0, 'solving p0')
+  global(EVENT_CHAIN_SOLVING, 1, 'solving p1')
+  global(EVENT_CHAINING, 1, 'chaining once', 1)
+  global(EVENT_CHAIN_END, 0, 'chain end reset', nil, true)
+  global(EVENT_CHAIN_SOLVED, 1, 'solved limited', 1)
+  Debug.Message('types', Effect.GlobalEffect():GetOwner():IsCode(0), Duel.IsDuelType(0x100000), Duel.IsDuelType(0x1000000), Duel.IsDuelType(0x1100000), Duel.GetDuelType())
+end";
+
+#[test]
+fn global_continuous_effects_run_on_chain_events() {
+    run(&Scenario {
+        name: "global continuous",
+        script: GLOBAL_EFFECTS_SCRIPT,
+        cards: &[SPELL_HAND],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x46],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn global_effect_count_limits_recharge_on_the_next_turn() {
+    run(&Scenario {
+        name: "global count limits",
+        script: GLOBAL_EFFECTS_SCRIPT,
+        cards: &[SPELL_HAND, Card { team: 1, code: 0, location: 0x02, sequence: 0, position: 0x8 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), resp(5), vec![1, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x46],
+        activations: None, draws: (0, 0),
+    });
+}

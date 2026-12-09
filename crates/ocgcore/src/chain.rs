@@ -23,6 +23,13 @@ pub(crate) const CHAIN_CONTINUOUS_CARD: u32 = 0x08;
 pub(crate) const CHAIN_ACTIVATING: u32 = 0x10;
 pub(crate) const CHAIN_HAND_TRIGGER: u32 = 0x20;
 
+/// Events a global continuous effect may listen to: each is raised at every site of the units this core
+/// runs. See the raise-site map in `PORT_STATUS.md`.
+const CONTINUOUS_EVENTS: [u64; 6] = [c::EVENT_STARTUP, c::EVENT_CHAINING, c::EVENT_CHAIN_ACTIVATING, c::EVENT_CHAIN_SOLVING, c::EVENT_CHAIN_SOLVED, c::EVENT_CHAIN_END];
+
+/// Global aura effects whose consumers are all ported or sit behind an unported native.
+const AURA_CODES: [u64; 1] = [c::EFFECT_EXTRA_FUSION_MATERIAL];
+
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {
     pub const COUNT_LIMIT: u32 = 0x0004;
@@ -379,7 +386,7 @@ impl<H: Host> Duel<H> {
                 return false;
             }
         } else {
-            assert!(kind & c::EFFECT_TYPE_CONTINUOUS == 0, "continuous effects are not ported yet");
+            assert!(kind & c::EFFECT_TYPE_CONTINUOUS == 0, "continuous effects owned by a card are not ported yet (only field-only ones)");
             let handler = self.effects[e.0 as usize].handler.expect("an activated effect has a handler");
             let ptype = self.card_get_type(handler);
             let aty = self.effect_get_active_type(e);
@@ -586,7 +593,11 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `effect::get_owner_player`.
     pub(crate) fn effect_get_owner_player(&self, e: EffectId) -> u8 {
-        self.effects[e.0 as usize].effect_owner
+        let d = &self.effects[e.0 as usize];
+        if d.effect_owner != PLAYER_NONE {
+            return d.effect_owner;
+        }
+        d.owner.and_then(|o| self.cards[o.0 as usize].controller).map_or(PLAYER_NONE, |p| p.id())
     }
 
     /// Upstream: `effect::is_in_range_of_symbolic_mzone`.
@@ -621,8 +632,15 @@ impl<H: Host> Duel<H> {
             kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && u64::from(d.code) == c::EVENT_DRAW
                 && u64::from(d.range) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_EXTRA) == 0 // hand and deck triggers need `new_ochain_h`
         };
+        // A global effect (`Duel.RegisterEffect`): a continuous effect on an event every raise site of which is
+        // ported, or an aura whose consumers are all ported. Count limits are modelled for these (`SolveContinuous`).
+        let global = d.flag[0] & eflag::FIELD_ONLY != 0;
+        let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && CONTINUOUS_EVENTS.contains(&u64::from(d.code));
+        let global_aura = global && kind == c::EFFECT_TYPE_FIELD && AURA_CODES.contains(&u64::from(d.code));
+        let shape = if global { global_continuous || global_aura } else { shape };
+        let count_flags = if global_continuous { 0 } else { eflag::COUNT_LIMIT };
         shape
-            && d.flag[0] & (eflag::COUNT_LIMIT | eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::DELAY | eflag::SINGLE_RANGE) == 0
+            && d.flag[0] & (count_flags | eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::DELAY | eflag::SINGLE_RANGE) == 0
             && d.count_code == 0
             && d.count_flag == 0
             && self.reset_is_supported(d.reset_flag)
@@ -705,14 +723,34 @@ impl<H: Host> Duel<H> {
             return;
         }
         let queued = std::mem::take(&mut self.events.queue_event);
+        let (mut tp, mut ntp): (Vec<Chain>, Vec<Chain>) = (Vec::new(), Vec::new());
         for ev in &queued {
             let code = ev.event_code;
-            {
-                let fe = &self.field.effects;
-                assert!(
-                    fe.continuous.range(code).is_empty() && fe.quick_f.range(code).is_empty() && fe.quick_o.range(code).is_empty(),
-                    "an effect listens to event {code}, but continuous and quick effects are not ported yet"
-                );
+            assert!(
+                self.field.effects.quick_f.range(code).is_empty() && self.field.effects.quick_o.range(code).is_empty(),
+                "an effect listens to event {code}, but quick effects are not ported yet"
+            );
+            // continuous effects
+            for e in self.field.effects.continuous.range(code) {
+                let mut owner_player = self.effect_handler_player(e);
+                let flags = self.effects[e.0 as usize].flag[0];
+                if flags & eflag::EVENT_PLAYER != 0 && (ev.event_player == 0 || ev.event_player == 1) {
+                    owner_player = ev.event_player;
+                }
+                if self.effect_is_activateable(e, owner_player, ev, [false; 5]) {
+                    let mut ch = Chain::new(e);
+                    ch.chain_id = 0;
+                    ch.triggering_player = owner_player;
+                    ch.evt = ev.clone();
+                    let turn_player = self.infos.turn_player.id();
+                    let delayed = flags & eflag::DELAY != 0 && (self.core.chain_solving || self.core.conti_solving);
+                    match (delayed, owner_player == turn_player) {
+                        (true, true) => self.core.delayed_continuous_tp.push(ch),
+                        (true, false) => self.core.delayed_continuous_ntp.push(ch),
+                        (false, true) => tp.push(ch),
+                        (false, false) => ntp.push(ch),
+                    }
+                }
             }
             if u64::from(code) == c::EVENT_ADJUST || u64::from(code) == c::EVENT_BREAK_EFFECT || (u64::from(code) & 0xffff_f000) == c::EVENT_PHASE_START {
                 continue;
@@ -724,7 +762,100 @@ impl<H: Host> Duel<H> {
             }
             self.events.delayed_activate_event.push(ev.clone());
         }
+        for ch in tp.into_iter().chain(ntp) {
+            self.core.sub_solving_continuous.push(ch);
+            self.proc.emplace(Unit::SolveContinuous { reason_effect: None, reason_player: 0 });
+        }
         self.events.instant_event.extend(queued);
+    }
+
+    /// Upstream: `field::process(Processors::SolveContinuous&)`.
+    pub(crate) fn solve_continuous(&mut self, reason_effect: &mut Option<EffectId>, reason_player: &mut u8, step: u16) -> Flow {
+        let ends_conti = |d: &crate::script::effect::EffectData| {
+            d.flag[0] & eflag::DELAY != 0 || (u64::from(d.code) & 0xffff_f000 == 0 && u64::from(d.code) & (c::EVENT_PHASE | c::EVENT_PHASE_START) != 0)
+        };
+        match step {
+            0 => {
+                let sub = std::mem::take(&mut self.core.sub_solving_continuous);
+                for ch in sub.into_iter().rev() {
+                    self.core.solving_continuous.insert(0, ch);
+                }
+                let clit = self.core.solving_continuous[0].clone();
+                let e = clit.triggering_effect;
+                if !self.effect_check_count_limit(e) {
+                    self.core.solving_continuous.remove(0);
+                    return Flow::Done;
+                }
+                self.core.continuous_chain.push(clit.clone());
+                if ends_conti(&self.effects[e.0 as usize]) {
+                    self.core.conti_solving = true;
+                }
+                *reason_effect = self.core.reason_effect;
+                *reason_player = self.core.reason_player;
+                if self.effects[e.0 as usize].target == 0 {
+                    return Flow::Next;
+                }
+                self.events.sub_solving_event.push(clit.evt.clone());
+                self.proc.emplace(Unit::ExecuteTarget { effect: e, player: clit.triggering_player });
+                Flow::Next
+            }
+            1 => Flow::Next,
+            2 => {
+                let clit = self.core.solving_continuous[0].clone();
+                let e = clit.triggering_effect;
+                if self.effects[e.0 as usize].operation == 0 {
+                    return Flow::Next;
+                }
+                self.effect_dec_count(e);
+                self.events.sub_solving_event.push(clit.evt.clone());
+                self.proc.emplace(Unit::ExecuteOperation { effect: e, player: clit.triggering_player });
+                Flow::Next
+            }
+            3 => {
+                let e = self.core.solving_continuous[0].triggering_effect;
+                self.core.reason_effect = *reason_effect;
+                self.core.reason_player = *reason_player;
+                self.core.continuous_chain.pop();
+                self.core.solving_continuous.remove(0);
+                if ends_conti(&self.effects[e.0 as usize]) {
+                    self.core.conti_solving = false;
+                    self.adjust_all();
+                    return Flow::Next;
+                }
+                Flow::Done
+            }
+            4 => {
+                let tp = self.infos.turn_player.id();
+                if self.core.conti_player == PLAYER_NONE {
+                    self.core.conti_player = tp;
+                }
+                if self.core.conti_player == tp {
+                    if self.core.delayed_continuous_tp.is_empty() {
+                        self.core.conti_player = 1 - tp;
+                    } else {
+                        let ch = self.core.delayed_continuous_tp.remove(0);
+                        self.core.sub_solving_continuous.push(ch);
+                        self.proc.emplace(Unit::SolveContinuous { reason_effect: None, reason_player: 0 });
+                    }
+                }
+                if self.core.conti_player == 1 - tp {
+                    if !self.core.delayed_continuous_ntp.is_empty() {
+                        let ch = self.core.delayed_continuous_ntp.remove(0);
+                        self.core.sub_solving_continuous.push(ch);
+                        self.proc.emplace(Unit::SolveContinuous { reason_effect: None, reason_player: 0 });
+                    } else if !self.core.delayed_continuous_tp.is_empty() {
+                        self.core.conti_player = tp;
+                        let ch = self.core.delayed_continuous_tp.remove(0);
+                        self.core.sub_solving_continuous.push(ch);
+                        self.proc.emplace(Unit::SolveContinuous { reason_effect: None, reason_player: 0 });
+                    } else {
+                        self.core.conti_player = PLAYER_NONE;
+                    }
+                }
+                Flow::Done
+            }
+            _ => Flow::Done,
+        }
     }
 
     /// The body of `process_instant_event`'s trigger loops for one effect and event.

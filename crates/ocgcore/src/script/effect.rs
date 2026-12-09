@@ -166,6 +166,14 @@ fn global_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Effect:Reset()`: takes the effect off the field or its card.
+fn reset_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    effect(cx, id)?;
+    duel(cx)?.reset_effect_object(id);
+    Ok(Flow::Return)
+}
+
 /// `Effect:Clone()`: a copy that is not registered on any card; function references are
 /// duplicated so both effects own theirs.
 fn clone_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
@@ -653,6 +661,7 @@ pub fn register(state: &mut State) {
         &[
             ("CreateEffect", create_effect),
             ("GlobalEffect", global_effect),
+            ("Reset", reset_effect),
             ("SetDescription", set_description),
             ("SetCode", set_code),
             ("SetRange", set_range),

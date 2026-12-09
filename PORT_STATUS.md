@@ -294,3 +294,26 @@ The port as a whole is still unfinished.
   `EVENT_STARTUP`) and an `EFFECT_EXTRA_FUSION_MATERIAL` aura, so continuous effects (`process_instant_event` continuous
   loop, `SolveContinuous`, count limits) must be ported before any real card runs. That is the next slice.
 - After utility loads, Pot of Greed first needs `Duel.IsPlayerCanDraw`.
+
+### Global effects and continuous effects (this slice)
+- `Duel.RegisterEffect`, `Duel.GetReasonEffect`, `Effect.Reset` ported over `field_add_effect_for` /
+  `field_remove_global_effect`: a handler-less effect becomes a field-only effect owned by the player (id from the shared
+  `field_id` counter), with the oath, `pheff`, `cheff`, `rechargeable` registries and the `MSG_PLAYER_HINT` add/remove pair.
+  `reset_phase`/`reset_chain` now remove field-only effects (they asserted before). `effect_get_owner_player` falls back to
+  the owner's controller as upstream does.
+- `process_instant_event` runs the continuous loop (turn player's chains first, `EVENT_PLAYER` override, delayed lists);
+  the `SolveContinuous` unit (steps 0-4, count-limit check, `ExecuteTarget`/`ExecuteOperation`, `dec_count`) is ported.
+  Startup raises `EVENT_STARTUP` and processes it; `Turn` step 1 recharges the rechargeable effects.
+- **Gate by raise site.** A global continuous effect is admitted only on events whose every raise site in a ported unit is
+  wired: `EVENT_STARTUP`, `EVENT_CHAINING`, `EVENT_CHAIN_ACTIVATING`, `EVENT_CHAIN_SOLVING`, `EVENT_CHAIN_SOLVED`,
+  `EVENT_CHAIN_END` (`CONTINUOUS_EVENTS` in `chain.rs`). Not wired although the unit exists, so refused: `EVENT_SUMMON`,
+  `EVENT_SUMMON_SUCCESS`, `EVENT_MSET`, `EVENT_SSET`, `EVENT_CHANGE_POS`, `EVENT_FLIP*` (the summon/set/position units),
+  `EVENT_PREDRAW`, `EVENT_PHASE_START + n` and `EVENT_PHASE + n` (`Turn`, `PhaseEvent`), `EVENT_TURN_END` (Turn step 19),
+  `EVENT_ADJUST`, `EVENT_MOVE` from every site but `SendTo`, `EVENT_RECOVER`, `EVENT_PAY_LPCOST`, `EVENT_DAMAGE`. Wired and
+  admitted by the trigger gate only: `EVENT_DRAW`. Global auras: only `EFFECT_EXTRA_FUSION_MATERIAL` (no ported consumer
+  reads it). Still refused: `EFFECT_FLAG_DELAY`, `EVENT_PLAYER`, count codes, continuous effects owned by a card.
+- The other readers of `continuous_effect` (processor.cpp 328, 409, 879, 909, 1517, 1832; field.cpp 2426, 2946, 2965) key
+  on `EVENT_FREE_CHAIN`, phase events or counter codes, none of which the gate admits.
+- Scenarios `global continuous` and `global count limits` (oracle-checked): startup, chaining, solving, solved and chain-end
+  effects for both players with all eight parameters logged, a count limit recharged across turns, turn-player-first
+  ordering, `e:Reset()` inside an operation and the freed object seen from the next turn (deleted-object error).

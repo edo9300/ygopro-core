@@ -250,6 +250,15 @@ pub trait DuelAccess {
     fn register_effect(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId) -> Result<u32, String>;
     /// The effects of `code` that apply to the card, sorted by id. Upstream: `card::filter_effect`.
     fn reset_card(&mut self, card: crate::ids::CardId, id: u32, reset_type: u32);
+    /// `Duel.RegisterEffect`. Upstream: `field::add_effect(effect, player)`.
+    ///
+    /// # Errors
+    /// A message when the registration is not supported yet.
+    fn register_global_effect(&mut self, effect: crate::ids::EffectId, player: u8) -> Result<(), String>;
+    /// `Effect:Reset()`.
+    fn reset_effect_object(&mut self, effect: crate::ids::EffectId);
+    /// Upstream: `core.reason_effect`.
+    fn reason_effect(&self) -> Option<crate::ids::EffectId>;
     fn single_effects_with_code(&self, card: crate::ids::CardId, code: u32) -> Vec<crate::ids::EffectId>;
     fn filter_effect(&mut self, card: crate::ids::CardId, code: u32) -> Vec<crate::ids::EffectId>;
     /// Upstream: `effect::get_handler_player`.
