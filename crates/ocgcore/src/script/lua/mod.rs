@@ -5,6 +5,9 @@
 #![allow(unsafe_code)]
 
 mod ffi;
+mod native;
+
+pub use native::{Cx, Flow, NativeFn, ScriptError};
 
 use std::ffi::{c_int, CStr, CString};
 
@@ -24,7 +27,7 @@ pub enum LuaError {
 
 /// An owned Lua state, closed on drop.
 pub struct State {
-    l: *mut ffi::lua_State,
+    pub(super) l: *mut ffi::lua_State,
 }
 
 // SAFETY: a Lua state has no thread affinity as long as it is used from one thread at a time,

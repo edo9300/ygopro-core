@@ -15,7 +15,7 @@ fn main() {
     for entry in std::fs::read_dir(&src).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name.ends_with(".c") && !matches!(name.as_str(), "lua.c" | "luac.c" | "onelua.c" | "ltests.c") {
+        if path.extension().is_some_and(|e| e == "c") && !matches!(name.as_str(), "lua.c" | "luac.c" | "onelua.c" | "ltests.c") {
             build.file(&path);
             println!("cargo:rerun-if-changed={}", path.display());
         }
