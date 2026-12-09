@@ -23,6 +23,7 @@ tools/check_constants.sh                 # all generated constants vs the C++ co
 | `load_script` error text, `check_action_permission` | `action_guard_message_and_load_errors_match_the_oracle` |
 | Lua sandbox: which globals/libs exist, members of string/table/math | `sandbox_globals_match_the_oracle` |
 | Message framing/decoding on real oracle output (lossless) | `oracle_is_deterministic_for_a_seed` |
+| Starting-state queries: 400 random script-free cards over DECK/HAND/MZONE/SZONE/GRAVE/REMOVED/EXTRA, card/location/field queries, 3 flag sets (672 buffers) byte-identical | `starting_state_queries_match_the_oracle` |
 | Oracle determinism across processes (ASLR on): 3 seed sets x 4 processes give identical transcript hashes | `oracle_transcripts_are_identical_across_processes` (`oracle_run` bin) |
 
 ## Harness (oracle side)
@@ -48,7 +49,10 @@ tools/check_constants.sh                 # all generated constants vs the C++ co
 ## Not started
 
 Data model (Phase 3), processor / state machine (Phases 5-8), the 636 script functions,
-`Duel::advance` (is `todo!()`), queries, responses, the harness `Core` trait, trace patch.
+`Duel::advance` (is `todo!()`), responses, `Core` impl for the Rust duel, trace patch.
+Done so far in the data model: `Card` (effect-free getters), `Field` placement (`add_card`, sequences,
+zone conflicts), `Duel::new_card` + card/location/field queries. Scripted cards are rejected
+(`BuildError::ScriptedCard`, alias-aware via `card::script_code`) until effects exist.
 
 ## Known gaps / debts
 

@@ -6,3 +6,4 @@ pub mod corpus;
 pub mod driver;
 pub mod oracle;
 pub mod prompt;
+pub mod rust_core;

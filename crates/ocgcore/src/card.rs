@@ -1,0 +1,318 @@
+//! A card in a duel: its data and current placement, and the query encoding.
+//!
+//! **Scope of this slice:** every getter below follows the C++ rule for a card that no
+//! effect applies to. Cards whose script registers effects are rejected at creation
+//! (`BuildError::ScriptedCard`), so that assumption holds for every card that exists. Each getter
+//! is where effect-modified values will be added once the effect system is ported.
+
+use crate::api::CardData;
+use crate::types::constants as c;
+use crate::types::Player;
+use crate::wire::Writer;
+
+/// Index of a card in the duel's card arena. Order equals creation order (the C++ `cardid`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CardId(pub(crate) u32);
+
+// Constants used below, as `u32` (all fit).
+macro_rules! u32c {
+    ($($name:ident),*) => {$(
+        #[allow(clippy::cast_possible_truncation)]
+        const $name: u32 = c::$name as u32;
+    )*};
+}
+u32c!(
+    TYPE_MONSTER, TYPE_XYZ, TYPE_LINK, TYPE_FUSION, TYPE_PENDULUM, STATUS_NO_LEVEL, STATUS_CHAINING,
+    POS_FACEUP, POS_FACEDOWN, POS_ATTACK, QUERY_CODE, QUERY_POSITION, QUERY_ALIAS, QUERY_TYPE, QUERY_LEVEL,
+    QUERY_RANK, QUERY_ATTRIBUTE, QUERY_RACE, QUERY_ATTACK, QUERY_DEFENSE, QUERY_BASE_ATTACK, QUERY_BASE_DEFENSE,
+    QUERY_REASON, QUERY_REASON_CARD, QUERY_EQUIP_CARD, QUERY_TARGET_CARD, QUERY_OVERLAY_CARD, QUERY_COUNTERS,
+    QUERY_OWNER, QUERY_STATUS, QUERY_IS_PUBLIC, QUERY_LSCALE, QUERY_RSCALE, QUERY_LINK, QUERY_IS_HIDDEN,
+    QUERY_COVER, LINK_MARKER_BOTTOM_LEFT, LINK_MARKER_BOTTOM, LINK_MARKER_BOTTOM_RIGHT, LINK_MARKER_RIGHT,
+    LINK_MARKER_TOP_RIGHT, LINK_MARKER_TOP, LINK_MARKER_TOP_LEFT, LINK_MARKER_LEFT
+);
+const QUERY_END: u32 = 0x8000_0000; // `c::QUERY_END` does not fit the macro's cast lint-free; same value.
+#[allow(clippy::cast_possible_truncation)]
+const LOCATION_MZONE: u8 = c::LOCATION_MZONE as u8;
+#[allow(clippy::cast_possible_truncation)]
+const LOCATION_ONFIELD: u8 = c::LOCATION_ONFIELD as u8;
+
+/// The code whose script a card loads: its alias when that is within 10 of its own code
+/// (alternate prints share a script), otherwise its own code.
+///
+/// Upstream: the alias test in `interpreter::register_card`.
+#[must_use]
+pub fn script_code(data: &CardData) -> u32 {
+    if data.alias != 0 && data.alias < data.code.saturating_add(10) && data.code < data.alias.saturating_add(10) {
+        data.alias
+    } else {
+        data.code
+    }
+}
+
+/// A card in the duel.
+#[derive(Debug, Clone)]
+pub struct Card {
+    pub(crate) data: CardData,
+    pub(crate) owner: Player,
+    /// `None` until the card is placed. Upstream: `current.controler == PLAYER_NONE`.
+    pub(crate) controller: Option<Player>,
+    /// Raw location bit; 0 when not placed. Upstream: `current.location`.
+    pub(crate) location: u8,
+    pub(crate) sequence: u32,
+    /// Raw position value. Upstream: `current.position`.
+    pub(crate) position: u32,
+    pub(crate) reason: u32,
+    pub(crate) status: u32,
+    pub(crate) cover: u32,
+}
+
+impl Card {
+    pub(crate) fn new(data: CardData, owner: Player) -> Self {
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0 }
+    }
+
+    /// The card's printed data.
+    #[must_use]
+    pub fn data(&self) -> &CardData {
+        &self.data
+    }
+
+    pub(crate) fn is_monster_by_data(&self) -> bool {
+        self.data.card_type & TYPE_MONSTER != 0
+    }
+
+    /// Upstream: `card::is_extra_deck_monster`, with `get_extra_deck_types` for the given rules.
+    pub(crate) fn is_extra_deck_monster(&self, extra_deck_types: u32) -> bool {
+        self.is_monster_by_data() && self.data.card_type & extra_deck_types != 0
+    }
+
+    // ---- getters (no-effect case) ----
+
+    /// Upstream: `card::get_code`. With no effects: the alias if there is one, else the code.
+    pub(crate) fn code(&self) -> u32 {
+        if self.data.alias != 0 { self.data.alias } else { self.data.code }
+    }
+
+    /// Upstream: `card::get_type`. Without effects this is always the printed type.
+    pub(crate) fn card_type(&self) -> u32 {
+        self.data.card_type
+    }
+
+    /// Upstream: `card::get_level`.
+    pub(crate) fn level(&self) -> u32 {
+        let t = self.data.card_type;
+        // No EFFECT_RANK_LEVEL effects exist, so an Xyz monster has no level.
+        if t & TYPE_XYZ != 0 || t & TYPE_LINK != 0 || self.status & STATUS_NO_LEVEL != 0 || t & TYPE_MONSTER == 0 {
+            return 0;
+        }
+        // A monster's level is at least 1 (EFFECT_ALLOW_NEGATIVE does not apply).
+        self.data.level.max(1)
+    }
+
+    /// Upstream: `card::get_rank`.
+    pub(crate) fn rank(&self) -> u32 {
+        let t = self.data.card_type;
+        if t & TYPE_XYZ == 0 || self.status & STATUS_NO_LEVEL != 0 || t & TYPE_LINK != 0 {
+            return 0;
+        }
+        self.data.level
+    }
+
+    /// Upstream: `card::get_attribute`.
+    pub(crate) fn attribute(&self) -> u32 {
+        if self.is_monster_by_data() { self.data.attribute } else { 0 }
+    }
+
+    /// Upstream: `card::get_race`.
+    pub(crate) fn race(&self) -> u64 {
+        if self.is_monster_by_data() { self.data.race } else { 0 }
+    }
+
+    /// Upstream: `card::get_attack` / `get_base_attack`. Outside the monster zone both return the
+    /// printed value; stat effects only apply in the monster zone, and none exist yet.
+    ///
+    /// In the monster zone the value goes through the effect pipeline, which clamps a negative
+    /// printed value ("?") to 0 even with no effects. (The summoning statuses that bypass this are
+    /// not reachable yet.)
+    pub(crate) fn attack(&self) -> i32 {
+        if !self.is_monster_by_data() {
+            return 0;
+        }
+        if self.is_in_mzone() { self.data.attack.max(0) } else { self.data.attack }
+    }
+
+    /// Upstream: `card::get_defense` / `get_base_defense`.
+    pub(crate) fn defense(&self) -> i32 {
+        if self.data.card_type & TYPE_LINK != 0 || !self.is_monster_by_data() {
+            return 0;
+        }
+        if self.is_in_mzone() { self.data.defense.max(0) } else { self.data.defense }
+    }
+
+    /// Upstream: `card::get_lscale`; the pendulum zone is not supported yet, so the printed value.
+    pub(crate) fn left_scale(&self) -> u32 {
+        self.data.left_scale
+    }
+
+    /// Upstream: `card::get_rscale`.
+    pub(crate) fn right_scale(&self) -> u32 {
+        self.data.right_scale
+    }
+
+    /// Upstream: `card::get_link`.
+    pub(crate) fn link(&self) -> u32 {
+        if self.data.card_type & TYPE_LINK == 0 || self.status & STATUS_NO_LEVEL != 0 { 0 } else { self.data.level }
+    }
+
+    /// Upstream: `card::get_link_marker`, including the rotation for defense position on the field.
+    pub(crate) fn link_marker(&self) -> u32 {
+        let on_field = self.location & LOCATION_ONFIELD != 0;
+        if self.position & POS_FACEDOWN != 0 && on_field {
+            return 0;
+        }
+        if self.data.card_type & TYPE_LINK == 0 {
+            return 0;
+        }
+        let mut m = self.data.link_marker;
+        if self.position & POS_ATTACK == 0 && on_field {
+            let bit = |from: u32, to: u32| if m & from != 0 { to } else { 0 };
+            m = bit(LINK_MARKER_BOTTOM_LEFT, LINK_MARKER_BOTTOM_RIGHT)
+                | bit(LINK_MARKER_BOTTOM, LINK_MARKER_RIGHT)
+                | bit(LINK_MARKER_BOTTOM_RIGHT, LINK_MARKER_TOP_RIGHT)
+                | bit(LINK_MARKER_RIGHT, LINK_MARKER_TOP)
+                | bit(LINK_MARKER_TOP_RIGHT, LINK_MARKER_TOP_LEFT)
+                | bit(LINK_MARKER_TOP, LINK_MARKER_LEFT)
+                | bit(LINK_MARKER_TOP_LEFT, LINK_MARKER_BOTTOM_LEFT)
+                | bit(LINK_MARKER_LEFT, LINK_MARKER_BOTTOM);
+        }
+        m
+    }
+
+    /// Upstream: the `is_public` expression in `card::get_infos` with no effects.
+    fn is_public(&self) -> bool {
+        self.position & POS_FACEUP != 0 || self.status & STATUS_CHAINING != 0
+    }
+
+    /// Encodes the card for a query. Upstream: `card::get_infos`.
+    ///
+    /// Each requested field is `u16 size, u32 flag, value`; `IS_PUBLIC` and the terminating
+    /// `QUERY_END` are always written.
+    pub(crate) fn write_infos(&self, flags: u32, w: &mut Writer) {
+        let field32 = |w: &mut Writer, flag: u32, v: u32| {
+            if flags & flag != 0 {
+                w.u16(8).u32(flag).u32(v);
+            }
+        };
+        field32(w, QUERY_CODE, self.data.code);
+        field32(w, QUERY_POSITION, self.position);
+        field32(w, QUERY_ALIAS, self.code());
+        field32(w, QUERY_TYPE, self.card_type());
+        field32(w, QUERY_LEVEL, self.level());
+        field32(w, QUERY_RANK, self.rank());
+        field32(w, QUERY_ATTRIBUTE, self.attribute());
+        if flags & QUERY_RACE != 0 {
+            w.u16(12).u32(QUERY_RACE).u64(self.race());
+        }
+        // Signed stats are written as the C++ `static_cast<uint32_t>` does.
+        field32(w, QUERY_ATTACK, self.attack().cast_unsigned());
+        field32(w, QUERY_DEFENSE, self.defense().cast_unsigned());
+        field32(w, QUERY_BASE_ATTACK, self.attack().cast_unsigned());
+        field32(w, QUERY_BASE_DEFENSE, self.defense().cast_unsigned());
+        field32(w, QUERY_REASON, self.reason);
+        field32(w, QUERY_COVER, self.cover);
+        // Reason card and equip card: nothing set, so a zeroed location entry.
+        for flag in [QUERY_REASON_CARD, QUERY_EQUIP_CARD] {
+            if flags & flag != 0 {
+                w.u16(14).u32(flag).u16(0).u64(0);
+            }
+        }
+        // Target cards, overlay materials, counters: all empty.
+        for flag in [QUERY_TARGET_CARD, QUERY_OVERLAY_CARD, QUERY_COUNTERS] {
+            if flags & flag != 0 {
+                w.u16(8).u32(flag).u32(0);
+            }
+        }
+        if flags & QUERY_OWNER != 0 {
+            w.u16(5).u32(QUERY_OWNER).u8(self.owner.id());
+        }
+        field32(w, QUERY_STATUS, self.status);
+        // Always written (the C++ has a "to remove once servers are updated" hack for this).
+        w.u16(5).u32(QUERY_IS_PUBLIC).u8(u8::from(self.is_public()));
+        field32(w, QUERY_LSCALE, self.left_scale());
+        field32(w, QUERY_RSCALE, self.right_scale());
+        if flags & QUERY_LINK != 0 {
+            w.u16(12).u32(QUERY_LINK).u32(self.link()).u32(self.link_marker());
+        }
+        if flags & QUERY_IS_HIDDEN != 0 {
+            w.u16(5).u32(QUERY_IS_HIDDEN).u8(0);
+        }
+        w.u16(4).u32(QUERY_END);
+    }
+
+    pub(crate) fn is_in_mzone(&self) -> bool {
+        self.location == LOCATION_MZONE
+    }
+
+    pub(crate) fn is_fusion(&self) -> bool {
+        self.data.card_type & TYPE_FUSION != 0
+    }
+
+    pub(crate) fn is_pendulum(&self) -> bool {
+        self.data.card_type & TYPE_PENDULUM != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card(t: u32, level: u32) -> Card {
+        Card::new(CardData { code: 100, card_type: t, level, attack: 1000, defense: 500, ..CardData::default() }, Player::One)
+    }
+
+    #[test]
+    fn alternate_prints_use_the_alias_script_only_when_close() {
+        let d = |code, alias| CardData { code, alias, ..CardData::default() };
+        assert_eq!(script_code(&d(100, 0)), 100);
+        assert_eq!(script_code(&d(100, 99)), 99);
+        assert_eq!(script_code(&d(100, 109)), 109);
+        assert_eq!(script_code(&d(100, 110)), 100, "10 or more apart: own script");
+        assert_eq!(script_code(&d(100, 90)), 100);
+        assert_eq!(script_code(&d(100, 91)), 91);
+    }
+
+    #[test]
+    fn monster_level_is_at_least_one_and_non_monsters_have_none() {
+        assert_eq!(card(TYPE_MONSTER, 0).level(), 1);
+        assert_eq!(card(TYPE_MONSTER, 4).level(), 4);
+        assert_eq!(card(0x2, 4).level(), 0); // spell
+        assert_eq!(card(TYPE_MONSTER | TYPE_XYZ, 4).level(), 0);
+        assert_eq!(card(TYPE_MONSTER | TYPE_XYZ, 4).rank(), 4);
+        assert_eq!(card(TYPE_MONSTER | TYPE_LINK, 2).level(), 0);
+        assert_eq!(card(TYPE_MONSTER | TYPE_LINK, 2).link(), 2);
+    }
+
+    #[test]
+    fn negative_stats_read_as_zero_only_in_the_monster_zone() {
+        let mut c = card(TYPE_MONSTER, 4);
+        c.data.attack = -2;
+        assert_eq!(c.attack(), -2);
+        c.location = LOCATION_MZONE;
+        assert_eq!(c.attack(), 0);
+    }
+
+    #[test]
+    fn stats_follow_the_monster_and_link_rules() {
+        assert_eq!((card(TYPE_MONSTER, 4).attack(), card(TYPE_MONSTER, 4).defense()), (1000, 500));
+        assert_eq!((card(0x2, 4).attack(), card(0x2, 4).defense()), (0, 0));
+        assert_eq!(card(TYPE_MONSTER | TYPE_LINK, 2).defense(), 0);
+    }
+
+    #[test]
+    fn query_always_ends_with_public_and_end_markers() {
+        let mut w = Writer::new();
+        card(TYPE_MONSTER, 4).write_infos(0, &mut w);
+        // IS_PUBLIC (u16 5, u32 flag, u8) then QUERY_END (u16 4, u32 flag)
+        assert_eq!(w.finish().len(), 7 + 6);
+    }
+}

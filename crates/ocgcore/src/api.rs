@@ -3,9 +3,13 @@
 //! The engine behind `Duel::advance` is not ported yet; the API shape and
 //! its validation are, so a consumer can already be written against it.
 
+use crate::card::{Card, CardId};
+use crate::field::{self, Field, PlayerField};
 use crate::message::Message;
 use crate::rng::Xoshiro256StarStar;
+use crate::types::constants as c;
 use crate::types::{Location, Player, Position};
+use crate::wire::Writer;
 use std::borrow::Cow;
 
 /// Static data for one card, as supplied by the host's card database.
@@ -80,8 +84,10 @@ impl Default for PlayerConfig {
 /// A card to place at duel creation. Upstream: `OCG_NewCardInfo`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewCard {
-    /// Team (0 or 1) the card belongs to.
+    /// Team (0 or 1) the card belongs to (its owner).
     pub team: Player,
+    /// Index of the original owner within a team (tag / relay); 0 for a normal duel.
+    pub duelist: u8,
     /// Current controller.
     pub controller: Player,
     /// Card code.
@@ -100,6 +106,12 @@ pub enum BuildError {
     /// All four seed words were zero.
     #[error("the RNG seed must not be all zero")]
     NullSeed,
+    /// The card's script exists, so it may register effects; effects are not ported yet.
+    #[error("card {0} has a script; effects are not supported yet")]
+    ScriptedCard(u32),
+    /// A feature of the C++ core that is not ported yet.
+    #[error("not supported yet: {0}")]
+    Unsupported(&'static str),
 }
 
 /// Creates a [`Duel`].
@@ -140,22 +152,30 @@ impl<H: Host> DuelBuilder<H> {
         self.cards.push(card);
         self
     }
-    /// Validates the configuration and creates the duel.
+    /// Validates the configuration and creates the duel, placing the cards in the order added.
     ///
     /// # Errors
-    /// [`BuildError::NullSeed`] if the seed is all zero (as `OCG_CreateDuel` rejects it).
+    /// [`BuildError::NullSeed`] if the seed is all zero (as `OCG_CreateDuel` rejects it), or any
+    /// error from [`Duel::new_card`].
     pub fn build(self) -> Result<Duel<H>, BuildError> {
         if self.seed == [0; 4] {
             return Err(BuildError::NullSeed);
         }
-        Ok(Duel {
+        let mut duel = Duel {
             host: self.host,
             rng: Xoshiro256StarStar::new(self.seed),
-            flags: self.flags,
             players: self.players,
-            cards: self.cards,
+            cards: Vec::new(),
+            field: Field {
+                players: [PlayerField::new(self.players[0].life_points), PlayerField::new(self.players[1].life_points)],
+                options: self.flags,
+            },
             started: false,
-        })
+        };
+        for card in self.cards {
+            duel.new_card(card)?;
+        }
+        Ok(duel)
     }
 }
 
@@ -174,9 +194,9 @@ pub enum Step {
 pub struct Duel<H: Host> {
     host: H,
     rng: Xoshiro256StarStar,
-    flags: u64,
     players: [PlayerConfig; 2],
-    cards: Vec<NewCard>,
+    cards: Vec<Card>,
+    field: Field,
     started: bool,
 }
 
@@ -186,7 +206,7 @@ impl<H: Host> Duel<H> {
         DuelBuilder::new(host)
     }
 
-    /// Number of cards placed at creation.
+    /// Number of cards created.
     #[must_use]
     pub fn card_count(&self) -> usize {
         self.cards.len()
@@ -195,7 +215,7 @@ impl<H: Host> Duel<H> {
     /// The configured rule flags.
     #[must_use]
     pub fn flags(&self) -> u64 {
-        self.flags
+        self.field.options
     }
 
     /// The configuration of one player.
@@ -212,6 +232,178 @@ impl<H: Host> Duel<H> {
     /// The host this duel was built with.
     pub fn host_mut(&mut self) -> &mut H {
         &mut self.host
+    }
+
+    /// Creates a card and places it. Upstream: `OCG_DuelNewCard`.
+    ///
+    /// Like the C++, a request naming more than one location, or a zone that is already in use,
+    /// is ignored (no card is created) and reported as success.
+    ///
+    /// # Errors
+    /// [`BuildError::ScriptedCard`] if the card has a script (it may register effects), and
+    /// [`BuildError::Unsupported`] for locations or duelist indices not ported yet.
+    pub fn new_card(&mut self, info: NewCard) -> Result<(), BuildError> {
+        if info.location.bits().count_ones() > 1 {
+            return Ok(());
+        }
+        if info.duelist != 0 {
+            return Err(BuildError::Unsupported("tag/relay extra lists (duelist != 0)"));
+        }
+        let loc = info.location.bits();
+        if ![field::DECK, field::HAND, field::EXTRA, field::GRAVE, field::REMOVED, field::MZONE, field::SZONE].contains(&loc) {
+            return Err(BuildError::Unsupported("starting location (only deck, hand, extra, grave, banished, monster and spell zones)"));
+        }
+        if info.sequence > 31 || (loc == field::MZONE && info.sequence > 6) || (loc == field::SZONE && info.sequence > 7) {
+            return Err(BuildError::Unsupported("zone sequence out of range"));
+        }
+        if !self.field.is_location_useable(info.controller, loc, info.sequence) {
+            return Ok(());
+        }
+        let data = self.host.card_data(info.code).unwrap_or(CardData { code: info.code, ..CardData::default() });
+        // The C++ loads the script of the alias for alternate prints (see `script_code`).
+        let script = crate::card::script_code(&data);
+        if self.host.load_script(&format!("c{script}.lua")).is_some() {
+            return Err(BuildError::ScriptedCard(info.code));
+        }
+        let id = CardId(u32::try_from(self.cards.len()).expect("card count fits u32"));
+        self.cards.push(Card::new(data, info.team));
+        let placed = self.field.add_card(&mut self.cards, info.controller, id, loc, info.sequence);
+        let card = &mut self.cards[id.0 as usize];
+        card.position = u32::from(info.position.bits());
+        if placed {
+            // `enable_field_effect(true)` for cards in a non-field location or faceup on the field.
+            #[allow(clippy::cast_possible_truncation)]
+            let faceup = card.position & (c::POS_FACEUP as u32) != 0;
+            if loc & field::ONFIELD == 0 || faceup {
+                #[allow(clippy::cast_possible_truncation)]
+                {
+                    card.status |= c::STATUS_EFFECT_ENABLED as u32;
+                }
+            }
+            if loc == field::MZONE {
+                #[allow(clippy::cast_possible_truncation)]
+                {
+                    card.status |= c::STATUS_PROC_COMPLETE as u32;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Number of cards in a location. Upstream: `OCG_DuelQueryCount`.
+    #[must_use]
+    pub fn query_count(&self, team: u8, location: u32) -> u32 {
+        let Some(player) = Player::from_id(team) else { return 0 };
+        if location.count_ones() != 1 {
+            return 0;
+        }
+        let pf = &self.field.players[usize::from(player.id())];
+        let Ok(loc) = u8::try_from(location) else { return 0 };
+        if let Some(list) = pf.list(loc) {
+            return u32::try_from(list.len()).unwrap_or(0);
+        }
+        let occupied = |slots: &[Option<CardId>]| u32::try_from(slots.iter().flatten().count()).unwrap_or(0);
+        match loc {
+            field::MZONE => occupied(&pf.mzone),
+            field::SZONE => occupied(&pf.szone),
+            _ => 0,
+        }
+    }
+
+    /// The card at a location, if any. Upstream: `field::get_field_card` (zones supported so far).
+    fn field_card(&self, player: Player, location: u8, sequence: u32) -> Option<CardId> {
+        let pf = &self.field.players[usize::from(player.id())];
+        let seq = sequence as usize;
+        match location {
+            field::MZONE => pf.mzone.get(seq).copied().flatten(),
+            field::SZONE => pf.szone.get(seq).copied().flatten(),
+            _ => pf.list(location)?.get(seq).copied(),
+        }
+    }
+
+    /// Query one card. Upstream: `OCG_DuelQuery`. Returns `None` when there is no such card
+    /// (or the location is invalid).
+    #[must_use]
+    pub fn query_card(&self, team: u8, location: u32, sequence: u32, flags: u32) -> Option<Vec<u8>> {
+        #[allow(clippy::cast_possible_truncation)]
+        let overlay = c::LOCATION_OVERLAY as u32;
+        if (location & !overlay).count_ones() != 1 || location & overlay != 0 {
+            return None; // overlay materials are not ported yet
+        }
+        let player = Player::from_id(team)?;
+        let id = self.field_card(player, u8::try_from(location).ok()?, sequence)?;
+        let mut w = Writer::new();
+        self.cards[id.0 as usize].write_infos(flags, &mut w);
+        Some(w.finish())
+    }
+
+    /// Query every card in a location. Upstream: `OCG_DuelQueryLocation`.
+    ///
+    /// The result is the concatenated card infos (an empty zone slot is a zero `i16`), prefixed
+    /// with their total byte length. Invalid arguments give an empty buffer, as in the C++.
+    #[must_use]
+    pub fn query_location(&self, team: u8, location: u32, flags: u32) -> Vec<u8> {
+        #[allow(clippy::cast_possible_truncation)]
+        let overlay = c::LOCATION_OVERLAY as u32;
+        let Some(player) = Player::from_id(team) else { return Vec::new() };
+        if (location & !overlay).count_ones() != 1 {
+            return Vec::new();
+        }
+        let mut body = Writer::new();
+        if location & overlay != 0 {
+            body.i16(0);
+        } else if let Ok(loc) = u8::try_from(location) {
+            let pf = &self.field.players[usize::from(player.id())];
+            let mut one = |slot: Option<CardId>| match slot {
+                Some(id) => self.cards[id.0 as usize].write_infos(flags, &mut body),
+                None => {
+                    body.i16(0);
+                }
+            };
+            match loc {
+                field::MZONE => pf.mzone.iter().for_each(|s| one(*s)),
+                field::SZONE => pf.szone.iter().for_each(|s| one(*s)),
+                _ => {
+                    if let Some(list) = pf.list(loc) {
+                        list.iter().for_each(|id| one(Some(*id)));
+                    }
+                }
+            }
+        }
+        let body = body.finish();
+        let mut out = Writer::new();
+        out.u32(u32::try_from(body.len()).expect("query fits u32")).bytes(&body);
+        out.finish()
+    }
+
+    /// The whole-field summary. Upstream: `OCG_DuelQueryField`.
+    #[must_use]
+    pub fn query_field(&self) -> Vec<u8> {
+        let mut w = Writer::new();
+        // The C++ writes the 64-bit option word as 32 bits.
+        #[allow(clippy::cast_possible_truncation)]
+        w.u32(self.field.options as u32);
+        for pf in &self.field.players {
+            w.u32(pf.lp);
+            for slot in pf.mzone.iter().map(|s| s.as_ref()).chain(pf.szone.iter().map(|s| s.as_ref())) {
+                match slot {
+                    Some(id) => {
+                        // zone cards: present marker, position byte, overlay count (none yet)
+                        #[allow(clippy::cast_possible_truncation)]
+                        w.u8(1).u8(self.cards[id.0 as usize].position as u8).u32(0);
+                    }
+                    None => {
+                        w.u8(0);
+                    }
+                }
+            }
+            for n in [pf.main.len(), pf.hand.len(), pf.grave.len(), pf.removed.len(), pf.extra.len()] {
+                w.u32(u32::try_from(n).expect("fits"));
+            }
+            w.u32(pf.extra_p_count);
+        }
+        w.u32(0); // chain count: no chains exist yet
+        w.finish()
     }
 
     /// Advances the engine. **Not ported yet**: the processor is Phase 5+ of the plan.
@@ -250,7 +442,7 @@ mod tests {
             .flags(7)
             .player(Player::Two, PlayerConfig { life_points: 4000, ..PlayerConfig::default() })
             .card(NewCard {
-                team: Player::One, controller: Player::One, code: 1,
+                team: Player::One, duelist: 0, controller: Player::One, code: 1,
                 location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE,
             })
             .build()

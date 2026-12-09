@@ -118,6 +118,15 @@ struct RawNewCard {
     pos: u32,
 }
 
+#[repr(C)]
+struct RawQueryInfo {
+    flags: u32,
+    con: u8,
+    loc: u32,
+    seq: u32,
+    overlay_seq: u32,
+}
+
 /// Outcome of `OCG_DuelProcess`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -267,6 +276,35 @@ impl Duel<'_> {
             let p = f(self.ptr, &raw mut len);
             if p.is_null() || len == 0 { Vec::new() } else { std::slice::from_raw_parts(p, len as usize).to_vec() }
         }
+    }
+
+    /// `OCG_DuelQueryCount`.
+    pub fn query_count(&mut self, team: u8, location: u32) -> u32 {
+        // SAFETY: valid duel pointer.
+        unsafe {
+            let f: Symbol<unsafe extern "C" fn(*mut c_void, u8, u32) -> u32> = self.lib.0.get(b"OCG_DuelQueryCount").unwrap();
+            f(self.ptr, team, location)
+        }
+    }
+
+    fn query_with(&mut self, symbol: &[u8], info: &RawQueryInfo) -> Option<Vec<u8>> {
+        // SAFETY: the core returns a pointer valid until the next query call (or null).
+        unsafe {
+            let f: Symbol<unsafe extern "C" fn(*mut c_void, *mut u32, *const RawQueryInfo) -> *mut u8> = self.lib.0.get(symbol).unwrap();
+            let mut len = 0u32;
+            let p = f(self.ptr, &raw mut len, info);
+            if p.is_null() { None } else { Some(std::slice::from_raw_parts(p, len as usize).to_vec()) }
+        }
+    }
+
+    /// `OCG_DuelQuery`: one card, or `None` if there is none.
+    pub fn query_card(&mut self, team: u8, location: u32, sequence: u32, flags: u32) -> Option<Vec<u8>> {
+        self.query_with(b"OCG_DuelQuery", &RawQueryInfo { flags, con: team, loc: location, seq: sequence, overlay_seq: 0 })
+    }
+
+    /// `OCG_DuelQueryLocation`: a whole location (empty if the arguments are invalid).
+    pub fn query_location(&mut self, team: u8, location: u32, flags: u32) -> Vec<u8> {
+        self.query_with(b"OCG_DuelQueryLocation", &RawQueryInfo { flags, con: team, loc: location, seq: 0, overlay_seq: 0 }).unwrap_or_default()
     }
 
     /// Drains the pending message buffer.

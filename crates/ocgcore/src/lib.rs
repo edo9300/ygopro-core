@@ -4,6 +4,8 @@
 //! specification; see `RUST_PORT_PLAN.md` for the porting strategy.
 
 pub mod api;
+pub mod card;
+mod field;
 pub mod message;
 pub mod rng;
 pub mod script;
