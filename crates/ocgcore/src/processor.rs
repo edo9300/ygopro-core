@@ -12,6 +12,8 @@
 // fit the narrower wire fields they are written to.
 #![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
 
+mod cards;
+pub(crate) use cards::{ReturnCards, SendToParam};
 mod ops;
 mod summon;
 
@@ -35,6 +37,7 @@ mod timing {
     pub const DAMAGE_STEP: u32 = 0x2000;
     pub const DAMAGE_CAL: u32 = 0x4000;
     pub const SSET: u32 = 0x400;
+    pub const TOGRAVE: u32 = 0x80_0000;
     pub const SUMMON: u32 = 0x40;
     pub const MSET: u32 = 0x200;
     pub const DRAW: u32 = 0x10000;
@@ -53,7 +56,7 @@ pub enum Status {
 }
 
 /// One processor unit. Upstream: the `Processors::*` types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Unit {
     Startup,
     Turn { turn_player: Player },
@@ -66,6 +69,8 @@ pub(crate) enum Unit {
     SelectChain { player: Player, spe_count: u8, forced: bool },
     SummonRule { player: Player, target: CardId, zone: u32 },
     MonsterSet { player: Player, target: CardId, zone: u32 },
+    SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
+    SendTo { targets: Vec<CardId>, reason: u32, cv: Vec<CardId>, cvit: usize },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
     MoveToField { target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32 },
     SelectPlace { player: Player, flag: u32, count: u8, disable_field: bool },
@@ -74,8 +79,8 @@ pub(crate) enum Unit {
 
 impl Unit {
     /// Upstream: `needs_answer`.
-    fn needs_answer(self) -> bool {
-        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. })
+    fn needs_answer(&self) -> bool {
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. })
     }
 }
 
@@ -91,7 +96,7 @@ enum Flow {
     Restart,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Frame {
     unit: Unit,
     step: u16,
@@ -138,6 +143,7 @@ pub(crate) struct Core {
     /// Upstream: `core.hint_timing`.
     pub(crate) hint_timing: [u32; 2],
     pub(crate) hand_adjusted: bool,
+    pub(crate) select_cards: Vec<CardId>,
     pub(crate) phase_action: bool,
     pub(crate) current_player: Option<Player>,
     /// Upstream: `infos.priorities`.
@@ -184,9 +190,10 @@ impl<H: Host> Duel<H> {
         for frame in sub.into_iter().rev() {
             self.proc.units.push_front(frame);
         }
-        let Some(&Frame { mut unit, step }) = self.proc.units.front() else { return Status::End };
+        let Some(Frame { mut unit, step }) = self.proc.units.front().cloned() else { return Status::End };
         let flow = self.run(&mut unit, step);
         let front = self.proc.units.front_mut().expect("front unit is still there: handlers only emplace into subunits");
+        let needs_answer = unit.needs_answer();
         front.unit = unit;
         match flow {
             Flow::Done => {
@@ -199,7 +206,7 @@ impl<H: Host> Duel<H> {
                     Flow::Restart => 0,
                     _ => step + 1,
                 };
-                if unit.needs_answer() {
+                if needs_answer {
                     Status::Awaiting
                 } else {
                     Status::Continue
@@ -226,24 +233,29 @@ impl<H: Host> Duel<H> {
     }
 
     fn run(&mut self, unit: &mut Unit, step: u16) -> Flow {
-        match *unit {
+        match unit {
             Unit::Startup => self.startup(step),
-            Unit::Turn { ref mut turn_player } => self.turn(turn_player, step),
-            Unit::Draw { player, count, reason } => self.draw(player, count, reason, step),
-            Unit::IdleCommand { ref mut phase_to_change_to } => self.idle_command(phase_to_change_to, step),
-            Unit::SelectIdleCmd { player } => self.select_idle_cmd(player, step),
-            Unit::PhaseEvent { phase, ref mut is_opponent, ref mut priority_passed } => self.phase_event(phase, is_opponent, priority_passed, step),
-            Unit::PointEvent { skip_trigger, skip_freechain, .. } => self.point_event(skip_trigger, skip_freechain, step),
-            Unit::QuickEffect { skip_freechain, priority_player, ref mut is_opponent } => self.quick_effect(skip_freechain, priority_player, is_opponent, step),
-            Unit::SelectChain { player, spe_count, forced } => self.select_chain(player, spe_count, forced, step),
-            Unit::SummonRule { player, target, zone } => self.summon_rule(player, target, zone, step),
-            Unit::MonsterSet { player, target, zone } => self.monster_set(player, target, zone, step),
-            Unit::SpellSet { setplayer, toplayer, target } => self.spell_set(setplayer, toplayer, target, step),
-            Unit::MoveToField { target, move_player, player, location, positions, enable, zone } => {
-                self.move_to_field_unit(target, move_player, player, location, positions, enable, zone, step)
+            Unit::Turn { turn_player } => self.turn(turn_player, step),
+            Unit::Draw { player, count, reason } => self.draw(*player, *count, *reason, step),
+            Unit::IdleCommand { phase_to_change_to } => self.idle_command(phase_to_change_to, step),
+            Unit::SelectIdleCmd { player } => self.select_idle_cmd(*player, step),
+            Unit::PhaseEvent { phase, is_opponent, priority_passed } => self.phase_event(*phase, is_opponent, priority_passed, step),
+            Unit::PointEvent { skip_trigger, skip_freechain, .. } => self.point_event(*skip_trigger, *skip_freechain, step),
+            Unit::QuickEffect { skip_freechain, priority_player, is_opponent } => self.quick_effect(*skip_freechain, *priority_player, is_opponent, step),
+            Unit::SelectChain { player, spe_count, forced } => self.select_chain(*player, *spe_count, *forced, step),
+            Unit::SummonRule { player, target, zone } => self.summon_rule(*player, *target, *zone, step),
+            Unit::MonsterSet { player, target, zone } => self.monster_set(*player, *target, *zone, step),
+            Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
+            Unit::SendTo { targets, reason, cv, cvit } => {
+                let targets = targets.clone();
+                self.send_to_unit(&targets, *reason, cv, cvit, step)
             }
-            Unit::SelectPlace { player, flag, count, disable_field } => self.select_place(player, flag, count, disable_field, step),
-            Unit::SelectPosition { player, code, positions } => self.select_position(player, code, positions, step),
+            Unit::SpellSet { setplayer, toplayer, target } => self.spell_set(*setplayer, *toplayer, *target, step),
+            Unit::MoveToField { target, move_player, player, location, positions, enable, zone } => {
+                self.move_to_field_unit(*target, *move_player, *player, *location, *positions, *enable, *zone, step)
+            }
+            Unit::SelectPlace { player, flag, count, disable_field } => self.select_place(*player, *flag, *count, *disable_field, step),
+            Unit::SelectPosition { player, code, positions } => self.select_position(*player, *code, *positions, step),
         }
     }
 
@@ -286,6 +298,7 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             1 => {
+                self.core.hand_adjusted = false;
                 self.infos.turn_id += 1;
                 self.infos.turn_player = turn_player;
                 emit(&mut self.out, |w| {
@@ -584,11 +597,36 @@ impl<H: Host> Duel<H> {
                 unreachable!("an activation needs effects")
             }
             20 => {
-                if phase as u64 == c::PHASE_END {
-                    let hand = self.field.players[usize::from(self.infos.turn_player.id())].hand.len();
-                    assert!(hand <= 6 || self.field.is_flag(c::DUEL_NO_HAND_LIMIT), "hand limit discard is not ported yet");
+                if phase as u64 != c::PHASE_END {
+                    return Flow::Jump(24);
                 }
-                Flow::Jump(24)
+                let tp = self.infos.turn_player;
+                let hand = self.field.players[usize::from(tp.id())].hand.clone();
+                if hand.len() <= 6 || self.field.is_flag(c::DUEL_NO_HAND_LIMIT) {
+                    return Flow::Jump(24);
+                }
+                self.core.select_cards = hand.clone();
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.id()).u64(501);
+                });
+                let to_discard = u8::try_from(hand.len() - 6).unwrap_or(u8::MAX);
+                self.proc.emplace(Unit::SelectCard { player: tp, cancelable: false, min: to_discard, max: to_discard });
+                Flow::Next
+            }
+            21 => {
+                let tp = self.infos.turn_player;
+                if !self.return_cards.list.is_empty() {
+                    let list = self.return_cards.list.clone();
+                    self.send_to_grave(list, (c::REASON_RULE | c::REASON_DISCARD | c::REASON_ADJUST) as u32, tp, None);
+                }
+                Flow::Next
+            }
+            22 => {
+                self.core.hand_adjusted = true;
+                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                *is_opponent = false;
+                *priority_passed = false;
+                Flow::Restart
             }
             25 => {
                 self.core.hint_timing[usize::from(self.infos.turn_player.id())] = 0;

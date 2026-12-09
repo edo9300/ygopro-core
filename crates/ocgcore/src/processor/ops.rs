@@ -66,6 +66,11 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::move_card`, only for a card that changes location.
+    pub(super) fn move_card_public(&mut self, player: Player, id: CardId, location: u8, sequence: u32) -> bool {
+        self.move_card(player, id, location, sequence)
+    }
+
+    /// Upstream: `field::move_card`, only for a card that changes location.
     fn move_card(&mut self, player: Player, id: CardId, location: u8, sequence: u32) -> bool {
         if !self.field.is_location_useable(player, location, sequence) {
             return false;
@@ -122,7 +127,11 @@ impl<H: Host> Duel<H> {
             0 => {
                 self.set_returns_i32(0);
                 if location == SZONE && zone == 1 << 5 && is_field_spell {
-                    assert!(self.field.players[usize::from(player.id())].szone[5].is_none(), "replacing a Field Spell is not ported yet");
+                    if let Some(old) = self.field.players[usize::from(player.id())].szone[5] {
+                        assert!(!self.field.is_flag(c::DUEL_1_FACEUP_FIELD), "destroying the old Field Spell is not ported yet");
+                        let controller = self.cards[old.0 as usize].controller.expect("on the field");
+                        self.send_to_grave(vec![old], c::REASON_RULE as u32, controller, None);
+                    }
                     // the zone is fixed (step 1 uses sequence 5): no count, no prompt
                     return Flow::Next;
                 }

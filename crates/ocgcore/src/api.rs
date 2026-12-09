@@ -176,6 +176,7 @@ impl<H: Host> DuelBuilder<H> {
             core: crate::processor::Core::default(),
             out: Vec::new(),
             returns: Vec::new(),
+            return_cards: crate::processor::ReturnCards::default(),
         };
         for card in self.cards {
             duel.new_card(card)?;
@@ -210,6 +211,8 @@ pub struct Duel<H: Host> {
     pub(crate) out: Vec<u8>,
     /// The latest response. Upstream: `field::returns`.
     pub(crate) returns: Vec<u8>,
+    /// Upstream: `field::return_cards`.
+    pub(crate) return_cards: crate::processor::ReturnCards,
 }
 
 impl<H: Host> Duel<H> {

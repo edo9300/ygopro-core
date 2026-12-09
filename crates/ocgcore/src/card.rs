@@ -70,6 +70,8 @@ pub struct Card {
     pub(crate) temp_sequence: u32,
     /// Upstream: `summon.player`.
     pub(crate) summon_player: Option<Player>,
+    /// Upstream: `sendto_param`.
+    pub(crate) sendto: crate::processor::SendToParam,
     /// Upstream: `current.reason_player`.
     pub(crate) reason_player: Option<Player>,
 }
@@ -85,7 +87,7 @@ pub(crate) struct Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, summon_player: None, reason_player: None }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, summon_player: None, reason_player: None, sendto: crate::processor::SendToParam::default() }
     }
 
     /// The card's printed data.

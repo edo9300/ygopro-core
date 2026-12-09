@@ -51,6 +51,8 @@ fn idle_lists(prompt: &[u8]) -> [Vec<u32>; 5] {
 }
 
 static KINDS: [std::sync::atomic::AtomicU32; 8] = [const { std::sync::atomic::AtomicU32::new(0) }; 8];
+static DISCARDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static REPLACED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static SETS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 fn name(s: OStatus) -> &'static str {
@@ -96,6 +98,11 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
     for call in 0..2000 {
         let (os, rs) = (oracle.process(), rust.process());
         let (ob, rb) = (oracle.messages(), rust.take_messages());
+        // a MSG_MOVE from a spell/trap zone straight to the Graveyard
+        REPLACED.fetch_add(
+            u32::try_from(ocgcore::wire::frames(&ob).unwrap().iter().filter(|f| f[0] == 0x32 && f[6] == 0x08 && f[16] == 0x10).count()).unwrap(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         turns += u32::try_from(ocgcore::wire::frames(&ob).unwrap().iter().filter(|f| f[0] == 0x28).count()).unwrap();
         let label = format!("seed {seed} flags {flags:#x} call {call}");
         let rname = match rs {
@@ -125,14 +132,13 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
                 // shuffle when the hand allows it (the idle prompt says so in its last byte), else end the turn
                 let shuffle_offered = *ocgcore::wire::frames(&ob).unwrap().last().unwrap().last().unwrap() == 1;
                 idle_prompts += 1;
-                // Not offered to the Rust core yet: Field Spells (replacing one needs send-to-grave),
-                // monsters that need tributes, and repositioning.
+                // Not offered to the Rust core yet: monsters that need tributes, and repositioning.
                 let lists = idle_lists(ocgcore::wire::frames(&ob).unwrap().last().unwrap());
                 let usable = |list: &[u32], monster: bool| -> Vec<usize> {
                     list.iter()
                         .enumerate()
                         .filter(|(_, code)| {
-                            corpus.card(**code).is_some_and(|r| if monster { r.level <= 4 } else { r.typ & 0x8_0000 == 0 })
+                            corpus.card(**code).is_some_and(|r| !monster || r.level <= 4)
                         })
                         .map(|(i, _)| i)
                         .collect()
@@ -170,6 +176,19 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
                 };
                 oracle.set_response(&reply);
                 rust.respond(&reply);
+                continue;
+            }
+            if last == Some(0x0f) {
+                // SELECT_CARD: take the first `min` cards (as u8 indices); varies the start with the call
+                let f = *ocgcore::wire::frames(&ob).unwrap().last().unwrap();
+                let min = u32::from_le_bytes(f[3..7].try_into().unwrap());
+                let count = u32::from_le_bytes(f[11..15].try_into().unwrap());
+                let mut reply = 2i32.to_le_bytes().to_vec();
+                reply.extend_from_slice(&min.to_le_bytes());
+                reply.extend((0..min).map(|i| ((i + call as u32) % count) as u8));
+                oracle.set_response(&reply);
+                rust.respond(&reply);
+                DISCARDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 continue;
             }
             if last == Some(0x13) {
@@ -232,5 +251,22 @@ fn summoning_and_setting_matches_the_oracle() {
     let kinds: Vec<u32> = KINDS.iter().map(|k| k.load(std::sync::atomic::Ordering::Relaxed)).collect();
     eprintln!("idle answers by kind (0 summon, 3 monster set, 4 spell/trap set, 7 end phase, 8 shuffle): {kinds:?}");
     assert!(kinds[0] > 20 && kinds[3] > 20 && kinds[4] > 20, "every kind of action must be exercised");
+    let replaced = REPLACED.load(std::sync::atomic::Ordering::Relaxed);
+    eprintln!("Field Spell replacements compared: {replaced}");
+    assert!(replaced > 0, "a Field Spell must be replaced at least once");
     assert!(sets > 50, "the test must actually set cards");
+}
+
+/// Draw more than the hand limit allows and discard at the End Phase.
+#[test]
+fn the_end_phase_hand_limit_discard_matches_the_oracle() {
+    let Some((lib, corpus)) = setup() else { return };
+    let codes = script_free(&corpus);
+    for seed in 0..15u64 {
+        check(&lib, &corpus, &codes, seed + 1100, 0, 5, 2, 8, false);
+        check(&lib, &corpus, &codes, seed + 1200, 0x200, 6, 3, 6, true);
+    }
+    let discards = DISCARDS.load(std::sync::atomic::Ordering::Relaxed);
+    eprintln!("discard prompts compared: {discards}");
+    assert!(discards > 20, "the test must make players discard");
 }
