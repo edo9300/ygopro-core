@@ -2,7 +2,8 @@
 
 use crate::ids::{CardId, GroupId};
 use crate::lua_fn;
-use crate::script::lua::{Cx, DuelHandle, Flow, FromLua, ObjKind, ScriptError, State};
+use crate::script::lua::{Cx, DuelHandle, Flow, FromLua, ObjKind, ObjRef, ScriptError, State};
+use crate::script::GroupData;
 
 fn duel<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut dyn crate::script::lua::DuelAccess, ScriptError> {
     cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))
@@ -58,6 +59,161 @@ fn delete_group(_: &mut Cx<'_>, _: GroupId) -> Result<(), ScriptError> {
 }
 lua_fn!(delete_group_lua = delete_group(g: GroupId));
 
+fn group<'a>(cx: &'a mut Cx<'_>, id: GroupId) -> Result<&'a mut GroupData, ScriptError> {
+    duel(cx)?.group_mut(id).ok_or_else(|| ScriptError::new("Attempting to access deleted object."))
+}
+
+/// A card or a group argument. Upstream: `lua_get_card_or_group`.
+enum CardOrGroup {
+    Card(CardId),
+    Group(GroupId),
+}
+
+fn card_or_group(cx: &Cx<'_>, idx: i32) -> Result<CardOrGroup, ScriptError> {
+    match cx.object(idx) {
+        Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(ObjKind::Card, id)) => Ok(CardOrGroup::Card(CardId(id))),
+        Some(ObjRef::Live(ObjKind::Group, id)) => Ok(CardOrGroup::Group(GroupId(id))),
+        _ => Err(cx.param_error_for(idx, "Card\" or \"Group")),
+    }
+}
+
+fn push_self(cx: &mut Cx<'_>, g: GroupId) -> Result<Flow, ScriptError> {
+    let handle = duel(cx)?.group_handle(g);
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
+fn cards_of(cx: &mut Cx<'_>, arg: &CardOrGroup) -> Result<Vec<CardId>, ScriptError> {
+    Ok(match *arg {
+        CardOrGroup::Card(c) => vec![c],
+        CardOrGroup::Group(g) => duel(cx)?.group_cards(g),
+    })
+}
+
+/// `Group:AddCard(card_or_group)` / `Group:Merge`: adds in place and returns the group.
+fn add_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let arg = card_or_group(cx, 2)?;
+    let cards = cards_of(cx, &arg)?;
+    let data = group(cx, g)?;
+    data.iterator_dirty = true;
+    for c in cards {
+        data.insert(c);
+    }
+    push_self(cx, g)
+}
+
+/// `Group:RemoveCard(card_or_group)` / `Group:Sub`: removes in place and returns the group.
+fn remove_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let arg = card_or_group(cx, 2)?;
+    if matches!(arg, CardOrGroup::Group(other) if other == g) {
+        group(cx, g)?.iterator_dirty = true;
+        return Err(ScriptError::new("Attempting to remove a group from itself"));
+    }
+    let cards = cards_of(cx, &arg)?;
+    let data = group(cx, g)?;
+    data.iterator_dirty = true;
+    for c in cards {
+        data.remove(c);
+    }
+    push_self(cx, g)
+}
+
+/// `Group:GetFirst()`: starts the iteration.
+fn get_first(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    let data = group(cx, g)?;
+    data.iterator_dirty = false;
+    data.iterator = 0;
+    let first = data.container.first().copied();
+    push_card_or_nil(cx, first)
+}
+
+/// `Group:GetNext()`: the next card of the iteration, or nil at the end.
+fn get_next(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    let data = group(cx, g)?;
+    if data.iterator_dirty {
+        return Err(ScriptError::new("Called Group.GetNext without first calling Group.GetFirst"));
+    }
+    let next = if data.iterator >= data.container.len() {
+        None
+    } else {
+        data.iterator += 1;
+        data.container.get(data.iterator).copied()
+    };
+    push_card_or_nil(cx, next)
+}
+
+fn push_card_or_nil(cx: &mut Cx<'_>, card: Option<CardId>) -> Result<Flow, ScriptError> {
+    match card {
+        Some(c) => {
+            let h = duel(cx)?.card_handle(c);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
+    Ok(Flow::Return)
+}
+
+/// `Group:TakeatPos(pos)`: the card at a 0-based position, or nil.
+fn take_at_pos(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let pos = u64::from_lua(cx, 2)?;
+    let card = usize::try_from(pos).ok().and_then(|p| group(cx, g).ok()?.container.get(p).copied());
+    push_card_or_nil(cx, card)
+}
+
+/// `Group:IsContains(card)`.
+fn is_contains(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let c = CardId::from_lua(cx, 2)?;
+    let has = group(cx, g)?.has(c);
+    cx.push_boolean(has);
+    Ok(Flow::Return)
+}
+
+/// `Group:Equal(other)`: same cards. `__eq`, `__lt` and `__le` compare sizes only, as upstream.
+fn compare(cx: &mut Cx<'_>, how: fn(&GroupData, &GroupData) -> bool) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let other = GroupId::from_lua(cx, 2)?;
+    let (a, b) = (group(cx, g)?.clone(), group(cx, other)?.clone());
+    cx.push_boolean(how(&a, &b));
+    Ok(Flow::Return)
+}
+fn equal(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    compare(cx, |a, b| a.container == b.container)
+}
+fn size_eq(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    compare(cx, |a, b| a.container.len() == b.container.len())
+}
+fn size_lt(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    compare(cx, |a, b| a.container.len() < b.container.len())
+}
+fn size_le(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    compare(cx, |a, b| a.container.len() <= b.container.len())
+}
+
+/// `Group.__sub` (`a - b`): a new group without the card or the group's cards.
+fn sub_operator(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let arg = card_or_group(cx, 2)?;
+    let removed = cards_of(cx, &arg)?;
+    let mut cards = duel(cx)?.group_cards(g);
+    cards.retain(|c| !removed.contains(c));
+    let id = duel(cx)?.new_group(cards);
+    push_group(cx, id)?;
+    Ok(Flow::Return)
+}
+
 /// Registers the `Group` table (the functions ported so far).
 pub fn register(state: &mut State) {
     state.register_library(
@@ -69,6 +225,20 @@ pub fn register(state: &mut State) {
             ("Clone", clone_lua),
             ("KeepAlive", keep_alive_lua),
             ("DeleteGroup", delete_group_lua),
+            ("AddCard", add_card),
+            ("Merge", add_card),
+            ("RemoveCard", remove_card),
+            ("Sub", remove_card),
+            ("GetFirst", get_first),
+            ("GetNext", get_next),
+            ("TakeatPos", take_at_pos),
+            ("IsContains", is_contains),
+            ("Equal", equal),
+            ("__len", get_count_lua),
+            ("__eq", size_eq),
+            ("__lt", size_lt),
+            ("__le", size_le),
+            ("__sub", sub_operator),
         ],
     );
 }

@@ -238,16 +238,18 @@ impl<H: Host + 'static> crate::script::lua::DuelAccess for Duel<H> {
         self.host.log(LogKind::FromScript, message);
     }
 
-    fn new_group(&mut self, mut cards: Vec<CardId>) -> crate::ids::GroupId {
+    fn new_group(&mut self, cards: Vec<CardId>) -> crate::ids::GroupId {
         // The C++ container is a set: ordered, without duplicates.
-        cards.sort_unstable();
-        cards.dedup();
-        self.groups.push(crate::script::GroupData { container: cards, lua: crate::script::lua::ObjHandle::default() });
+        self.groups.push(crate::script::GroupData::new(cards));
         crate::ids::GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"))
     }
 
     fn group_cards(&self, group: crate::ids::GroupId) -> Vec<CardId> {
         self.groups.get(group.0 as usize).map(|g| g.container.clone()).unwrap_or_default()
+    }
+
+    fn group_mut(&mut self, group: crate::ids::GroupId) -> Option<&mut crate::script::GroupData> {
+        self.groups.get_mut(group.0 as usize)
     }
 
     fn set_group_handle(&mut self, group: crate::ids::GroupId, handle: crate::script::lua::ObjHandle) {
@@ -695,6 +697,34 @@ mod tests {
         assert_eq!([g(&mut d, "x"), g(&mut d, "y"), g(&mut d, "only")], [Some(10), Some(20), Some(1)]);
         assert_eq!(d.effects[0].label, [7]);
         assert!(!d.load_script("=e", b"e:SetLabel('x')"));
+    }
+
+    #[test]
+    fn group_mutation_iteration_and_operators() {
+        let card = |seq| NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 1,
+            location: Location::DECK, sequence: seq, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(card(0)).card(card(1)).card(card(2)).build().unwrap();
+        for (i, h) in d.cards.iter().map(|c| c.lua.clone()).collect::<Vec<_>>().iter().enumerate() {
+            d.lua_mut().set_global_object(&format!("c{i}"), h);
+        }
+        let src = b"g = Group.CreateGroup(c2); g:AddCard(c0); g:Merge(Group.FromCards(c1))
+            n = 0; first = g:GetFirst() == c0 and 1 or 0
+            local c = g:GetFirst(); while c do n = n + 1; c = g:GetNext() end
+            at1 = g:TakeatPos(1) == c1 and 1 or 0; none = g:TakeatPos(3) == nil and 1 or 0
+            has = g:IsContains(c1) and 1 or 0; len = #g
+            h = g - c1; hl = h:GetCount(); gl = g:GetCount()
+            g:RemoveCard(c0); rl = g:GetCount(); eq = (g:Equal(Group.CreateGroup(c1, c2))) and 1 or 0
+            lt = (h < Group.CreateGroup(c0, c1, c2)) and 1 or 0";
+        assert!(d.load_script("=t", src));
+        let g = |d: &mut Duel<NoHost>, n: &str| d.script_global_integer(n);
+        let names = ["n", "first", "at1", "none", "has", "len", "hl", "gl", "rl", "eq", "lt"];
+        let got: Vec<_> = names.iter().map(|n| g(&mut d, n)).collect();
+        assert_eq!(got, [3, 1, 1, 1, 1, 3, 2, 3, 2, 1, 1].map(Some));
+        assert!(!d.load_script("=e", b"x = Group.CreateGroup(c0); x:GetNext()"));
+        assert!(!d.load_script("=e2", b"x:RemoveCard(x)"));
+        assert!(!d.load_script("=e3", b"x:AddCard(nil)"));
     }
 
     #[test]

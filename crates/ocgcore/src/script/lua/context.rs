@@ -196,6 +196,8 @@ pub trait DuelAccess {
     fn new_group(&mut self, cards: Vec<crate::ids::CardId>) -> crate::ids::GroupId;
     /// The cards of a group, in container order; empty for an unknown group.
     fn group_cards(&self, group: crate::ids::GroupId) -> Vec<crate::ids::CardId>;
+    /// A group's data; `None` for an unknown group.
+    fn group_mut(&mut self, group: crate::ids::GroupId) -> Option<&mut crate::script::GroupData>;
     /// Records the Lua object that represents the group.
     fn set_group_handle(&mut self, group: crate::ids::GroupId, handle: super::ObjHandle);
     /// Creates an effect owned by `owner`, with `effect_owner` set from the reason player.
