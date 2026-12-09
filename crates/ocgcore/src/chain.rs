@@ -714,7 +714,9 @@ impl<H: Host> Duel<H> {
         let kind = u64::from(d.kind);
         // A flag effect (`Card.RegisterFlagEffect`) or a hint effect (code 0) only carries a counter, a label, a description and resets.
         let flag_effect = kind == c::EFFECT_TYPE_SINGLE && (d.code == 0 || u64::from(d.code) & 0x1000_0000 != 0) && d.handler.is_some();
-        let shape = if flag_effect {
+        // `EFFECT_ADD_SETCODE` on a card is read only by `card_get_set_card` (its previous-setcode snapshot is not ported).
+        let setcode_effect = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_ADD_SETCODE && d.handler.is_some();
+        let shape = if flag_effect || setcode_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so

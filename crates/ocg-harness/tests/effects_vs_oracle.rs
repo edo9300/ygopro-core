@@ -524,7 +524,7 @@ fn two_optional_triggers_offer_a_chain_selection() {
 
 #[test]
 fn optional_triggers_of_both_players_are_asked_in_turn_order() {
-    optional_trigger("optional triggers both players", &[MZONE0, OPP_MZONE, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    optional_trigger("optional triggers both players", &[MZONE0, OPP_MZONE, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
 }
 
 
@@ -1310,7 +1310,7 @@ fn count_limits_with_codes_are_shared_and_recharged() {
     responses.extend(activate(0x0001_0005)); // 2 left (e1's code is spent for e2): the second is e3
     responses.extend(activate(5));
     responses.extend(activate(5));
-    responses.extend([resp(7), resp(-1), resp(7)]); // the opponent passes; turn 3 recharges everything
+    responses.extend([resp(7), resp(-1), resp(7), resp(-1)]); // the opponent passes; turn 3 recharges everything
     run(&Scenario {
         name: "count codes",
         script: "function s.initial_effect(c)
@@ -1394,7 +1394,7 @@ fn player_flag_effects_register_count_and_reset() {
   c:RegisterEffect(e)
 end",
         cards: &[MZONE0],
-        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), resp(7)],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), resp(7), resp(-1)],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a],
         activations: Some(1), draws: (0, 0),
     });
@@ -1491,5 +1491,50 @@ end",
         responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
         expect: &[0x0b, 0x46],
         activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn battle_damage_raises_event_damage() {
+    run(&Scenario {
+        name: "battle damage event",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_DAMAGE)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    Debug.Message('dmg', ep, ev, r, rp, eg and eg:GetCount())
+    Duel.Recover(ep, 1, REASON_EFFECT)
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x5b, 0x5c],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn is_set_card_matches_archetypes_and_sub_archetypes() {
+    // logs are compared between the cores, so the printed answers are what is checked
+    run(&Scenario {
+        name: "is set card",
+        script: "function s.initial_effect(c)
+  local a = Effect.CreateEffect(c)
+  a:SetType(EFFECT_TYPE_SINGLE) a:SetCode(EFFECT_ADD_SETCODE) a:SetValue(0x3008 | (0x7 << 16))
+  c:RegisterEffect(a)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local tc = e:GetHandler()
+    Debug.Message('sets', tc:IsSetCard(0x8), tc:IsSetCard(0x3008), tc:IsSetCard(0x1008), tc:IsSetCard(0x9), tc:IsSetCard(0x7), tc:IsSetCard({0x1, 0x8}), tc:IsSetCard({0x1, 0x2}), tc:IsSetCard(0x2007))
+    return false
+  end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(0), draws: (0, 0),
     });
 }

@@ -120,6 +120,12 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_DAMAGE as u8).u8(player.id()).u32(amount);
                 });
+                // upstream raises EVENT_DAMAGE with the reason card (the attacker) and then
+                // EVENT_PRE/BATTLE_DAMAGE, which no admitted effect can listen to yet
+                let attacker = self.core.attacker;
+                let rp = attacker.and_then(|a| self.cards[a.0 as usize].controller).map_or(crate::chain::PLAYER_NONE, |pl| pl.id());
+                self.raise_event(attacker, c::EVENT_DAMAGE as u32, None, c::REASON_BATTLE as u32, rp, player.id(), amount);
+                self.process_instant_event();
                 self.returns = amount.to_le_bytes().to_vec();
                 Flow::Done
             }
