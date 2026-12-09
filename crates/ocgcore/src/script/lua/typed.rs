@@ -5,7 +5,8 @@
 //! `fn name(cx: &mut Cx, a: A, b: B) -> Result<R, ScriptError>`; [`lua_fn!`] wraps it into a
 //! [`NativeFn`](super::NativeFn) that extracts the arguments and pushes the result.
 
-use super::{Cx, ScriptError};
+use super::{Cx, ObjKind, ObjRef, ScriptError};
+use crate::ids::{CardId, EffectId, GroupId};
 
 /// A value read from a script argument.
 pub trait FromLua: Sized {
@@ -14,6 +15,15 @@ pub trait FromLua: Sized {
     /// # Errors
     /// The parameter error text of the C++ core (`Parameter N should be "..." but is "...".`).
     fn from_lua(cx: &Cx<'_>, idx: i32) -> Result<Self, ScriptError>;
+
+    /// Reads an optional argument: a missing or mismatching one is `None`. Only a deleted
+    /// script object is still an error.
+    ///
+    /// # Errors
+    /// `Attempting to access deleted object.` for object types.
+    fn from_lua_optional(cx: &Cx<'_>, idx: i32) -> Result<Option<Self>, ScriptError> {
+        Ok(Self::from_lua(cx, idx).ok())
+    }
 }
 
 /// A value pushed as script results.
@@ -72,11 +82,43 @@ impl IntoLua for String {
     }
 }
 
+/// Reads a script object argument of `kind`: `Ok(None)` for nil, absent or another kind.
+/// Upstream: `lua_get<lua_obj*>` followed by the type check of `check_param`.
+///
+/// # Errors
+/// `Attempting to access deleted object.` when the script holds a deleted object.
+fn object_arg(cx: &Cx<'_>, idx: i32, kind: ObjKind) -> Result<Option<u32>, ScriptError> {
+    match cx.object(idx) {
+        Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(k, id)) if k == kind => Ok(Some(id)),
+        _ => Ok(None),
+    }
+}
+
+macro_rules! object_impls {
+    ($($t:ident => $kind:expr),*) => {$(
+        /// A required object argument; nil or another type is a parameter error.
+        impl FromLua for $t {
+            fn from_lua(cx: &Cx<'_>, idx: i32) -> Result<Self, ScriptError> {
+                match object_arg(cx, idx, $kind)? {
+                    Some(id) => Ok($t(id)),
+                    None => Err(cx.param_error(idx, $kind.table_name())),
+                }
+            }
+
+            fn from_lua_optional(cx: &Cx<'_>, idx: i32) -> Result<Option<Self>, ScriptError> {
+                Ok(object_arg(cx, idx, $kind)?.map($t))
+            }
+        }
+    )*};
+}
+object_impls!(CardId => ObjKind::Card, EffectId => ObjKind::Effect, GroupId => ObjKind::Group);
+
 /// An optional argument: absent, `nil` or of the wrong type gives `None`, exactly like the
 /// `lua_get<T>(L, idx, default)` overloads.
 impl<T: FromLua> FromLua for Option<T> {
     fn from_lua(cx: &Cx<'_>, idx: i32) -> Result<Self, ScriptError> {
-        Ok(T::from_lua(cx, idx).ok())
+        T::from_lua_optional(cx, idx)
     }
 }
 
@@ -149,6 +191,7 @@ macro_rules! lua_fn {
 
 #[cfg(test)]
 mod tests {
+    use super::super::ObjKind;
     use super::super::{Cx, State};
     use super::*;
 
@@ -184,5 +227,35 @@ mod tests {
         assert_eq!(s.global_integer("n"), Some(1 + 200 + 5));
         s.exec(b"x = add(); ", "=t").expect_err("a missing required argument is an error");
         s.exec(b"y = add('1')", "=t").expect_err("strings are not coerced");
+    }
+
+    fn card_id(_: &mut Cx<'_>, c: CardId, maybe: Option<GroupId>) -> Result<i64, ScriptError> {
+        Ok(i64::from(c.0) * 10 + maybe.map_or(0, |g| i64::from(g.0)))
+    }
+    lua_fn!(card_id_lua = card_id(c: CardId, maybe: Option<GroupId>));
+
+    #[test]
+    fn object_arguments_check_kind_and_deletion() {
+        let mut s = State::new();
+        s.install_object_tables();
+        s.register("card_id", card_id_lua);
+        let card = s.register_object(ObjKind::Card, 4, false);
+        let group = s.register_object(ObjKind::Group, 3, false);
+        let mut effect = s.register_object(ObjKind::Effect, 9, false);
+        s.set_global_object("c", &card);
+        s.set_global_object("g", &group);
+        s.set_global_object("e", &effect);
+        s.exec(b"a = card_id(c); b = card_id(c, g); d = card_id(c, e); f = card_id(c, nil)", "=t").unwrap();
+        assert_eq!((s.global_integer("a"), s.global_integer("b")), (Some(40), Some(43)));
+        // an object of another kind in an optional slot is ignored
+        assert_eq!((s.global_integer("d"), s.global_integer("f")), (Some(40), Some(40)));
+        let err = |s: &mut State, code: &str| match s.exec(code.as_bytes(), "=t") {
+            Err(crate::script::lua::LuaError::Runtime(m)) => m,
+            other => panic!("expected an error, got {other:?}"),
+        };
+        assert_eq!(err(&mut s, "card_id(g)"), "t:1: Parameter 1 should be \"Card\" but is \"Group\".");
+        assert_eq!(err(&mut s, "card_id(nil)"), "t:1: Parameter 1 should be \"Card\" but is \"nil\".");
+        s.delete_object(&mut effect);
+        assert_eq!(err(&mut s, "card_id(c, e)"), "t:1: Attempting to access deleted object.");
     }
 }

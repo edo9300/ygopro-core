@@ -6,6 +6,7 @@
 pub mod api;
 pub mod card;
 pub(crate) mod field;
+pub mod ids;
 pub mod message;
 mod processor;
 pub use processor::Status;

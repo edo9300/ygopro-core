@@ -62,7 +62,7 @@ impl Cx<'_> {
         Ok(())
     }
 
-    fn param_error(&self, idx: i32, expected: &str) -> ScriptError {
+    pub(super) fn param_error(&self, idx: i32, expected: &str) -> ScriptError {
         ScriptError::new(format!("Parameter {idx} should be \"{expected}\" but is \"{}\".", self.type_name(idx)))
     }
 
