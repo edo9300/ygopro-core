@@ -94,6 +94,37 @@ impl Cx<'_> {
         }
     }
 
+    /// Calls `f` once per value: for every value of the table at `from` if that argument is a
+    /// table, else for every argument from `from` to the last. The value is at index `-1` during
+    /// the call. Upstream: `lua_iterate_table_or_stack`.
+    ///
+    /// # Errors
+    /// The first error `f` returns.
+    pub fn for_each_table_or_stack(&mut self, from: i32, mut f: impl FnMut(&mut Self) -> Result<(), ScriptError>) -> Result<(), ScriptError> {
+        // SAFETY (all blocks): valid state; each step keeps the stack balanced, and `lua_next`
+        // only fails on an invalid key, which cannot happen for keys it produced itself.
+        if unsafe { ffi::lua_type(self.l, from) } == ffi::LUA_TTABLE {
+            if unsafe { ffi::lua_checkstack(self.l, 3) } == 0 {
+                return Err(ScriptError::new("stack overflow"));
+            }
+            unsafe { ffi::lua_pushnil(self.l) };
+            while unsafe { ffi::lua_next(self.l, from) } != 0 {
+                f(self)?;
+                unsafe { ffi::lua_settop(self.l, -2) };
+            }
+            return Ok(());
+        }
+        for idx in from..=self.arg_count() {
+            if unsafe { ffi::lua_checkstack(self.l, 1) } == 0 {
+                return Err(ScriptError::new("stack overflow"));
+            }
+            unsafe { ffi::lua_pushvalue(self.l, idx) };
+            f(self)?;
+            unsafe { ffi::lua_settop(self.l, -2) };
+        }
+        Ok(())
+    }
+
     /// Whether argument `idx` is a function.
     #[must_use]
     pub fn is_function(&self, idx: i32) -> bool {

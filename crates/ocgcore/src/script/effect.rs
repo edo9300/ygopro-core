@@ -45,6 +45,8 @@ pub struct EffectData {
     /// A plain value, or a registry reference when `EFFECT_FLAG_FUNC_VALUE` is set. Upstream:
     /// `value`.
     pub value: i32,
+    /// Upstream: `label`.
+    pub label: Vec<i64>,
     /// Upstream: `owner`.
     pub owner: Option<CardId>,
     /// The effect's Lua object.
@@ -71,6 +73,7 @@ impl EffectData {
             target: 0,
             operation: 0,
             value: 0,
+            label: Vec::new(),
             owner,
             lua: ObjHandle::default(),
         }
@@ -308,6 +311,33 @@ fn set_owner_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Effect:SetLabel(...)`: integers from the arguments, or from a table argument.
+fn set_label(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    effect(cx, id)?.label.clear();
+    let mut label = Vec::new();
+    cx.for_each_table_or_stack(2, |cx| {
+        label.push(i64::from_lua(cx, -1)?);
+        Ok(())
+    })?;
+    effect(cx, id)?.label = label;
+    Ok(Flow::Return)
+}
+
+/// `Effect:GetLabel()`: every label value, or 0 when there is none.
+fn get_label(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let label = effect(cx, id)?.label.clone();
+    if label.is_empty() {
+        cx.push_integer(0);
+    }
+    for v in label {
+        cx.push_integer(v);
+    }
+    Ok(Flow::Return)
+}
+
 getter!(get_description, |e| e.description as i64);
 
 /// Registers the `Effect` table (the functions ported so far).
@@ -338,6 +368,8 @@ pub fn register(state: &mut State) {
             ("SetValue", set_value),
             ("SetOwnerPlayer", set_owner_player),
             ("GetDescription", get_description),
+            ("SetLabel", set_label),
+            ("GetLabel", get_label),
         ],
     );
 }

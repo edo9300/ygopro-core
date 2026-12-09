@@ -679,6 +679,25 @@ mod tests {
     }
 
     #[test]
+    fn labels_take_a_table_or_the_stack() {
+        let card = NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 1,
+            location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(card).build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c", &h);
+        let src = b"e = Effect.CreateEffect(c); z = e:GetLabel(); e:SetLabel(3, 4, 5); a, b, k = e:GetLabel()
+            e:SetLabel({10, 20}); x, y, w = e:GetLabel(); e:SetLabel(7); only = select('#', e:GetLabel())";
+        assert!(d.load_script("=t", src));
+        let g = |d: &mut Duel<NoHost>, n: &str| d.script_global_integer(n);
+        assert_eq!([g(&mut d, "z"), g(&mut d, "a"), g(&mut d, "b"), g(&mut d, "k")], [Some(0), Some(3), Some(4), Some(5)]);
+        assert_eq!([g(&mut d, "x"), g(&mut d, "y"), g(&mut d, "only")], [Some(10), Some(20), Some(1)]);
+        assert_eq!(d.effects[0].label, [7]);
+        assert!(!d.load_script("=e", b"e:SetLabel('x')"));
+    }
+
+    #[test]
     fn every_card_gets_a_lua_object() {
         let mut d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])
