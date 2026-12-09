@@ -97,6 +97,20 @@ pub(crate) enum Unit {
 }
 
 impl Unit {
+    /// The player a prompt unit asks.
+    fn asks(&self) -> Option<Player> {
+        match self {
+            Self::SelectIdleCmd { player }
+            | Self::SelectChain { player, .. }
+            | Self::SelectPlace { player, .. }
+            | Self::SelectPosition { player, .. }
+            | Self::SelectCard { player, .. }
+            | Self::SelectBattleCmd { player }
+            | Self::SelectTributeP { player, .. } => Some(*player),
+            _ => None,
+        }
+    }
+
     /// Upstream: `needs_answer`.
     fn needs_answer(&self) -> bool {
         matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
@@ -214,6 +228,12 @@ impl<H: Host> Duel<H> {
                 return status;
             }
         }
+    }
+
+    /// The player whose answer the front unit waits for, after `process` returned `Awaiting`.
+    pub(crate) fn awaited_player(&self) -> Option<Player> {
+        // the unit that asked has already advanced its step but is still at the front
+        self.proc.units.front().and_then(|f| f.unit.asks())
     }
 
     /// The framed messages produced so far, which are cleared. Upstream: `OCG_DuelGetMessage`.

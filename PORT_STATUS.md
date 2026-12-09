@@ -31,6 +31,7 @@ tools/check_constants.sh                 # all generated constants vs the C++ co
 | Advance Summon and Advance Set (SelectTribute/SelectTributeP, Release, SendTo with release reasons, Pendulum-to-Extra-Deck rule on leaving the field); 56 tribute prompts, only when the Summoner's field is not full | `summoning_and_setting_matches_the_oracle` |
 | Entering the Battle Phase (BattleCommand, SelectBattleCmd with the attackable/direct-attack lists), leaving it for Main Phase 2 or the End Phase, Main Phase 2 idle prompt; 331 battle prompts. Attacks are ported too: target selection, direct attacks, flipping a face-down target, the Damage Step with its chain windows, `calculate_battle_damage`, MSG_BATTLE/MSG_DAMAGE, battle destruction (incl. Pendulums to the Extra Deck), the win check on LP (91 attacks, 66 damage events; the test stops at the first MSG_WIN because the oracle keeps re-announcing it at every adjust) | `summoning_and_setting_matches_the_oracle` |
 | Win by deck-out (`overdraw` + Adjust win check) and `adjust_all` at every ported site, so MSG_WIN is announced at the same call as the oracle | `drawing_from_an_empty_deck_loses_like_the_oracle` |
+| Typed `Duel::advance` (messages decoded to `Message`, `Awaiting(player)` after the prompt's messages) up to the first prompt | `typed_advance_carries_the_oracle_messages` |
 | End-phase hand-limit discard (SelectCard with all response encodings parsed, SendTo to the Graveyard incl. tokens) and Field Spell replacement via SendTo; 111 discards, 17 replacements | `the_end_phase_hand_limit_discard_matches_the_oracle`, `summoning_and_setting_matches_the_oracle` |
 | Oracle determinism across processes (ASLR on): 3 seed sets x 4 processes give identical transcript hashes | `oracle_transcripts_are_identical_across_processes` (`oracle_run` bin) |
 
@@ -58,7 +59,7 @@ tools/check_constants.sh                 # all generated constants vs the C++ co
 
 Effects, groups, chains (Phases 3-4, 7), most of the processor (Phases 5-8: only Startup, Turn up to
 Main 1, Draw, PhaseEvent/PointEvent/QuickEffect/SelectChain and SelectIdleCmd's prompt exist; they are
-the effect-free paths), answering `SELECT_IDLECMD` except End Phase (six-step Battle Step / single-chain Damage Step flags, replays and attack cancelation, face-down-attack reposition prompt, tribute selection with a full field via SelectUnselectCard, optional tributes via SelectYesNo, battle phase panic with `unimplemented!`) the 636 script functions, typed `Duel::advance`
+the effect-free paths), answering `SELECT_IDLECMD` except End Phase (six-step Battle Step / single-chain Damage Step flags, replays and attack cancelation, face-down-attack reposition prompt, tribute selection with a full field via SelectUnselectCard, optional tributes via SelectYesNo, battle phase panic with `unimplemented!`) the 636 script functions, typed `Duel::advance` beyond the prompts covered so far
 (is `todo!()`; the byte-level `start`/`process`/`respond`/`take_messages` API is what the harness uses), `Core` impl for the Rust duel, trace patch.
 Done so far in the data model: `Card` (effect-free getters), `Field` placement (`add_card`, sequences,
 zone conflicts), `Duel::new_card` + card/location/field queries. Scripted cards are rejected

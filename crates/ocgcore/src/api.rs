@@ -171,6 +171,7 @@ impl<H: Host> DuelBuilder<H> {
                 options: self.flags,
             },
             started: false,
+            pending_prompt: None,
             proc: crate::processor::Processor::default(),
             infos: crate::processor::Infos::default(),
             core: crate::processor::Core::default(),
@@ -204,6 +205,8 @@ pub struct Duel<H: Host> {
     pub(crate) cards: Vec<Card>,
     pub(crate) field: Field,
     pub(crate) started: bool,
+    /// A prompt whose messages were returned by the previous `advance`.
+    pending_prompt: Option<Player>,
     pub(crate) proc: crate::processor::Processor,
     pub(crate) infos: crate::processor::Infos,
     pub(crate) core: crate::processor::Core,
@@ -421,13 +424,39 @@ impl<H: Host> Duel<H> {
         w.finish()
     }
 
-    /// Advances the engine. **Not ported yet**: the processor is Phase 5+ of the plan.
+    /// Advances the engine until it has messages for the host or needs an answer.
+    ///
+    /// Messages produced by a call that then waits for an answer are returned first; the next
+    /// call returns [`Step::Awaiting`] without running anything. Answer with
+    /// [`respond`](Self::respond) before advancing again.
     ///
     /// # Panics
-    /// Always, via `todo!`, until the engine is ported.
+    /// If the processor meets a rule that is not ported yet (anything involving effects).
     pub fn advance(&mut self) -> Step {
         self.started = true;
-        todo!("engine: Phase 5 of RUST_PORT_PLAN.md")
+        if let Some(player) = self.pending_prompt.take() {
+            return Step::Awaiting(player);
+        }
+        let status = self.process();
+        let bytes = self.take_messages();
+        let messages: Vec<Message> = crate::wire::frames(&bytes)
+            .expect("the core frames its own output")
+            .into_iter()
+            .map(|f| Message::decode(f).expect("the core emits well-formed messages"))
+            .collect();
+        match status {
+            crate::processor::Status::End if messages.is_empty() => Step::Finished,
+            crate::processor::Status::Awaiting => {
+                let player = self.awaited_player().expect("a prompt unit is waiting");
+                if messages.is_empty() {
+                    Step::Awaiting(player)
+                } else {
+                    self.pending_prompt = Some(player);
+                    Step::Messages(messages)
+                }
+            }
+            _ => Step::Messages(messages),
+        }
     }
 }
 

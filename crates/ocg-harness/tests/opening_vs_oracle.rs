@@ -350,3 +350,57 @@ fn drawing_from_an_empty_deck_loses_like_the_oracle() {
     eprintln!("decked-out duels compared: {wins}");
     assert!(wins > 10, "decks must run out");
 }
+
+/// The typed `Duel::advance` carries the same messages as the raw loop, up to the first prompt.
+#[test]
+fn typed_advance_carries_the_oracle_messages() {
+    use ocgcore::api::Step;
+    use ocgcore::message::Message;
+    let Some((lib, corpus)) = setup() else { return };
+    let codes = script_free(&corpus);
+    for seed in 0..10u64 {
+        let duel_seed = [seed + 5000, 2, 3, 4];
+        let (_, oracle) = lib.create_duel_with(&corpus, duel_seed, 0, [(8000, 5, 1); 2]);
+        let mut oracle = oracle.unwrap();
+        assert!(oracle.load_script("constant.lua") && oracle.load_script("utility.lua"));
+        let cfg = PlayerConfig { life_points: 8000, starting_draw: 5, draw_per_turn: 1 };
+        let mut rust = Duel::builder(CorpusHost(&corpus)).seed(duel_seed).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+        for team in 0..2u8 {
+            for i in 0..40usize {
+                let code = codes[(i * 7 + usize::from(team) * 3 + seed as usize) % codes.len()];
+                oracle.new_card(team, code, team, 0x01, 0, 0x8);
+                rust.new_card(NewCard {
+                    team: Player::from_id(team).unwrap(),
+                    duelist: 0,
+                    controller: Player::from_id(team).unwrap(),
+                    code,
+                    location: Location::DECK,
+                    sequence: 0,
+                    position: Position::FACEDOWN_DEFENSE,
+                })
+                .unwrap();
+            }
+        }
+        oracle.start();
+        rust.start();
+        let mut expected: Vec<Vec<u8>> = Vec::new();
+        loop {
+            let status = oracle.process();
+            let ob = oracle.messages();
+            expected.extend(ocgcore::wire::frames(&ob).unwrap().into_iter().map(<[u8]>::to_vec));
+            if status != OStatus::Continue {
+                break;
+            }
+        }
+        let mut got: Vec<Vec<u8>> = Vec::new();
+        let asked = loop {
+            match rust.advance() {
+                Step::Messages(ms) => got.extend(ms.iter().map(Message::encode)),
+                Step::Awaiting(p) => break p,
+                Step::Finished => panic!("seed {seed}: finished before the first prompt"),
+            }
+        };
+        assert_eq!(got, expected, "seed {seed}");
+        assert_eq!(asked, Player::One, "seed {seed}");
+    }
+}
