@@ -6,6 +6,7 @@
 
 mod ffi;
 mod context;
+mod call;
 mod convert;
 mod loader;
 mod native;
@@ -15,6 +16,7 @@ mod typed;
 pub use convert::FromLuaInt;
 pub use objects::{ObjHandle, ObjKind, ObjRef};
 pub use typed::{FromLua, IntoLua, Variadic};
+pub use call::Param;
 pub use context::{DuelAccess, DuelHandle};
 pub use native::{Cx, Flow, NativeFn, ScriptError};
 

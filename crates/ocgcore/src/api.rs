@@ -116,7 +116,7 @@ pub enum BuildError {
 
 /// Creates a [`Duel`].
 pub struct DuelBuilder<H: Host> {
-    host: H,
+    pub(crate) host: H,
     seed: [u64; 4],
     flags: u64,
     players: [PlayerConfig; 2],
@@ -212,7 +212,7 @@ pub enum Step {
 
 /// A running duel.
 pub struct Duel<H: Host> {
-    host: H,
+    pub(crate) host: H,
     pub(crate) rng: Xoshiro256StarStar,
     pub(crate) players: [PlayerConfig; 2],
     pub(crate) cards: Vec<Card>,
@@ -901,6 +901,26 @@ mod tests {
         d.start();
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| d.process())).is_err();
         assert!(panicked);
+    }
+
+    #[test]
+    fn effect_values_call_the_script_function_with_card_effect_and_extra_args() {
+        let card = NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 1,
+            location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(card).build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        assert!(d.load_script("=t", b"plain = Effect.CreateEffect(c0); plain:SetValue(300)
+            fn = Effect.CreateEffect(c0); fn:SetValue(function(e, c, x) if e == fn and c == c0 then return x * 2, 9 end return -1 end)
+            bad = Effect.CreateEffect(c0); bad:SetValue(function() error('nope') end)"));
+        use crate::ids::EffectId;
+        assert_eq!(d.effect_get_value(EffectId(0), Some(CardId(0)), &[]), 300);
+        assert_eq!(d.effect_get_value(EffectId(1), Some(CardId(0)), &[21]), 42);
+        assert_eq!(d.effect_get_values(EffectId(1), Some(CardId(0)), &[4]), [8, 9]);
+        assert_eq!(d.effect_get_value(EffectId(1), None, &[4]), -1, "the effect-less overload passes no card");
+        assert_eq!(d.effect_get_value(EffectId(2), Some(CardId(0)), &[]), 0, "a failing function reads as 0");
     }
 
     #[test]

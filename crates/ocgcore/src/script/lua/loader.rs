@@ -6,7 +6,7 @@ use super::{ffi, State};
 use std::ffi::{CStr, CString};
 
 impl State {
-    fn top_string(&mut self) -> String {
+    pub(super) fn top_string(&mut self) -> String {
         // SAFETY: valid state; the value on top is read and not retained.
         unsafe {
             let p = ffi::lua_tolstring(self.l, -1, std::ptr::null_mut());
@@ -14,7 +14,7 @@ impl State {
         }
     }
 
-    fn pop(&mut self, n: i32) {
+    pub(super) fn pop(&mut self, n: i32) {
         // SAFETY: valid state; callers only pop what they pushed.
         unsafe { ffi::lua_settop(self.l, -n - 1) };
     }
@@ -147,6 +147,17 @@ impl State {
                 self.pop(1);
             }
             ok
+        }
+    }
+
+    /// Stores the value of a global in the registry and returns the reference (test helper).
+    #[cfg(test)]
+    pub(super) fn registry_ref_of_global(&mut self, name: &str) -> i32 {
+        let cname = CString::new(name).unwrap();
+        // SAFETY: valid state; `luaL_ref` pops the pushed value.
+        unsafe {
+            ffi::lua_getglobal(self.l, cname.as_ptr());
+            ffi::luaL_ref(self.l, ffi::LUA_REGISTRYINDEX)
         }
     }
 

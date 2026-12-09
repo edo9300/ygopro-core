@@ -67,6 +67,7 @@ pub struct FieldEffects {
     pub continuous: EffectContainer,
 }
 
+const FLAG_FUNC_VALUE: u32 = 0x0002;
 const FLAG_COUNT_LIMIT: u32 = 0x0004;
 const FLAG_COPY_INHERIT: u32 = 0x2000;
 const FLAG_SINGLE_RANGE: u32 = 0x20000;
@@ -311,5 +312,41 @@ impl<H: Host> Duel<H> {
     pub(crate) fn unplace_card(&mut self, id: CardId) {
         self.card_cancel_field_effect(id);
         self.field.remove_card(&mut self.cards, id);
+    }
+}
+
+impl<H: Host> Duel<H> {
+    /// Upstream: `effect::get_value(card*, extraargs)` (and the effect-less overloads when `card`
+    /// is `None`). A plain value is returned as is; a function value is called with the effect, the card (if
+    /// any), and `extra`, and its first result is returned (0 for none or a non-number).
+    pub(crate) fn effect_get_value(&mut self, effect_id: EffectId, card: Option<CardId>, extra: &[i64]) -> i64 {
+        self.effect_get_values(effect_id, card, extra).first().copied().unwrap_or(0)
+    }
+
+    /// Upstream: `effect::get_value(.., std::vector<lua_Integer>&)`: every result of a function
+    /// value, or the one plain value.
+    pub(crate) fn effect_get_values(&mut self, effect_id: EffectId, card: Option<CardId>, extra: &[i64]) -> Vec<i64> {
+        let e = &self.effects[effect_id.0 as usize];
+        if e.flag[0] & FLAG_FUNC_VALUE == 0 {
+            return vec![i64::from(e.value)];
+        }
+        let function = e.value;
+        let effect_handle = e.lua.clone();
+        let card_handle = card.map(|c| self.cards[c.0 as usize].lua.clone());
+        let mut errors = Vec::new();
+        let out = self.run_script(|lua| {
+            let mut params = Vec::new();
+            // upstream pushes the effect to the front: (effect, card, extra...)
+            params.push(crate::script::lua::Param::Object(&effect_handle));
+            if let Some(h) = &card_handle {
+                params.push(crate::script::lua::Param::Object(h));
+            }
+            params.extend(extra.iter().map(|&v| crate::script::lua::Param::Int(v)));
+            lua.call_value_function(function, &params, &mut |m| errors.push(m.to_owned()))
+        });
+        for m in errors {
+            self.host_mut().log(crate::api::LogKind::Error, &m);
+        }
+        out.unwrap_or_default()
     }
 }
