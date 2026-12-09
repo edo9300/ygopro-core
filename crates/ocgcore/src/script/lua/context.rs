@@ -325,6 +325,7 @@ pub trait DuelAccess {
     /// Queues `field::send_to(cards, core.reason_effect, reason, reason_player, player,
     /// LOCATION_GRAVE, 0, POS_FACEUP)`; a `reason_player` of `None` means `core.reason_player`.
     fn break_effect(&mut self);
+    fn confirm_cards(&mut self, player: u8, cards: Vec<crate::ids::CardId>);
     fn start_select_yes_no(&mut self, player: u8, description: u64, card: Option<crate::ids::CardId>);
     fn last_answer(&self) -> i32;
     fn destroy(&mut self, cards: Vec<crate::ids::CardId>, reason: u32, dest: u16, reason_player: Option<u8>);

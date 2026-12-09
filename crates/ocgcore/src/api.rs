@@ -514,6 +514,41 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.returns_i32()
     }
 
+    fn confirm_cards(&mut self, player: u8, cards: Vec<CardId>) {
+        use crate::types::constants as c;
+        let reason = if self.core.chain_solving { c::REASON_EFFECT as u32 } else { c::REASON_COST as u32 };
+        let trigeff = self.core.reason_effect;
+        let rp = self.core.reason_player;
+        let revealing = 1 - player;
+        let was_during_to_hand = self.events.point_event.iter().chain(self.events.instant_event.iter()).any(|e| e.event_code == c::EVENT_TO_HAND as u32);
+        {
+            let list: Vec<(u32, u8, u8, u32)> = cards.iter().map(|&id| {
+                let k = &self.cards[id.0 as usize];
+                (k.data.code, k.controller.map_or(2, |p| p.id()), k.location, k.sequence)
+            }).collect();
+            crate::processor::emit(&mut self.out, |w| {
+                w.u8(c::MSG_CONFIRM_CARDS as u8).u8(player).u32(u32::try_from(list.len()).unwrap_or(u32::MAX));
+                for (code, ctl, loc, seq) in list {
+                    w.u32(code).u8(ctl).u8(loc).u32(seq);
+                }
+            });
+        }
+        let mut hand = Vec::new();
+        for &id in &cards {
+            self.raise_single_event(id, None, c::EVENT_CONFIRM as u32, trigeff, reason, rp, revealing, 0);
+            if was_during_to_hand && u64::from(self.cards[id.0 as usize].location) == c::LOCATION_HAND {
+                self.raise_single_event(id, None, c::EVENT_TOHAND_CONFIRM as u32, trigeff, reason, rp, revealing, 0);
+                hand.push(id);
+            }
+        }
+        self.raise_event_cards(Some(cards), c::EVENT_CONFIRM as u32, trigeff, reason, rp, revealing, 0);
+        if !hand.is_empty() {
+            self.raise_event_cards(Some(hand), c::EVENT_TOHAND_CONFIRM as u32, trigeff, reason, rp, revealing, 0);
+        }
+        self.process_single_event();
+        self.process_instant_event();
+    }
+
     fn break_effect(&mut self) {
         Self::break_effect(self, true);
         self.raise_event(None, crate::types::constants::EVENT_BREAK_EFFECT as u32, None, 0, crate::chain::PLAYER_NONE, crate::chain::PLAYER_NONE, 0);

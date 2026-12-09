@@ -591,6 +591,21 @@ fn select_effect_yes_no(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(yes_no_done))
 }
 
+/// `Duel.ConfirmCards(player, cards)`.
+fn confirm_cards(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let cards = card_or_group(cx, 2)?;
+    if cards.is_empty() {
+        return Ok(Flow::Return);
+    }
+    duel(cx)?.confirm_cards(player, cards);
+    Ok(Flow::Yield)
+}
+
 /// `Duel.BreakEffect()`.
 fn break_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -726,6 +741,7 @@ pub fn register(state: &mut State) {
             ("SendtoGrave", sendto_grave),
             ("Destroy", destroy),
             ("BreakEffect", break_effect),
+            ("ConfirmCards", confirm_cards),
             ("SelectYesNo", select_yes_no),
             ("SelectEffectYesNo", select_effect_yes_no),
             ("GetChainInfo", get_chain_info),

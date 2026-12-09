@@ -988,3 +988,30 @@ end",
         activations: Some(1), draws: (0, 0),
     });
 }
+
+#[test]
+fn confirm_cards_reveals_a_card_and_a_group() {
+    run(&Scenario {
+        name: "confirm",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_DECK, 0)
+    Duel.ConfirmCards(1 - tp, g:GetFirst())
+    Duel.ConfirmCards(tp, g)
+    Duel.ConfirmCards(tp, Group.CreateGroup())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x1f],
+        activations: Some(1), draws: (0, 0),
+    });
+}

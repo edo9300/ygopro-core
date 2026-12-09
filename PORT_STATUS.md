@@ -219,3 +219,6 @@ The port as a whole is still unfinished.
 - The summon tribute prompt that asserted "needs SelectYesNo" can now be unblocked.
 - Next: `Duel.Remove`, `SendtoHand`/`SendtoDeck`, `SpecialSummon`, `ConfirmCards`, `Duel.RegisterEffect`.
   The port is still unfinished.
+
+- `Duel.ConfirmCards` (single card, group, empty group; raises `EVENT_CONFIRM` and `EVENT_TOHAND_CONFIRM`); oracle
+  scenario `confirm`. Still unfinished: `Duel.Remove`, `SendtoHand`/`SendtoDeck`, `SpecialSummon`, `Duel.RegisterEffect`.
