@@ -497,3 +497,9 @@ remaining cards, plus the three shuffles (including empty zones).
 `Duel.Sendto` (any non-field destination, the `ignore` position rules) and `Duel.RemoveCards` are registered on
 top of the existing `SendTo` unit. Oracle scenario: banishing face-down, sending to the opponent's hand, and
 dropping a card off the field. Sending to the field through `Duel.Sendto` is a no-op, as upstream.
+
+### Small Duel natives
+`Duel.GetRandomNumber` (same rejection sampling and seed stream as upstream, oracle-checked values),
+`Duel.CheckLocation`, `Duel.GetPlayersCount` (always 1). `Card:GetCardID` and `Duel.GetCardFromCardID` are not ported:
+upstream assigns `cardid` lazily when a card's Lua object is first pushed (`interpreter.cpp:160`), which the
+Rust arena order does not reproduce.

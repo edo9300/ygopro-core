@@ -2121,3 +2121,23 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn random_numbers_and_location_checks_match() {
+    run(&Scenario {
+        name: "random and location",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    Debug.Message('random', Duel.GetRandomNumber(10), Duel.GetRandomNumber(5, 9), Duel.GetRandomNumber(100000), Duel.GetPlayersCount(tp))
+    Debug.Message('where', Duel.CheckLocation(tp, LOCATION_MZONE, 0), Duel.CheckLocation(tp, LOCATION_MZONE, 1), Duel.CheckLocation(tp, LOCATION_SZONE, 2), Duel.CheckLocation(1 - tp, LOCATION_MZONE, 0), Duel.CheckLocation(tp, LOCATION_MZONE, 5), Duel.CheckLocation(tp, LOCATION_MZONE, 6))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0, OPP_MZONE],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}

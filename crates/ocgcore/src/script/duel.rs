@@ -1189,6 +1189,41 @@ fn destroy(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.GetRandomNumber(max)` or `Duel.GetRandomNumber(min, max)`.
+fn get_random_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let (lo, hi) = if cx.arg_count() > 1 { (u32::from_lua(cx, 1)?, u32::from_lua(cx, 2)?) } else { (0, u32::from_lua(cx, 1)?) };
+    let (lo, hi) = (lo as i32, hi as i32);
+    if lo > hi {
+        return Err(ScriptError::new("Parameter 1 should not be greater than parameter 2."));
+    }
+    let v = duel(cx)?.random_in_range(lo, hi);
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
+
+/// `Duel.CheckLocation(player, location, sequence)`.
+fn check_location(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(3)?;
+    let (player, location, sequence) = (u8::from_lua(cx, 1)?, u16::from_lua(cx, 2)?, u32::from_lua(cx, 3)?);
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let v = duel(cx)?.location_useable(player, location as u8, sequence);
+    cx.push_boolean(v);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetPlayersCount(player)`: one, as tag duels are not ported.
+fn get_players_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    if u8::from_lua(cx, 1)? > 1 {
+        return Ok(Flow::Return);
+    }
+    cx.push_integer(1);
+    Ok(Flow::Return)
+}
+
 /// `Duel.Sendto(cards, location, reason[, pos[, player[, sequence[, reason_player]]]])`.
 fn sendto(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1390,6 +1425,9 @@ pub fn register(state: &mut State) {
             ("Release", release),
             ("DiscardDeck", discard_deck),
             ("Sendto", sendto),
+            ("GetRandomNumber", get_random_number),
+            ("CheckLocation", check_location),
+            ("GetPlayersCount", get_players_count),
             ("RemoveCards", remove_cards),
             ("ShuffleDeck", shuffle_deck),
             ("ShuffleExtra", shuffle_extra),

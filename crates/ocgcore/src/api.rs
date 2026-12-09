@@ -826,6 +826,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn random_in_range(&mut self, lo: i32, hi: i32) -> i32 {
+        self.rng.next_in_range(lo, hi)
+    }
+
+    fn location_useable(&self, player: u8, location: u8, sequence: u32) -> bool {
+        crate::types::Player::from_id(player).is_some_and(|p| self.field.is_location_useable(p, location, sequence))
+    }
+
     fn discard_deck(&mut self, player: u8, count: u16, reason: u32) {
         let player = crate::types::Player::from_id(player).expect("a deck owner is 0 or 1");
         self.proc.emplace(crate::processor::Unit::DiscardDeck { player, count, reason });
