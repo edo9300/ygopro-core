@@ -263,6 +263,8 @@ pub trait DuelAccess {
     fn card_get_another_code(&mut self, card: crate::ids::CardId) -> u32;
     /// See `card_get_code`.
     fn card_get_type(&mut self, card: crate::ids::CardId) -> u32;
+    /// The candidates of a matching query in upstream's order. See `Duel::matching_candidates`.
+    fn matching_candidates(&self, player: u8, location1: u16, location2: u16) -> Vec<crate::ids::CardId>;
     /// A card; `None` for an unknown card.
     fn card(&self, card: crate::ids::CardId) -> Option<&crate::card::Card>;
     /// The Lua object of a card.

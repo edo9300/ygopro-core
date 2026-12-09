@@ -138,6 +138,120 @@ fn load_script(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// What a matching query returns.
+enum MatchMode {
+    /// A new group of every match.
+    Group,
+    /// How many match.
+    Count,
+    /// The first match (a card) or nil.
+    First,
+    /// Whether at least the given count (argument 5) match.
+    Exists,
+}
+
+/// The shared body of `GetMatchingGroup`, `GetMatchingGroupCount`, `GetFirstMatchingCard` and
+/// `IsExistingMatchingCard`. `exception` is the argument index of the exception card or group; the
+/// filter is argument 1 (nil means every card matches) and extra arguments follow the exception.
+/// Upstream: `field::filter_matching_card`.
+fn matching_query(cx: &mut Cx<'_>, mode: &MatchMode, exception: i32) -> Result<Flow, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    let has_filter = !cx.is_nil(1);
+    if has_filter && !cx.is_function(1) {
+        return Err(cx.param_error_for(1, "Function"));
+    }
+    let (ex_card, ex_group) = if cx.is_nil(exception) {
+        (None, Vec::new())
+    } else {
+        match cx.object(exception) {
+            Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+            Some(ObjRef::Live(ObjKind::Card, id)) => (Some(crate::ids::CardId(id)), Vec::new()),
+            Some(ObjRef::Live(ObjKind::Group, id)) => (None, duel(cx)?.group_cards(crate::ids::GroupId(id))),
+            _ => return Err(cx.param_error_for(exception, "Card")),
+        }
+    };
+    let player = u8::from_lua(cx, 2)?;
+    let (l1, l2) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
+    let fcount = if let MatchMode::Exists = mode { u32::from_lua(cx, 5)? } else { 0 };
+    let extra = (cx.arg_count() - exception).max(0);
+    let candidates = duel(cx)?.matching_candidates(player, l1, l2);
+    let mut found = Vec::new();
+    let mut hit = false;
+    for c in candidates {
+        if Some(c) == ex_card || ex_group.contains(&c) {
+            continue;
+        }
+        if has_filter {
+            let h = duel(cx)?.card_handle(c);
+            match cx.check_matching(1, &h, exception + 1, extra) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(msg) => {
+                    duel(cx)?.log_from_script(&msg);
+                    continue;
+                }
+            }
+        }
+        match mode {
+            MatchMode::First => {
+                found.push(c);
+                hit = true;
+                break;
+            }
+            MatchMode::Exists => {
+                found.push(c);
+                if fcount != 0 && found.len() as u32 >= fcount {
+                    hit = true;
+                    break;
+                }
+            }
+            _ => found.push(c),
+        }
+    }
+    match mode {
+        MatchMode::Group => {
+            let id = duel(cx)?.new_group(found);
+            let handle = cx.register_object(ObjKind::Group, id.0, true);
+            duel(cx)?.set_group_handle(id, handle.clone());
+            cx.push_object(&handle);
+        }
+        MatchMode::Count => cx.push_integer(i64::try_from(found.len()).unwrap_or(i64::MAX)),
+        MatchMode::First => match found.first() {
+            Some(&c) if hit => {
+                let h = duel(cx)?.card_handle(c);
+                cx.push_object(&h);
+            }
+            _ => cx.push_nil(),
+        },
+        MatchMode::Exists => cx.push_boolean(hit),
+    }
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetMatchingGroup(f, player, location1, location2, exception, ...)`.
+fn get_matching_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(5)?;
+    matching_query(cx, &MatchMode::Group, 5)
+}
+
+/// `Duel.GetMatchingGroupCount(f, player, location1, location2, exception, ...)`.
+fn get_matching_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(5)?;
+    matching_query(cx, &MatchMode::Count, 5)
+}
+
+/// `Duel.GetFirstMatchingCard(f, player, location1, location2, exception, ...)`.
+fn get_first_matching_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(5)?;
+    matching_query(cx, &MatchMode::First, 5)
+}
+
+/// `Duel.IsExistingMatchingCard(f, player, location1, location2, count, exception, ...)`.
+fn is_existing_matching_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(6)?;
+    matching_query(cx, &MatchMode::Exists, 6)
+}
+
 /// Registers the `Duel` table (the functions ported so far).
 pub fn register(state: &mut State) {
     state.register_library(
@@ -153,6 +267,10 @@ pub fn register(state: &mut State) {
             ("IsMainPhase", is_main_phase),
             ("GetFieldGroup", get_field_group),
             ("GetFieldGroupCount", get_field_group_count),
+            ("GetMatchingGroup", get_matching_group),
+            ("GetMatchingGroupCount", get_matching_group_count),
+            ("GetFirstMatchingCard", get_first_matching_card),
+            ("IsExistingMatchingCard", is_existing_matching_card),
         ],
     );
 }

@@ -338,6 +338,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::card_get_type(self, card)
     }
 
+    fn matching_candidates(&self, player: u8, location1: u16, location2: u16) -> Vec<CardId> {
+        Duel::matching_candidates(self, player, location1, location2)
+    }
+
     fn life_points(&self, player: u8) -> Option<i32> {
         self.field.players.get(usize::from(player)).filter(|_| player < 2).map(|p| p.lp)
     }

@@ -114,6 +114,7 @@ fn compare(probes: &[(&str, &str)]) {
         assert_eq!(o_log, r_log, "{name}: log differs\noracle: {o_log:#?}\nrust:   {r_log:#?}");
         assert_eq!(o_ok, r_ok, "{name}: load result differs");
         assert!(!o_log.is_empty(), "{name}: the probe printed nothing");
+        assert!(o_ok, "{name}: the probe itself failed: {o_log:?}");
     }
 }
 
@@ -352,6 +353,34 @@ show('effects')
 local f = Effect.CreateEffect(cards[1]) f:SetType(0x2) f:SetCode(100) f:SetRange(0x4) f:SetTargetRange(0x4, 0x4) f:SetValue(11)
 msg('field', cards[1]:RegisterEffect(f))
 show('field')
+"
+        ),
+    )]);
+}
+
+#[test]
+fn matching_queries_match_the_oracle() {
+    compare(&[(
+        "matching",
+        &format!(
+            "{PRELUDE}
+local function order(g) local t = {{}} local c = g:GetFirst() while c do t[#t+1] = c:GetCode() c = g:GetNext() end return table.concat(t, ',') end
+local mon = function(c, a) return c:IsType(0x1) and (a == nil or c:GetCode() ~= a) end
+local locs = {{{{0,0x04,0}},{{0,0x04,0x04}},{{0,0x1e,0x1e}},{{1,0x7f,0x7f}},{{0,0x01,0x01}},{{0,0x02,0}},{{0,0x08,0x08}},{{2,0x7f,0}},{{0,0,0}},{{0,0x100,0}}}}
+for i, a in ipairs(locs) do
+  msg('grp', i, order(Duel.GetMatchingGroup(nil, a[1], a[2], a[3], nil)))
+  msg('fn', i, order(Duel.GetMatchingGroup(mon, a[1], a[2], a[3], nil)))
+  msg('cnt', i, Duel.GetMatchingGroupCount(mon, a[1], a[2], a[3], nil))
+  local f = Duel.GetFirstMatchingCard(mon, a[1], a[2], a[3], nil)
+  msg('first', i, f and f:GetCode())
+  msg('ex', i, Duel.IsExistingMatchingCard(mon, a[1], a[2], a[3], 1, nil), Duel.IsExistingMatchingCard(mon, a[1], a[2], a[3], 3, nil))
+end
+local g = Duel.GetFieldGroup(0, 0x04, 0)
+msg('exg', order(Duel.GetMatchingGroup(nil, 0, 0x7f, 0x7f, g)))
+msg('exc', order(Duel.GetMatchingGroup(nil, 0, 0x7f, 0x7f, g:GetFirst())))
+msg('args', order(Duel.GetMatchingGroup(mon, 0, 0x7f, 0x7f, nil, g:GetFirst():GetCode())))
+msg('badf', pcall(Duel.GetMatchingGroup, 5, 0, 0x7f, 0x7f, nil))
+msg('few', pcall(Duel.GetMatchingGroup, nil, 0, 0x7f))
 "
         ),
     )]);

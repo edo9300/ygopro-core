@@ -333,3 +333,64 @@ impl<H: crate::api::Host> crate::api::Duel<H> {
         out
     }
 }
+
+impl<H: crate::api::Host> crate::api::Duel<H> {
+    /// The cards `Duel.GetMatchingGroup` and friends test, in upstream's iteration order and with
+    /// its per-zone status filters. Upstream: the traversal of `field::filter_matching_card`.
+    /// The pendulum zone is not tracked, so `LOCATION_PZONE` yields nothing.
+    pub(crate) fn matching_candidates(&self, player: u8, location1: u16, location2: u16) -> Vec<crate::ids::CardId> {
+        use crate::types::constants as c;
+        if player > 1 {
+            return Vec::new();
+        }
+        let three_columns = self.field.is_flag(c::DUEL_3_COLUMNS_FIELD);
+        let st = |id: crate::ids::CardId| u64::from(self.cards[id.0 as usize].status);
+        let mut out = Vec::new();
+        let mut me = usize::from(player);
+        for loc in [location1, location2] {
+            let loc = u64::from(loc);
+            let p = &self.field.players[me];
+            let mz_ok = |id: &crate::ids::CardId| st(*id) & (c::STATUS_SUMMONING | c::STATUS_SUMMON_DISABLED | c::STATUS_SPSUMMON_STEP) == 0;
+            let sz_ok = |id: &crate::ids::CardId| st(*id) & c::STATUS_ACTIVATE_DISABLED == 0;
+            let (lo, hi) = if three_columns { (1, 4) } else { (0, 5) };
+            if loc & c::LOCATION_MZONE != 0 {
+                out.extend(p.mzone.iter().flatten().copied().filter(mz_ok));
+            } else {
+                if loc & c::LOCATION_MMZONE != 0 {
+                    out.extend(p.mzone[0..5].iter().flatten().copied().filter(mz_ok));
+                }
+                if loc & c::LOCATION_EMZONE != 0 {
+                    let (elo, ehi) = if three_columns { (6, 6) } else { (5, 7) };
+                    out.extend(p.mzone[elo..ehi].iter().flatten().copied().filter(mz_ok));
+                }
+            }
+            if loc & c::LOCATION_SZONE != 0 {
+                out.extend(p.szone.iter().flatten().copied().filter(sz_ok));
+            } else {
+                if loc & c::LOCATION_STZONE != 0 {
+                    out.extend(p.szone[lo..hi].iter().flatten().copied().filter(sz_ok));
+                }
+                if loc & c::LOCATION_FZONE != 0 {
+                    out.extend(p.szone[5].into_iter().filter(sz_ok));
+                }
+            }
+            if loc & c::LOCATION_DECK != 0 {
+                out.extend(p.main.iter().copied());
+            }
+            if loc & c::LOCATION_EXTRA != 0 {
+                out.extend(p.extra.iter().copied());
+            }
+            if loc & c::LOCATION_HAND != 0 {
+                out.extend(p.hand.iter().copied());
+            }
+            if loc & c::LOCATION_GRAVE != 0 {
+                out.extend(p.grave.iter().copied());
+            }
+            if loc & c::LOCATION_REMOVED != 0 {
+                out.extend(p.removed.iter().copied());
+            }
+            me = 1 - me;
+        }
+        out
+    }
+}
