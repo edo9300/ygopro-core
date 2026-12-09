@@ -1006,6 +1006,27 @@ mod tests {
     }
 
     #[test]
+    fn effect_query_functions() {
+        let card = NewCard {
+            team: Player::One, duelist: 0, controller: Player::Two, code: 1,
+            location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(card).build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        let src = b"e = Effect.CreateEffect(c0)
+            e:SetCategory(0x30); e:SetProperty(0x10, 0x2); e:SetType(0x10); e:SetHintTiming(5, 6)
+            cat = e:IsHasCategory(0x20) and 1 or 0; nocat = e:IsHasCategory(0x4) and 1 or 0
+            p1 = e:IsHasProperty(0x10) and 1 or 0; p2 = e:IsHasProperty(0x10, 0x2) and 1 or 0
+            p3 = e:IsHasProperty(0x10, 0x4) and 1 or 0; ty = e:IsHasType(0x10) and 1 or 0
+            gc = e:GetCategory(); h1, h2 = e:GetHintTiming()
+            own = (e:GetHandler() == c0) and 1 or 0; op = e:GetOwnerPlayer(); hp = e:GetHandlerPlayer()";
+        assert!(d.load_script("=t", src));
+        let got: Vec<_> = ["cat", "nocat", "p1", "p2", "p3", "ty", "gc", "h1", "h2", "own"].iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [1, 0, 1, 1, 0, 1, 0x30, 5, 6, 1].map(Some));
+    }
+
+    #[test]
     fn every_card_gets_a_lua_object() {
         let mut d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])

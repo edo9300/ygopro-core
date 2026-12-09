@@ -387,6 +387,90 @@ fn get_label_object(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 getter!(get_description, |e| e.description as i64);
 
+getter!(get_category, |e| e.category as i64);
+getter!(get_field_id, |e| e.id);
+
+/// `Effect:GetHintTiming()`: both words.
+fn get_hint_timing(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let [a, b] = effect(cx, id)?.hint_timing;
+    cx.push_integer(i64::from(a));
+    cx.push_integer(i64::from(b));
+    Ok(Flow::Return)
+}
+
+/// `Effect:GetHandler()`: the card the effect is registered on, else its owner.
+fn get_handler(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let e = effect(cx, id)?;
+    match e.handler.or(e.owner) {
+        Some(card) => {
+            let h = duel(cx)?.card_handle(card);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
+    Ok(Flow::Return)
+}
+
+/// The controller of a card as a player number (PLAYER_NONE when unplaced).
+fn controller_of(cx: &mut Cx<'_>, card: Option<crate::ids::CardId>) -> Result<i64, ScriptError> {
+    let c = card.and_then(|c| duel(cx).ok().and_then(|d| d.card(c)).and_then(|c| c.controller));
+    Ok(c.map_or(2, |p| i64::from(p.id())))
+}
+
+/// `Effect:GetOwnerPlayer()`.
+fn get_owner_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let e = effect(cx, id)?;
+    let (eo, owner) = (e.effect_owner, e.owner);
+    let v = if eo == 2 { controller_of(cx, owner)? } else { i64::from(eo) };
+    cx.push_integer(v);
+    Ok(Flow::Return)
+}
+
+/// `Effect:GetHandlerPlayer()`.
+fn get_handler_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let e = effect(cx, id)?;
+    let (field_only, eo, h) = (e.flag[0] & 0x0008 != 0, e.effect_owner, e.handler.or(e.owner));
+    let v = if field_only { i64::from(eo) } else { controller_of(cx, h)? };
+    cx.push_integer(v);
+    Ok(Flow::Return)
+}
+
+/// `Effect:IsHasProperty(flag1, flag2 = 0)`.
+fn is_has_property(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let f1 = u32::from_lua(cx, 2)?;
+    let f2 = <Option<u32>>::from_lua(cx, 3)?.unwrap_or(0);
+    let e = effect(cx, id)?;
+    let r = (f1 == 0 || e.flag[0] & f1 != 0) && (f2 == 0 || e.flag[1] & f2 != 0);
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
+/// `Effect:IsHasCategory(mask)`.
+fn is_has_category(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let m = u64::from_lua(cx, 2)?;
+    let r = effect(cx, id)?.category & m != 0;
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
+/// `Effect:IsHasType(mask)`.
+fn is_has_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let m = u16::from_lua(cx, 2)?;
+    let r = effect(cx, id)?.kind & m != 0;
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
 /// Registers the `Effect` table (the functions ported so far).
 pub fn register(state: &mut State) {
     state.register_library(
@@ -417,6 +501,15 @@ pub fn register(state: &mut State) {
             ("GetDescription", get_description),
             ("SetLabel", set_label),
             ("GetLabel", get_label),
+            ("GetCategory", get_category),
+            ("GetFieldID", get_field_id),
+            ("GetHintTiming", get_hint_timing),
+            ("GetHandler", get_handler),
+            ("GetOwnerPlayer", get_owner_player),
+            ("GetHandlerPlayer", get_handler_player),
+            ("IsHasProperty", is_has_property),
+            ("IsHasCategory", is_has_category),
+            ("IsHasType", is_has_type),
             ("SetLabelObject", set_label_object),
             ("GetLabelObject", get_label_object),
         ],
