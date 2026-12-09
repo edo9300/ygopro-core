@@ -144,6 +144,18 @@ impl Cx<'_> {
         })
     }
 
+    /// A new registry reference to the same value; 0 stays 0. Upstream: `clone_lua_ref`.
+    pub fn clone_ref(&mut self, reference: i32) -> i32 {
+        if reference == 0 || !self.reserve_slots(1) {
+            return 0;
+        }
+        // SAFETY: valid state; a slot was reserved, and `luaL_ref` pops the pushed value.
+        unsafe {
+            ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(reference));
+            ffi::luaL_ref(self.l, ffi::LUA_REGISTRYINDEX)
+        }
+    }
+
     /// Pushes the value stored under a registry reference, or nil for reference 0.
     /// Upstream: `interpreter::pushobject(L, int32_t)`.
     pub fn push_ref(&mut self, reference: i32) {

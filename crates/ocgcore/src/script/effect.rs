@@ -116,6 +116,26 @@ fn create_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Effect:Clone()`: a copy that is not registered on any card; function references are
+/// duplicated so both effects own theirs.
+fn clone_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let src = effect(cx, id)?.clone();
+    let owner = src.owner.ok_or_else(|| ScriptError::new("Effect has no owner."))?;
+    let new_id = duel(cx)?.new_effect(owner);
+    let handle = cx.register_object(ObjKind::Effect, new_id.0, false);
+    let condition = cx.clone_ref(src.condition);
+    let cost = cx.clone_ref(src.cost);
+    let target = cx.clone_ref(src.target);
+    let operation = cx.clone_ref(src.operation);
+    let label_object = cx.clone_ref(src.label_object);
+    let value = if src.flag[0] & FLAG_FUNC_VALUE != 0 { cx.clone_ref(src.value) } else { src.value };
+    let e = effect(cx, new_id)?;
+    *e = EffectData { handler: None, lua: handle.clone(), condition, cost, target, operation, label_object, value, ..src };
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
 /// A setter: `self` plus at least `$n` arguments, the first of which is converted to `$t`.
 macro_rules! setter {
     ($name:ident, $n:expr, |$e:ident, $v:ident : $t:ty| $body:block) => {
@@ -529,6 +549,7 @@ pub fn register(state: &mut State) {
             ("GetDescription", get_description),
             ("SetLabel", set_label),
             ("GetLabel", get_label),
+            ("Clone", clone_effect),
             ("GetCondition", get_condition),
             ("GetTarget", get_target),
             ("GetCost", get_cost),

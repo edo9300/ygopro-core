@@ -1048,6 +1048,25 @@ mod tests {
     }
 
     #[test]
+    fn effect_clone_copies_fields_and_owns_its_function_refs() {
+        let card = NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code: 1,
+            location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).card(card).build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        let src = b"e = Effect.CreateEffect(c0); e:SetCode(42); e:SetLabel(9)
+            local f = function() return 1 end; e:SetCondition(f)
+            c = e:Clone(); c:SetCode(43)
+            diff = (c ~= e) and 1 or 0; k = c:GetCode(); o = e:GetCode(); l = c:GetLabel()
+            same = (c:GetCondition() == f) and 1 or 0; h = (c:GetHandler() == c0) and 1 or 0";
+        assert!(d.load_script("=t", src));
+        let got: Vec<_> = ["diff", "k", "o", "l", "same", "h"].iter().map(|n| d.script_global_integer(n)).collect();
+        assert_eq!(got, [1, 43, 42, 9, 1, 1].map(Some));
+    }
+
+    #[test]
     fn every_card_gets_a_lua_object() {
         let mut d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])
