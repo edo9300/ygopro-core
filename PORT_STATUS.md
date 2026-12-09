@@ -243,3 +243,26 @@ The port as a whole is still unfinished.
   and `reset_effect_count` (count-limited effects are still refused); `Duel.RegisterFlagEffect` (player flag effects).
 - Next: `Duel.Remove`/`SendtoHand`/`SendtoDeck`, then `Duel.RegisterEffect` and global effects. The port is still
   unfinished.
+
+## SendtoHand, SendtoDeck, Remove
+
+- `Duel.SendtoHand`, `Duel.SendtoDeck`, `Duel.Remove` over a general `field::send_to` (`send_to_cards`); `SendTo` steps 6, 9
+  and 10 now handle the hand, deck, Extra Deck and banished destinations: the timing hints, `STATUS_PROC_COMPLETE`, the
+  `RESET_TOHAND`/`RESET_TODECK`/`RESET_REMOVE`/`RESET_TEMP_REMOVE` resets, the two hand-arrival hint effects (descriptions 67
+  and 225) and `EVENT_TO_HAND`/`EVENT_TO_DECK`/`EVENT_REMOVE`.
+- `EFFECT_FLAG_CLIENT_HINT` is supported: `MSG_CARD_HINT` on add and on removal, and hand shuffles re-send the hints.
+  Hint effects (single, code 0) are an admitted shape.
+- `field::move_card` is ported except for moves inside the monster and spell zones: deck reorders (top, bottom, shuffle
+  flag), hand to the other player's hand, Graveyard/banished/Extra Deck reorders. `add_card` now sets `sendto_param.position`
+  as upstream does; `place_card`/`unplace_card` set the deck and hand shuffle checks and `just_sent_cards`.
+- `shuffle_deck` is ported (called at the end of a resolving effect); the hand shuffle re-sends card hints.
+- Startup clears the shuffle checks (new cards flag them upstream too).
+- Oracle scenario `sendto hand deck remove` walks one card MZONE -> hand -> banished -> deck top -> owner's hand -> deck
+  bottom -> Graveyard -> face-down banished -> Graveyard, logging location, controller, sequence, position and flag
+  effects after each move.
+- Known ordering hazard: upstream iterates `card::indexer`, an `unordered_map` keyed by pointer, when a reset removes several
+  effects at once; the Rust port removes in registration order, so two hint removals in one reset (descriptions 67 and 225
+  together) can emit their `MSG_CARD_HINT` in a different order. The scenario avoids it.
+- Debts: `previous.*` snapshots; `SendtoDeck` with sequence -2; `Duel.DiscardDeck`, `Duel.SendtoExtraP`, `Duel.Sendto`;
+  deck-top visibility messages (`GLOBALFLAG_DECK_REVERSE_CHECK`).
+- Next: `Duel.SpecialSummon`, `Duel.RegisterEffect` and global effects. The port is still unfinished.

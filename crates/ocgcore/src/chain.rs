@@ -604,8 +604,8 @@ impl<H: Host> Duel<H> {
     pub(crate) fn effect_is_supported(&self, e: EffectId) -> bool {
         let d = &self.effects[e.0 as usize];
         let kind = u64::from(d.kind);
-        // A flag effect (`Card.RegisterFlagEffect`) only carries a counter, a label and resets.
-        let flag_effect = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) & 0x1000_0000 != 0 && d.handler.is_some();
+        // A flag effect (`Card.RegisterFlagEffect`) or a hint effect (code 0) only carries a counter, a label, a description and resets.
+        let flag_effect = kind == c::EFFECT_TYPE_SINGLE && (d.code == 0 || u64::from(d.code) & 0x1000_0000 != 0) && d.handler.is_some();
         let shape = if flag_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
@@ -855,7 +855,11 @@ impl<H: Host> Duel<H> {
                     self.shuffle_hand(p);
                 }
             }
-            assert!(!self.core.shuffle_deck_check.iter().any(|&b| b), "deck shuffles requested during an effect are not ported yet");
+            for p in [crate::types::Player::One, crate::types::Player::Two] {
+                if self.core.shuffle_deck_check[usize::from(p.id())] {
+                    self.shuffle_deck(p);
+                }
+            }
         }
         self.core.shuffle_check_disabled = self.core.shuffle_check_was_disabled.pop().unwrap_or(false);
         if !self.events.solving_event.is_empty() {

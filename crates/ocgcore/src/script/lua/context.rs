@@ -330,6 +330,8 @@ pub trait DuelAccess {
     fn confirm_cards(&mut self, player: u8, cards: Vec<crate::ids::CardId>);
     fn start_select_yes_no(&mut self, player: u8, description: u64, card: Option<crate::ids::CardId>);
     fn last_answer(&self) -> i32;
+    #[allow(clippy::too_many_arguments)]
+    fn send_to(&mut self, cards: Vec<crate::ids::CardId>, destination: u8, reason: u32, player: u8, sequence: u32, position: u32, reason_player: Option<u8>);
     fn destroy(&mut self, cards: Vec<crate::ids::CardId>, reason: u32, dest: u16, reason_player: Option<u8>);
     fn send_to_grave(&mut self, cards: Vec<crate::ids::CardId>, reason: u32, player: u8, reason_player: Option<u8>);
     /// `core.current_chain.size()`, or `core.real_chain_count`.

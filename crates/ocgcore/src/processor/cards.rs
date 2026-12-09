@@ -6,7 +6,7 @@
 use super::{emit, timing, Flow, Unit};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
-use crate::field::{GRAVE, MZONE};
+use crate::field::{DECK, GRAVE, HAND, MZONE};
 use crate::types::constants as c;
 use crate::types::Player;
 
@@ -146,7 +146,28 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::send_to(card_set, reason_effect, ..., LOCATION_GRAVE, 0, POS_FACEUP)`.
-    pub(crate) fn send_to_grave_by(&mut self, mut targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, playerid: Option<Player>) {
+    pub(crate) fn send_to_grave_by(&mut self, targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, playerid: Option<Player>) {
+        self.send_to_cards(targets, reason_effect, reason, reason_player, playerid, GRAVE, 0, c::POS_FACEUP as u32, false);
+    }
+
+    /// Upstream: `field::send_to(card_set, ...)`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn send_to_cards(
+        &mut self,
+        mut targets: Vec<CardId>,
+        reason_effect: Option<crate::ids::EffectId>,
+        reason: u32,
+        reason_player: Option<Player>,
+        playerid: Option<Player>,
+        destination: u8,
+        sequence: u32,
+        position: u32,
+        ignore: bool,
+    ) {
+        assert!(destination != 0, "sending to no location is not ported");
+        if u64::from(destination) & c::LOCATION_ONFIELD != 0 {
+            return;
+        }
         targets.sort_unstable();
         targets.dedup();
         for &id in &targets {
@@ -155,11 +176,23 @@ impl<H: Host> Duel<H> {
             card.reason = reason;
             card.reason_effect = reason_effect;
             card.reason_player = reason_player;
-            let owner = playerid.unwrap_or(card.owner);
-            if card.location == crate::field::REMOVED {
+            let mut p = playerid;
+            // sent to the hand from the deck without a player: the hand of the controller
+            if p.is_none() && destination == HAND && card.location == DECK && reason_player.is_some() && card.controller == reason_player {
+                p = reason_player;
+            }
+            let p = p.unwrap_or(card.owner);
+            if destination == GRAVE && card.location == crate::field::REMOVED {
                 card.reason |= c::REASON_RETURN as u32;
             }
-            card.sendto = SendToParam { player: Some(owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
+            let pos = if destination != crate::field::REMOVED && !ignore {
+                c::POS_FACEUP as u32
+            } else if position == 0 {
+                card.position
+            } else {
+                position
+            };
+            card.sendto = SendToParam { player: Some(p), position: pos, location: destination, sequence };
         }
         self.proc.emplace(Unit::send_to(targets, reason_effect, reason, reason_player));
     }
@@ -288,15 +321,24 @@ impl<H: Host> Duel<H> {
                 let id = cv[*cvit];
                 let card = &self.cards[id.0 as usize];
                 let (dest, owner) = (card.sendto.location, card.sendto.player.expect("set by send_to"));
-                assert!(dest == GRAVE, "only the Graveyard is ported");
                 let oloc = card.location;
                 let control = card.controller.unwrap_or(card.owner);
-                self.core.hint_timing[usize::from(control.id())] |= timing::TOGRAVE;
+                let hint = match dest {
+                    GRAVE => timing::TOGRAVE,
+                    HAND => timing::TOHAND,
+                    DECK => timing::TODECK,
+                    crate::field::REMOVED => timing::REMOVE,
+                    _ => 0,
+                };
+                self.core.hint_timing[usize::from(control.id())] |= hint;
+                if dest == HAND || dest == DECK {
+                    self.cards[id.0 as usize].status &= !(c::STATUS_PROC_COMPLETE as u32);
+                }
+                let card = &self.cards[id.0 as usize];
                 if card.controller != Some(owner) || card.location != dest {
                     let before = card.clone();
                     let seq = card.sendto.sequence;
-                    let moved = self.move_card_public(owner, id, dest, seq);
-                    debug_assert!(moved);
+                    self.move_card_public(owner, id, dest, seq);
                     let position = self.cards[id.0 as usize].sendto.position;
                     self.cards[id.0 as usize].position = position;
                     let card = &self.cards[id.0 as usize];
@@ -306,6 +348,10 @@ impl<H: Host> Duel<H> {
                         card.write_info_location(w);
                         w.u32(card.reason);
                     });
+                } else {
+                    // `current.position = sendto_param.position` follows the move unconditionally
+                    let position = self.cards[id.0 as usize].sendto.position;
+                    self.cards[id.0 as usize].position = position;
                 }
                 self.cards[id.0 as usize].status &= !(c::STATUS_LEAVE_CONFIRMED as u32);
                 if self.cards[id.0 as usize].status & (c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED) as u32 != 0 {
@@ -325,9 +371,21 @@ impl<H: Host> Duel<H> {
                     if u64::from(self.cards[id.0 as usize].data.card_type) & c::TYPE_TOKEN == 0 {
                         self.card_enable_field_effect(id, true);
                     }
-                    // the Graveyard is the only destination ported
-                    if self.cards[id.0 as usize].location == GRAVE {
+                    let card = &self.cards[id.0 as usize];
+                    let (nloc, token_removed) = (card.location, u64::from(card.data.card_type) & c::TYPE_TOKEN != 0 && card.sendto.location == crate::field::REMOVED);
+                    let temporary = card.reason & c::REASON_TEMPORARY as u32 != 0;
+                    if nloc == HAND {
+                        self.card_reset(id, c::RESET_TOHAND as u32, c::RESET_EVENT as u32);
+                    }
+                    if nloc == DECK || nloc == crate::field::EXTRA {
+                        self.card_reset(id, c::RESET_TODECK as u32, c::RESET_EVENT as u32);
+                    }
+                    if nloc == GRAVE {
                         self.card_reset(id, c::RESET_TOGRAVE as u32, c::RESET_EVENT as u32);
+                    }
+                    if nloc == crate::field::REMOVED || token_removed {
+                        let which = if temporary { c::RESET_TEMP_REMOVE } else { c::RESET_REMOVE };
+                        self.card_reset(id, which as u32, c::RESET_EVENT as u32);
                     }
                 }
                 for (list, code) in [(leave_field.clone(), c::EVENT_LEAVE_FIELD), (leave_grave.clone(), c::EVENT_LEAVE_GRAVE)] {
@@ -348,13 +406,40 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             10 => {
-                let (mut tograve, mut discard, mut released, mut destroyed) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+                let (mut tohand, mut todeck, mut tograve, mut remove) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+                let (mut discard, mut released, mut destroyed) = (Vec::new(), Vec::new(), Vec::new());
                 for &id in targets.iter() {
                     let card = &self.cards[id.0 as usize];
-                    let (e, r, p, nloc) = (card.reason_effect, card.reason, card_rp(card), card.location);
+                    let nloc = card.location;
+                    let token_removed = u64::from(card.data.card_type) & c::TYPE_TOKEN != 0 && card.sendto.location == crate::field::REMOVED;
+                    if nloc == HAND {
+                        let foreign = card.controller != Some(card.owner);
+                        if foreign {
+                            self.add_hint_effect(id, 67, 0x1000 | 0x1fe_0000);
+                        }
+                        if !self.core.current_chain.is_empty() {
+                            // added to the hand by a resolving effect
+                            let reset = (c::RESET_EVENT | c::RESET_TOFIELD | c::RESET_LEAVE | c::RESET_TODECK | c::RESET_TOHAND | c::RESET_TEMP_REMOVE | c::RESET_REMOVE | c::RESET_TOGRAVE | c::RESET_TURN_SET | c::RESET_CHAIN) as u32;
+                            self.add_hint_effect(id, 225, reset);
+                        }
+                    }
+                    let card = &self.cards[id.0 as usize];
+                    let (e, r, p) = (card.reason_effect, card.reason, card_rp(card));
+                    if nloc == HAND {
+                        tohand.push(id);
+                        self.raise_single_event(id, None, c::EVENT_TO_HAND as u32, e, r, p, 0, 0);
+                    }
+                    if nloc == DECK || nloc == crate::field::EXTRA {
+                        todeck.push(id);
+                        self.raise_single_event(id, None, c::EVENT_TO_DECK as u32, e, r, p, 0, 0);
+                    }
                     if nloc == GRAVE && r & c::REASON_RETURN as u32 == 0 {
                         tograve.push(id);
                         self.raise_single_event(id, None, c::EVENT_TO_GRAVE as u32, e, r, p, 0, 0);
+                    }
+                    if nloc == crate::field::REMOVED || token_removed {
+                        remove.push(id);
+                        self.raise_single_event(id, None, c::EVENT_REMOVE as u32, e, r, p, 0, 0);
                     }
                     if r & c::REASON_DISCARD as u32 != 0 {
                         discard.push(id);
@@ -370,7 +455,7 @@ impl<H: Host> Duel<H> {
                     }
                     self.raise_single_event(id, None, c::EVENT_MOVE as u32, e, r, p, 0, 0);
                 }
-                for (list, code) in [(tograve, c::EVENT_TO_GRAVE), (discard, c::EVENT_DISCARD), (released, c::EVENT_RELEASE), (destroyed, c::EVENT_DESTROYED)] {
+                for (list, code) in [(tohand, c::EVENT_TO_HAND), (todeck, c::EVENT_TO_DECK), (tograve, c::EVENT_TO_GRAVE), (remove, c::EVENT_REMOVE), (discard, c::EVENT_DISCARD), (released, c::EVENT_RELEASE), (destroyed, c::EVENT_DESTROYED)] {
                     if !list.is_empty() {
                         self.raise_event_cards(Some(list), code as u32, reason_effect, reason, rp, 0, 0);
                     }
@@ -388,6 +473,19 @@ impl<H: Host> Duel<H> {
             }
             _ => Flow::Next, // resets and effect-bearing sub-steps only matter with effects
         }
+    }
+
+    /// A client-hint effect (code 0) on a card. Upstream: `new_effect` with `EFFECT_FLAG_CLIENT_HINT`
+    /// as built by the `SendTo` unit.
+    fn add_hint_effect(&mut self, card: CardId, description: u64, reset_flag: u32) {
+        let mut e = crate::script::effect::EffectData::new(Some(card), crate::chain::PLAYER_NONE);
+        e.kind = u16::try_from(c::EFFECT_TYPE_SINGLE).expect("fits");
+        e.flag[0] = 0x0000_0400 | 0x0400_0000; // CANNOT_DISABLE | CLIENT_HINT
+        e.description = description;
+        e.reset_flag = reset_flag;
+        self.effects.push(e);
+        let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
+        self.card_add_effect(card, id).expect("a hint effect is always registrable");
     }
 
     /// Upstream: `field::release(card_set, nullptr, reason, reason_player)`.

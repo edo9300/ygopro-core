@@ -563,6 +563,12 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.process_instant_event();
     }
 
+    fn send_to(&mut self, cards: Vec<CardId>, destination: u8, reason: u32, player: u8, sequence: u32, position: u32, reason_player: Option<u8>) {
+        let rp = reason_player.unwrap_or(self.core.reason_player);
+        let effect = self.core.reason_effect;
+        self.send_to_cards(cards, effect, reason, crate::types::Player::from_id(rp), crate::types::Player::from_id(player), destination, sequence, position, false);
+    }
+
     fn destroy(&mut self, cards: Vec<CardId>, reason: u32, dest: u16, reason_player: Option<u8>) {
         let rp = reason_player.unwrap_or(self.core.reason_player);
         let effect = self.core.reason_effect;

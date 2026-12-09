@@ -52,6 +52,8 @@ pub(crate) mod timing {
     pub const POS_CHANGE: u32 = 0x800;
     pub const DRAW: u32 = 0x10000;
     pub const TOHAND: u32 = 0x20_0000;
+    pub const REMOVE: u32 = 0x10_0000;
+    pub const TODECK: u32 = 0x40_0000;
     pub const CHAIN_END: u32 = 0x8000;
 }
 
@@ -428,8 +430,14 @@ impl<H: Host> Duel<H> {
     fn startup(&mut self, step: u16) -> Flow {
         match step {
             // step 0 only raises EVENT_STARTUP, which nothing can listen to yet
-            0 => Flow::Next,
+            0 => {
+                self.core.shuffle_hand_check = [false; 2];
+                self.core.shuffle_deck_check = [false; 2];
+                Flow::Next
+            }
             1 => {
+                self.core.shuffle_hand_check = [false; 2];
+                self.core.shuffle_deck_check = [false; 2];
                 for player in [Player::One, Player::Two] {
                     let count = self.players[usize::from(player.id())].starting_draw;
                     if count > 0 {
@@ -1029,6 +1037,43 @@ impl<H: Host> Duel<H> {
                 w.u32(*code);
             }
         });
+        // the client forgets card hints when the hand is shuffled: re-send them
+        let hand = self.field.players[p].hand.clone();
+        for id in hand {
+            let fx = self.cards[id.0 as usize].effects.clone();
+            for e in [&fx.single, &fx.field, &fx.equip, &fx.target, &fx.xmaterial].into_iter().flat_map(|k| k.0.iter().map(|&(_, e)| e)) {
+                let d = &self.effects[e.0 as usize];
+                if d.flag[0] & 0x0400_0000 != 0 && d.flag[0] & 0x0800 == 0 {
+                    let (description, card) = (d.description, &self.cards[id.0 as usize]);
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_CARD_HINT as u8);
+                        card.write_info_location(w);
+                        w.u8(c::CHINT_DESC_ADD as u8).u64(description);
+                    });
+                }
+            }
+        }
+    }
+
+    /// Upstream: `field::shuffle(playerid, LOCATION_DECK)`.
+    pub(crate) fn shuffle_deck(&mut self, player: Player) {
+        let p = usize::from(player.id());
+        let len = self.field.players[p].main.len();
+        if len == 0 {
+            return;
+        }
+        if !self.field.is_flag(c::DUEL_PSEUDO_SHUFFLE) && len > 1 {
+            for i in 0..len - 1 {
+                let r = self.rng.next_in_range(i32::try_from(i).expect("small"), i32::try_from(len - 1).expect("small"));
+                self.field.players[p].main.swap(i, usize::try_from(r).expect("in range"));
+            }
+            self.field.reset_sequence(&mut self.cards, player, crate::field::DECK);
+        }
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_SHUFFLE_DECK as u8).u8(player.id());
+        });
+        self.core.shuffle_deck_check[p] = false;
+        // `GLOBALFLAG_DECK_REVERSE_CHECK` is only set by `EFFECT_REVERSE_DECK`, which registration refuses
     }
 
     // ---- effect-free rules used by the idle command ----

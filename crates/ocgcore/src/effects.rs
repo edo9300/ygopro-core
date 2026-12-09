@@ -119,8 +119,8 @@ impl<H: Host> Duel<H> {
         if u64::from(card.status) & c::STATUS_COPYING_EFFECT != 0 {
             return unsupported("an effect while copying effects");
         }
-        if flag & (FLAG_CLIENT_HINT | FLAG_COPY_INHERIT) != 0 {
-            return unsupported("a client-hint or copy-inheriting effect");
+        if flag & FLAG_COPY_INHERIT != 0 {
+            return unsupported("a copy-inheriting effect");
         }
         let code64 = u64::from(code);
         if code64 == c::EFFECT_SELF_TOGRAVE || code64 == c::EVENT_DETACH_MATERIAL || kind & ty(c::EFFECT_TYPE_GRANT) != 0 {
@@ -221,6 +221,10 @@ impl<H: Host> Duel<H> {
         if flag & FLAG_COUNT_LIMIT != 0 && !fe.rechargeable.contains(&effect_id) {
             fe.rechargeable.push(effect_id);
         }
+        if flag & FLAG_CLIENT_HINT != 0 {
+            let description = self.effects[effect_id.0 as usize].description;
+            self.emit_card_hint(card_id, c::CHINT_DESC_ADD as u8, description);
+        }
         Ok(id)
     }
 
@@ -269,7 +273,21 @@ impl<H: Host> Duel<H> {
             fe.rechargeable.retain(|&e| e != effect_id);
         }
         fe.reseted.push(effect_id);
+        if flag & FLAG_CLIENT_HINT != 0 {
+            let description = self.effects[effect_id.0 as usize].description;
+            self.emit_card_hint(card_id, c::CHINT_DESC_REMOVE as u8, description);
+        }
         Ok(())
+    }
+
+    /// `MSG_CARD_HINT` for a card.
+    fn emit_card_hint(&mut self, card_id: CardId, hint: u8, value: u64) {
+        let card = &self.cards[card_id.0 as usize];
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(c::MSG_CARD_HINT as u8);
+            card.write_info_location(w);
+            w.u8(hint).u64(value);
+        });
     }
 
     /// Upstream: `effect::reset(reset_level, reset_type)`.
@@ -502,6 +520,15 @@ impl<H: Host> Duel<H> {
     pub(crate) fn place_card(&mut self, player: crate::types::Player, id: CardId, location: u8, sequence: u32) -> bool {
         let placed = self.field.add_card(&mut self.cards, player, id, location, sequence);
         if placed {
+            let (loc, reason) = (self.cards[id.0 as usize].location, self.cards[id.0 as usize].reason);
+            if !self.core.shuffle_check_disabled {
+                if loc == crate::field::DECK && sequence > 1 {
+                    self.core.shuffle_deck_check[usize::from(player.id())] = true;
+                }
+                if loc == crate::field::HAND && reason & c::REASON_DRAW as u32 == 0 {
+                    self.core.shuffle_hand_check[usize::from(player.id())] = true;
+                }
+            }
             self.card_apply_field_effect(id).expect("field effects were validated at registration");
         }
         placed
@@ -510,7 +537,17 @@ impl<H: Host> Duel<H> {
     /// Takes a card off the field after cancelling its field effects. Upstream: `field::remove_card`.
     pub(crate) fn unplace_card(&mut self, id: CardId) {
         self.card_cancel_field_effect(id);
+        let (loc, ctl) = (self.cards[id.0 as usize].location, self.cards[id.0 as usize].controller);
         self.field.remove_card(&mut self.cards, id);
+        // a card leaving the deck asks for a shuffle, and every removal during a chain is "just sent"
+        if loc == crate::field::DECK && !self.core.shuffle_check_disabled {
+            if let Some(p) = ctl {
+                self.core.shuffle_deck_check[usize::from(p.id())] = true;
+            }
+        }
+        if !self.core.current_chain.is_empty() && !self.core.just_sent_cards.contains(&id) {
+            self.core.just_sent_cards.push(id);
+        }
     }
 }
 

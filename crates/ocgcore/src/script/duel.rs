@@ -613,6 +613,50 @@ fn break_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Yield)
 }
 
+/// `Duel.SendtoHand(cards, player, reason[, reason_player])`.
+fn sendto_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let player = Option::<u8>::from_lua(cx, 2)?.unwrap_or(2);
+    if player > 2 {
+        return Ok(Flow::Return);
+    }
+    let reason = u32::from_lua(cx, 3)?;
+    let reason_player = Option::<u8>::from_lua(cx, 4)?;
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.send_to(cards, crate::field::HAND, reason, player, 0, crate::types::constants::POS_FACEUP as u32, reason_player);
+    Ok(Flow::YieldThen(draw_done))
+}
+
+/// `Duel.SendtoDeck(cards, player, sequence, reason[, reason_player])`.
+fn sendto_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(4)?;
+    let player = Option::<u8>::from_lua(cx, 2)?.unwrap_or(2);
+    if player > 2 {
+        return Ok(Flow::Return);
+    }
+    let sequence = i32::from_lua(cx, 3)?;
+    let reason = u32::from_lua(cx, 4)?;
+    let reason_player = Option::<u8>::from_lua(cx, 5)?;
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.send_to(cards, crate::field::DECK, reason, player, sequence.cast_unsigned(), crate::types::constants::POS_FACEUP as u32, reason_player);
+    Ok(Flow::YieldThen(draw_done))
+}
+
+/// `Duel.Remove(cards, position, reason[, player[, reason_player]])`.
+fn remove(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let position = Option::<u8>::from_lua(cx, 2)?.unwrap_or(0);
+    let reason = u32::from_lua(cx, 3)?;
+    let player = Option::<u8>::from_lua(cx, 4)?.unwrap_or(2);
+    let reason_player = Option::<u8>::from_lua(cx, 5)?;
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.send_to(cards, crate::field::REMOVED, reason, player, 0, u32::from(position), reason_player);
+    Ok(Flow::YieldThen(draw_done))
+}
+
 /// `Duel.Destroy(cards, reason[, dest[, reason_player]])`.
 fn destroy(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -740,6 +784,9 @@ pub fn register(state: &mut State) {
             ("Hint", hint),
             ("SendtoGrave", sendto_grave),
             ("Destroy", destroy),
+            ("SendtoHand", sendto_hand),
+            ("SendtoDeck", sendto_deck),
+            ("Remove", remove),
             ("BreakEffect", break_effect),
             ("ConfirmCards", confirm_cards),
             ("SelectYesNo", select_yes_no),

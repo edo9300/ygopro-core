@@ -1090,3 +1090,49 @@ fn phase_resets_count_down_by_turn_owner() {
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn spell_moves_a_card_between_hand_deck_banished_and_graveyard() {
+    run(&Scenario {
+        name: "sendto hand deck remove",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetProperty(EFFECT_FLAG_CARD_TARGET)
+  e1:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+    if chk == 0 then return Duel.IsExistingTarget(nil, tp, 0, LOCATION_MZONE, 1, nil) end
+    Duel.SelectTarget(tp, nil, tp, 0, LOCATION_MZONE, 1, 1, nil)
+  end)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFirstTarget()
+    local function where(label) Debug.Message(label, tc:GetLocation(), tc:GetControler(), tc:GetSequence(), tc:GetPosition(), tc:GetFlagEffect(1), tc:GetFlagEffect(2)) end
+    tc:RegisterFlagEffect(1, RESET_EVENT + RESET_TOHAND, 0, 1)
+    tc:RegisterFlagEffect(2, RESET_EVENT + RESET_REMOVE, 0, 1)
+    where('start')
+    Debug.Message('hand', Duel.SendtoHand(tc, nil, REASON_EFFECT))
+    where('in hand')
+    Debug.Message('hand again', Duel.SendtoHand(tc, nil, REASON_EFFECT))
+    Debug.Message('banish', Duel.Remove(tc, POS_FACEUP, REASON_EFFECT))
+    where('banished')
+    Debug.Message('deck', Duel.SendtoDeck(tc, nil, 0, REASON_EFFECT))
+    where('deck top')
+    Debug.Message('owner', Duel.SendtoHand(tc, 1 - tp, REASON_EFFECT))
+    where('owner hand')
+    Debug.Message('bottom', Duel.SendtoDeck(tc, nil, 1, REASON_EFFECT))
+    where('deck bottom')
+    Debug.Message('grave', Duel.SendtoGrave(tc, REASON_EFFECT))
+    where('grave')
+    Debug.Message('return', Duel.Remove(tc, POS_FACEDOWN, REASON_EFFECT))
+    where('face-down banished')
+    Debug.Message('back', Duel.SendtoGrave(tc, REASON_EFFECT + REASON_RETURN))
+    where('grave again')
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, OPP_MZONE],
+        responses: &[resp(5), vec![0, 0x08, 0], vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0xa0],
+        activations: None, draws: (0, 0),
+    });
+}

@@ -6,7 +6,7 @@
 use super::{emit, timing, Flow, Unit};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
-use crate::field::{HAND, MZONE, SZONE};
+use crate::field::{DECK, HAND, MZONE, SZONE};
 use crate::types::constants as c;
 use crate::types::Player;
 
@@ -65,30 +65,105 @@ impl<H: Host> Duel<H> {
         self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone });
     }
 
-    /// Upstream: `field::move_card`, only for a card that changes location.
     pub(super) fn move_card_public(&mut self, player: Player, id: CardId, location: u8, sequence: u32) -> bool {
         self.move_card(player, id, location, sequence)
     }
 
-    /// Upstream: `field::move_card`, only for a card that changes location.
+    /// Upstream: `field::move_card` (`pzone` is not tracked). Moves within the Spell/Monster
+    /// Zones are not ported.
     fn move_card(&mut self, player: Player, id: CardId, location: u8, sequence: u32) -> bool {
         if !self.field.is_location_useable(player, location, sequence) {
             return false;
         }
-        let card = &self.cards[id.0 as usize];
         let mut location = location;
+        let ed_types = self.field.extra_deck_types();
+        if self.cards[id.0 as usize].is_extra_deck_monster(ed_types) && location & (crate::field::HAND | DECK) != 0 {
+            location = crate::field::EXTRA;
+            self.cards[id.0 as usize].sendto.position = c::POS_FACEDOWN_DEFENSE as u32;
+        }
+        let card = &self.cards[id.0 as usize];
+        let preplayer = card.controller;
         if card.location != 0 {
-            assert!(card.location != location, "moving within a location is not ported yet");
-            // a Pendulum leaving the field for the Graveyard goes face-up to the Extra Deck
-            let on_field = (card.location == MZONE && card.status as u64 & c::STATUS_SUMMON_DISABLED == 0)
-                || (card.location == SZONE && card.status as u64 & c::STATUS_ACTIVATE_DISABLED == 0);
-            if card.is_pendulum() && location == crate::field::GRAVE && on_field {
-                location = crate::field::EXTRA;
-                self.cards[id.0 as usize].sendto.position = c::POS_FACEUP_DEFENSE as u32;
+            if card.location == location {
+                let (loc, seq) = (card.location, card.sequence);
+                let ctl = preplayer.expect("a located card has a controller");
+                if loc == DECK {
+                    if ctl == player {
+                        self.emit_move_pair(id, |d| {
+                            let pf = &mut d.field.players[usize::from(ctl.id())];
+                            pf.main.remove(seq as usize);
+                            if sequence == 1 {
+                                pf.main.insert(0, id);
+                            } else {
+                                pf.main.push(id);
+                                if sequence != 0 && !d.core.shuffle_check_disabled {
+                                    d.core.shuffle_deck_check[usize::from(player.id())] = true;
+                                }
+                            }
+                            d.field.reset_sequence(&mut d.cards, ctl, DECK);
+                            d.cards[id.0 as usize].previous.controller = Some(ctl);
+                        });
+                        return true;
+                    }
+                    self.unplace_card(id);
+                } else if u64::from(loc) & c::LOCATION_ONFIELD != 0 {
+                    unimplemented!("moving within the monster or spell zones is not ported yet");
+                } else if loc == crate::field::HAND {
+                    if ctl == player {
+                        return false;
+                    }
+                    self.unplace_card(id);
+                } else {
+                    // a reorder inside the Graveyard, the banished zone or the Extra Deck
+                    let len = {
+                        let pf = &self.field.players[usize::from(ctl.id())];
+                        match loc {
+                            crate::field::GRAVE => pf.grave.len(),
+                            crate::field::REMOVED => pf.removed.len(),
+                            _ => pf.extra.len(),
+                        }
+                    };
+                    if loc != crate::field::EXTRA && seq as usize == len - 1 {
+                        return false;
+                    }
+                    self.emit_move_pair(id, |d| {
+                        let pf = &mut d.field.players[usize::from(ctl.id())];
+                        let list = match loc {
+                            crate::field::GRAVE => &mut pf.grave,
+                            crate::field::REMOVED => &mut pf.removed,
+                            _ => &mut pf.extra,
+                        };
+                        list.remove(seq as usize);
+                        list.push(id);
+                        d.field.reset_sequence(&mut d.cards, ctl, loc);
+                    });
+                    return true;
+                }
+            } else {
+                // a Pendulum leaving the field for the Graveyard goes face-up to the Extra Deck
+                let on_field = (card.location == MZONE && card.status as u64 & c::STATUS_SUMMON_DISABLED == 0)
+                    || (card.location == SZONE && card.status as u64 & c::STATUS_ACTIVATE_DISABLED == 0);
+                if card.is_pendulum() && location == crate::field::GRAVE && on_field {
+                    location = crate::field::EXTRA;
+                    self.cards[id.0 as usize].sendto.position = c::POS_FACEUP_DEFENSE as u32;
+                }
+                self.unplace_card(id);
             }
-            self.unplace_card(id);
         }
         self.place_card(player, id, location, sequence)
+    }
+
+    /// Writes the `MSG_MOVE` around an in-place reorder.
+    fn emit_move_pair(&mut self, id: CardId, change: impl FnOnce(&mut Self)) {
+        let before = self.cards[id.0 as usize].clone();
+        change(self);
+        let card = &self.cards[id.0 as usize];
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_MOVE as u8).u32(before.data.code);
+            before.write_info_location(w);
+            card.write_info_location(w);
+            w.u32(card.reason);
+        });
     }
 
     /// Upstream: `field::process(Processors::SpellSet&)`, effect-free.

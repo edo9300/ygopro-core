@@ -208,9 +208,11 @@ impl Field {
         if extra_monster || fusion {
             if location == DECK || location == HAND {
                 location = EXTRA;
+                cards[id.0 as usize].sendto.position = c::POS_FACEDOWN_DEFENSE as u32;
             }
         } else if location == EXTRA && !(pendulum && faceup_sendto) {
             location = DECK;
+            cards[id.0 as usize].sendto.position = c::POS_FACEDOWN_DEFENSE as u32;
         }
         {
             let card = &mut cards[id.0 as usize];
@@ -229,6 +231,7 @@ impl Field {
                 cards[id.0 as usize].sequence = sequence;
             }
             DECK => {
+                cards[id.0 as usize].sendto.position = c::POS_FACEDOWN as u32;
                 if sequence == 1 {
                     // deck bottom
                     pf.main.insert(0, id);
@@ -240,6 +243,8 @@ impl Field {
                 }
             }
             HAND => {
+                // no `EFFECT_PUBLIC` effect can exist yet
+                cards[id.0 as usize].sendto.position = c::POS_FACEDOWN as u32;
                 pf.hand.push(id);
                 cards[id.0 as usize].sequence = u32::try_from(pf.hand.len() - 1).expect("fits");
             }
