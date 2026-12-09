@@ -2,7 +2,7 @@
 //!
 //! **Scope of this slice:** every getter below follows the C++ rule for a card that no
 //! effect applies to. Cards whose script registers effects are rejected at creation
-//! (`BuildError::ScriptedCard`), so that assumption holds for every card that exists. Each getter
+//! (effects registered by scripts make `Duel::process` refuse to run), so that assumption holds for every card that exists. Each getter
 //! is where effect-modified values will be added once the effect system is ported.
 
 use crate::api::CardData;

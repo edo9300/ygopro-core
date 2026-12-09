@@ -224,8 +224,13 @@ pub struct DuelHandle(*mut dyn DuelAccess);
 impl DuelHandle {
     /// Wraps an exclusive borrow of the duel. The handle must not outlive the lend it is made
     /// for; `run_script` creates it, lends it, and drops it before returning.
-    pub(crate) fn new(duel: &mut (dyn DuelAccess + 'static)) -> Self {
-        Self(std::ptr::from_mut(duel))
+    pub(crate) fn new<'a>(duel: &'a mut (dyn DuelAccess + 'a)) -> Self {
+        let ptr: *mut (dyn DuelAccess + 'a) = std::ptr::from_mut(duel);
+        // SAFETY: only the trait object's lifetime bound is erased (a raw pointer has no other
+        // use for it). The handle is lent through `State::lend` and dropped before the borrow
+        // `duel` ends (`run_script`), and it is only dereferenced through `DuelHandle::duel`,
+        // so nothing observes the duel after its borrow is over.
+        Self(unsafe { std::mem::transmute::<*mut (dyn DuelAccess + 'a), *mut (dyn DuelAccess + 'static)>(ptr) })
     }
 
     /// The duel. Taking `&mut self` keeps at most one reference alive at a time.

@@ -102,6 +102,54 @@ impl State {
         res
     }
 
+    /// Gives a card's userdata the class table `c<code>` as its metatable, loading the class
+    /// first (see [`State::load_card_script`]). Upstream: the first half of
+    /// `interpreter::register_card`.
+    pub fn attach_card_class(&mut self, card: &super::ObjHandle, code: u32, read: &mut dyn FnMut(&mut State, &str) -> bool) -> bool {
+        self.push_object(card);
+        let ok = self.load_card_script(code, read);
+        // SAFETY: valid state; the stack is [.., userdata, class]; `setmetatable` pops the class.
+        unsafe {
+            ffi::lua_setmetatable(self.l, -2);
+        }
+        self.pop(1);
+        ok
+    }
+
+    /// Calls `<card>.<name>(card)` as the card's own function, with actions forbidden while it
+    /// runs. A missing function is reported only when `forced`; a failing call logs the error.
+    /// Upstream: `interpreter::call_card_function` with the card as its only parameter.
+    pub fn call_card_function(&mut self, card: &super::ObjHandle, code: u32, name: &str, forced: bool, log: &mut dyn FnMut(&str)) -> bool {
+        let cname = CString::new(name).unwrap_or_default();
+        // SAFETY: valid state; every path leaves the stack as it found it (see each branch).
+        unsafe {
+            if ffi::lua_checkstack(self.l, 4) == 0 {
+                return false;
+            }
+            self.push_object(card); // [card]
+            ffi::lua_getfield(self.l, -1, cname.as_ptr()); // [card, f]
+            if ffi::lua_type(self.l, -1) != ffi::LUA_TFUNCTION {
+                self.pop(2);
+                if forced {
+                    log(&format!("\"CallCardFunction\"(c{code}.{name}): attempt to call an error function"));
+                }
+                return false;
+            }
+            ffi::lua_rotate(self.l, -2, 1); // [f, card]
+            let depth = &self.data.no_action;
+            depth.set(depth.get() + 1);
+            let ok = ffi::lua_pcallk(self.l, 1, 0, 0, 0, None) == ffi::LUA_OK;
+            let depth = &self.data.no_action;
+            depth.set(depth.get() - 1);
+            if !ok {
+                let msg = self.top_string();
+                log(&msg);
+                self.pop(1);
+            }
+            ok
+        }
+    }
+
     /// Pops the value `load_card_script` left on the stack.
     pub fn pop_card_table(&mut self) {
         self.pop(1);

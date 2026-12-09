@@ -220,7 +220,15 @@ impl<H: Host> Duel<H> {
     }
 
     /// Runs the duel until it has output or needs input. Upstream: `OCG_DuelProcess`.
+    ///
+    /// # Panics
+    /// If any effect is registered: the effect-aware processor (triggers, chains, effect
+    /// activation) is not ported, so continuing would silently diverge from the C++ core.
     pub fn process(&mut self) -> Status {
+        assert!(
+            self.effects.iter().all(|e| e.handler.is_none()),
+            "effects are registered, but the effect-aware processor is not ported yet"
+        );
         self.out.clear();
         loop {
             let status = self.process_once();

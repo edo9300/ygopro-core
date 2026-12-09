@@ -157,7 +157,8 @@ impl<H: Host> DuelBuilder<H> {
     /// # Errors
     /// [`BuildError::NullSeed`] if the seed is all zero (as `OCG_CreateDuel` rejects it), or any
     /// error from [`Duel::new_card`].
-    pub fn build(self) -> Result<Duel<H>, BuildError> {
+    pub fn build(self) -> Result<Duel<H>, BuildError>
+    {
         if self.seed == [0; 4] {
             return Err(BuildError::NullSeed);
         }
@@ -236,7 +237,7 @@ pub struct Duel<H: Host> {
     pub(crate) effects: Vec<crate::script::effect::EffectData>,
 }
 
-impl<H: Host + 'static> crate::script::lua::DuelAccess for Duel<H> {
+impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     fn log_from_script(&mut self, message: &str) {
         self.host.log(LogKind::FromScript, message);
     }
@@ -320,8 +321,6 @@ impl<H: Host> Duel<H> {
     /// Runs a script in the duel's interpreter; errors go to the host log. Upstream:
     /// `OCG_LoadScript`.
     pub fn load_script(&mut self, name: &str, source: &[u8]) -> bool
-    where
-        H: 'static,
     {
         let mut errors = Vec::new();
         let ok = self.run_script(|lua| lua.load_script(source, name, &mut |m| errors.push(m.to_owned())));
@@ -329,6 +328,33 @@ impl<H: Host> Duel<H> {
             self.host.log(LogKind::Error, &e);
         }
         ok
+    }
+
+    /// Loads the card's class script and runs its `initial_effect`. Upstream: the script half of
+    /// `interpreter::register_card`.
+    fn run_card_script(&mut self, id: CardId, script: u32)
+    {
+        let source = self.host.load_script(&format!("c{script}.lua")).map(Cow::into_owned);
+        let (handle, code, card_type) = {
+            let card = &self.cards[id.0 as usize];
+            (card.lua.clone(), card.data.code, u64::from(card.data.card_type))
+        };
+        let forced = card_type & c::TYPE_NORMAL == 0 || card_type & c::TYPE_PENDULUM != 0;
+        let initializing = u32::try_from(c::STATUS_INITIALIZING).expect("status bit fits u32");
+        self.cards[id.0 as usize].status |= initializing;
+        let errors = std::cell::RefCell::new(Vec::new());
+        self.run_script(|lua| {
+            let mut read = |state: &mut crate::script::lua::State, name: &str| match &source {
+                Some(bytes) => state.load_script(bytes, &format!("={name}"), &mut |m| errors.borrow_mut().push(m.to_owned())),
+                None => false,
+            };
+            lua.attach_card_class(&handle, script, &mut read);
+            lua.call_card_function(&handle, code, "initial_effect", forced, &mut |m| errors.borrow_mut().push(m.to_owned()));
+        });
+        self.cards[id.0 as usize].status &= !initializing;
+        for e in errors.into_inner() {
+            self.host.log(LogKind::Error, &e);
+        }
     }
 
     pub(crate) fn lua_mut(&mut self) -> &mut crate::script::lua::State {
@@ -339,8 +365,6 @@ impl<H: Host> Duel<H> {
     /// interpreter is moved out of the duel meanwhile, and `f` gets no duel reference, so the
     /// only path to the duel during `f` is the lent handle.
     pub(crate) fn run_script<R>(&mut self, f: impl FnOnce(&mut crate::script::lua::State) -> R) -> R
-    where
-        H: 'static,
     {
         let mut lua = self.lua.take().expect("run_script is not re-entered");
         let mut handle = crate::script::lua::DuelHandle::new(self);
@@ -366,9 +390,9 @@ impl<H: Host> Duel<H> {
     /// is ignored (no card is created) and reported as success.
     ///
     /// # Errors
-    /// [`BuildError::ScriptedCard`] if the card has a script (it may register effects), and
     /// [`BuildError::Unsupported`] for locations or duelist indices not ported yet.
-    pub fn new_card(&mut self, info: NewCard) -> Result<(), BuildError> {
+    pub fn new_card(&mut self, info: NewCard) -> Result<(), BuildError>
+    {
         if info.location.bits().count_ones() > 1 {
             return Ok(());
         }
@@ -388,13 +412,13 @@ impl<H: Host> Duel<H> {
         let data = self.host.card_data(info.code).unwrap_or(CardData { code: info.code, ..CardData::default() });
         // The C++ loads the script of the alias for alternate prints (see `script_code`).
         let script = crate::card::script_code(&data);
-        if self.host.load_script(&format!("c{script}.lua")).is_some() {
-            return Err(BuildError::ScriptedCard(info.code));
-        }
         let id = CardId(u32::try_from(self.cards.len()).expect("card count fits u32"));
         let mut card = Card::new(data, info.team);
         card.lua = self.lua_mut().register_object(crate::script::lua::ObjKind::Card, id.0, false);
         self.cards.push(card);
+        if info.code != 0 {
+            self.run_card_script(id, script);
+        }
         let placed = self.place_card(info.controller, id, loc, info.sequence);
         let card = &mut self.cards[id.0 as usize];
         card.position = u32::from(info.position.bits());
@@ -692,7 +716,8 @@ mod tests {
         assert!(!d.load_script("=t3", b"e:SetCondition(nil)"));
         assert!(!d.load_script("=t4", b"e:SetValue()"));
         assert!(!d.load_script("=t5", b"e:SetValue(2^40)"));
-        let got = log.borrow().clone();
+        // (the first line is the missing `initial_effect` of this unscripted effect-typed card)
+        let got: Vec<_> = log.borrow().iter().filter(|m| m.starts_with('t')).cloned().collect();
         assert_eq!(got[0], "t3:1: Parameter 2 should be \"function\" but is \"nil\".");
         assert_eq!(got[1], "t4:1: 2 Parameters are needed.");
     }
@@ -831,6 +856,51 @@ mod tests {
         assert!(d.effects[0].id > before);
         d.unplace_card(id);
         assert!(d.field.effects.aura.is_empty(), "leaving the field cancels it");
+    }
+
+    #[test]
+    fn scripted_cards_run_initial_effect_while_the_duel_is_built() {
+        struct Scripts(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+        impl Host for Scripts {
+            fn card_data(&mut self, code: u32) -> Option<CardData> {
+                // 0x21: normal monster-ish type bits (TYPE_MONSTER | TYPE_NORMAL is 0x11; 0x21 adds effect)
+                Some(CardData { code, card_type: if code == 3000 { 0x11 } else { 0x21 }, ..CardData::default() })
+            }
+            fn load_script(&mut self, name: &str) -> Option<Cow<'_, [u8]>> {
+                match name {
+                    "c1000.lua" => Some(Cow::Borrowed(
+                        b"local s = c1000\nfunction s.initial_effect(c)\n local e = Effect.CreateEffect(c)\n e:SetType(1)\n e:SetCode(100)\n c:RegisterEffect(e)\n Debug.Message(c:GetCode())\nend" as &[u8],
+                    )),
+                    "c2000.lua" => Some(Cow::Borrowed(b"x = 1\nfunction c2000.initial_effect(c) error('broken') end" as &[u8])),
+                    _ => None,
+                }
+            }
+            fn log(&mut self, kind: LogKind, m: &str) {
+                self.0.borrow_mut().push(format!("{kind:?}:{m}"));
+            }
+        }
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let place = |code, seq| NewCard {
+            team: Player::One, duelist: 0, controller: Player::One, code,
+            location: Location::DECK, sequence: seq, position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(Scripts(log.clone())).seed([1, 2, 3, 4])
+            .card(place(1000, 0)).card(place(2000, 1)).card(place(3000, 2)).card(place(4000, 3)).build().unwrap();
+        // the effect monster with a script registered one single effect, flagged as initial
+        assert_eq!(d.effects.len(), 1);
+        assert_eq!(d.effects[0].handler, Some(CardId(0)));
+        assert_ne!(d.effects[0].flag[0] & 1, 0, "registered during initial_effect");
+        assert_eq!(d.cards[0].status & u32::try_from(c::STATUS_INITIALIZING).unwrap(), 0);
+        let got = log.borrow().clone();
+        assert_eq!(got[0], "FromScript:1000");
+        assert!(got[1].contains("broken"), "{got:?}");
+        // c4000 has no script but is an effect monster: the missing initial_effect is reported
+        assert!(got[2].contains("c4000.initial_effect"), "{got:?}");
+        assert_eq!(got.len(), 3, "the normal monster 3000 has no script and logs nothing: {got:?}");
+        // a duel with registered effects must not be processed by the effect-free processor
+        d.start();
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| d.process())).is_err();
+        assert!(panicked);
     }
 
     #[test]
