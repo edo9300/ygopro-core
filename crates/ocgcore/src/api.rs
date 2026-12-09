@@ -353,6 +353,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::deck_list(self, player, extra)
     }
 
+    fn useable_count(&mut self, player: u8, location: u8, uplayer: u8, reason: u32, zone: u32) -> (i32, u32) {
+        self.useable_count_other(None, player, location, uplayer, reason, zone)
+    }
+
     fn life_points(&self, player: u8) -> Option<i32> {
         self.field.players.get(usize::from(player)).filter(|_| player < 2).map(|p| p.lp)
     }

@@ -195,6 +195,23 @@ fn get_extratop_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     deck_end(cx, true, true)
 }
 
+/// `Duel.GetLocationCount(player, location, uplayer = reason_player, reason = LOCATION_REASON_TOFIELD,
+/// zone = 0xff)`: the free zones and their mask. `reason_player` is not ported: it is PLAYER_NONE.
+fn get_location_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let (p, l) = (u8::from_lua(cx, 1)?, u8::from_lua(cx, 2)?);
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let uplayer: u8 = cx.int_or(3, 2);
+    let reason: u32 = cx.int_or(4, crate::zones::LOCATION_REASON_TOFIELD);
+    let zone: u32 = cx.int_or(5, 0xff);
+    let (n, list) = duel(cx)?.useable_count(p, l, uplayer, reason, zone);
+    cx.push_integer(i64::from(n));
+    cx.push_integer(i64::from(list));
+    Ok(Flow::Return)
+}
+
 /// What a matching query returns.
 enum MatchMode {
     /// A new group of every match.
@@ -320,6 +337,7 @@ pub fn register(state: &mut State) {
             ("GetFieldGroup", get_field_group),
             ("GetFieldGroupCount", get_field_group_count),
             ("GetFieldCard", get_field_card),
+            ("GetLocationCount", get_location_count),
             ("GetDecktopGroup", get_decktop_group),
             ("GetDeckbottomGroup", get_deckbottom_group),
             ("GetExtraTopGroup", get_extratop_group),

@@ -113,6 +113,9 @@ fn compare(probes: &[(&str, &str)]) {
         }
         assert_eq!(o_log, r_log, "{name}: log differs\noracle: {o_log:#?}\nrust:   {r_log:#?}");
         assert_eq!(o_ok, r_ok, "{name}: load result differs");
+        if std::env::var_os("OCG_PROBE_PRINT").is_some() {
+            eprintln!("{name}:\n{}", o_log.join("\n"));
+        }
         assert!(!o_log.is_empty(), "{name}: the probe printed nothing");
         assert!(o_ok, "{name}: the probe itself failed: {o_log:?}");
     }
@@ -407,6 +410,44 @@ for _, p in ipairs({{0, 1}}) do
   end
 end
 msg('few', pcall(Duel.GetFieldCard, 0, 4))
+"
+        ),
+    )]);
+}
+
+#[test]
+fn location_counts_match_the_oracle() {
+    compare(&[(
+        "location count",
+        &format!(
+            "{PRELUDE}
+local function show(tag)
+  for _, p in ipairs({{0, 1}}) do
+    for _, l in ipairs({{0x4, 0x8, 0x2}}) do
+      msg(tag, p, l, Duel.GetLocationCount(p, l), Duel.GetLocationCount(p, l, 0), Duel.GetLocationCount(p, l, 1, 1, 0x0f), Duel.GetLocationCount(p, l, p, 1, 0x1))
+    end
+  end
+  msg(tag, 'bad', Duel.GetLocationCount(2, 0x4))
+end
+show('plain')
+local host = Duel.GetFieldGroup(0, 0x4, 0):GetFirst()
+local function field(code, value, p, s, o, props, op)
+  local e = Effect.CreateEffect(host) e:SetType(0x2) e:SetCode(code) e:SetProperty(props or 0x800)
+  e:SetTargetRange(s, o) e:SetValue(value) e:SetRange(0x4)
+  if op then e:SetOperation(op) end
+  msg('reg', host:RegisterEffect(e))
+  return e
+end
+field(263, 3, 0, 1, 0)
+show('max3')
+field(263, function(e, p, u, r) return 1 end, 0, 0, 1)
+show('maxfn')
+field(264, 2, 0, 1, 1)
+show('smax')
+field(265, 0x0c, 0, 1, 0)
+show('forced')
+field(265, function(e, p, u, r) return 0x1f0000 | 0x03 end, 0, 1, 1, 0x800, function() return true end)
+show('forced2')
 "
         ),
     )]);

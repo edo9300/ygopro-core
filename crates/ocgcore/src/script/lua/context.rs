@@ -269,6 +269,8 @@ pub trait DuelAccess {
     fn field_card_at(&self, player: u8, location: u16, sequence: u32) -> Option<crate::ids::CardId>;
     /// A player's main or extra deck, bottom first.
     fn deck_list(&self, player: u8, extra: bool) -> Vec<crate::ids::CardId>;
+    /// Free zones for `Duel.GetLocationCount`: `(count, zone mask)`. See `Duel::useable_count_other`.
+    fn useable_count(&mut self, player: u8, location: u8, uplayer: u8, reason: u32, zone: u32) -> (i32, u32);
     /// A card; `None` for an unknown card.
     fn card(&self, card: crate::ids::CardId) -> Option<&crate::card::Card>;
     /// The Lua object of a card.

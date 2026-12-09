@@ -12,6 +12,7 @@ pub mod effects;
 pub mod ids;
 pub mod message;
 mod processor;
+mod zones;
 pub use processor::Status;
 pub mod rng;
 pub mod script;
