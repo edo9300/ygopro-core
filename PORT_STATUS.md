@@ -142,3 +142,14 @@ zone conflicts), `Duel::new_card` + card/location/field queries. Scripted cards 
 - Not yet: quick effects and `EFFECT_TYPE_ACTIVATE` (`QuickEffect` step 2 asserts empty registries), single-card
   triggers, delayed triggers (`EFFECT_FLAG_DELAY`), `MSG_MISSED_EFFECT`, `quick_f_chain` is ordered by effect id (upstream:
   by pointer), more event codes (each needs all raise sites restored first), the draw-phase draw (the rig draws 0).
+
+### Measurement for choosing the next slice (23006 corpus card scripts, scripts mentioning each native)
+
+Most used still-unported natives: `Duel.SetOperationInfo` 16084, `Duel.Hint` 14852, `Duel.SelectMatchingCard` 9081,
+`Duel.SelectTarget` 6245, `Duel.SpecialSummon` 6235, `Duel.GetFirstTarget` 6048, `Duel.IsExistingTarget` 6005,
+`Duel.Destroy` 4369, `Duel.SendtoHand` 4034, `Duel.ConfirmCards` 3760, `Duel.RegisterEffect` 3560 (also needed by
+`utility.lua`), `Duel.SendtoGrave` 3221, `Duel.BreakEffect` 3025, `Duel.GetChainInfo` 3021, `Duel.SelectYesNo` 2581.
+Already ported: `IsExistingMatchingCard`, `GetLocationCount`, `GetMatchingGroup`, `Draw`. Almost every card is an
+`EFFECT_TYPE_ACTIVATE` effect with operation info and targets, so the next slice is: `EFFECT_TYPE_ACTIVATE` in
+`AddChain`/`is_activateable`, chain targets and operation info, `SelectTarget`/`SelectMatchingCard`, then the
+sendto/destroy operations, then `Duel.RegisterEffect` and global effects (unblocks real `utility.lua`).
