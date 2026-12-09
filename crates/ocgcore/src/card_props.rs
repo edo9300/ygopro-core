@@ -6,6 +6,9 @@ use crate::ids::{CardId, EffectId};
 use crate::types::constants as c;
 
 const PLAYER_NONE: i64 = 2;
+const FLAG_SINGLE_RANGE: u32 = 0x0002_0000;
+const FLAG_DELAY: u32 = 0x0001_0000;
+const FLAG_REPEAT: u32 = 0x0020_0000;
 const MARINE_DOLPHIN: u32 = 78_734_254;
 const TWINKLE_MOSS: u32 = 13_857_930;
 
@@ -252,5 +255,343 @@ impl<H: Host> Duel<H> {
     /// Upstream: `card::get_rank`.
     pub(crate) fn card_get_rank(&mut self, card: CardId) -> u32 {
         self.level_or_rank(card, true)
+    }
+
+    fn stat_value(&mut self, e: EffectId, card: CardId) -> i32 {
+        self.effect_get_value(e, Some(card), &[]) as i32
+    }
+
+    /// Effects of `codes` on the card in id order. Upstream: repeated `filter_effect(.., FALSE)`
+    /// followed by `std::sort(effect_sort_id)`.
+    fn stat_effects(&mut self, card: CardId, codes: &[u64]) -> Vec<EffectId> {
+        let mut out = Vec::new();
+        for &code in codes {
+            out.extend(self.card_filter_effect(card, u32::try_from(code).unwrap(), false));
+        }
+        out.sort_by_key(|e| self.effects[e.0 as usize].id);
+        out
+    }
+
+    /// Whether the stat getters apply to this card at all, and the printed value they return
+    /// when they do not go through the effect pipeline: `Err(value)` means "return `value`".
+    fn stat_gate(&mut self, card: CardId, printed: i32) -> Result<(), i32> {
+        if !self.is_monster_now(card) {
+            return Err(0);
+        }
+        let k = &self.cards[card.0 as usize];
+        let hidden = c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP;
+        if u64::from(k.location) != c::LOCATION_MZONE || u64::from(k.status) & hidden != 0 {
+            return Err(printed);
+        }
+        Ok(())
+    }
+
+    /// Splits off the continuous `SET_BASE_*` effects, which apply first. Returns the remaining
+    /// effects; `batk` / `bdef` are updated in place and `on_base_attack` / `on_base_defense`
+    /// mirror upstream's `temp.base_*` updates.
+    fn apply_continuous_bases(&mut self, card: CardId, mut effects: Vec<EffectId>, batk: &mut i32, bdef: &mut i32, temp_slot_for_atk: Option<usize>, temp_slot_for_def: Option<usize>) -> Vec<EffectId> {
+        let mut i = 0;
+        while i < effects.len() {
+            let (code, kind, single_range) = {
+                let d = &self.effects[effects[i].0 as usize];
+                (u64::from(d.code), d.kind, d.flag[0] & FLAG_SINGLE_RANGE != 0)
+            };
+            if kind & (c::EFFECT_TYPE_SINGLE as u16) == 0 || single_range {
+                if code == c::EFFECT_SET_BASE_ATTACK {
+                    *batk = self.stat_value(effects[i], card).max(0);
+                    if let Some(s) = temp_slot_for_atk {
+                        self.cards[card.0 as usize].temp_stats[s] = *batk;
+                    }
+                    effects.remove(i);
+                    continue;
+                }
+                if code == c::EFFECT_SET_BASE_DEFENSE {
+                    *bdef = self.stat_value(effects[i], card).max(0);
+                    if let Some(s) = temp_slot_for_def {
+                        self.cards[card.0 as usize].temp_stats[s] = *bdef;
+                    }
+                    effects.remove(i);
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        effects
+    }
+
+    fn printed_stats(&self, card: CardId) -> (i32, i32) {
+        let d = &self.cards[card.0 as usize].data;
+        (d.attack.max(0), d.defense.max(0))
+    }
+
+    /// Upstream: `card::get_base_attack`.
+    pub(crate) fn card_get_base_attack(&mut self, card: CardId) -> i32 {
+        let i = card.0 as usize;
+        let printed = self.cards[i].data.attack;
+        if let Err(v) = self.stat_gate(card, printed) {
+            return v;
+        }
+        if self.cards[i].temp_stats[0] != -1 {
+            return self.cards[i].temp_stats[0];
+        }
+        let (mut batk, mut bdef) = self.printed_stats(card);
+        self.cards[i].temp_stats[0] = batk;
+        let link = self.cards[i].data.card_type & c::TYPE_LINK as u32 != 0;
+        let mut swap = false;
+        let mut effects = Vec::new();
+        if !link {
+            let s = self.card_filter_effect(card, u32::try_from(c::EFFECT_SWAP_BASE_AD).unwrap(), false);
+            swap = !s.is_empty();
+            effects.extend(s);
+        }
+        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_SET_BASE_ATTACK).unwrap(), false));
+        if swap {
+            effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_SET_BASE_DEFENSE).unwrap(), false));
+        }
+        effects.sort_by_key(|e| self.effects[e.0 as usize].id);
+        let effects = self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, Some(0), None);
+        for e in effects {
+            let code = u64::from(self.effects[e.0 as usize].code);
+            if code == c::EFFECT_SET_BASE_ATTACK {
+                batk = self.stat_value(e, card).max(0);
+            } else if code == c::EFFECT_SET_BASE_DEFENSE {
+                bdef = self.stat_value(e, card).max(0);
+            } else if code == c::EFFECT_SWAP_BASE_AD {
+                std::mem::swap(&mut batk, &mut bdef);
+            }
+            self.cards[i].temp_stats[0] = batk;
+        }
+        self.cards[i].temp_stats[0] = -1;
+        batk
+    }
+
+    /// Upstream: `card::get_base_defense`.
+    pub(crate) fn card_get_base_defense(&mut self, card: CardId) -> i32 {
+        let i = card.0 as usize;
+        if self.cards[i].data.card_type & c::TYPE_LINK as u32 != 0 {
+            return 0;
+        }
+        let printed = self.cards[i].data.defense;
+        if let Err(v) = self.stat_gate(card, printed) {
+            return v;
+        }
+        if self.cards[i].temp_stats[2] != -1 {
+            return self.cards[i].temp_stats[2];
+        }
+        let (mut batk, mut bdef) = self.printed_stats(card);
+        self.cards[i].temp_stats[2] = bdef;
+        let s = self.card_filter_effect(card, u32::try_from(c::EFFECT_SWAP_BASE_AD).unwrap(), false);
+        let swap = !s.is_empty();
+        let mut effects = s;
+        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_SET_BASE_DEFENSE).unwrap(), false));
+        if swap {
+            effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_SET_BASE_ATTACK).unwrap(), false));
+        }
+        effects.sort_by_key(|e| self.effects[e.0 as usize].id);
+        let effects = self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, None, Some(2));
+        for e in effects {
+            let code = u64::from(self.effects[e.0 as usize].code);
+            if code == c::EFFECT_SET_BASE_ATTACK {
+                batk = self.stat_value(e, card).max(0);
+            } else if code == c::EFFECT_SET_BASE_DEFENSE {
+                bdef = self.stat_value(e, card).max(0);
+            } else if code == c::EFFECT_SWAP_BASE_AD {
+                std::mem::swap(&mut batk, &mut bdef);
+            }
+            self.cards[i].temp_stats[2] = bdef;
+        }
+        self.cards[i].temp_stats[2] = -1;
+        bdef
+    }
+
+    /// Upstream: `card::get_attack`.
+    pub(crate) fn card_get_attack(&mut self, card: CardId) -> i32 {
+        let i = card.0 as usize;
+        let printed = self.cards[i].data.attack;
+        if let Err(v) = self.stat_gate(card, printed) {
+            return v;
+        }
+        if self.cards[i].temp_stats[1] != -1 {
+            return self.cards[i].temp_stats[1];
+        }
+        let (mut batk, mut bdef) = self.printed_stats(card);
+        self.cards[i].temp_stats[0] = batk;
+        self.cards[i].temp_stats[1] = batk;
+        let link = self.cards[i].data.card_type & c::TYPE_LINK as u32 != 0;
+        let mut codes = vec![c::EFFECT_UPDATE_ATTACK, c::EFFECT_SET_ATTACK, c::EFFECT_SET_ATTACK_FINAL, c::EFFECT_SWAP_ATTACK_FINAL, c::EFFECT_SET_BASE_ATTACK];
+        if !link {
+            codes.extend([c::EFFECT_SWAP_AD, c::EFFECT_SWAP_BASE_AD, c::EFFECT_SET_BASE_DEFENSE]);
+        }
+        let effects = self.stat_effects(card, &codes);
+        let rev = self.affected(card, c::EFFECT_REVERSE_UPDATE);
+        let effects = self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, Some(0), None);
+        self.cards[i].temp_stats[1] = batk;
+        let (mut atk, mut up, mut upc, mut swap_final) = (-1i32, 0i32, 0i32, false);
+        let (mut finals, mut finals_r) = (Vec::new(), Vec::new());
+        for e in effects {
+            let (code, kind, flag0) = {
+                let d = &self.effects[e.0 as usize];
+                (u64::from(d.code), d.kind, d.flag[0])
+            };
+            let single = kind & (c::EFFECT_TYPE_SINGLE as u16) != 0;
+            let single_range = flag0 & FLAG_SINGLE_RANGE != 0;
+            match code {
+                c::EFFECT_UPDATE_ATTACK => {
+                    let v = self.stat_value(e, card);
+                    if single && !single_range {
+                        up = up.wrapping_add(v);
+                    } else {
+                        upc = upc.wrapping_add(v);
+                    }
+                }
+                c::EFFECT_SET_ATTACK => {
+                    atk = self.stat_value(e, card);
+                    if !single {
+                        up = 0;
+                    }
+                }
+                c::EFFECT_SET_ATTACK_FINAL => {
+                    if single && !single_range {
+                        atk = self.stat_value(e, card);
+                        up = 0;
+                        upc = 0;
+                    } else if flag0 & FLAG_DELAY == 0 {
+                        finals.push(e);
+                    } else {
+                        finals_r.push(e);
+                    }
+                }
+                c::EFFECT_SET_BASE_ATTACK => {
+                    batk = self.stat_value(e, card).max(0);
+                    atk = -1;
+                }
+                c::EFFECT_SWAP_ATTACK_FINAL => {
+                    atk = self.stat_value(e, card);
+                    up = 0;
+                    upc = 0;
+                }
+                c::EFFECT_SET_BASE_DEFENSE => bdef = self.stat_value(e, card).max(0),
+                c::EFFECT_SWAP_AD => swap_final = !swap_final,
+                c::EFFECT_SWAP_BASE_AD => std::mem::swap(&mut batk, &mut bdef),
+                _ => {}
+            }
+            self.cards[i].temp_stats[0] = batk;
+            let base = if atk < 0 { batk } else { atk };
+            let total = if rev { base.wrapping_sub(up).wrapping_sub(upc) } else { base.wrapping_add(up).wrapping_add(upc) };
+            self.cards[i].temp_stats[1] = total.max(0);
+        }
+        for e in finals {
+            self.cards[i].temp_stats[1] = self.stat_value(e, card);
+        }
+        if self.cards[i].temp_stats[3] == -1 {
+            if swap_final {
+                self.cards[i].temp_stats[1] = self.card_get_defense(card);
+            }
+            for e in finals_r {
+                self.cards[i].temp_stats[1] = self.stat_value(e, card);
+                if self.effects[e.0 as usize].flag[0] & FLAG_REPEAT != 0 {
+                    self.cards[i].temp_stats[1] = self.stat_value(e, card);
+                }
+            }
+        }
+        let result = self.cards[i].temp_stats[1].max(0);
+        self.cards[i].temp_stats[0] = -1;
+        self.cards[i].temp_stats[1] = -1;
+        result
+    }
+
+    /// Upstream: `card::get_defense`.
+    pub(crate) fn card_get_defense(&mut self, card: CardId) -> i32 {
+        let i = card.0 as usize;
+        if self.cards[i].data.card_type & c::TYPE_LINK as u32 != 0 {
+            return 0;
+        }
+        let printed = self.cards[i].data.defense;
+        if let Err(v) = self.stat_gate(card, printed) {
+            return v;
+        }
+        if self.cards[i].temp_stats[3] != -1 {
+            return self.cards[i].temp_stats[3];
+        }
+        let (mut batk, mut bdef) = self.printed_stats(card);
+        self.cards[i].temp_stats[2] = bdef;
+        self.cards[i].temp_stats[3] = bdef;
+        let codes = [c::EFFECT_SWAP_AD, c::EFFECT_UPDATE_DEFENSE, c::EFFECT_SET_DEFENSE, c::EFFECT_SET_DEFENSE_FINAL, c::EFFECT_SWAP_DEFENSE_FINAL, c::EFFECT_SWAP_BASE_AD, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE];
+        let effects = self.stat_effects(card, &codes);
+        let rev = self.affected(card, c::EFFECT_REVERSE_UPDATE);
+        let effects = self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, None, Some(2));
+        self.cards[i].temp_stats[3] = bdef;
+        let (mut def, mut up, mut upc, mut swap_final) = (-1i32, 0i32, 0i32, false);
+        let (mut finals, mut finals_r) = (Vec::new(), Vec::new());
+        for e in effects {
+            let (code, kind, flag0) = {
+                let d = &self.effects[e.0 as usize];
+                (u64::from(d.code), d.kind, d.flag[0])
+            };
+            let single = kind & (c::EFFECT_TYPE_SINGLE as u16) != 0;
+            let single_range = flag0 & FLAG_SINGLE_RANGE != 0;
+            match code {
+                c::EFFECT_UPDATE_DEFENSE => {
+                    let v = self.stat_value(e, card);
+                    if single && !single_range {
+                        up = up.wrapping_add(v);
+                    } else {
+                        upc = upc.wrapping_add(v);
+                    }
+                }
+                c::EFFECT_SET_DEFENSE => {
+                    def = self.stat_value(e, card);
+                    if !single {
+                        up = 0;
+                    }
+                }
+                c::EFFECT_SET_DEFENSE_FINAL => {
+                    if single && !single_range {
+                        def = self.stat_value(e, card);
+                        up = 0;
+                        upc = 0;
+                    } else if flag0 & FLAG_DELAY == 0 {
+                        finals.push(e);
+                    } else {
+                        finals_r.push(e);
+                    }
+                }
+                c::EFFECT_SET_BASE_DEFENSE => {
+                    bdef = self.stat_value(e, card).max(0);
+                    def = -1;
+                }
+                c::EFFECT_SWAP_DEFENSE_FINAL => {
+                    def = self.stat_value(e, card);
+                    up = 0;
+                    upc = 0;
+                }
+                c::EFFECT_SET_BASE_ATTACK => batk = self.stat_value(e, card).max(0),
+                c::EFFECT_SWAP_AD => swap_final = !swap_final,
+                c::EFFECT_SWAP_BASE_AD => std::mem::swap(&mut batk, &mut bdef),
+                _ => {}
+            }
+            self.cards[i].temp_stats[2] = bdef;
+            let base = if def < 0 { bdef } else { def };
+            let total = if rev { base.wrapping_sub(up).wrapping_sub(upc) } else { base.wrapping_add(up).wrapping_add(upc) };
+            self.cards[i].temp_stats[3] = total.max(0);
+        }
+        for e in finals {
+            self.cards[i].temp_stats[3] = self.stat_value(e, card);
+        }
+        if self.cards[i].temp_stats[1] == -1 {
+            if swap_final {
+                self.cards[i].temp_stats[3] = self.card_get_attack(card);
+            }
+            for e in finals_r {
+                self.cards[i].temp_stats[3] = self.stat_value(e, card);
+                if self.effects[e.0 as usize].flag[0] & FLAG_REPEAT != 0 {
+                    self.cards[i].temp_stats[3] = self.stat_value(e, card);
+                }
+            }
+        }
+        let result = self.cards[i].temp_stats[3].max(0);
+        self.cards[i].temp_stats[2] = -1;
+        self.cards[i].temp_stats[3] = -1;
+        result
     }
 }

@@ -314,3 +314,45 @@ show('effects')
         ),
     )]);
 }
+
+#[test]
+fn effect_modified_attack_and_defense_match_the_oracle() {
+    compare(&[(
+        "attack defense effects",
+        &format!(
+            "{PRELUDE}
+local g = all()
+local cards = {{}}
+local c = g:GetFirst()
+while c do cards[#cards+1] = c c = g:GetNext() end
+local function show(tag) for i, x in ipairs(cards) do msg(tag, i, x:GetAttack(), x:GetDefense(), x:GetBaseAttack(), x:GetBaseDefense(), x:IsAttack(1800), x:IsDefense(1000), x:IsAttackAbove(1000), x:IsAttackBelow(2000), x:IsDefenseAbove(0), x:IsDefenseBelow(3000)) end end
+show('base')
+local function single(card, code, value, props)
+  local e = Effect.CreateEffect(card) e:SetType(0x1) e:SetCode(code) e:SetValue(value)
+  if props then e:SetProperty(props) end
+  msg('reg', code, card:RegisterEffect(e))
+  return e
+end
+local function ranged(card, code, value)
+  local e = single(card, code, value, 0x20000) e:SetRange(0x4) return e
+end
+single(cards[1], 100, 500)
+single(cards[2], 101, 3000)
+single(cards[3], 102, 1234)
+single(cards[4], 103, 2222)
+single(cards[5], 104, -300) single(cards[5], 107, 800)
+single(cards[6], 105, 100) single(cards[6], 106, function(e, c) return c:GetBaseAttack() + 7 end)
+single(cards[7], 109, 0)
+single(cards[8], 110, 0) single(cards[8], 100, 50)
+ranged(cards[1], 102, 4321)
+ranged(cards[2], 111, 9000)
+ranged(cards[3], 108, 0) ranged(cards[3], 100, 200)
+ranged(cards[4], 112, 777)
+show('effects')
+local f = Effect.CreateEffect(cards[1]) f:SetType(0x2) f:SetCode(100) f:SetRange(0x4) f:SetTargetRange(0x4, 0x4) f:SetValue(11)
+msg('field', cards[1]:RegisterEffect(f))
+show('field')
+"
+        ),
+    )]);
+}

@@ -320,6 +320,16 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::card_get_rank(self, card)
     }
 
+    fn card_get_stat(&mut self, card: CardId, stat: crate::script::lua::Stat) -> i32 {
+        use crate::script::lua::Stat;
+        match stat {
+            Stat::Attack => Duel::card_get_attack(self, card),
+            Stat::Defense => Duel::card_get_defense(self, card),
+            Stat::BaseAttack => Duel::card_get_base_attack(self, card),
+            Stat::BaseDefense => Duel::card_get_base_defense(self, card),
+        }
+    }
+
     fn card_get_another_code(&mut self, card: CardId) -> u32 {
         Duel::card_get_another_code(self, card)
     }

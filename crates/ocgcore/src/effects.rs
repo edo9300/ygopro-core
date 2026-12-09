@@ -74,6 +74,8 @@ pub struct FieldEffects {
     pub cheff: Vec<EffectId>,
     /// Effects with a count limit. Upstream: `effects.rechargeable`.
     pub rechargeable: Vec<EffectId>,
+    /// Effects taken off their card, waiting to be freed. Upstream: `core.reseted_effects`.
+    pub reseted: Vec<EffectId>,
 }
 
 const FLAG_FUNC_VALUE: u32 = 0x0002;
@@ -125,9 +127,29 @@ impl<H: Host> Duel<H> {
         }
         let single = kind & ty(c::EFFECT_TYPE_SINGLE) != 0;
         if single && flag & FLAG_SINGLE_RANGE == 0 {
-            let replaces = [c::EFFECT_SET_ATTACK, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_ATTACK_FINAL, c::EFFECT_SET_DEFENSE, c::EFFECT_SET_BASE_DEFENSE, c::EFFECT_SET_DEFENSE_FINAL];
-            if replaces.contains(&code64) && !self.cards[card_id.0 as usize].effects.single.is_empty() {
-                return unsupported("a stat-setting effect over existing single effects");
+            // A new stat-setting effect replaces the single effects it overrides.
+            let overridden: &[u64] = match code64 {
+                c::EFFECT_SET_ATTACK | c::EFFECT_SET_BASE_ATTACK => &[c::EFFECT_SET_ATTACK, c::EFFECT_SET_ATTACK_FINAL, c::EFFECT_SET_BASE_ATTACK],
+                c::EFFECT_SET_ATTACK_FINAL => &[c::EFFECT_UPDATE_ATTACK, c::EFFECT_SET_ATTACK, c::EFFECT_SET_ATTACK_FINAL],
+                c::EFFECT_SET_DEFENSE | c::EFFECT_SET_BASE_DEFENSE => &[c::EFFECT_SET_DEFENSE, c::EFFECT_SET_DEFENSE_FINAL, c::EFFECT_SET_BASE_DEFENSE],
+                c::EFFECT_SET_DEFENSE_FINAL => &[c::EFFECT_UPDATE_DEFENSE, c::EFFECT_SET_DEFENSE, c::EFFECT_SET_DEFENSE_FINAL],
+                _ => &[],
+            };
+            if !overridden.is_empty() {
+                let doomed: Vec<EffectId> = self.cards[card_id.0 as usize]
+                    .effects
+                    .single
+                    .0
+                    .iter()
+                    .map(|&(_, e)| e)
+                    .filter(|e| {
+                        let d = &self.effects[e.0 as usize];
+                        overridden.contains(&u64::from(d.code)) && d.flag[0] & FLAG_SINGLE_RANGE == 0
+                    })
+                    .collect();
+                for e in doomed {
+                    self.card_remove_single_effect(card_id, e)?;
+                }
             }
             if code64 == c::EFFECT_UPDATE_LEVEL {
                 return unsupported("a level-changing effect");
@@ -199,6 +221,38 @@ impl<H: Host> Duel<H> {
             fe.rechargeable.push(effect_id);
         }
         Ok(id)
+    }
+
+    /// Upstream: `card::remove_effect` for a single effect. Counter-permit and unique-check
+    /// codes (which need more state) are refused.
+    fn card_remove_single_effect(&mut self, card_id: CardId, effect_id: EffectId) -> Result<(), String> {
+        let (code, flag, reset_flag) = {
+            let d = &self.effects[effect_id.0 as usize];
+            (u64::from(d.code), d.flag[0], d.reset_flag)
+        };
+        if code & 0xf_0000 == c::EFFECT_COUNTER_PERMIT || code == c::EFFECT_UNIQUE_CHECK {
+            return Err("removing a counter-permit or unique-check effect is not supported yet".to_owned());
+        }
+        let single = &mut self.cards[card_id.0 as usize].effects.single.0;
+        let Some(at) = single.iter().position(|&(_, e)| e == effect_id) else {
+            return Ok(());
+        };
+        single.remove(at);
+        let fe = &mut self.field.effects;
+        if flag & FLAG_OATH != 0 {
+            fe.oath.retain(|&(e, _)| e != effect_id);
+        }
+        if reset_flag & 0x4000_0000 != 0 {
+            fe.pheff.retain(|&e| e != effect_id);
+        }
+        if reset_flag & 0x8000_0000 != 0 {
+            fe.cheff.retain(|&e| e != effect_id);
+        }
+        if flag & FLAG_COUNT_LIMIT != 0 {
+            fe.rechargeable.retain(|&e| e != effect_id);
+        }
+        fe.reseted.push(effect_id);
+        Ok(())
     }
 
     /// Upstream: `field::add_effect` for an effect whose handler is set.

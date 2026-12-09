@@ -19,7 +19,7 @@ pub use objects::{LoadStatus, ObjHandle, ObjKind, ObjRef};
 pub use typed::{FromLua, IntoLua, Variadic};
 pub use call::Param;
 pub use handle::LuaRef;
-pub use context::{DuelAccess, DuelHandle};
+pub use context::{DuelAccess, DuelHandle, Stat};
 pub use native::{Cx, Flow, NativeFn, ScriptError};
 
 use std::ffi::{c_int, CStr, CString};

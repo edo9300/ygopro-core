@@ -193,6 +193,19 @@ mod tests {
     }
 }
 
+/// Which attack or defense value to compute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stat {
+    /// `card::get_attack`.
+    Attack,
+    /// `card::get_defense`.
+    Defense,
+    /// `card::get_base_attack`.
+    BaseAttack,
+    /// `card::get_base_defense`.
+    BaseDefense,
+}
+
 /// What native functions may do to the duel that is running them. Implemented by `Duel`; the
 /// trait object keeps native functions non-generic over the host type.
 pub trait DuelAccess {
@@ -244,6 +257,8 @@ pub trait DuelAccess {
     fn card_get_level(&mut self, card: crate::ids::CardId) -> u32;
     /// See `card_get_code`.
     fn card_get_rank(&mut self, card: crate::ids::CardId) -> u32;
+    /// See `card_get_code`.
+    fn card_get_stat(&mut self, card: crate::ids::CardId, stat: Stat) -> i32;
     /// See `card_get_code`.
     fn card_get_another_code(&mut self, card: crate::ids::CardId) -> u32;
     /// See `card_get_code`.

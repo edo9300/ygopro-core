@@ -8,7 +8,7 @@
 
 use crate::card::Card;
 use crate::ids::{CardId, EffectId};
-use crate::script::lua::{Cx, DuelHandle, Flow, FromLua, ScriptError, State};
+use crate::script::lua::{Cx, DuelHandle, Flow, FromLua, ScriptError, State, Stat};
 use crate::types::constants as c;
 
 fn card_of<'a>(cx: &'a mut Cx<'_>, id: CardId) -> Result<&'a Card, ScriptError> {
@@ -111,12 +111,23 @@ getter!(get_original_level, |k| {
 getter!(get_original_rank, |k| if k.data().card_type & c::TYPE_XYZ as u32 == 0 { 0 } else { i64::from(k.data().level) });
 getter!(get_original_left_scale, |k| i64::from(k.data().left_scale));
 getter!(get_original_right_scale, |k| i64::from(k.data().right_scale));
-getter!(get_base_attack, |k| i64::from(k.attack().max(0)));
-getter!(get_base_defense, |k| i64::from(k.defense().max(0)));
 getter!(get_link, |k| i64::from(k.link()));
 getter!(get_link_marker, |k| i64::from(k.link_marker()));
-getter!(get_attack, |k| i64::from(k.attack().max(0)));
-getter!(get_defense, |k| i64::from(k.defense().max(0)));
+/// An attack/defense getter: the current value (effects applied), never negative.
+macro_rules! stat_getter {
+    ($name:ident, $stat:expr) => {
+        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+            let id = CardId::from_lua(cx, 1)?;
+            let v = duel_of(cx)?.card_get_stat(id, $stat);
+            cx.push_integer(i64::from(v.max(0)));
+            Ok(Flow::Return)
+        }
+    };
+}
+stat_getter!(get_attack, Stat::Attack);
+stat_getter!(get_defense, Stat::Defense);
+stat_getter!(get_base_attack, Stat::BaseAttack);
+stat_getter!(get_base_defense, Stat::BaseDefense);
 getter!(get_owner, |k| i64::from(k.owner.id()));
 getter!(get_controler, |k| k.controller.map_or(2, |p| i64::from(p.id())));
 getter!(get_previous_controler, |k| k.previous.controller.map_or(2, |p| i64::from(p.id())));
@@ -217,28 +228,31 @@ prop_test!(is_original_code, |k| {
     if d.alias != 0 && dif > -10 && dif < 10 { d.alias } else { d.code }
 });
 
-/// Attack and defense checks are false for non-monsters.
-macro_rules! stat_prop_test {
-    ($name:ident, $value:expr, $link_excluded:expr) => {
-        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-            let id = CardId::from_lua(cx, 1)?;
-            cx.check_count(2)?;
-            let k = card_of(cx, id)?;
-            let monster = k.data().card_type & c::TYPE_MONSTER as u32 != 0;
-            let excluded = $link_excluded && k.data().card_type & c::TYPE_LINK as u32 != 0;
-            if !monster || excluded {
-                cx.push_boolean(false);
-                return Ok(Flow::Return);
-            }
-            let val = $value(k) as u32;
-            let r = find_value(cx, val)?;
-            cx.push_boolean(r);
-            Ok(Flow::Return)
-        }
-    };
+/// `Card:IsAttack(...)` / `Card:IsDefense(...)`: false for non-monsters (and Link monsters for
+/// defense), else the current value matches any argument.
+fn stat_is(cx: &mut Cx<'_>, stat: Stat) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let kind = card_of(cx, id)?.data().card_type;
+    let monster = kind & c::TYPE_MONSTER as u32 != 0 || duel_of(cx)?.card_get_type(id) & c::TYPE_MONSTER as u32 != 0;
+    let link = kind & c::TYPE_LINK as u32 != 0;
+    let defense = stat == Stat::Defense;
+    let pre_monster = !monster && !duel_of(cx)?.filter_effect(id, c::EFFECT_PRE_MONSTER as u32).is_empty();
+    if (defense && link) || !(monster || pre_monster) {
+        cx.push_boolean(false);
+        return Ok(Flow::Return);
+    }
+    let v = duel_of(cx)?.card_get_stat(id, stat) as u32;
+    let found = find_value(cx, v)?;
+    cx.push_boolean(found);
+    Ok(Flow::Return)
 }
-stat_prop_test!(is_attack, |k: &Card| k.attack(), false);
-stat_prop_test!(is_defense, |k: &Card| k.defense(), true);
+fn is_attack(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    stat_is(cx, Stat::Attack)
+}
+fn is_defense(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    stat_is(cx, Stat::Defense)
+}
 
 /// The summon-context-free form of a type-like predicate: the extra summon arguments are refused.
 macro_rules! summon_test {
@@ -298,26 +312,32 @@ fn is_attribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `IsAttackAbove/Below`, `IsDefenseAbove/Below`: false for non-monsters (and Link monsters for
 /// defense). `IsDefenseBelow` tests the monster zone where the others test `EFFECT_PRE_MONSTER`.
 macro_rules! bound_test {
-    ($name:ident, $stat:ident, $link_excluded:expr, $by_zone:expr, |$cur:ident, $v:ident| $cmp:expr) => {
+    ($name:ident, $stat:expr, $link_excluded:expr, $by_zone:expr, |$cur:ident, $v:ident| $cmp:expr) => {
         fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
             let id = CardId::from_lua(cx, 1)?;
             cx.check_count(2)?;
             let $v = i32::from_lua(cx, 2)?;
-            let k = card_of(cx, id)?;
-            let monster = k.data().card_type & c::TYPE_MONSTER as u32 != 0 || k.card_type() & c::TYPE_MONSTER as u32 != 0;
-            let in_zone = u64::from(k.location) & c::LOCATION_MZONE != 0;
-            let excluded = $link_excluded && k.data().card_type & c::TYPE_LINK as u32 != 0;
-            let $cur = k.$stat();
-            let r = !excluded && (monster || ($by_zone && in_zone)) && $cmp;
-            cx.push_boolean(r);
+            let (kind, in_zone) = {
+                let k = card_of(cx, id)?;
+                (k.data().card_type, u64::from(k.location) & c::LOCATION_MZONE != 0)
+            };
+            let monster = kind & c::TYPE_MONSTER as u32 != 0 || duel_of(cx)?.card_get_type(id) & c::TYPE_MONSTER as u32 != 0;
+            let excluded = $link_excluded && kind & c::TYPE_LINK as u32 != 0;
+            let pre_monster = !$by_zone && duel_of(cx)?.filter_effect(id, c::EFFECT_PRE_MONSTER as u32).first().is_some();
+            if excluded || !(monster || pre_monster || ($by_zone && in_zone)) {
+                cx.push_boolean(false);
+                return Ok(Flow::Return);
+            }
+            let $cur = duel_of(cx)?.card_get_stat(id, $stat);
+            cx.push_boolean($cmp);
             Ok(Flow::Return)
         }
     };
 }
-bound_test!(is_attack_above, attack, false, false, |cur, v| cur >= v);
-bound_test!(is_attack_below, attack, false, false, |cur, v| cur >= 0 && cur <= v);
-bound_test!(is_defense_above, defense, true, false, |cur, v| cur >= v);
-bound_test!(is_defense_below, defense, true, true, |cur, v| cur >= 0 && cur <= v);
+bound_test!(is_attack_above, Stat::Attack, false, false, |cur, v| cur >= v);
+bound_test!(is_attack_below, Stat::Attack, false, false, |cur, v| cur >= 0 && cur <= v);
+bound_test!(is_defense_above, Stat::Defense, true, false, |cur, v| cur >= v);
+bound_test!(is_defense_below, Stat::Defense, true, true, |cur, v| cur >= 0 && cur <= v);
 
 test_with!(is_original_type, u32, |k, v| k.data().card_type & v != 0);
 test_with!(is_original_race, u64, |k, v| !has_status(k, c::STATUS_NO_LEVEL) && k.data().race & v != 0);
