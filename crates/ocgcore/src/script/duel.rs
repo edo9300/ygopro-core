@@ -558,6 +558,46 @@ fn sendto_grave(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+fn yes_no_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let answer = duel(cx)?.last_answer();
+    cx.push_boolean(answer != 0);
+    Ok(Flow::Return)
+}
+
+/// `Duel.SelectYesNo(player, description)`.
+fn select_yes_no(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let description = u64::from_lua(cx, 2)?;
+    duel(cx)?.start_select_yes_no(player, description, None);
+    Ok(Flow::YieldThen(yes_no_done))
+}
+
+/// `Duel.SelectEffectYesNo(player, card[, description])`.
+fn select_effect_yes_no(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let card = crate::ids::CardId::from_lua(cx, 2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let description = Option::<u64>::from_lua(cx, 3)?.unwrap_or(95);
+    duel(cx)?.start_select_yes_no(player, description, Some(card));
+    Ok(Flow::YieldThen(yes_no_done))
+}
+
+/// `Duel.BreakEffect()`.
+fn break_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    duel(cx)?.break_effect();
+    Ok(Flow::Yield)
+}
+
 /// `Duel.Destroy(cards, reason[, dest[, reason_player]])`.
 fn destroy(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -685,6 +725,9 @@ pub fn register(state: &mut State) {
             ("Hint", hint),
             ("SendtoGrave", sendto_grave),
             ("Destroy", destroy),
+            ("BreakEffect", break_effect),
+            ("SelectYesNo", select_yes_no),
+            ("SelectEffectYesNo", select_effect_yes_no),
             ("GetChainInfo", get_chain_info),
             ("GetFirstTarget", get_first_target),
             ("SetTargetCard", set_target_card),

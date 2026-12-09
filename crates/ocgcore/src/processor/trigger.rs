@@ -608,4 +608,28 @@ impl<H: Host> Duel<H> {
             Flow::Done
         }
     }
+
+    /// Upstream: `field::process(Processors::SelectYesNo&)`.
+    pub(super) fn select_yes_no(&mut self, player: Player, description: u64, step: u16) -> Flow {
+        if step == 0 {
+            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+                self.set_returns_i32(1);
+                return Flow::Done;
+            }
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_SELECT_YESNO as u8).u8(player.id()).u64(description);
+            });
+            self.set_returns_i32(-1);
+            Flow::Next
+        } else {
+            let ret = self.returns_i32();
+            if ret != 0 && ret != 1 {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_RETRY as u8);
+                });
+                return Flow::Next;
+            }
+            Flow::Done
+        }
+    }
 }

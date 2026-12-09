@@ -211,3 +211,11 @@ sendto/destroy operations, then `Duel.RegisterEffect` and global effects (unbloc
   `Duel.RegisterEffect`.
 
 The port as a whole is still unfinished.
+
+## BreakEffect and yes/no prompts
+
+- `Duel.BreakEffect` (clears timing hints and sent cards, raises `EVENT_BREAK_EFFECT`), `Duel.SelectYesNo` and
+  `Duel.SelectEffectYesNo` with the new `Unit::SelectYesNo`; oracle scenarios `breakeffect` and `yesno`.
+- The summon tribute prompt that asserted "needs SelectYesNo" can now be unblocked.
+- Next: `Duel.Remove`, `SendtoHand`/`SendtoDeck`, `SpecialSummon`, `ConfirmCards`, `Duel.RegisterEffect`.
+  The port is still unfinished.

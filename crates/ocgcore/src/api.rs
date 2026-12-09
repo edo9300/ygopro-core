@@ -501,6 +501,25 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn start_select_yes_no(&mut self, player: u8, description: u64, card: Option<CardId>) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        let unit = match card {
+            Some(card) => crate::processor::Unit::SelectEffectYesNo { player: p, description, card },
+            None => crate::processor::Unit::SelectYesNo { player: p, description },
+        };
+        self.proc.emplace(unit);
+    }
+
+    fn last_answer(&self) -> i32 {
+        self.returns_i32()
+    }
+
+    fn break_effect(&mut self) {
+        Self::break_effect(self, true);
+        self.raise_event(None, crate::types::constants::EVENT_BREAK_EFFECT as u32, None, 0, crate::chain::PLAYER_NONE, crate::chain::PLAYER_NONE, 0);
+        self.process_instant_event();
+    }
+
     fn destroy(&mut self, cards: Vec<CardId>, reason: u32, dest: u16, reason_player: Option<u8>) {
         let rp = reason_player.unwrap_or(self.core.reason_player);
         let effect = self.core.reason_effect;

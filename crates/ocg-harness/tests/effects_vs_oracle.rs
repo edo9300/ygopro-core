@@ -940,3 +940,51 @@ end",
         activations: Some(1), draws: (0, 0),
     });
 }
+
+#[test]
+fn break_effect_separates_two_draws() {
+    run(&Scenario {
+        name: "breakeffect",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    Debug.Message('first', Duel.Draw(tp, 1, REASON_EFFECT))
+    Debug.Message('break', Duel.BreakEffect())
+    Debug.Message('second', Duel.Draw(tp, 1, REASON_EFFECT))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x5a],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn yes_no_prompts_return_booleans() {
+    run(&Scenario {
+        name: "yesno",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    Debug.Message('yn', Duel.SelectYesNo(tp, 1190))
+    Debug.Message('eyn', Duel.SelectEffectYesNo(tp, e:GetHandler(), 7))
+    Debug.Message('opp', Duel.SelectYesNo(1 - tp, 5))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(1), resp(0), resp(1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x0d],
+        activations: Some(1), draws: (0, 0),
+    });
+}
