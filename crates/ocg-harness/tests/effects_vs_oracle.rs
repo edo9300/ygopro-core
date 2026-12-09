@@ -2064,3 +2064,31 @@ end";
         });
     }
 }
+
+#[test]
+fn discarding_and_shuffling_the_deck() {
+    let deck = |code: u32, sequence: u32| Card { team: 0, code, location: 0x01, sequence, position: 0x8 };
+    run(&Scenario {
+        name: "discard deck",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    Debug.Message('discarded', Duel.DiscardDeck(tp, 2, REASON_EFFECT), Duel.GetOperatedGroup():GetCount(), Duel.GetFieldGroupCount(tp, LOCATION_DECK, 0), Duel.GetFieldGroupCount(tp, LOCATION_GRAVE, 0))
+    Duel.ShuffleDeck(tp)
+    Duel.ShuffleExtra(tp)
+    Duel.ShuffleHand(tp)
+    Debug.Message('after', Duel.DiscardDeck(tp, 5, REASON_EFFECT), Duel.GetFieldGroupCount(tp, LOCATION_DECK, 0))
+  end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F) e2:SetCode(EVENT_TO_GRAVE) e2:SetProperty(EFFECT_FLAG_DELAY)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('to grave', tp, r, rp) end)
+  c:RegisterEffect(e2)
+end",
+        cards: &[MZONE0, deck(1, 0), deck(0, 1), deck(1, 2)],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}

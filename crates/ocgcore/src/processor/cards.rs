@@ -488,6 +488,80 @@ impl<H: Host> Duel<H> {
         self.card_add_effect(card, id).expect("a hint effect is always registrable");
     }
 
+    /// Upstream: `field::process(Processors::DiscardDeck&)` for the Graveyard (redirect effects are refused
+    /// by the support gate, as is `GLOBALFLAG_DECK_REVERSE_CHECK`).
+    pub(super) fn discard_deck_unit(&mut self, player: Player, count: u16, reason: u32, step: u16) -> Flow {
+        let p = usize::from(player.id());
+        match step {
+            0 => {
+                if !self.filter_player_effect(player.id(), c::EFFECT_CANNOT_DISCARD_DECK).is_empty() {
+                    self.core.operated_set.clear();
+                    self.set_returns_i32(0);
+                    return Flow::Done;
+                }
+                let (effect, rp) = (self.core.reason_effect, self.core.reason_player);
+                let top: Vec<CardId> = self.field.players[p].main.iter().rev().take(usize::from(count)).copied().collect();
+                for id in top {
+                    let card = &mut self.cards[id.0 as usize];
+                    card.sendto.location = GRAVE;
+                    card.reason_effect = effect;
+                    card.reason_player = Player::from_id(rp);
+                    card.reason = reason;
+                }
+                Flow::Next
+            }
+            1 => {
+                let (mut tograve, mut discarded) = (Vec::new(), Vec::new());
+                for _ in 0..count {
+                    let Some(&id) = self.field.players[p].main.last() else { break };
+                    self.card_reset(id, c::RESET_TOGRAVE as u32, c::RESET_EVENT as u32);
+                    let before = self.cards[id.0 as usize].clone();
+                    self.card_enable_field_effect(id, false);
+                    if !self.core.current_chain.is_empty() {
+                        self.core.just_sent_cards.push(id);
+                    }
+                    let owner = self.cards[id.0 as usize].owner;
+                    // upstream pops the deck directly (no `remove_card`), so no shuffle is requested
+                    let check = self.core.shuffle_deck_check[p];
+                    self.move_card_public(owner, id, GRAVE, 0);
+                    self.core.shuffle_deck_check[p] = check;
+                    self.card_enable_field_effect(id, true);
+                    self.cards[id.0 as usize].position = c::POS_FACEUP as u32;
+                    let card = &self.cards[id.0 as usize];
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_MOVE as u8).u32(before.data.code);
+                        before.write_info_location(w);
+                        card.write_info_location(w);
+                        w.u32(card.reason);
+                    });
+                    let card = &self.cards[id.0 as usize];
+                    let (e, r, rp) = (card.reason_effect, card.reason, card.reason_player.map_or(crate::chain::PLAYER_NONE, Player::id));
+                    self.raise_single_event(id, None, c::EVENT_TO_GRAVE as u32, e, r, rp, 0, 0);
+                    tograve.push(id);
+                    let card = &self.cards[id.0 as usize];
+                    let (e, r, rp) = (card.reason_effect, card.reason, card.reason_player.map_or(crate::chain::PLAYER_NONE, Player::id));
+                    self.raise_single_event(id, None, c::EVENT_MOVE as u32, e, r, rp, 0, 0);
+                    discarded.push(id);
+                }
+                let (effect, rp) = (self.core.reason_effect, self.core.reason_player);
+                if !tograve.is_empty() {
+                    self.raise_event_cards(Some(tograve), c::EVENT_TO_GRAVE as u32, effect, reason, rp, 0, 0);
+                }
+                self.raise_event_cards(Some(discarded.clone()), c::EVENT_MOVE as u32, effect, reason, rp, 0, 0);
+                self.core.discarded_set = discarded;
+                self.process_single_event();
+                self.process_instant_event();
+                self.adjust_instant();
+                Flow::Next
+            }
+            _ => {
+                self.core.operated_set = std::mem::take(&mut self.core.discarded_set);
+                self.set_returns_i32(i32::try_from(self.core.operated_set.len()).unwrap_or(i32::MAX));
+                Flow::Done
+            }
+        }
+    }
+
     /// Upstream: `field::release(card_set, reason_effect, reason, reason_player)`.
     pub(crate) fn release(&mut self, mut targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Player) {
         targets.sort_unstable();

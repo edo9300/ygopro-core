@@ -799,6 +799,20 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.change_position_effect(targets, effect, rp, true);
     }
 
+    fn discard_deck(&mut self, player: u8, count: u16, reason: u32) {
+        let player = crate::types::Player::from_id(player).expect("a deck owner is 0 or 1");
+        self.proc.emplace(crate::processor::Unit::DiscardDeck { player, count, reason });
+    }
+
+    fn shuffle(&mut self, player: u8, location: u8) {
+        let p = crate::types::Player::from_id(player).expect("a player is 0 or 1");
+        match u64::from(location) {
+            crate::types::constants::LOCATION_HAND => self.shuffle_hand(p),
+            crate::types::constants::LOCATION_DECK => self.shuffle_deck(p),
+            _ => self.shuffle_extra(p),
+        }
+    }
+
     fn release_cards(&mut self, cards: Vec<CardId>, reason: u32, reason_player: Option<u8>) {
         let rp = reason_player.unwrap_or(self.core.reason_player);
         let effect = self.core.reason_effect;

@@ -1189,6 +1189,41 @@ fn destroy(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.DiscardDeck(player, count, reason)`.
+fn discard_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let (player, count, reason) = (u8::from_lua(cx, 1)?, u16::from_lua(cx, 2)?, u32::from_lua(cx, 3)?);
+    if player > 1 {
+        return Err(ScriptError::new("Parameter 1 should be a player."));
+    }
+    duel(cx)?.discard_deck(player, count, reason);
+    Ok(Flow::YieldThen(draw_done))
+}
+
+fn shuffle_native(cx: &mut Cx<'_>, location: u64) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    duel(cx)?.shuffle(player, location as u8);
+    Ok(Flow::Yield)
+}
+
+/// `Duel.ShuffleDeck(player)`, `Duel.ShuffleExtra(player)`, `Duel.ShuffleHand(player)`.
+fn shuffle_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    shuffle_native(cx, crate::types::constants::LOCATION_DECK)
+}
+
+fn shuffle_extra(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    shuffle_native(cx, crate::types::constants::LOCATION_EXTRA)
+}
+
+fn shuffle_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    shuffle_native(cx, crate::types::constants::LOCATION_HAND)
+}
+
 /// `Duel.ChangePosition(cards, au[, ad[, du[, dd[, noflip]]]])`.
 fn change_position(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1326,6 +1361,10 @@ pub fn register(state: &mut State) {
             ("SetChainLimit", set_chain_limit),
             ("IsChainSolving", is_chain_solving),
             ("Release", release),
+            ("DiscardDeck", discard_deck),
+            ("ShuffleDeck", shuffle_deck),
+            ("ShuffleExtra", shuffle_extra),
+            ("ShuffleHand", shuffle_hand),
             ("ChangePosition", change_position),
             ("CheckPhaseActivity", check_phase_activity),
             ("GetReasonPlayer", get_reason_player),

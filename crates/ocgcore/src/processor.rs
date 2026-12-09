@@ -103,6 +103,7 @@ pub(crate) enum Unit {
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
     SelectTribute { player: Player, cancelable: bool, min: u8, max: u8, zone: u32 },
     SelectTributeP { player: Player, cancelable: bool, min: u8, max: u8 },
+    DiscardDeck { player: Player, count: u16, reason: u32 },
     Release { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Player },
     SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId> },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
@@ -337,6 +338,8 @@ pub(crate) struct Core {
     /// Upstream: `core.quick_f_chain` (a map keyed by effect, here in effect-id order).
     pub(crate) quick_f_chain: Vec<(crate::ids::EffectId, crate::chain::Chain)>,
     /// Upstream: `core.delayed_quick` and `delayed_quick_tmp`.
+    /// Upstream: `core.discarded_set`.
+    pub(crate) discarded_set: Vec<CardId>,
     /// Upstream: `core.delayed_enable_set`.
     pub(crate) delayed_enable_set: Vec<CardId>,
     pub(crate) delayed_quick: Vec<(crate::ids::EffectId, crate::chain::TEvent)>,
@@ -492,6 +495,7 @@ impl<H: Host> Duel<H> {
             Unit::SelectBattleCmd { player } => self.select_battle_cmd(*player, step),
             Unit::SelectTribute { player, cancelable, min, max, zone } => self.select_tribute(*player, *cancelable, *min, *max, *zone, step),
             Unit::SelectTributeP { player, cancelable, min, max } => self.select_tribute_p(*player, *cancelable, min, max, step),
+            Unit::DiscardDeck { player, count, reason } => self.discard_deck_unit(*player, *count, *reason, step),
             Unit::Release { targets, reason_effect, reason, reason_player } => self.release_unit(targets, *reason_effect, *reason, *reason_player, step),
             Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave } => {
                 self.send_to_unit(targets, *reason_effect, *reason, *reason_player, cv, cvit, leave_field, leave_grave, step)
@@ -1292,6 +1296,30 @@ impl<H: Host> Duel<H> {
                 }
             }
         }
+    }
+
+    /// Upstream: `field::shuffle(playerid, LOCATION_EXTRA)`: the face-down part of the Extra Deck.
+    pub(crate) fn shuffle_extra(&mut self, player: Player) {
+        let p = usize::from(player.id());
+        let len = self.field.players[p].extra.len();
+        let upper = len.saturating_sub(self.field.players[p].extra_p_count as usize);
+        if len == 0 {
+            return;
+        }
+        if !self.field.is_flag(c::DUEL_PSEUDO_SHUFFLE) && upper > 1 {
+            for i in 0..upper - 1 {
+                let r = self.rng.next_in_range(i32::try_from(i).expect("small"), i32::try_from(upper - 1).expect("small"));
+                self.field.players[p].extra.swap(i, usize::try_from(r).expect("in range"));
+            }
+            self.field.reset_sequence(&mut self.cards, player, crate::field::EXTRA);
+        }
+        let codes: Vec<u32> = self.field.players[p].extra.iter().map(|id| self.cards[id.0 as usize].data.code).collect();
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_SHUFFLE_EXTRA as u8).u8(player.id()).u32(codes.len() as u32);
+            for code in &codes {
+                w.u32(*code);
+            }
+        });
     }
 
     /// Upstream: `field::shuffle(playerid, LOCATION_DECK)`.

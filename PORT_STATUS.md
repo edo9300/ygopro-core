@@ -485,3 +485,10 @@ command, battle flip, Set Spell activation) use the same unit. Oracle scenarios:
 defense and face-up defense targets, with the four-position argument selection.
 Not ported: turning trap monsters face-down (needs `SELECT` of Spell/Trap zones and `move_to_field`),
 unequipping, `EFFECT_CANNOT_CHANGE_POS_E`, `EFFECT_CANNOT_TURN_SET` (the gate keeps them out).
+
+### DiscardDeck and shuffles
+`Processors::DiscardDeck` (Graveyard destination; redirect effects and the deck-reverse check are refused by the
+gate) and the natives `Duel.DiscardDeck`, `ShuffleDeck`, `ShuffleExtra`, `ShuffleHand` are ported, with
+`field::shuffle(LOCATION_EXTRA)`. DiscardDeck pops the deck itself upstream, so it does not request a deck shuffle;
+the port restores `shuffle_deck_check` after `move_card`. Oracle scenario: discarding 2 and then more than the
+remaining cards, plus the three shuffles (including empty zones).

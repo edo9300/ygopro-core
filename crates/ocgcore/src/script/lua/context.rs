@@ -317,6 +317,8 @@ pub trait DuelAccess {
     /// `core.chain_solving`, `core.phase_action`.
     /// `field::change_position` with `(au, ad, du, dd)` and the flag, as `Duel.ChangePosition` calls it.
     fn change_positions(&mut self, cards: Vec<crate::ids::CardId>, positions: [u8; 4], flag: u32);
+    fn discard_deck(&mut self, player: u8, count: u16, reason: u32);
+    fn shuffle(&mut self, player: u8, location: u8);
     fn release_cards(&mut self, cards: Vec<crate::ids::CardId>, reason: u32, reason_player: Option<u8>);
     fn chain_solving(&self) -> bool;
     fn phase_action(&self) -> bool;
