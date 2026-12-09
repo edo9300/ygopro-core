@@ -13,6 +13,7 @@
 #![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
 
 mod ops;
+mod summon;
 
 use std::collections::VecDeque;
 
@@ -34,6 +35,8 @@ mod timing {
     pub const DAMAGE_STEP: u32 = 0x2000;
     pub const DAMAGE_CAL: u32 = 0x4000;
     pub const SSET: u32 = 0x400;
+    pub const SUMMON: u32 = 0x40;
+    pub const MSET: u32 = 0x200;
     pub const DRAW: u32 = 0x10000;
     pub const TOHAND: u32 = 0x20_0000;
 }
@@ -61,6 +64,8 @@ pub(crate) enum Unit {
     PointEvent { skip_trigger: bool, skip_freechain: bool, skip_new: bool },
     QuickEffect { skip_freechain: bool, priority_player: Player, is_opponent: bool },
     SelectChain { player: Player, spe_count: u8, forced: bool },
+    SummonRule { player: Player, target: CardId, zone: u32 },
+    MonsterSet { player: Player, target: CardId, zone: u32 },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
     MoveToField { target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32 },
     SelectPlace { player: Player, flag: u32, count: u8, disable_field: bool },
@@ -138,6 +143,7 @@ pub(crate) struct Core {
     /// Upstream: `infos.priorities`.
     pub(crate) priorities: [bool; 2],
     pub(crate) summonable: Vec<CardId>,
+    pub(crate) repositionable: Vec<CardId>,
     pub(crate) msetable: Vec<CardId>,
     pub(crate) ssetable: Vec<CardId>,
 }
@@ -230,6 +236,8 @@ impl<H: Host> Duel<H> {
             Unit::PointEvent { skip_trigger, skip_freechain, .. } => self.point_event(skip_trigger, skip_freechain, step),
             Unit::QuickEffect { skip_freechain, priority_player, ref mut is_opponent } => self.quick_effect(skip_freechain, priority_player, is_opponent, step),
             Unit::SelectChain { player, spe_count, forced } => self.select_chain(player, spe_count, forced, step),
+            Unit::SummonRule { player, target, zone } => self.summon_rule(player, target, zone, step),
+            Unit::MonsterSet { player, target, zone } => self.monster_set(player, target, zone, step),
             Unit::SpellSet { setplayer, toplayer, target } => self.spell_set(setplayer, toplayer, target, step),
             Unit::MoveToField { target, move_player, player, location, positions, enable, zone } => {
                 self.move_to_field_unit(target, move_player, player, location, positions, enable, zone, step)
@@ -420,6 +428,15 @@ impl<H: Host> Duel<H> {
                 let hand = self.field.players[usize::from(tp.id())].hand.clone();
                 self.core.summonable = hand.iter().copied().filter(|&id| self.is_can_be_summoned(id, tp)).collect();
                 // Cards on the field that can be summoned again (Gemini) need effects.
+                let mzone: Vec<CardId> = self.field.players[usize::from(tp.id())].mzone.iter().flatten().copied().collect();
+                self.core.repositionable = mzone
+                    .into_iter()
+                    .filter(|&id| {
+                        let pos = self.cards[id.0 as usize].position;
+                        (pos & (c::POS_FACEUP | c::POS_FACEDOWN_ATTACK) as u32 != 0 && self.is_capable_change_position(id))
+                            || (pos & c::POS_FACEDOWN as u32 != 0 && self.is_can_be_flip_summoned(id))
+                    })
+                    .collect();
                 self.core.msetable = hand.iter().copied().filter(|&id| self.is_setable_mzone(id, tp)).collect();
                 self.core.ssetable = hand.iter().copied().filter(|&id| self.is_setable_szone(id, tp)).collect();
                 self.proc.emplace(Unit::SelectIdleCmd { player: tp });
@@ -441,8 +458,19 @@ impl<H: Host> Duel<H> {
                     self.proc.emplace(Unit::SpellSet { setplayer: controller, toplayer: controller, target });
                     return Flow::Restart;
                 }
+                if ctype == 0 {
+                    let target = self.core.summonable[(choice >> 16) as usize];
+                    self.proc.emplace(Unit::SummonRule { player: self.infos.turn_player, target, zone: 0x1f });
+                    return Flow::Restart;
+                }
+                if ctype == 3 {
+                    let target = self.core.msetable[(choice >> 16) as usize];
+                    let controller = self.cards[target.0 as usize].controller.expect("in hand");
+                    self.proc.emplace(Unit::MonsterSet { player: controller, target, zone: 0x1f });
+                    return Flow::Restart;
+                }
                 if ctype < 6 {
-                    unimplemented!("idle command {ctype} (summon, monster set, reposition) is not ported yet");
+                    unimplemented!("idle command {ctype} (reposition, flip summon) is not ported yet");
                 }
                 // BP (6) or EP (7): the opponent gets a window first
                 let tp = self.infos.turn_player;
@@ -475,7 +503,7 @@ impl<H: Host> Duel<H> {
             let invalid = t > 8
                 || (t == 0 && sel >= self.core.summonable.len())
                 || t == 1 // no special summons without effects
-                || t == 2 // nothing to reposition without a field
+                || (t == 2 && sel >= self.core.repositionable.len())
                 || (t == 3 && sel >= self.core.msetable.len())
                 || (t == 4 && sel >= self.core.ssetable.len())
                 || t == 5 // no activations without effects
@@ -495,7 +523,7 @@ impl<H: Host> Duel<H> {
             w.u32(card.data.code).u8(card.controller.map_or(2, Player::id)).u8(card.location);
             w.u32(card.sequence);
         };
-        let (summon, mset, sset) = (self.core.summonable.clone(), self.core.msetable.clone(), self.core.ssetable.clone());
+        let (summon, repos, mset, sset) = (self.core.summonable.clone(), self.core.repositionable.clone(), self.core.msetable.clone(), self.core.ssetable.clone());
         let cards = &self.cards;
         let to_bp = self.infos.phase == c::PHASE_MAIN1 as u32 && self.core.to_bp;
         let to_ep = self.core.to_ep;
@@ -507,7 +535,11 @@ impl<H: Host> Duel<H> {
                 info(cards, id, w);
             }
             w.u32(0); // special summons: need effects
-            w.u32(0); // repositionable: nothing on the field yet
+            w.u32(repos.len() as u32);
+            for &id in &repos {
+                let card = &cards[id.0 as usize];
+                w.u32(card.data.code).u8(card.controller.map_or(2, Player::id)).u8(card.location).u8(card.sequence as u8);
+            }
             w.u32(mset.len() as u32);
             for &id in &mset {
                 info(cards, id, w);
@@ -763,6 +795,35 @@ impl<H: Host> Duel<H> {
         }
         let (min, max) = self.tribute_count(id);
         self.check_tribute(player, min, max)
+    }
+
+    /// Upstream: `card::is_capable_change_position` without effects.
+    fn is_capable_change_position(&self, id: CardId) -> bool {
+        let card = &self.cards[id.0 as usize];
+        let s = card.status as u64;
+        if s & c::STATUS_FORM_CHANGED != 0 {
+            return false;
+        }
+        let summoned_turn = s & (c::STATUS_SUMMON_TURN | c::STATUS_FLIP_SUMMON_TURN | c::STATUS_SPSUMMON_TURN) != 0;
+        if summoned_turn && (card.summon_player == card.controller || !self.field.is_flag(c::DUEL_CAN_REPOS_IF_NON_SUMPLAYER)) {
+            return false;
+        }
+        let t = u64::from(card.data.card_type);
+        !(t & c::TYPE_LINK != 0 && t & c::TYPE_MONSTER != 0)
+    }
+
+    /// Upstream: `card::is_can_be_flip_summoned` without effects.
+    fn is_can_be_flip_summoned(&self, id: CardId) -> bool {
+        let card = &self.cards[id.0 as usize];
+        let s = card.status as u64;
+        if s & c::STATUS_FORM_CHANGED != 0 {
+            return false;
+        }
+        let summoned_turn = s & (c::STATUS_SUMMON_TURN | c::STATUS_FLIP_SUMMON_TURN | c::STATUS_SPSUMMON_TURN) != 0;
+        if summoned_turn && (card.summon_player == card.controller || !self.field.is_flag(c::DUEL_CAN_REPOS_IF_NON_SUMPLAYER)) {
+            return false;
+        }
+        card.location == MZONE && card.position & c::POS_FACEDOWN as u32 != 0
     }
 
     /// Upstream: `card::is_setable_mzone(playerid, FALSE, nullptr, 0)` without effects.

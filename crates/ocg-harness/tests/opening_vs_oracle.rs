@@ -36,16 +36,21 @@ fn script_free(corpus: &Corpus) -> Vec<u32> {
     codes
 }
 
-/// Codes of the Spell/Trap cards the idle prompt offers to set, in prompt order.
-fn sset_codes(prompt: &[u8]) -> Vec<u32> {
+/// Codes offered by each list of an idle prompt: summon, special summon, reposition, monster set,
+/// spell/trap set (in prompt order).
+fn idle_lists(prompt: &[u8]) -> [Vec<u32>; 5] {
     let u32_at = |at: usize| u32::from_le_bytes(prompt[at..at + 4].try_into().unwrap());
     let mut at = 2;
-    for entry in [10, 10, 7, 10] {
-        at += 4 + u32_at(at) as usize * entry;
+    let mut lists: [Vec<u32>; 5] = Default::default();
+    for (i, entry) in [10usize, 10, 7, 10, 10].into_iter().enumerate() {
+        let n = u32_at(at) as usize;
+        lists[i] = (0..n).map(|k| u32_at(at + 4 + k * entry)).collect();
+        at += 4 + n * entry;
     }
-    (0..u32_at(at) as usize).map(|i| u32_at(at + 4 + i * 10)).collect()
+    lists
 }
 
+static KINDS: [std::sync::atomic::AtomicU32; 8] = [const { std::sync::atomic::AtomicU32::new(0) }; 8];
 static SETS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 fn name(s: OStatus) -> &'static str {
@@ -120,21 +125,36 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
                 // shuffle when the hand allows it (the idle prompt says so in its last byte), else end the turn
                 let shuffle_offered = *ocgcore::wire::frames(&ob).unwrap().last().unwrap().last().unwrap() == 1;
                 idle_prompts += 1;
-                // Field Spells are skipped: replacing one needs the send-to-grave machinery
-                let ssets: Vec<usize> = sset_codes(ocgcore::wire::frames(&ob).unwrap().last().unwrap())
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, code)| corpus.card(**code).is_some_and(|r| r.typ & 0x8_0000 == 0))
-                    .map(|(i, _)| i)
-                    .collect();
-                let answer: i32 = if !ssets.is_empty() && sets_enabled && idle_prompts % 4 != 0 {
+                // Not offered to the Rust core yet: Field Spells (replacing one needs send-to-grave),
+                // monsters that need tributes, and repositioning.
+                let lists = idle_lists(ocgcore::wire::frames(&ob).unwrap().last().unwrap());
+                let usable = |list: &[u32], monster: bool| -> Vec<usize> {
+                    list.iter()
+                        .enumerate()
+                        .filter(|(_, code)| {
+                            corpus.card(**code).is_some_and(|r| if monster { r.level <= 4 } else { r.typ & 0x8_0000 == 0 })
+                        })
+                        .map(|(i, _)| i)
+                        .collect()
+                };
+                let (summons, msets, ssets) = (usable(&lists[0], true), usable(&lists[3], true), usable(&lists[4], false));
+                let pick = |v: &[usize]| (v[idle_prompts as usize % v.len()] << 16) as i32;
+                let answer: i32 = if sets_enabled && idle_prompts % 5 != 0 && !(summons.is_empty() && msets.is_empty() && ssets.is_empty()) {
                     SETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    (ssets[idle_prompts as usize % ssets.len()] << 16) as i32 | 4
+                    match idle_prompts % 3 {
+                        0 if !summons.is_empty() => pick(&summons),
+                        1 if !msets.is_empty() => pick(&msets) | 3,
+                        _ if !ssets.is_empty() => pick(&ssets) | 4,
+                        _ if !summons.is_empty() => pick(&summons),
+                        _ if !msets.is_empty() => pick(&msets) | 3,
+                        _ => 7,
+                    }
                 } else if shuffle_offered && idle_prompts % 3 == 0 {
                     8
                 } else {
                     7
                 };
+                KINDS[(answer & 7) as usize].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 oracle.set_response(&answer.to_le_bytes());
                 rust.respond(&answer.to_le_bytes());
                 continue;
@@ -143,9 +163,21 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
                 // SELECT_PLACE: take the first free spell/trap zone of the asking player
                 let f = *ocgcore::wire::frames(&ob).unwrap().last().unwrap();
                 let (who, flag) = (f[1], u32::from_le_bytes(f[3..7].try_into().unwrap()));
-                let seq = (0..5u8).find(|s| flag & (0x100 << s) == 0).expect("a free zone");
-                oracle.set_response(&[who, 8, seq]);
-                rust.respond(&[who, 8, seq]);
+                let reply: [u8; 3] = if flag & 0xff != 0xff {
+                    [who, 4, (0..5u8).find(|s| flag & (1 << s) == 0).expect("a free monster zone")]
+                } else {
+                    [who, 8, (0..5u8).find(|s| flag & (0x100 << s) == 0).expect("a free spell zone")]
+                };
+                oracle.set_response(&reply);
+                rust.respond(&reply);
+                continue;
+            }
+            if last == Some(0x13) {
+                // SELECT_POSITION: the lowest offered position
+                let f = *ocgcore::wire::frames(&ob).unwrap().last().unwrap();
+                let pos = i32::from(f[6] & f[6].wrapping_neg());
+                oracle.set_response(&pos.to_le_bytes());
+                rust.respond(&pos.to_le_bytes());
                 continue;
             }
             assert_eq!(last, Some(0x10), "{label}: unexpected prompt");
@@ -184,16 +216,21 @@ fn turns_ending_at_the_idle_prompt_match_the_oracle() {
     }
 }
 
-/// Sets Spell/Traps from the idle prompt, picking zones, and keeps playing.
+/// Summons and sets monsters and Spell/Traps from the idle prompt, picking zones and positions.
 #[test]
-fn setting_spells_and_traps_matches_the_oracle() {
+fn summoning_and_setting_matches_the_oracle() {
     let Some((lib, corpus)) = setup() else { return };
     let codes = script_free(&corpus);
     for seed in 0..15u64 {
         check(&lib, &corpus, &codes, seed + 700, 0, 5, 1, 3, true);
         check(&lib, &corpus, &codes, seed + 800, NO_HAND_LIMIT | 0x200, 5, 2, 10, true);
+        check(&lib, &corpus, &codes, seed + 900, NO_HAND_LIMIT | 0x10_0000_0000, 5, 2, 10, true); // normal summons face-up defense or attack
+        check(&lib, &corpus, &codes, seed + 1000, NO_HAND_LIMIT | 0x200_0000, 5, 2, 10, true); // unlimited summons
     }
     let sets = SETS.load(std::sync::atomic::Ordering::Relaxed);
     eprintln!("spell/trap sets compared: {sets}");
+    let kinds: Vec<u32> = KINDS.iter().map(|k| k.load(std::sync::atomic::Ordering::Relaxed)).collect();
+    eprintln!("idle answers by kind (0 summon, 3 monster set, 4 spell/trap set, 7 end phase, 8 shuffle): {kinds:?}");
+    assert!(kinds[0] > 20 && kinds[3] > 20 && kinds[4] > 20, "every kind of action must be exercised");
     assert!(sets > 50, "the test must actually set cards");
 }

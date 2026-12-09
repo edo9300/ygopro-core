@@ -68,6 +68,10 @@ pub struct Card {
     pub(crate) previous: Previous,
     /// Upstream: `temp.sequence`, the zone chosen for a pending move to the field.
     pub(crate) temp_sequence: u32,
+    /// Upstream: `summon.player`.
+    pub(crate) summon_player: Option<Player>,
+    /// Upstream: `current.reason_player`.
+    pub(crate) reason_player: Option<Player>,
 }
 
 /// Upstream: the `previous` placement of a card.
@@ -81,7 +85,7 @@ pub(crate) struct Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0 }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, summon_player: None, reason_player: None }
     }
 
     /// The card's printed data.
