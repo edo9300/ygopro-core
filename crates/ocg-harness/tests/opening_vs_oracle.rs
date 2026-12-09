@@ -145,7 +145,9 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
                 };
                 let (summons, msets, ssets) = (usable(&lists[0], true), usable(&lists[3], true), usable(&lists[4], false));
                 let pick = |v: &[usize]| (v[idle_prompts as usize % v.len()] << 16) as i32;
-                let answer: i32 = if sets_enabled && idle_prompts % 5 != 0 && !(summons.is_empty() && msets.is_empty() && ssets.is_empty()) {
+                let answer: i32 = if sets_enabled && idle_prompts % 4 == 1 && !lists[2].is_empty() {
+                    ((idle_prompts as usize % lists[2].len()) << 16) as i32 | 2
+                } else if sets_enabled && idle_prompts % 5 != 0 && !(summons.is_empty() && msets.is_empty() && ssets.is_empty()) {
                     SETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     match idle_prompts % 3 {
                         0 if !summons.is_empty() => pick(&summons),
@@ -249,8 +251,8 @@ fn summoning_and_setting_matches_the_oracle() {
     let sets = SETS.load(std::sync::atomic::Ordering::Relaxed);
     eprintln!("spell/trap sets compared: {sets}");
     let kinds: Vec<u32> = KINDS.iter().map(|k| k.load(std::sync::atomic::Ordering::Relaxed)).collect();
-    eprintln!("idle answers by kind (0 summon, 3 monster set, 4 spell/trap set, 7 end phase, 8 shuffle): {kinds:?}");
-    assert!(kinds[0] > 20 && kinds[3] > 20 && kinds[4] > 20, "every kind of action must be exercised");
+    eprintln!("idle answers by kind (0 summon, 2 reposition/flip, 3 monster set, 4 spell/trap set, 7 end phase, 8 shuffle): {kinds:?}");
+    assert!(kinds[0] > 20 && kinds[2] > 20 && kinds[3] > 20 && kinds[4] > 20, "every kind of action must be exercised");
     let replaced = REPLACED.load(std::sync::atomic::Ordering::Relaxed);
     eprintln!("Field Spell replacements compared: {replaced}");
     assert!(replaced > 0, "a Field Spell must be replaced at least once");

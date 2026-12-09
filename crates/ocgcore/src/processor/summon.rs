@@ -140,4 +140,105 @@ impl<H: Host> Duel<H> {
             _ => Flow::Next,
         }
     }
+
+    /// Upstream: `field::process(Processors::FlipSummon&)`, effect-free.
+    pub(super) fn flip_summon(&mut self, player: Player, target: CardId, step: u16) -> Flow {
+        let p = usize::from(player.id());
+        match step {
+            0 => {
+                let card = &self.cards[target.0 as usize];
+                if card.location != MZONE || card.position & c::POS_FACEDOWN as u32 == 0 {
+                    return Flow::Done;
+                }
+                Flow::Next
+            }
+            1 => {
+                self.core.phase_action = true;
+                let card = &mut self.cards[target.0 as usize];
+                card.previous.position = card.position;
+                card.position = c::POS_FACEUP_ATTACK as u32;
+                card.summon_player = Some(player);
+                card.status |= c::STATUS_SUMMONING as u32;
+                card.status &= !(c::STATUS_SUMMON_DISABLED as u32);
+                let card = &self.cards[target.0 as usize];
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_FLIPSUMMONING as u8).u32(card.data.code);
+                    card.write_info_location(w);
+                });
+                self.proc.emplace(Unit::PointEvent { skip_trigger: true, skip_freechain: true, skip_new: true });
+                Flow::Next
+            }
+            3 => {
+                let card = &mut self.cards[target.0 as usize];
+                card.status &= !(c::STATUS_SUMMONING as u32);
+                card.status |= c::STATUS_FLIP_SUMMON_TURN as u32;
+                Flow::Next
+            }
+            4 => {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_FLIPSUMMONED as u8);
+                });
+                self.core.hint_timing[p] |= timing::FLIPSUMMON;
+                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                Flow::Done
+            }
+            _ => Flow::Next,
+        }
+    }
+
+    /// Upstream: `field::process(Processors::ChangePos&)` for one target changed by the rules.
+    pub(super) fn change_pos(&mut self, target: CardId, npos: u32, valid: &mut bool, step: u16) -> Flow {
+        match step {
+            0 => {
+                let card = &self.cards[target.0 as usize];
+                let t = u64::from(card.data.card_type);
+                let opos = card.position;
+                let faceup_to_down = opos & c::POS_FACEUP as u32 != 0 && npos & c::POS_FACEDOWN as u32 != 0;
+                let turn_set_ok = t & c::TYPE_TOKEN != 0 || (t & c::TYPE_LINK == 0 && opos & c::POS_FACEDOWN as u32 == 0);
+                if (card.location != MZONE && card.location != crate::field::SZONE)
+                    || (t & c::TYPE_LINK != 0 && t & c::TYPE_MONSTER != 0)
+                    || u64::from(card.status) & c::STATUS_SUMMONING != 0
+                    || npos & 0xff == opos
+                    || (faceup_to_down && !turn_set_ok)
+                {
+                    *valid = false;
+                }
+                Flow::Next
+            }
+            // 1-3: trap monsters (needs effects) and the opponent's turn at choosing; nothing to do
+            1 | 2 | 3 => Flow::Next,
+            4 => {
+                if !*valid {
+                    return Flow::Next;
+                }
+                let card = &mut self.cards[target.0 as usize];
+                let (opos, mut npos) = (card.position, npos & 0xff);
+                if u64::from(card.data.card_type) & c::TYPE_TOKEN != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
+                    npos = c::POS_FACEUP_DEFENSE as u32;
+                }
+                card.previous.position = opos;
+                card.position = npos;
+                if npos & c::POS_DEFENSE as u32 != 0 {
+                    card.status |= c::STATUS_ATTACK_CANCELED as u32;
+                }
+                card.status |= c::STATUS_JUST_POS as u32;
+                if opos & c::POS_FACEUP as u32 != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
+                    card.status |= c::STATUS_SET_TURN as u32;
+                    card.previous.location = 0;
+                }
+                let card = &self.cards[target.0 as usize];
+                let control = card.controller.expect("on the field");
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_POS_CHANGE as u8).u32(card.data.code).u8(control.id()).u8(card.location).u8(card.sequence as u8);
+                    w.u8(opos as u8).u8(npos as u8);
+                });
+                self.core.hint_timing[usize::from(control.id())] |= timing::POS_CHANGE;
+                Flow::Next
+            }
+            _ => {
+                self.set_returns_i32(i32::from(*valid));
+                Flow::Done
+            }
+        }
+    }
 }

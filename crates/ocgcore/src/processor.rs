@@ -40,6 +40,8 @@ mod timing {
     pub const TOGRAVE: u32 = 0x80_0000;
     pub const SUMMON: u32 = 0x40;
     pub const MSET: u32 = 0x200;
+    pub const FLIPSUMMON: u32 = 0x100;
+    pub const POS_CHANGE: u32 = 0x800;
     pub const DRAW: u32 = 0x10000;
     pub const TOHAND: u32 = 0x20_0000;
 }
@@ -67,6 +69,8 @@ pub(crate) enum Unit {
     PointEvent { skip_trigger: bool, skip_freechain: bool, skip_new: bool },
     QuickEffect { skip_freechain: bool, priority_player: Player, is_opponent: bool },
     SelectChain { player: Player, spe_count: u8, forced: bool },
+    FlipSummon { player: Player, target: CardId },
+    ChangePos { target: CardId, npos: u32, valid: bool },
     SummonRule { player: Player, target: CardId, zone: u32 },
     MonsterSet { player: Player, target: CardId, zone: u32 },
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
@@ -243,6 +247,8 @@ impl<H: Host> Duel<H> {
             Unit::PointEvent { skip_trigger, skip_freechain, .. } => self.point_event(*skip_trigger, *skip_freechain, step),
             Unit::QuickEffect { skip_freechain, priority_player, is_opponent } => self.quick_effect(*skip_freechain, *priority_player, is_opponent, step),
             Unit::SelectChain { player, spe_count, forced } => self.select_chain(*player, *spe_count, *forced, step),
+            Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
+            Unit::ChangePos { target, npos, valid } => self.change_pos(*target, *npos, valid, step),
             Unit::SummonRule { player, target, zone } => self.summon_rule(*player, *target, *zone, step),
             Unit::MonsterSet { player, target, zone } => self.monster_set(*player, *target, *zone, step),
             Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
@@ -482,8 +488,26 @@ impl<H: Host> Duel<H> {
                     self.proc.emplace(Unit::MonsterSet { player: controller, target, zone: 0x1f });
                     return Flow::Restart;
                 }
+                if ctype == 2 {
+                    // `repositionable_cards[sel]`
+                    let target = self.core.repositionable[(choice >> 16) as usize];
+                    let tp = self.infos.turn_player;
+                    let pos = self.cards[target.0 as usize].position;
+                    if pos == c::POS_FACEUP_ATTACK as u32 || pos == c::POS_FACEUP_DEFENSE as u32 {
+                        self.core.phase_action = true;
+                        let npos = if pos == c::POS_FACEUP_ATTACK as u32 { c::POS_FACEUP_DEFENSE } else { c::POS_FACEUP_ATTACK };
+                        self.proc.emplace(Unit::ChangePos { target, npos: npos as u32, valid: true });
+                        self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                    } else {
+                        assert!(pos != c::POS_FACEDOWN_ATTACK as u32, "repositioning a face-down attack monster is not ported yet");
+                        let controller = self.cards[target.0 as usize].controller.unwrap_or(tp);
+                        self.proc.emplace(Unit::FlipSummon { player: controller, target });
+                    }
+                    self.cards[target.0 as usize].status |= c::STATUS_FORM_CHANGED as u32;
+                    return Flow::Restart;
+                }
                 if ctype < 6 {
-                    unimplemented!("idle command {ctype} (reposition, flip summon) is not ported yet");
+                    unimplemented!("idle command {ctype} is not ported yet");
                 }
                 // BP (6) or EP (7): the opponent gets a window first
                 let tp = self.infos.turn_player;

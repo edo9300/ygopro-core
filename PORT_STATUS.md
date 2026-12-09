@@ -27,6 +27,7 @@ tools/check_constants.sh                 # all generated constants vs the C++ co
 | The opening: Startup, initial draws, Turn 1 to Main Phase 1, draw/standby phases (7 flag sets x 15 random effect-free decks), the chain windows after draws, and the `SELECT_IDLECMD` content (summon/set lists), call by call; plus field/hand queries at the first idle prompt | `the_opening_up_to_the_first_prompt_matches_the_oracle` |
 | Ending the turn from the idle prompt (EP answer, opponent chain window, End Phase, turn change, next draw) for up to 12 turns, incl. no-standby, inverted-priority and 2-draw rules | `turns_ending_at_the_idle_prompt_match_the_oracle` |
 | Shuffle the hand and set Spells/Traps from the idle prompt (SELECT_PLACE, MSG_MOVE, MSG_SET, chain windows, hint timing), 227 sets over random decks; field/hand queries at the end. Card scripts are hidden from both cores in these tests so real Spells/Traps (all scripted in the corpus) are inert | `summoning_and_setting_matches_the_oracle` (also covers normal Summon and monster Set without tributes, incl. face-up-defense option and unlimited summons; ~750 actions) |
+| Reposition (face-up attack/defense) and Flip Summon from the idle prompt (`ChangePos`, `FlipSummon` units, MSG_POS_CHANGE/FLIPSUMMONING/FLIPSUMMONED); ~190 actions | `summoning_and_setting_matches_the_oracle` |
 | End-phase hand-limit discard (SelectCard with all response encodings parsed, SendTo to the Graveyard incl. tokens) and Field Spell replacement via SendTo; 111 discards, 17 replacements | `the_end_phase_hand_limit_discard_matches_the_oracle`, `summoning_and_setting_matches_the_oracle` |
 | Oracle determinism across processes (ASLR on): 3 seed sets x 4 processes give identical transcript hashes | `oracle_transcripts_are_identical_across_processes` (`oracle_run` bin) |
 
@@ -54,7 +55,7 @@ tools/check_constants.sh                 # all generated constants vs the C++ co
 
 Effects, groups, chains (Phases 3-4, 7), most of the processor (Phases 5-8: only Startup, Turn up to
 Main 1, Draw, PhaseEvent/PointEvent/QuickEffect/SelectChain and SelectIdleCmd's prompt exist; they are
-the effect-free paths), answering `SELECT_IDLECMD` except End Phase (reposition, flip summon, Advance Summon/Set with tributes, battle phase panic with `unimplemented!`) the 636 script functions, typed `Duel::advance`
+the effect-free paths), answering `SELECT_IDLECMD` except End Phase (face-down-attack reposition prompt, Advance Summon/Set with tributes, battle phase panic with `unimplemented!`) the 636 script functions, typed `Duel::advance`
 (is `todo!()`; the byte-level `start`/`process`/`respond`/`take_messages` API is what the harness uses), `Core` impl for the Rust duel, trace patch.
 Done so far in the data model: `Card` (effect-free getters), `Field` placement (`add_card`, sequences,
 zone conflicts), `Duel::new_card` + card/location/field queries. Scripted cards are rejected
