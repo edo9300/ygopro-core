@@ -36,6 +36,7 @@ pub(crate) mod timing {
     pub const BATTLE_END: u32 = 0x10;
     pub const ATTACK: u32 = 0x1000;
     pub const DAMAGE: u32 = 0x2_0000;
+    pub const RECOVER: u32 = 0x4_0000;
     pub const DESTROY: u32 = 0x8_0000;
     pub const BATTLE_PHASE: u32 = 0x100_0000;
     pub const BATTLED: u32 = 0x800_0000;
@@ -89,6 +90,8 @@ pub(crate) enum Unit {
     BattleCommand { phase_to_change_to: u32 },
     Destroy { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8 },
     Damage { player: Player, amount: u32 },
+    /// `Duel.Damage` / `Duel.Recover` (upstream `Processors::Damage` / `Recover`, not the battle path).
+    LpChange { player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8 },
     Adjust,
     SelectBattleCmd { player: Player },
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
@@ -438,6 +441,7 @@ impl<H: Host> Duel<H> {
             Unit::BattleCommand { phase_to_change_to } => self.battle_command(phase_to_change_to, step),
             Unit::Destroy { targets, reason_effect, reason, reason_player } => self.destroy_unit(targets, *reason_effect, *reason, *reason_player, step),
             Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),
+            Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player } => self.lp_change(*player, *amount, *recover, *reason, *reason_effect, *reason_player, step),
             Unit::Adjust => self.adjust_unit(step),
             Unit::SelectBattleCmd { player } => self.select_battle_cmd(*player, step),
             Unit::SelectTribute { player, cancelable, min, max, zone } => self.select_tribute(*player, *cancelable, *min, *max, *zone, step),
@@ -655,6 +659,54 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::draw`: queues a `Draw` unit.
     pub(crate) fn draw_cards(&mut self, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8, player: Player, count: u32) {
         self.proc.emplace(Unit::Draw { player, count, reason, reason_effect, reason_player, drawn_set: Vec::new() });
+    }
+
+    /// Upstream: `field::process(Processors::Damage&)` / `Recover&` for `Duel.Damage` and
+    /// `Duel.Recover` (not the step form; reverse/reflect/change effects are not ported).
+    #[allow(clippy::too_many_arguments)]
+    fn lp_change(&mut self, player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, step: u16) -> Flow {
+        let p = usize::from(player.id());
+        match step {
+            0 => {
+                self.set_returns_i32(amount as i32);
+                if amount == 0 {
+                    return Flow::Done;
+                }
+                let codes: &[u64] = if recover {
+                    &[c::EFFECT_REVERSE_RECOVER]
+                } else {
+                    &[c::EFFECT_REVERSE_DAMAGE, c::EFFECT_REFLECT_DAMAGE, c::EFFECT_CHANGE_DAMAGE]
+                };
+                for &code in codes {
+                    assert!(self.filter_player_effect(player.id(), code).is_empty(), "damage/recover modifying effects are not ported yet");
+                }
+                Flow::Next
+            }
+            1 => {
+                if recover {
+                    self.core.hint_timing[p] |= timing::RECOVER;
+                    self.field.players[p].lp = self.field.players[p].lp.wrapping_add(amount as i32);
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_RECOVER as u8).u8(player.id()).u32(amount);
+                    });
+                    self.raise_event(None, c::EVENT_RECOVER as u32, reason_effect, reason, reason_player, player.id(), amount);
+                } else {
+                    self.core.hint_timing[p] |= timing::DAMAGE;
+                    self.field.players[p].lp = self.field.players[p].lp.wrapping_sub(amount as i32);
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_DAMAGE as u8).u8(player.id()).u32(amount);
+                    });
+                    self.raise_event(None, c::EVENT_DAMAGE as u32, reason_effect, reason, reason_player, player.id(), amount);
+                    assert!(self.filter_player_effect(player.id(), c::EFFECT_CANNOT_LOSE_LP).is_empty(), "EFFECT_CANNOT_LOSE_LP is not ported yet");
+                }
+                self.process_instant_event();
+                Flow::Next
+            }
+            _ => {
+                self.set_returns_i32(amount as i32);
+                Flow::Done
+            }
+        }
     }
 
     /// Upstream: `field::process(Processors::Draw&)`.

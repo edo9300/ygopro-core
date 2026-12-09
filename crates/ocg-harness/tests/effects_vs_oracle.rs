@@ -1438,3 +1438,28 @@ end",
         activations: Some(0), draws: (0, 0),
     });
 }
+
+#[test]
+fn damage_and_recover_from_an_effect() {
+    run(&Scenario {
+        name: "damage recover",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetOperation(function(e, tp)
+    Debug.Message('d', Duel.Damage(1 - tp, 1500, REASON_EFFECT), Duel.Damage(tp, 0, REASON_EFFECT), Duel.Damage(tp, -5, REASON_EFFECT))
+    Debug.Message('r', Duel.Recover(tp, 700, REASON_EFFECT), Duel.GetLP(tp), Duel.GetLP(1 - tp))
+    Duel.Damage(tp, 300, REASON_EFFECT, false, 1 - tp)
+  end)
+  c:RegisterEffect(e)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_DAMAGE)
+  e2:SetOperation(function(e, tp, eg, ep, ev) Debug.Message('ev', ep, ev) end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x46, 0x5b, 0x5c],
+        activations: Some(1), draws: (0, 0),
+    });
+}

@@ -25,7 +25,7 @@ pub(crate) const CHAIN_HAND_TRIGGER: u32 = 0x20;
 
 /// Events a global continuous effect may listen to: each is raised at every site of the units this core
 /// runs. See the raise-site map in `PORT_STATUS.md`.
-const CONTINUOUS_EVENTS: [u64; 13] = [
+const CONTINUOUS_EVENTS: [u64; 15] = [
     c::EVENT_STARTUP,
     c::EVENT_CHAINING,
     c::EVENT_CHAIN_ACTIVATING,
@@ -38,6 +38,8 @@ const CONTINUOUS_EVENTS: [u64; 13] = [
     c::EVENT_MSET,
     c::EVENT_SSET,
     c::EVENT_CHANGE_POS,
+    c::EVENT_DAMAGE,
+    c::EVENT_RECOVER,
     // no ported unit raises it yet; `SpecialSummon` must wire it when ported
     c::EVENT_SPSUMMON_SUCCESS,
 ];

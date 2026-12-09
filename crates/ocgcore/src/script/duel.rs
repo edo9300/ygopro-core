@@ -187,6 +187,35 @@ fn is_able_to_enter_bp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+fn lp_change_native(cx: &mut Cx<'_>, recover: bool) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let amount = i64::from_lua(cx, 2)?;
+    let amount = if amount > 0 { amount as u32 } else { 0 };
+    let reason = u32::from_lua(cx, 3)?;
+    let is_step = <Option<bool>>::from_lua(cx, 4)?.unwrap_or(false);
+    if is_step {
+        return Err(ScriptError::new("the step form of Duel.Damage/Duel.Recover is not ported yet"));
+    }
+    let rp = <Option<u8>>::from_lua(cx, 5)?.filter(|&r| r <= 2);
+    duel(cx)?.lp_change(p, amount, recover, reason, rp);
+    Ok(Flow::YieldThen(draw_done))
+}
+
+/// `Duel.Damage(player, amount, reason[, is_step[, reason_player]])`.
+fn damage(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    lp_change_native(cx, false)
+}
+
+/// `Duel.Recover(player, amount, reason[, is_step[, reason_player]])`.
+fn recover(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    lp_change_native(cx, true)
+}
+
 /// `Duel.RegisterEffect(effect, player)`: players other than 0 and 1 are ignored.
 fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -993,6 +1022,8 @@ pub fn register(state: &mut State) {
             ("LoadScript", load_script),
             ("GetLP", get_lp),
             ("CheckLPCost", check_lp_cost),
+            ("Damage", damage),
+            ("Recover", recover),
             ("IsAbleToEnterBP", is_able_to_enter_bp),
             ("GetActivityCount", get_activity_count),
             ("RegisterFlagEffect", register_flag_effect),

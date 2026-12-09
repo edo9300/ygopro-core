@@ -448,6 +448,13 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>) {
+        let (effect, rp) = (self.core.reason_effect, reason_player.unwrap_or(self.core.reason_player));
+        if let Some(p) = crate::types::Player::from_id(player) {
+            self.proc.emplace(crate::processor::Unit::LpChange { player: p, amount, recover, reason, reason_effect: effect, reason_player: rp });
+        }
+    }
+
     fn returns_i32(&self) -> i32 {
         Duel::returns_i32(self)
     }

@@ -287,6 +287,8 @@ pub trait DuelAccess {
     /// `Duel.GetActivityCount` for one activity type; `None` for an invalid one.
     fn activity_count(&self, player: u8, activity: u8) -> Option<u32>;
     fn is_able_to_enter_bp(&mut self) -> bool;
+    /// Queues `Duel.Damage` / `Duel.Recover`.
+    fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>);
     fn check_lp_cost(&mut self, player: u8, cost: u32) -> bool;
     fn life_points(&self, player: u8) -> Option<i32>;
     /// Upstream: `field::temp_card`, the code-0 card that owns global effects.
