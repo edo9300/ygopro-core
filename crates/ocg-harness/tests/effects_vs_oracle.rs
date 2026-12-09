@@ -1996,3 +1996,25 @@ end";
 end";
     run(&Scenario { name: "custom counters chain", script, cards: &[MZONE0], responses: &[resp(5), resp(-1), resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) });
 }
+
+#[test]
+fn battle_and_chain_state_queries_match() {
+    run(&Scenario {
+        name: "state queries",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F)
+  e:SetCode(EVENT_DESTROYED)
+  e:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    local a, d = Duel.GetAttacker(), Duel.GetAttackTarget()
+    local m0, m1 = Duel.GetBattleMonster(0)
+    Debug.Message('state', Duel.IsChainSolving(), Duel.CheckPhaseActivity(), Duel.GetReasonPlayer(), Duel.IsBattlePhase(), a and a:GetControler(), d and d:GetControler(), m0 and m0:GetControler(), m1 and m1:GetControler())
+  end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}

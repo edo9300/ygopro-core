@@ -462,3 +462,11 @@ activity kind in registration order). `check_card_counter` runs at the summon, f
 `restore_chain_counter` when a negated link is resolved. Counters reset at the start of each turn.
 Not ported: the Special Summon sites reached only by summon procedures (`SpSummonRule`, `SpSummonProc`), the
 second attack-announce site (attack replay), and `GetActivityCount` for `ACTIVITY_CHAIN` is not defined upstream either.
+
+### State-query natives
+`Duel.IsChainSolving`, `CheckPhaseActivity`, `GetReasonPlayer`, `IsBattlePhase`, `GetAttacker`, `GetAttackTarget` and
+`GetBattleMonster` are ported and oracle-checked inside a battle-destruction trigger. About 170 `Duel` natives are
+still unregistered (summons by procedure, `Sendto*`, `Release`, counters, announce/select helpers, dice/coin,
+overlay, fusion/ritual/tribute material helpers, `GetControl`/`SwapControl`, `DiscardDeck`, `MoveSequence` ...);
+`GetBattledCount`, `IsAttackCostPaid`, `IsDamageCalculated` and `GetStartingHand` need state the Rust core does
+not track yet.

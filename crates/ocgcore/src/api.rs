@@ -776,6 +776,22 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn chain_solving(&self) -> bool {
+        self.core.chain_solving
+    }
+
+    fn phase_action(&self) -> bool {
+        self.core.phase_action
+    }
+
+    fn battle_cards(&self) -> (Option<CardId>, Option<CardId>) {
+        (self.core.attacker, self.core.attack_target)
+    }
+
+    fn card_controller(&self, card: CardId) -> u8 {
+        self.cards[card.0 as usize].controller.map_or(crate::types::constants::PLAYER_NONE as u8, crate::types::Player::id)
+    }
+
     fn add_custom_counter(&mut self, id: u32, activity: u8, function: i32) -> bool {
         let Some(slot) = crate::processor::counter_index(activity) else { return false };
         let counters = &mut self.core.custom_counters[slot];

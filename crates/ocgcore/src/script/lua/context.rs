@@ -314,6 +314,13 @@ pub trait DuelAccess {
     /// `field::is_chain_negatable`.
     fn is_chain_negatable(&mut self, chaincount: u8) -> bool;
     /// `Duel.IsChainDisablable`: always true outside chain resolution.
+    /// `core.chain_solving`, `core.phase_action`.
+    fn chain_solving(&self) -> bool;
+    fn phase_action(&self) -> bool;
+    /// `core.attacker`, `core.attack_target`.
+    fn battle_cards(&self) -> (Option<crate::ids::CardId>, Option<crate::ids::CardId>);
+    /// The controller of a card, if it is on the field or in a zone.
+    fn card_controller(&self, card: crate::ids::CardId) -> u8;
     fn add_custom_counter(&mut self, id: u32, activity: u8, function: i32) -> bool;
     fn custom_counter_value(&self, id: u32, player: u8, activity: u8) -> u16;
     fn add_chain_limit(&mut self, function: i32, till_chain_end: bool);

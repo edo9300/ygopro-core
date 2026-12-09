@@ -39,6 +39,73 @@ fn change_chain_operation(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.IsChainSolving()`.
+fn is_chain_solving(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let v = duel(cx)?.chain_solving();
+    cx.push_boolean(v);
+    Ok(Flow::Return)
+}
+
+/// `Duel.CheckPhaseActivity()`.
+fn check_phase_activity(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let v = duel(cx)?.phase_action();
+    cx.push_boolean(v);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetReasonPlayer()`.
+fn get_reason_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let v = duel(cx)?.reason_player();
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
+
+/// `Duel.IsBattlePhase()`.
+fn is_battle_phase(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::types::constants as c;
+    let (_, _, phase) = duel(cx)?.turn_state();
+    cx.push_boolean(u64::from(phase) >= c::PHASE_BATTLE_START && u64::from(phase) <= c::PHASE_BATTLE);
+    Ok(Flow::Return)
+}
+
+fn push_card_or_nil(cx: &mut Cx<'_>, card: Option<crate::ids::CardId>) -> Result<(), ScriptError> {
+    match card {
+        Some(c) => {
+            let h = duel(cx)?.card_handle(c);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
+    Ok(())
+}
+
+/// `Duel.GetAttacker()`.
+fn get_attacker(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let (attacker, _) = duel(cx)?.battle_cards();
+    push_card_or_nil(cx, attacker)?;
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetAttackTarget()`.
+fn get_attack_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let (_, target) = duel(cx)?.battle_cards();
+    push_card_or_nil(cx, target)?;
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetBattleMonster(player)`: the battle monsters of `player` and then of the opponent.
+fn get_battle_monster(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let mut player = u8::from_lua(cx, 1)?;
+    let (attacker, defender) = duel(cx)?.battle_cards();
+    for _ in 0..2 {
+        let pick = [attacker, defender].into_iter().flatten().find(|&c| duel(cx).is_ok_and(|d| d.card_controller(c) == player));
+        push_card_or_nil(cx, pick)?;
+        player = 1u8.wrapping_sub(player);
+    }
+    Ok(Flow::Return)
+}
+
 /// `Duel.AddCustomActivityCounter(id, activity, filter)`.
 fn add_custom_activity_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
@@ -1231,6 +1298,13 @@ pub fn register(state: &mut State) {
             ("IsChainDisablable", is_chain_disablable),
             ("ChangeChainOperation", change_chain_operation),
             ("SetChainLimit", set_chain_limit),
+            ("IsChainSolving", is_chain_solving),
+            ("CheckPhaseActivity", check_phase_activity),
+            ("GetReasonPlayer", get_reason_player),
+            ("IsBattlePhase", is_battle_phase),
+            ("GetAttacker", get_attacker),
+            ("GetAttackTarget", get_attack_target),
+            ("GetBattleMonster", get_battle_monster),
             ("AddCustomActivityCounter", add_custom_activity_counter),
             ("GetCustomActivityCount", get_custom_activity_count),
             ("SetChainLimitTillChainEnd", set_chain_limit_till_chain_end),
