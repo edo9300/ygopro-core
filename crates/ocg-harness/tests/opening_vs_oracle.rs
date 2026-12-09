@@ -53,6 +53,7 @@ fn idle_lists(prompt: &[u8]) -> [Vec<u32>; 5] {
 static KINDS: [std::sync::atomic::AtomicU32; 8] = [const { std::sync::atomic::AtomicU32::new(0) }; 8];
 static DISCARDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static REPLACED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static TRIBUTES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static SETS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 fn name(s: OStatus) -> &'static str {
@@ -134,11 +135,14 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
                 idle_prompts += 1;
                 // Not offered to the Rust core yet: monsters that need tributes, and repositioning.
                 let lists = idle_lists(ocgcore::wire::frames(&ob).unwrap().last().unwrap());
+                let asking = ocgcore::wire::frames(&ob).unwrap().last().unwrap()[1];
+                // a full field cannot pick tributes yet (SelectUnselectCard is not ported)
+                let roomy = oracle.query_count(asking, 0x04) < 5;
                 let usable = |list: &[u32], monster: bool| -> Vec<usize> {
                     list.iter()
                         .enumerate()
                         .filter(|(_, code)| {
-                            corpus.card(**code).is_some_and(|r| !monster || r.level <= 4)
+                            corpus.card(**code).is_some_and(|r| !monster || r.level <= 4 || roomy)
                         })
                         .map(|(i, _)| i)
                         .collect()
@@ -180,7 +184,7 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
                 rust.respond(&reply);
                 continue;
             }
-            if last == Some(0x0f) {
+            if last == Some(0x0f) || last == Some(0x14) {
                 // SELECT_CARD: take the first `min` cards (as u8 indices); varies the start with the call
                 let f = *ocgcore::wire::frames(&ob).unwrap().last().unwrap();
                 let min = u32::from_le_bytes(f[3..7].try_into().unwrap());
@@ -190,7 +194,11 @@ fn check(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags: u64,
                 reply.extend((0..min).map(|i| ((i + call as u32) % count) as u8));
                 oracle.set_response(&reply);
                 rust.respond(&reply);
-                DISCARDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if last == Some(0x14) {
+                    TRIBUTES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                } else {
+                    DISCARDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
                 continue;
             }
             if last == Some(0x13) {
@@ -255,6 +263,9 @@ fn summoning_and_setting_matches_the_oracle() {
     assert!(kinds[0] > 20 && kinds[2] > 20 && kinds[3] > 20 && kinds[4] > 20, "every kind of action must be exercised");
     let replaced = REPLACED.load(std::sync::atomic::Ordering::Relaxed);
     eprintln!("Field Spell replacements compared: {replaced}");
+    let tributes = TRIBUTES.load(std::sync::atomic::Ordering::Relaxed);
+    eprintln!("tribute prompts compared: {tributes}");
+    assert!(tributes > 10, "Advance Summons and Sets must be exercised");
     assert!(replaced > 0, "a Field Spell must be replaced at least once");
     assert!(sets > 50, "the test must actually set cards");
 }

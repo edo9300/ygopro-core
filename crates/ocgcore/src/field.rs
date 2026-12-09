@@ -190,7 +190,7 @@ impl Field {
         let (extra_monster, fusion, pendulum, faceup_sendto) = {
             let card = &cards[id.0 as usize];
             // `sendto_param.position` is unset (0) for a freshly created card, so it is never faceup.
-            (card.is_extra_deck_monster(ed_types), card.is_fusion(), card.is_pendulum(), false)
+            (card.is_extra_deck_monster(ed_types), card.is_fusion(), card.is_pendulum(), card.sendto.position & c::POS_FACEUP as u32 != 0)
         };
         // Extra deck monsters (and, explicitly, Fusion Spells) start in the Extra Deck;
         // other cards sent to the Extra Deck go to the main deck unless they are faceup Pendulums.
@@ -241,8 +241,16 @@ impl Field {
                 cards[id.0 as usize].sequence = u32::try_from(pf.removed.len() - 1).expect("fits");
             }
             EXTRA => {
-                // faceup Pendulums are never placed here at creation, so extra_p_count stays 0
-                pf.extra.push(id);
+                let faceup_pendulum = pendulum && faceup_sendto;
+                if pf.extra_p_count == 0 || faceup_pendulum {
+                    pf.extra.push(id);
+                } else {
+                    let at = pf.extra.len() - pf.extra_p_count as usize;
+                    pf.extra.insert(at, id);
+                }
+                if faceup_pendulum {
+                    pf.extra_p_count += 1;
+                }
                 self.reset_sequence(cards, player, EXTRA);
             }
             _ => unreachable!("callers only pass supported locations"),

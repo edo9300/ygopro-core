@@ -76,8 +76,16 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let card = &self.cards[id.0 as usize];
+        let mut location = location;
         if card.location != 0 {
             assert!(card.location != location, "moving within a location is not ported yet");
+            // a Pendulum leaving the field for the Graveyard goes face-up to the Extra Deck
+            let on_field = (card.location == MZONE && card.status as u64 & c::STATUS_SUMMON_DISABLED == 0)
+                || (card.location == SZONE && card.status as u64 & c::STATUS_ACTIVATE_DISABLED == 0);
+            if card.is_pendulum() && location == crate::field::GRAVE && on_field {
+                location = crate::field::EXTRA;
+                self.cards[id.0 as usize].sendto.position = c::POS_FACEUP_DEFENSE as u32;
+            }
             self.field.remove_card(&mut self.cards, id);
         }
         self.field.add_card(&mut self.cards, player, id, location, sequence)

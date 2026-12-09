@@ -74,6 +74,9 @@ pub(crate) enum Unit {
     SummonRule { player: Player, target: CardId, zone: u32 },
     MonsterSet { player: Player, target: CardId, zone: u32 },
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
+    SelectTribute { player: Player, cancelable: bool, min: u8, max: u8, zone: u32 },
+    SelectTributeP { player: Player, cancelable: bool, min: u8, max: u8 },
+    Release { targets: Vec<CardId>, reason: u32, reason_player: Player },
     SendTo { targets: Vec<CardId>, reason: u32, cv: Vec<CardId>, cvit: usize },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
     MoveToField { target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32 },
@@ -84,7 +87,7 @@ pub(crate) enum Unit {
 impl Unit {
     /// Upstream: `needs_answer`.
     fn needs_answer(&self) -> bool {
-        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. })
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectTributeP { .. })
     }
 }
 
@@ -148,6 +151,10 @@ pub(crate) struct Core {
     pub(crate) hint_timing: [u32; 2],
     pub(crate) hand_adjusted: bool,
     pub(crate) select_cards: Vec<CardId>,
+    /// Upstream: `SummonRule::tributes` (one Summon or Set at a time without effects).
+    pub(crate) tributes: Vec<CardId>,
+    /// Upstream: `core.summon_cancelable`.
+    pub(crate) summon_cancelable: bool,
     pub(crate) phase_action: bool,
     pub(crate) current_player: Option<Player>,
     /// Upstream: `infos.priorities`.
@@ -252,6 +259,9 @@ impl<H: Host> Duel<H> {
             Unit::SummonRule { player, target, zone } => self.summon_rule(*player, *target, *zone, step),
             Unit::MonsterSet { player, target, zone } => self.monster_set(*player, *target, *zone, step),
             Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
+            Unit::SelectTribute { player, cancelable, min, max, zone } => self.select_tribute(*player, *cancelable, *min, *max, *zone, step),
+            Unit::SelectTributeP { player, cancelable, min, max } => self.select_tribute_p(*player, *cancelable, min, max, step),
+            Unit::Release { targets, reason, reason_player } => self.release_unit(targets, *reason, *reason_player, step),
             Unit::SendTo { targets, reason, cv, cvit } => {
                 let targets = targets.clone();
                 self.send_to_unit(&targets, *reason, cv, cvit, step)
@@ -478,11 +488,13 @@ impl<H: Host> Duel<H> {
                     return Flow::Restart;
                 }
                 if ctype == 0 {
+                    self.core.summon_cancelable = true;
                     let target = self.core.summonable[(choice >> 16) as usize];
                     self.proc.emplace(Unit::SummonRule { player: self.infos.turn_player, target, zone: 0x1f });
                     return Flow::Restart;
                 }
                 if ctype == 3 {
+                    self.core.summon_cancelable = true;
                     let target = self.core.msetable[(choice >> 16) as usize];
                     let controller = self.cards[target.0 as usize].controller.expect("in hand");
                     self.proc.emplace(Unit::MonsterSet { player: controller, target, zone: 0x1f });

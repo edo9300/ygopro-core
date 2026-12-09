@@ -19,6 +19,29 @@ impl<H: Host> Duel<H> {
         self.core.hint_timing[1] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
     }
 
+    /// The tribute part of `SummonRule` step 2 / `MonsterSet` step 2 without effects: clears
+    /// `return_cards`, or emplaces a `SelectTribute` when tributes are needed and available.
+    fn select_tributes(&mut self, player: Player, zone: u32, min: u32, max: u32) {
+        self.return_cards = super::cards::ReturnCards::default();
+        let pf = &self.field.players[usize::from(player.id())];
+        if max == 0 || pf.mzone.iter().flatten().count() == 0 {
+            return;
+        }
+        // `get_mzone_limit`
+        let mut used = (pf.used_location & 0x1f).count_ones() as i32;
+        let mut zones = 5;
+        if self.field.is_flag(c::DUEL_EMZONE) {
+            zones = 7;
+            used += i32::from(pf.mzone[5].is_some()) + i32::from(pf.mzone[6].is_some());
+        }
+        let fcount = zones - used;
+        let ct = self.useable_count(player, MZONE, zone).count;
+        assert!(!(min == 0 && ct > 0 && fcount > 0), "optional tributes need SelectYesNo, not ported yet");
+        let min = (min as i32).max(-fcount + 1);
+        let cancelable = self.core.summon_cancelable;
+        self.proc.emplace(Unit::SelectTribute { player, cancelable, min: min as u8, max: max as u8, zone });
+    }
+
     /// Upstream: `field::process(Processors::SummonRule&)`.
     pub(super) fn summon_rule(&mut self, player: Player, target: CardId, zone: u32, step: u16) -> Flow {
         let p = usize::from(player.id());
@@ -32,12 +55,24 @@ impl<H: Host> Duel<H> {
             }
             1 => Flow::Next,
             2 => {
-                let (_, max) = self.tribute_count(target);
-                assert!(max == 0, "Advance Summon (tribute selection) is not ported yet");
-                Flow::Jump(4) // no tributes
+                self.core.tributes.clear();
+                let (min, max) = self.tribute_count(target);
+                self.select_tributes(player, zone, min, max);
+                Flow::Jump(4)
             }
-            5 | 13 => Flow::Next,
+            5 => {
+                if self.return_cards.canceled {
+                    return Flow::Done;
+                }
+                self.core.tributes = self.return_cards.list.clone();
+                Flow::Next
+            }
+            13 => Flow::Next,
             6 => {
+                let tributes = std::mem::take(&mut self.core.tributes);
+                if !tributes.is_empty() {
+                    self.release(tributes, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, player);
+                }
                 self.cards[target.0 as usize].reason_player = Some(player);
                 Flow::Jump(7)
             }
@@ -106,11 +141,23 @@ impl<H: Host> Duel<H> {
             }
             1 => Flow::Next,
             2 => {
-                let (_, max) = self.tribute_count(target);
-                assert!(max == 0, "Advance Set (tribute selection) is not ported yet");
+                self.core.tributes.clear();
+                let (min, max) = self.tribute_count(target);
+                self.select_tributes(player, zone, min, max);
                 Flow::Jump(3)
             }
+            4 => {
+                if self.return_cards.canceled {
+                    return Flow::Done;
+                }
+                self.core.tributes = self.return_cards.list.clone();
+                Flow::Next
+            }
             5 => {
+                let tributes = std::mem::take(&mut self.core.tributes);
+                if !tributes.is_empty() {
+                    self.release(tributes, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, player);
+                }
                 self.cards[target.0 as usize].reason_player = Some(player);
                 Flow::Jump(7)
             }
