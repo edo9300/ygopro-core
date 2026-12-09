@@ -2259,3 +2259,37 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn field_triggers_on_send_to_events_optional_and_non_delayed() {
+    let victim = Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 };
+    run(&Scenario {
+        name: "field send-to triggers",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):Filter(Card.IsCode, nil, 0, 1)
+    Debug.Message('sent', Duel.SendtoGrave(Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):Filter(function(c) return c ~= e:GetHandler() end, nil), REASON_EFFECT))
+    Debug.Message('after')
+  end)
+  c:RegisterEffect(e1)
+  local o = Effect.CreateEffect(c)
+  o:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_O) o:SetCode(EVENT_TO_GRAVE) o:SetRange(LOCATION_MZONE)
+  o:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('optional grave', eg:GetCount(), ep, ev, r, rp) end)
+  c:RegisterEffect(o)
+  local f = Effect.CreateEffect(c)
+  f:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_F) f:SetCode(EVENT_LEAVE_FIELD) f:SetRange(LOCATION_MZONE) f:SetProperty(EFFECT_FLAG_DELAY)
+  f:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('forced leave', eg:GetCount(), ep, ev, r, rp) end)
+  c:RegisterEffect(f)
+  local m = Effect.CreateEffect(c)
+  m:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_F) m:SetCode(EVENT_REMOVE) m:SetRange(LOCATION_MZONE)
+  m:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('forced remove') end)
+  c:RegisterEffect(m)
+end",
+        cards: &[MZONE0, victim],
+        responses: &[resp(5), resp(-1), resp(-1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
