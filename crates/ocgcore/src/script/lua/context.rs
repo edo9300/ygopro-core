@@ -284,6 +284,8 @@ pub trait DuelAccess {
     fn player_effects_with_code(&mut self, player: u8, code: u32) -> Vec<crate::ids::EffectId>;
     /// `field::remove_effect` for a field-only effect.
     fn remove_global_effect(&mut self, effect: crate::ids::EffectId);
+    /// `Duel.GetActivityCount` for one activity type; `None` for an invalid one.
+    fn activity_count(&self, player: u8, activity: u8) -> Option<u32>;
     fn check_lp_cost(&mut self, player: u8, cost: u32) -> bool;
     fn life_points(&self, player: u8) -> Option<i32>;
     /// Upstream: `field::temp_card`, the code-0 card that owns global effects.

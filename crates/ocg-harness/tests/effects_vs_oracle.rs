@@ -1399,3 +1399,24 @@ end",
         activations: Some(1), draws: (0, 0),
     });
 }
+
+#[test]
+fn activity_counts_follow_summons() {
+    run(&Scenario {
+        name: "activity counts",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_HAND)
+  e:SetCondition(function(e, tp)
+    local a, b, c3, d, e5, f = Duel.GetActivityCount(tp, ACTIVITY_SUMMON, ACTIVITY_NORMALSUMMON, ACTIVITY_SPSUMMON, ACTIVITY_FLIPSUMMON, ACTIVITY_ATTACK, ACTIVITY_BATTLE_PHASE)
+    local x, y = Duel.GetActivityCount(1 - tp, {ACTIVITY_SUMMON, ACTIVITY_ATTACK})
+    return a == 1 and b == 1 and c3 == 0 and d == 0 and e5 == 0 and f == 0 and x == 0 and y == 0
+  end)
+  c:RegisterEffect(e)
+end",
+        cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }, Card { team: 0, code: 0, location: 0x02, sequence: 1, position: 0x8 }],
+        responses: &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
+        expect: &[0x0b, 0x32],
+        activations: None, draws: (0, 0),
+    });
+}

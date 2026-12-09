@@ -318,6 +318,7 @@ impl<H: Host> Duel<H> {
             }
             7 => {
                 self.core.phase_action = true;
+                self.core.activity[self.infos.turn_player as usize][super::ACT_ATTACK] += 1;
                 Flow::Next
             }
             8 => {

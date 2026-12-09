@@ -200,12 +200,23 @@ impl Default for Infos {
     }
 }
 
+/// Indices into `Core::activity`.
+pub(crate) const ACT_SUMMON: usize = 0;
+pub(crate) const ACT_NORMALSUMMON: usize = 1;
+pub(crate) const ACT_SPSUMMON: usize = 2;
+pub(crate) const ACT_FLIPSUMMON: usize = 3;
+pub(crate) const ACT_ATTACK: usize = 4;
+pub(crate) const ACT_BATTLE_PHASE: usize = 5;
+
 /// The parts of `processor` the supported units read. Upstream: `field::core`.
 #[derive(Debug, Default)]
 pub(crate) struct Core {
     /// Upstream: `field::temp_card`, created on first use.
     pub(crate) temp_card: Option<CardId>,
     pub(crate) summon_count: [u32; 2],
+    /// Activity counters read by `Duel.GetActivityCount`: summon, normal summon, flip summon,
+    /// special summon, attack, battle phase. Cleared at the start of each turn.
+    pub(crate) activity: [[u32; 6]; 2],
     pub(crate) extra_summon: [bool; 2],
     pub(crate) to_bp: bool,
     pub(crate) to_ep: bool,
@@ -486,6 +497,7 @@ impl<H: Host> Duel<H> {
                     self.lua_mut().delete_object(&mut handle);
                 }
                 self.core.summon_count = [0; 2];
+                self.core.activity = [[0; 6]; 2];
                 self.core.extra_summon = [false; 2];
                 for p in 0..2 {
                     let pf = &self.field.players[p];
@@ -576,6 +588,7 @@ impl<H: Host> Duel<H> {
                 }
                 self.infos.phase = c::PHASE_BATTLE_START as u32;
                 self.core.phase_action = false;
+                self.core.activity[self.infos.turn_player as usize][ACT_BATTLE_PHASE] += 1;
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_BATTLE_START as u16);
                 });

@@ -121,6 +121,8 @@ impl<H: Host> Duel<H> {
             }
             12 => {
                 self.core.phase_action = true;
+                self.core.activity[p][super::ACT_SUMMON] += 1;
+                self.core.activity[p][super::ACT_NORMALSUMMON] += 1;
                 let card = &mut self.cards[target.0 as usize];
                 card.reason = c::REASON_SUMMON as u32;
                 card.summon_player = Some(player);
@@ -224,6 +226,7 @@ impl<H: Host> Duel<H> {
             }
             10 => {
                 self.core.phase_action = true;
+                self.core.activity[p][super::ACT_NORMALSUMMON] += 1;
                 let card = &mut self.cards[target.0 as usize];
                 card.status |= c::STATUS_SUMMON_TURN as u32;
                 card.summon_player = Some(player);
@@ -259,6 +262,7 @@ impl<H: Host> Duel<H> {
             }
             1 => {
                 self.core.phase_action = true;
+                self.core.activity[p][super::ACT_FLIPSUMMON] += 1;
                 let fieldid = self.field.next_field_id();
                 let card = &mut self.cards[target.0 as usize];
                 card.fieldid = fieldid;

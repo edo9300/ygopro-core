@@ -161,6 +161,25 @@ fn get_flag_effect_label(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.GetActivityCount(player, activity...)`: one count per activity type.
+fn get_activity_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let mut kinds = Vec::new();
+    cx.for_each_table_or_stack(2, |cx| {
+        kinds.push(u8::from_lua(cx, -1)?);
+        Ok(())
+    })?;
+    for k in kinds {
+        let n = duel(cx)?.activity_count(p, k).ok_or_else(|| ScriptError::new("Passed invalid ACTIVITY flag."))?;
+        cx.push_integer(i64::from(n));
+    }
+    Ok(Flow::Return)
+}
+
 /// `Duel.RegisterEffect(effect, player)`: players other than 0 and 1 are ignored.
 fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -967,6 +986,7 @@ pub fn register(state: &mut State) {
             ("LoadScript", load_script),
             ("GetLP", get_lp),
             ("CheckLPCost", check_lp_cost),
+            ("GetActivityCount", get_activity_count),
             ("RegisterFlagEffect", register_flag_effect),
             ("GetFlagEffect", get_flag_effect),
             ("ResetFlagEffect", reset_flag_effect),

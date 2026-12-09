@@ -313,6 +313,19 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.field_remove_global_effect(effect);
     }
 
+    fn activity_count(&self, player: u8, activity: u8) -> Option<u32> {
+        let idx = match activity {
+            1 => crate::processor::ACT_SUMMON,
+            2 => crate::processor::ACT_NORMALSUMMON,
+            3 => crate::processor::ACT_SPSUMMON,
+            4 => crate::processor::ACT_FLIPSUMMON,
+            5 => crate::processor::ACT_ATTACK,
+            6 => crate::processor::ACT_BATTLE_PHASE,
+            _ => return None,
+        };
+        Some(self.core.activity[usize::from(player)][idx])
+    }
+
     fn effect_check_count(&mut self, effect: crate::ids::EffectId, player: u8) -> bool {
         self.effect_check_count_limit(effect, player)
     }
