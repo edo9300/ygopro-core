@@ -111,6 +111,11 @@ impl<H: Host> Duel<H> {
             8 => {
                 self.break_effect(true);
                 self.core.summon_count[p] += 1;
+                {
+                    let k = &mut self.cards[target.0 as usize];
+                    k.summon_location = crate::field::HAND;
+                    k.summon_type = 0x1000_0000; // SUMMON_TYPE_NORMAL
+                }
                 Flow::Next
             }
             9 => {
@@ -121,6 +126,12 @@ impl<H: Host> Duel<H> {
             }
             12 => {
                 self.core.phase_action = true;
+                {
+                    let k = &mut self.cards[target.0 as usize];
+                    k.summon_location = MZONE;
+                    k.summon_sequence = k.sequence;
+                    k.summon_type |= 0x1000_0000;
+                }
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                     self.core.activity[p][super::ACT_SUMMON] += 1;
                     self.core.activity[p][super::ACT_NORMALSUMMON] += 1;
@@ -223,6 +234,11 @@ impl<H: Host> Duel<H> {
             8 => {
                 self.break_effect(true);
                 self.core.summon_count[p] += 1;
+                {
+                    let k = &mut self.cards[target.0 as usize];
+                    k.summon_location = crate::field::HAND;
+                    k.summon_type = 0x1000_0000; // SUMMON_TYPE_NORMAL
+                }
                 Flow::Next
             }
             9 => {

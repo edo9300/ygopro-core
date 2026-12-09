@@ -25,6 +25,9 @@ pub(crate) const CHAIN_HAND_TRIGGER: u32 = 0x20;
 
 /// Events a global continuous effect may listen to: each is raised at every site of the units this core
 /// runs. See the raise-site map in `PORT_STATUS.md`.
+/// Events raised on the card itself by a ported operation (`raise_single_event`), whose card triggers run.
+const SINGLE_TRIGGER_EVENTS: [u64; 3] = [c::EVENT_SUMMON_SUCCESS, c::EVENT_FLIP_SUMMON_SUCCESS, c::EVENT_SPSUMMON_SUCCESS];
+
 const CONTINUOUS_EVENTS: [u64; 15] = [
     c::EVENT_STARTUP,
     c::EVENT_CHAINING,
@@ -475,8 +478,38 @@ impl<H: Host> Duel<H> {
             if !self.activate_card_checks(e, handler, player, neglect_loc) {
                 return false;
             }
+        } else if kind & c::EFFECT_TYPE_CONTINUOUS != 0 {
+            let handler = self.effects[e.0 as usize].handler.expect("a card effect has a handler");
+            let k = &self.cards[handler.0 as usize];
+            let (status, onfield, faceup) = (u64::from(k.status), u64::from(k.location) & c::LOCATION_ONFIELD != 0, k.position & c::POS_FACEUP as u32 != 0);
+            let single_range = flags & eflag::SINGLE_RANGE != 0;
+            if kind & c::EFFECT_TYPE_FIELD != 0 && status & c::STATUS_BATTLE_DESTROYED != 0 {
+                return false;
+            }
+            if (kind & c::EFFECT_TYPE_FIELD != 0 || (kind & c::EFFECT_TYPE_SINGLE != 0 && single_range)) && onfield && (!faceup || status & c::STATUS_EFFECT_ENABLED == 0) {
+                return false;
+            }
+            if kind & c::EFFECT_TYPE_SINGLE != 0 && single_range && !crate::effects::in_range(&self.effects[e.0 as usize], &self.cards[handler.0 as usize], false) {
+                return false;
+            }
+            let owner = self.effects[e.0 as usize].owner.unwrap_or(handler);
+            let forbidden_ok = self.effect_can_be_forbidden(e);
+            let cannot_disable = flags & 0x0400 != 0;
+            let owner_relate = flags & 0x0100_0000 != 0;
+            let (ost, hst) = (u64::from(self.cards[owner.0 as usize].status), status);
+            if owner_relate && forbidden_ok && ost & c::STATUS_FORBIDDEN != 0 {
+                return false;
+            }
+            if handler == owner && forbidden_ok && hst & c::STATUS_FORBIDDEN != 0 {
+                return false;
+            }
+            if owner_relate && !cannot_disable && ost & c::STATUS_DISABLED != 0 {
+                return false;
+            }
+            if handler == owner && !cannot_disable && hst & c::STATUS_DISABLED != 0 {
+                return false;
+            }
         } else {
-            assert!(kind & c::EFFECT_TYPE_CONTINUOUS == 0, "continuous effects owned by a card are not ported yet (only field-only ones)");
             let handler = self.effects[e.0 as usize].handler.expect("an activated effect has a handler");
             let ptype = self.card_get_type(handler);
             let aty = self.effect_get_active_type(e);
@@ -716,7 +749,13 @@ impl<H: Host> Duel<H> {
         let flag_effect = kind == c::EFFECT_TYPE_SINGLE && (d.code == 0 || u64::from(d.code) & 0x1000_0000 != 0) && d.handler.is_some();
         // `EFFECT_ADD_SETCODE` on a card is read only by `card_get_set_card` (its previous-setcode snapshot is not ported).
         let setcode_effect = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_ADD_SETCODE && d.handler.is_some();
-        let shape = if flag_effect || setcode_effect {
+        // A trigger on the card itself (`process_single_event`) for an event whose single-event raise sites are all ported.
+        let single_trigger = kind & (c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_CONTINUOUS) != 0
+            && kind & !(c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_CONTINUOUS | c::EFFECT_TYPE_ACTIONS) == 0
+            && kind & c::EFFECT_TYPE_SINGLE != 0
+            && SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code))
+            && d.handler.is_some();
+        let shape = if flag_effect || setcode_effect || single_trigger {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
@@ -797,17 +836,86 @@ impl<H: Host> Duel<H> {
         self.events.single_event.push(TEvent { trigger_card: Some(trigger_card), event_cards, reason_effect, event_code: code, event_value, reason, event_player, reason_player, global_id: self.infos.event_id });
     }
 
-    /// Upstream: `field::process_single_event`. Effects on a card keyed by the raised event are
-    /// not modelled: such an effect stops the duel.
+    /// Upstream: `field::process_single_event`: the effects of the cards an event was raised on.
+    /// Not modelled: Xyz materials' effects, the delayed Flip bookkeeping (`flip_delayed`) and the
+    /// `EFFECT_DISABLE_EFFECT` negation of a queued trigger.
     pub(crate) fn process_single_event(&mut self) {
         let events = std::mem::take(&mut self.events.single_event);
+        if events.is_empty() {
+            return;
+        }
+        let (mut tp, mut ntp): (Vec<Chain>, Vec<Chain>) = (Vec::new(), Vec::new());
         for ev in &events {
             let card = ev.trigger_card.expect("a single event has a card");
-            assert!(
-                self.cards[card.0 as usize].effects.single.range(ev.event_code).is_empty(),
-                "a card effect listens to event {}, but single-card triggers are not ported yet",
-                ev.event_code
-            );
+            let effects: Vec<EffectId> = self.cards[card.0 as usize].effects.single.range(ev.event_code);
+            for e in effects {
+                self.process_single_event_effect(e, ev, &mut tp, &mut ntp);
+            }
+        }
+        for ch in tp.into_iter().chain(ntp) {
+            self.core.sub_solving_continuous.push(ch);
+            self.proc.emplace(Unit::SolveContinuous { reason_effect: None, reason_player: 0 });
+        }
+    }
+
+    /// Upstream: `field::process_single_event(effect*, const tevent&, chain_list&, chain_list&)`.
+    fn process_single_event_effect(&mut self, e: EffectId, ev: &TEvent, tp: &mut Vec<Chain>, ntp: &mut Vec<Chain>) {
+        let (kind, flags) = {
+            let d = &self.effects[e.0 as usize];
+            (u64::from(d.kind), d.flag[0])
+        };
+        if kind & c::EFFECT_TYPE_ACTIONS == 0 {
+            return;
+        }
+        if kind & c::EFFECT_TYPE_FLIP != 0 && u64::from(ev.event_value) & (c::NO_FLIP_EFFECT >> 16) != 0 {
+            return;
+        }
+        if kind & c::EFFECT_TYPE_CONTINUOUS != 0 {
+            let mut owner_player = self.effect_handler_player(e);
+            if flags & eflag::EVENT_PLAYER != 0 && ev.event_player <= 1 {
+                owner_player = ev.event_player;
+            }
+            if self.effect_is_activateable(e, owner_player, ev, [false; 5]) {
+                let mut ch = Chain::new(e);
+                ch.chain_id = 0;
+                ch.triggering_player = owner_player;
+                ch.evt = ev.clone();
+                let delayed = flags & eflag::DELAY != 0 && (self.core.chain_solving || self.core.conti_solving);
+                match (delayed, owner_player == self.infos.turn_player.id()) {
+                    (true, true) => self.core.delayed_continuous_tp.push(ch),
+                    (true, false) => self.core.delayed_continuous_ntp.push(ch),
+                    (false, true) => tp.push(ch),
+                    (false, false) => ntp.push(ch),
+                }
+            }
+            return;
+        }
+        let handler = self.effects[e.0 as usize].handler.expect("a card effect has a handler");
+        let controller = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
+        if !self.effect_is_condition_check(e, controller, ev) {
+            return;
+        }
+        assert!(self.card_is_affected_by_effect(handler, u32::try_from(c::EFFECT_DISABLE_EFFECT).expect("fits")).is_none(), "EFFECT_DISABLE_EFFECT on a trigger's handler is not ported yet");
+        self.effect_set_activate_location(e);
+        let mut ch = Chain::new(e);
+        ch.flag = 0;
+        ch.chain_id = u16::try_from(self.field.next_field_id() & 0xffff).expect("masked");
+        ch.event_id = ev.global_id;
+        ch.evt = ev.clone();
+        self.chain_set_triggering_state(&mut ch, handler);
+        ch.triggering_player = if flags & eflag::EVENT_PLAYER != 0 && ev.event_player <= 1 {
+            ev.event_player
+        } else if u64::from(self.cards[handler.0 as usize].reason) & c::REASON_TEMPORARY != 0 {
+            self.cards[handler.0 as usize].previous.controller.map_or(PLAYER_NONE, |p| p.id())
+        } else {
+            ch.triggering_controler
+        };
+        self.effect_set_active_type(e);
+        self.cards[handler.0 as usize].relate_effect.insert((e, ch.chain_id));
+        if kind & c::EFFECT_TYPE_TRIGGER_O != 0 {
+            self.core.new_ochain.push(ch);
+        } else {
+            self.core.new_fchain.push(ch);
         }
     }
 

@@ -49,7 +49,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `effect::is_can_be_forbidden`.
-    fn effect_can_be_forbidden(&self, e: EffectId) -> bool {
+    pub(crate) fn effect_can_be_forbidden(&self, e: EffectId) -> bool {
         let d = &self.effects[e.0 as usize];
         let ctr = u64::from(d.code & 0xf_0000);
         if self.eflag(e, flag::CANNOT_DISABLE) && !self.eflag(e, flag::CANNOT_NEGATE) {
