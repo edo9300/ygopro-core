@@ -132,6 +132,12 @@ getter!(get_owner, |k| i64::from(k.owner.id()));
 getter!(get_controler, |k| k.controller.map_or(2, |p| i64::from(p.id())));
 getter!(get_previous_controler, |k| k.previous.controller.map_or(2, |p| i64::from(p.id())));
 getter!(get_reason, |k| i64::from(k.reason));
+getter!(get_reason_player, |k| k.reason_player.map_or(0, |p| i64::from(p.id())));
+getter!(get_left_scale, |k| i64::from(k.left_scale()));
+getter!(get_right_scale, |k| i64::from(k.right_scale()));
+getter!(get_text_attack, |k| if has_status_bit(k, c::STATUS_NO_LEVEL) { 0 } else { i64::from(k.data().attack) });
+getter!(get_text_defense, |k| if has_status_bit(k, c::STATUS_NO_LEVEL) { 0 } else { i64::from(k.data().defense) });
+getter!(get_destination, |k| i64::from(k.sendto.location));
 getter!(get_position, |k| i64::from(k.position));
 getter!(get_previous_position, |k| i64::from(k.previous.position));
 getter!(get_previous_location, |k| i64::from(k.previous.location));
@@ -935,6 +941,20 @@ fn is_has_card_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:GetReasonEffect()`.
+fn get_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let e = card_of(cx, id)?.reason_effect;
+    match e {
+        Some(e) => {
+            let h = duel_of(cx)?.effect_handle(e);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
+    Ok(Flow::Return)
+}
+
 /// `Card:GetOverlayCount()`: no card holds Xyz materials yet (`Duel.Overlay` is unported).
 fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let _ = CardId::from_lua(cx, 1)?;
@@ -1144,6 +1164,15 @@ pub fn register(state: &mut State) {
             ("GetControler", get_controler),
             ("GetPreviousControler", get_previous_controler),
             ("GetReason", get_reason),
+            ("GetReasonPlayer", get_reason_player),
+            ("GetReasonEffect", get_reason_effect),
+            ("GetLeftScale", get_left_scale),
+            ("GetRightScale", get_right_scale),
+            ("GetTextAttack", get_text_attack),
+            ("GetTextDefense", get_text_defense),
+            ("GetDestination", get_destination),
+            ("GetEquipCount", zero_getter),
+            ("GetPreviousEquipTarget", nil_getter),
             ("GetPosition", get_position),
             ("GetPreviousPosition", get_previous_position),
             ("GetLocation", get_location),

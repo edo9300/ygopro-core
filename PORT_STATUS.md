@@ -676,3 +676,10 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 
 - `Card.GetEquipTarget`, `GetEquipGroup`, `GetCardTarget`, `GetFirstCardTarget`, `GetCardTargetCount`, `IsHasCardTarget`, `GetOwnerTarget`, `GetOwnerTargetCount`. They are exact only while no equip or card-target relation can exist: `Duel.Equip` and `Card.SetCardTarget` are unported, so none can. Oracle scenario `equip_and_target_getters_without_relations` matches. Revisit when either lands.
 - Card is now 130/265; the port is still unfinished.
+
+## Reason / scale / text-stat / destination getters
+
+- `Card.GetReasonPlayer`, `GetReasonEffect`, `GetLeftScale`, `GetRightScale`, `GetTextAttack`, `GetTextDefense`, `GetDestination`, `GetEquipCount`, `GetPreviousEquipTarget`. Oracle scenario `reason_scale_text_and_destination_getters` matches, including the values after a `SendtoGrave` and a `SendtoDeck`.
+- Oracle finding: an untouched card's reason player is 0 upstream (zero-initialised), not `PLAYER_NONE`.
+- Scale getters return the printed scale (no pendulum zone, no scale effects yet).
+- Card is now 139/265; the port is still unfinished.

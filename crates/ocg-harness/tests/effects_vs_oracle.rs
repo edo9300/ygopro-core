@@ -1679,6 +1679,36 @@ end",
 }
 
 #[test]
+fn reason_scale_text_and_destination_getters() {
+    run(&Scenario {
+        name: "misc getters",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND + LOCATION_MZONE, 0)
+    local tc = g:GetFirst()
+    while tc do
+      Debug.Message('t', tc:GetCode(), tc:GetReasonPlayer(), tc:GetReasonEffect() == nil, tc:GetLeftScale(), tc:GetRightScale(), tc:GetTextAttack(), tc:GetTextDefense(), tc:GetDestination(), tc:GetEquipCount(), tc:GetPreviousEquipTarget() == nil)
+      tc = g:GetNext()
+    end
+    local hm = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    Duel.SendtoGrave(hm, REASON_EFFECT)
+    Debug.Message('after', hm:GetReasonPlayer(), hm:GetReasonEffect() == e, hm:GetDestination(), hm:GetReason())
+    Duel.SendtoDeck(hm, nil, SEQ_DECKTOP, REASON_COST)
+    Debug.Message('after2', hm:GetReasonPlayer(), hm:GetReasonEffect() == e, hm:GetDestination(), hm:GetReason())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, HAND_MONSTER, MZONE0],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",
