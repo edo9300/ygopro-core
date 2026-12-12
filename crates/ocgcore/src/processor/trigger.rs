@@ -688,6 +688,40 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::SelectYesNo&)`.
+    /// Upstream: `field::process(Processors::SelectOption&)`.
+    pub(super) fn select_option(&mut self, player: Player, step: u16) -> Flow {
+        if step == 0 {
+            self.set_returns_i32(-1);
+            if self.core.select_options.is_empty() {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
+                });
+                return Flow::Done;
+            }
+            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+                self.set_returns_i32(0);
+                return Flow::Done;
+            }
+            let options = self.core.select_options.clone();
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_SELECT_OPTION as u8).u8(player.id()).u8(options.len() as u8);
+                for o in &options {
+                    w.u64(*o);
+                }
+            });
+            Flow::Next
+        } else {
+            let ret = self.returns_i32();
+            if ret < 0 || ret as usize >= self.core.select_options.len() {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_RETRY as u8);
+                });
+                return Flow::Next;
+            }
+            Flow::Done
+        }
+    }
+
     pub(super) fn select_yes_no(&mut self, player: Player, description: u64, step: u16) -> Flow {
         if step == 0 {
             if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {

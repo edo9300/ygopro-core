@@ -86,6 +86,8 @@ pub(crate) enum Unit {
     SelectChain { player: Player, spe_count: u8, forced: bool },
     SelectEffectYesNo { player: Player, description: u64, card: CardId },
     SelectYesNo { player: Player, description: u64 },
+    /// `Duel.SelectOption` (the options are in `core.select_options`).
+    SelectOption { player: Player },
     FlipSummon { player: Player, target: CardId },
     ChangePos { targets: Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool },
     SummonRule { player: Player, target: CardId, zone: u32 },
@@ -150,6 +152,7 @@ impl Unit {
             | Self::SelectChain { player, .. }
             | Self::SelectEffectYesNo { player, .. }
             | Self::SelectYesNo { player, .. }
+            | Self::SelectOption { player }
             | Self::SelectPlace { player, .. }
             | Self::SelectPosition { player, .. }
             | Self::SelectCard { player, .. }
@@ -161,7 +164,7 @@ impl Unit {
 
     /// Upstream: `needs_answer`.
     fn needs_answer(&self) -> bool {
-        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
     }
 }
 
@@ -274,6 +277,8 @@ pub(crate) struct Core {
     pub(crate) hint_timing: [u32; 2],
     pub(crate) hand_adjusted: bool,
     pub(crate) select_cards: Vec<CardId>,
+    /// Upstream: `core.select_options`.
+    pub(crate) select_options: Vec<u64>,
     /// Upstream: `core.operated_set`.
     pub(crate) operated_set: Vec<CardId>,
     /// Upstream: `core.attackable_cards`.
@@ -487,6 +492,7 @@ impl<H: Host> Duel<H> {
             Unit::QuickEffect { skip_freechain, priority_player, is_opponent } => self.quick_effect(*skip_freechain, *priority_player, is_opponent, step),
             Unit::SelectChain { player, spe_count, forced } => self.select_chain(*player, *spe_count, *forced, step),
             Unit::SelectEffectYesNo { player, description, card } => self.select_effect_yes_no(*player, *description, *card, step),
+            Unit::SelectOption { player } => self.select_option(*player, step),
             Unit::SelectYesNo { player, description } => self.select_yes_no(*player, *description, step),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
             Unit::ChangePos { targets, reason_effect, reason_player, enable } => self.change_pos(targets, *reason_effect, *reason_player, *enable, step),

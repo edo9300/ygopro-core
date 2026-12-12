@@ -566,3 +566,6 @@ not-supported error). Oracle scenario `able_to_deck_and_extra_gate_an_activation
 
 `Duel.DiscardHand` (`Unit::DiscardHand`: HINT_SELECTMSG 501/504, `SelectCard`, then send to the Graveyard with the current reason player; the filter, exception and extra
 arguments follow `filter_matching_card`). Oracle scenario `discard_hand_selects_and_discards` (filter with extra argument, nothing matching) matches. Duel is now 99/242.
+
+`Duel.SelectOption` (`Unit::SelectOption`, `core.select_options`, `MSG_SELECT_OPTION`, `HINT_OPSELECTED` unless the hint flag is false; table or argument-list options).
+Oracle scenario `select_option_chooses_with_and_without_hint` matches. Duel is now 100/242.

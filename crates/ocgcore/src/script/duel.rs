@@ -1162,6 +1162,41 @@ fn select_yes_no(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(yes_no_done))
 }
 
+/// `Duel.SelectOption(player[, hint], option, ...)`; options may also be given as tables.
+fn select_option(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let from = if cx.is_boolean(2) { 3 } else { 2 };
+    let mut options: Vec<u64> = Vec::new();
+    cx.for_each_table_or_stack(from, |cx| {
+        options.push(u64::from_lua(cx, -1)?);
+        Ok(())
+    })?;
+    duel(cx)?.start_select_option(player, options);
+    Ok(Flow::YieldThen(select_option_done))
+}
+
+fn select_option_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let player = u8::from_lua(cx, 1)?;
+    let hint = if cx.is_boolean(2) { bool::from_lua(cx, 2)? } else { true };
+    let (ret, chosen) = duel(cx)?.select_option_chosen();
+    if hint {
+        if let Some(opt) = chosen {
+            duel(cx)?.emit_hint(c_hint_opselected(), player, opt);
+        }
+    }
+    cx.push_integer(i64::from(ret));
+    Ok(Flow::Return)
+}
+
+fn c_hint_opselected() -> u8 {
+    crate::types::constants::HINT_OPSELECTED as u8
+}
+
 /// `Duel.SelectEffectYesNo(player, card[, description])`.
 fn select_effect_yes_no(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1589,6 +1624,7 @@ pub fn register(state: &mut State) {
             ("GetPlayerEffect", get_player_effect),
             ("Damage", damage),
             ("PayLPCost", pay_lp_cost),
+            ("SelectOption", select_option),
             ("DiscardHand", discard_hand),
             ("Recover", recover),
             ("IsAbleToEnterBP", is_able_to_enter_bp),

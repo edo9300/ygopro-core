@@ -443,6 +443,8 @@ pub trait DuelAccess {
     fn break_effect(&mut self);
     fn confirm_cards(&mut self, player: u8, cards: Vec<crate::ids::CardId>);
     fn start_select_yes_no(&mut self, player: u8, description: u64, card: Option<crate::ids::CardId>);
+    fn start_select_option(&mut self, player: u8, options: Vec<u64>);
+    fn select_option_chosen(&self) -> (i32, Option<u64>);
     fn last_answer(&self) -> i32;
     #[allow(clippy::too_many_arguments)]
     fn send_to(&mut self, cards: Vec<crate::ids::CardId>, destination: u8, reason: u32, player: u8, sequence: u32, position: u32, reason_player: Option<u8>);

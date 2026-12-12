@@ -647,6 +647,17 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(unit);
     }
 
+    fn start_select_option(&mut self, player: u8, options: Vec<u64>) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.core.select_options = options;
+        self.proc.emplace(crate::processor::Unit::SelectOption { player: p });
+    }
+
+    fn select_option_chosen(&self) -> (i32, Option<u64>) {
+        let r = self.returns_i32();
+        (r, usize::try_from(r).ok().and_then(|i| self.core.select_options.get(i).copied()))
+    }
+
     fn last_answer(&self) -> i32 {
         self.returns_i32()
     }
