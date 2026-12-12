@@ -2179,13 +2179,40 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let p = usize::from(player.id());
-        if !ignore_count && !self.core.extra_summon[p] && self.core.summon_count[p] >= self.summon_count_limit() {
+        let extra_count = self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_SUMMON_COUNT as u32).is_some();
+        if !ignore_count && (self.core.extra_summon[p] || !extra_count) && self.core.summon_count[p] >= self.summon_count_limit() {
+            return false;
+        }
+        assert!(
+            ignore_count || !extra_count || self.core.summon_count[p] < self.summon_count_limit(),
+            "EFFECT_EXTRA_SUMMON_COUNT summons are not ported yet"
+        );
+        if self.cards[id.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0 {
+            return false;
+        }
+        if !self.check_cost_condition(id, c::EFFECT_SUMMON_COST as u32, player.id()) {
             return false;
         }
         if self.cards[id.0 as usize].location == MZONE {
             return false; // a Gemini summon needs EFFECT_GEMINI_SUMMONABLE
         }
-        let (min, max) = self.tribute_count(id);
+        if self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_SUMMON as u32).is_some() {
+            return false;
+        }
+        assert!(
+            self.card_filter_effect(id, c::EFFECT_SUMMON_PROC as u32, true).is_empty() && self.card_filter_effect(id, c::EFFECT_LIMIT_SUMMON_PROC as u32, true).is_empty(),
+            "summon procedure effects are not ported yet"
+        );
+        if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0, player.id(), id, player.id(), false) {
+            return false;
+        }
+        if crate::script::lua::DuelAccess::check_unique_onfield(self, id, player.id(), c::LOCATION_MZONE as u32, None) {
+            return false;
+        }
+        let (min, mut max) = self.tribute_count(id);
+        if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, player.id(), id, player.id(), false) {
+            max = 0;
+        }
         self.check_tribute(player, min, max)
     }
 
