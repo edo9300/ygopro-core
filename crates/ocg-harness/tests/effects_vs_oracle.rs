@@ -2129,6 +2129,44 @@ end",
 }
 
 #[test]
+fn equip_type_effects_apply_to_the_equipped_monster() {
+    let hand = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x1 };
+    run(&Scenario {
+        name: "equip type effects",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local ec = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    local e0 = Effect.CreateEffect(ec)
+    e0:SetType(EFFECT_TYPE_SINGLE) e0:SetCode(EFFECT_EQUIP_LIMIT) e0:SetValue(1)
+    ec:RegisterEffect(e0)
+    local ea = Effect.CreateEffect(ec)
+    ea:SetType(EFFECT_TYPE_EQUIP) ea:SetCode(EFFECT_UPDATE_ATTACK) ea:SetValue(700)
+    ec:RegisterEffect(ea)
+    local eb = Effect.CreateEffect(ec)
+    eb:SetType(EFFECT_TYPE_EQUIP) eb:SetCode(EFFECT_INDESTRUCTABLE_EFFECT) eb:SetValue(1)
+    ec:RegisterEffect(eb)
+    local ec2 = Effect.CreateEffect(ec)
+    ec2:SetType(EFFECT_TYPE_EQUIP) ec2:SetCode(EFFECT_CANNOT_ATTACK)
+    ec:RegisterEffect(ec2)
+    Debug.Message('before', tc:GetAttack(), tc:IsHasEffect(EFFECT_CANNOT_ATTACK) ~= nil)
+    Debug.Message('equip', Duel.Equip(tp, ec, tc))
+    Debug.Message('after', tc:GetAttack(), tc:IsHasEffect(EFFECT_CANNOT_ATTACK) ~= nil, tc:IsHasEffect(EFFECT_INDESTRUCTABLE_EFFECT) ~= nil)
+    Debug.Message('destroy', Duel.Destroy(tc, REASON_EFFECT), tc:GetLocation())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE0, hand],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x08, 1], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x5d],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn equipped_card_sent_away_unequips() {
     let hand = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x1 };
     run(&Scenario {

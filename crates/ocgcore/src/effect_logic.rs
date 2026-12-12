@@ -246,6 +246,11 @@ impl<H: Host> Duel<H> {
                 return Some(e);
             }
         }
+        for e in self.equip_source_effects(card, code) {
+            if self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) {
+                return Some(e);
+            }
+        }
         for e in self.field.effects.aura.range(code) {
             if !self.eflag(e, flag::PLAYER_TARGET) && self.effect_is_target(e, card) && self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) {
                 return Some(e);
@@ -254,11 +259,22 @@ impl<H: Host> Duel<H> {
         None
     }
 
+    /// The `EFFECT_TYPE_EQUIP` effects with `code` that the cards equipped to `card` give it
+    /// (`card::equiping_cards` -> `equip_effect`).
+    fn equip_source_effects(&self, card: CardId, code: u32) -> Vec<EffectId> {
+        self.cards[card.0 as usize].equiping_cards.iter().flat_map(|&q| self.cards[q.0 as usize].effects.equip.range(code)).collect()
+    }
+
     /// Upstream: `card::is_affected_by_effect(code, target)`: as [`Self::card_is_affected_by_effect`],
     /// but the effect's value must also be non-zero for `target` (equip sources are not modelled).
     pub(crate) fn card_is_affected_by_effect_for(&mut self, card: CardId, code: u32, target: CardId) -> Option<EffectId> {
         for e in self.cards[card.0 as usize].effects.single.range(code) {
             if self.effect_is_available(e) && (!self.eflag(e, flag::SINGLE_RANGE) || self.card_is_affected_by(card, Some(e))) && self.effect_get_value(e, Some(target), &[]) != 0 {
+                return Some(e);
+            }
+        }
+        for e in self.equip_source_effects(card, code) {
+            if self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) && self.effect_get_value(e, Some(target), &[]) != 0 {
                 return Some(e);
             }
         }
@@ -287,6 +303,12 @@ impl<H: Host> Duel<H> {
                 out.push(e);
             }
         }
+        let equips: Vec<EffectId> = self.cards[card.0 as usize].equiping_cards.iter().flat_map(|&q| self.cards[q.0 as usize].effects.equip.0.iter().filter(|(k, _)| code == 0 || *k == code).map(|&(_, e)| e).collect::<Vec<_>>()).collect();
+        for e in equips {
+            if self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) {
+                out.push(e);
+            }
+        }
         let auras: Vec<EffectId> = self.field.effects.aura.0.iter().filter(|(k, _)| code == 0 || *k == code).map(|&(_, e)| e).collect();
         for e in auras {
             if !self.eflag(e, flag::PLAYER_TARGET) && self.effect_is_target(e, card) && self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) {
@@ -311,6 +333,11 @@ impl<H: Host> Duel<H> {
         let mut out = Vec::new();
         for e in self.cards[card.0 as usize].effects.single.range(code) {
             if self.effect_is_available(e) && (!self.eflag(e, flag::SINGLE_RANGE) || self.card_is_affected_by(card, Some(e))) {
+                out.push(e);
+            }
+        }
+        for e in self.equip_source_effects(card, code) {
+            if self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) {
                 out.push(e);
             }
         }

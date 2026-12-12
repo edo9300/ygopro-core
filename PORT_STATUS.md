@@ -1489,3 +1489,9 @@ Slice 42c: scenario `field_battle_target_restrictions_change_the_attackable_targ
 - Oracle scenario `release_and_toss_coin_events_reach_global_listeners` (global continuous listeners on release and coin toss: both fire and match). It exposed a wrong error string: the card-or-group argument check said `"Card or Group"`; upstream says `"Card" or "Group"` (fixed in `duel.rs` and `card.rs`).
 - Probe: 524290 243, 131074 219, 262146 47 agree (up from 234, 216, 44); no divergence in any mask.
 - EVENT_FLIP, EVENT_DAMAGE_STEP_END and the trigger forms of RELEASE are probe-only (no scenario flips a card or runs a damage step with a listener).
+
+## Slice 49: EFFECT_TYPE_EQUIP bonus effects (partial)
+- The card effect lookups (`card_filter_effect`, `card_is_affected_by_effect`, `..._for`, `card_get_card_effect`) now include the `EFFECT_TYPE_EQUIP` effects of the cards equipped to the card (`equiping_cards` -> `equip_effect`), as upstream does.
+- Gate: equip-type effects are admitted for the stat codes, the indestructible/restriction codes of `destroy_effect`, and `EFFECT_CANNOT_ATTACK`. Equip Spell probe (mask 262146): 174 agreeing runs (was 47), no divergence; the other masks unchanged.
+- Oracle scenario `equip_type_effects_apply_to_the_equipped_monster`: cannot-attack and indestructible-by-effect apply identically in both cores (a Destroy is blocked). Note: the +700 `UPDATE_ATTACK` equip effect reported 0 attack in BOTH cores for the filler monster, so the attack bonus itself is not shown to work.
+- Still refused: equip-type effects with other codes (probe: 2, 1, 127, 208, 122, 150, 194...). Target-effect and Xyz-material lookup loops are still not modelled.
