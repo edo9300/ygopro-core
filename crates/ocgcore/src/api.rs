@@ -785,6 +785,31 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    /// `card::is_capable_send_to_deck` / `is_capable_send_to_extra`. `None` when an
+    /// `EFFECT_CANNOT_TO_DECK` effect exists (card or player level; their value functions are not ported).
+    fn card_able_to_deck(&mut self, card: CardId, extra: bool) -> Option<bool> {
+        use crate::types::constants as c;
+        let i = card.0 as usize;
+        let ed = self.field.extra_deck_types();
+        let extra_monster = self.cards[i].is_extra_deck_monster(ed);
+        if extra {
+            if !extra_monster && self.cards[i].data.card_type & c::TYPE_PENDULUM as u32 == 0 {
+                return Some(false);
+            }
+        } else if u64::from(self.cards[i].status) & c::STATUS_LEAVE_CONFIRMED != 0 || (u64::from(self.cards[i].location) == c::LOCATION_EXTRA && extra_monster) {
+            return Some(false);
+        }
+        if !self.card_filter_effect(card, c::EFFECT_CANNOT_TO_DECK as u32, false).is_empty() {
+            return None;
+        }
+        for p in 0..2u8 {
+            if !self.filter_player_effect(p, c::EFFECT_CANNOT_TO_DECK).is_empty() {
+                return None;
+            }
+        }
+        Some(true)
+    }
+
     /// `card::is_capable_cost_to_grave` / `is_removeable_as_cost`. `None` when a cost-restriction or
     /// redirect effect exists (their handling is not ported).
     fn card_able_to_cost(&mut self, card: CardId, to: crate::script::lua::SendTo, player: Option<u8>, pos: u32) -> Option<bool> {

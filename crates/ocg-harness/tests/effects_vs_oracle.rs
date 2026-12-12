@@ -1403,6 +1403,28 @@ end",
 }
 
 #[test]
+fn able_to_deck_and_extra_gate_an_activation() {
+    run(&Scenario {
+        name: "able to deck",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('deck', c:IsAbleToDeck(), c:IsAbleToExtra(), c:IsAbleToDeck(tp, REASON_COST), c:IsAbleToExtra(1 - tp))
+    return c:IsAbleToDeck()
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn pay_lp_cost_pays_and_refuses() {
     run(&Scenario {
         name: "pay lp cost",

@@ -560,3 +560,6 @@ explicit not-supported error. Oracle scenario `able_to_cost_checks_gate_an_activ
 
 `Duel.PayLPCost` (`Unit::PayLpCost`: `MSG_PAY_LPCOST`, `EVENT_PAY_LPCOST`; `EFFECT_LPCOST_CHANGE`/`REPLACE` assert as unported). Oracle scenario
 `pay_lp_cost_pays_and_refuses` (pay, too much, zero, bad player) matches. Duel is now 98/242.
+
+`Card:IsAbleToDeck` and `Card:IsAbleToExtra` (leave-confirmed, Extra Deck monster, pendulum checks; any `EFFECT_CANNOT_TO_DECK` effect raises an explicit
+not-supported error). Oracle scenario `able_to_deck_and_extra_gate_an_activation` matches. Card is now 94/265.

@@ -231,6 +231,21 @@ fn is_able_to_grave(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn is_able_to_remove(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     is_able_to(cx, crate::script::lua::SendTo::Remove)
 }
+/// `Card:IsAbleToDeck([player[, reason[, effect]]])` and `Card:IsAbleToExtra(...)`.
+fn is_able_to_deck_or_extra(cx: &mut Cx<'_>, extra: bool) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    match duel_of(cx)?.card_able_to_deck(id, extra) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("EFFECT_CANNOT_TO_DECK effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+fn is_able_to_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_able_to_deck_or_extra(cx, false)
+}
+fn is_able_to_extra(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_able_to_deck_or_extra(cx, true)
+}
 /// `Card:IsAbleToGraveAsCost([player[, effect]])` and `Card:IsAbleToRemoveAsCost([pos[, player[, effect]]])`.
 fn is_able_to_cost(cx: &mut Cx<'_>, to: crate::script::lua::SendTo) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -773,6 +788,8 @@ pub fn register(state: &mut State) {
             ("IsAbleToHand", is_able_to_hand),
             ("IsAbleToGrave", is_able_to_grave),
             ("IsAbleToGraveAsCost", is_able_to_grave_as_cost),
+            ("IsAbleToDeck", is_able_to_deck),
+            ("IsAbleToExtra", is_able_to_extra),
             ("IsAbleToRemoveAsCost", is_able_to_remove_as_cost),
             ("IsAbleToRemove", is_able_to_remove),
             ("IsLevel", is_level),

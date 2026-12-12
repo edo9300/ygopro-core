@@ -280,6 +280,7 @@ pub trait DuelAccess {
     /// A player's life points; `None` unless the player is 0 or 1.
     /// `Card.IsAbleTo{Hand,Grave,Remove}`; `None` when a CANNOT_TO_* effect exists (not ported).
     fn card_able_to(&mut self, card: crate::ids::CardId, to: SendTo, player: Option<u8>, pos: u32) -> Option<bool>;
+    fn card_able_to_deck(&mut self, card: crate::ids::CardId, extra: bool) -> Option<bool>;
     fn card_able_to_cost(&mut self, card: crate::ids::CardId, to: SendTo, player: Option<u8>, pos: u32) -> Option<bool>;
     /// `filter_player_effect` for one code (player flag effects).
     fn player_effects_with_code(&mut self, player: u8, code: u32) -> Vec<crate::ids::EffectId>;
