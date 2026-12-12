@@ -665,7 +665,7 @@ pub trait DuelAccess {
     fn card_is_gemini_state(&mut self, card: crate::ids::CardId) -> bool;
     /// `Card:IsSummonable(ignore_count)` / `Card:IsMSetable(ignore_count)` for the default procedure
     /// (no summon-procedure effect, no minimum tribute count, the default zones), as the reason player.
-    fn card_is_summonable(&mut self, card: crate::ids::CardId, ignore_count: bool, set: bool) -> bool;
+    fn card_is_summonable(&mut self, card: crate::ids::CardId, ignore_count: bool, set: bool, peffect: Option<crate::ids::EffectId>, min_tribute: u32, zone: u32) -> bool;
     /// `Card:CanAttack()`.
     fn card_is_capable_attack(&mut self, card: crate::ids::CardId) -> bool;
     /// `Duel.Summon` / `Duel.MSet` for the default procedure: queues the unit (held back until the

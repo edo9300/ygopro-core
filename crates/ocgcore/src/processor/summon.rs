@@ -7,6 +7,8 @@
 use super::{emit, timing, Flow, Unit};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
+use crate::effects::CArg;
+use crate::ids::EffectId;
 use crate::field::MZONE;
 use crate::types::constants as c;
 use crate::types::Player;
@@ -73,33 +75,181 @@ impl<H: Host> Duel<H> {
         self.proc.emplace(Unit::SelectTribute { player, cancelable, min: min as u8, max: max as u8, zone, target: None, toplayer: player.id(), from_release_cards: false, must: Vec::new() });
     }
 
+    /// Upstream: `card::is_summonable`: the procedure's condition, called as `(e, c, min_tribute, zone, releasable, exeffect)`.
+    pub(crate) fn card_is_summonable(&mut self, card: CardId, proc: EffectId, min_tribute: u32, zone: u32, releasable: u32, exeffect: Option<EffectId>) -> bool {
+        let (oreason, op) = (self.core.reason_effect, self.core.reason_player);
+        self.core.reason_effect = Some(proc);
+        self.core.reason_player = self.cards[card.0 as usize].controller.map_or(crate::chain::PLAYER_NONE, Player::id);
+        let condition = self.effects[proc.0 as usize].condition;
+        let args = [
+            CArg::Effect(Some(proc)),
+            CArg::Card(card),
+            CArg::Int(i64::from(min_tribute)),
+            CArg::Int(i64::from(zone)),
+            CArg::Int(i64::from(releasable)),
+            CArg::Effect(exeffect),
+        ];
+        let result = self.check_condition_args(condition, &args);
+        self.core.reason_effect = oreason;
+        self.core.reason_player = op;
+        result
+    }
+
+    /// Upstream: `card::check_summon_procedure`. A card with `EFFECT_EXTRA_SUMMON_COUNT` after the summon count is used up is refused.
+    pub(crate) fn card_check_summon_procedure(&mut self, card: CardId, peffect: EffectId, player: Player, ignore_count: bool, min_tribute: u32, zone: u32) -> bool {
+        let p = player.id();
+        if !self.effect_check_count_limit(peffect, p) {
+            return false;
+        }
+        let d = &self.effects[peffect.0 as usize];
+        let toplayer = if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0 && d.o_range != 0 { 1 - p } else { p };
+        let value = self.effect_get_value(peffect, Some(card), &[]) as u32;
+        if !crate::script::lua::DuelAccess::player_can_summon_card(self, value, p, card, toplayer, false) {
+            return false;
+        }
+        if crate::script::lua::DuelAccess::check_unique_onfield(self, card, toplayer, c::LOCATION_MZONE as u32, None) {
+            return false;
+        }
+        if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit() {
+            assert!(self.card_filter_effect(card, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true).is_empty(), "EFFECT_EXTRA_SUMMON_COUNT summons are not ported yet");
+            return false;
+        }
+        self.card_is_summonable(card, peffect, min_tribute, zone, 0xff_00ff, None)
+    }
+
+    /// Upstream: `card::filter_summon_procedure`: the summon procedures usable now, and the verdict on the
+    /// ordinary Summon (`1` possible, `0` not, `-1` replaced by a limiting procedure, `-2` no limiting procedure fits).
+    pub(crate) fn card_filter_summon_procedure(&mut self, card: CardId, player: Player, ignore_count: bool, min_tribute: u32, zone: u32) -> (i32, Vec<EffectId>) {
+        let limits = self.card_filter_effect(card, c::EFFECT_LIMIT_SUMMON_PROC as u32, true);
+        assert!(limits.is_empty(), "EFFECT_LIMIT_SUMMON_PROC summons are not ported yet");
+        let mut procs = Vec::new();
+        for e in self.card_filter_effect(card, c::EFFECT_SUMMON_PROC as u32, true) {
+            if self.card_check_summon_procedure(card, e, player, ignore_count, min_tribute, zone) {
+                procs.push(e);
+            }
+        }
+        let p = player.id();
+        // the ordinary Summon
+        if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0, p, card, p, false) {
+            return (0, procs);
+        }
+        if crate::script::lua::DuelAccess::check_unique_onfield(self, card, p, c::LOCATION_MZONE as u32, None) {
+            return (0, procs);
+        }
+        let (mut min, mut max) = self.tribute_count(card);
+        if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, p, card, p, false) {
+            max = 0;
+        }
+        min = min.max(min_tribute);
+        if max < min {
+            return (0, procs);
+        }
+        if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit() {
+            assert!(self.card_filter_effect(card, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true).is_empty(), "EFFECT_EXTRA_SUMMON_COUNT summons are not ported yet");
+            return (0, procs);
+        }
+        (i32::from(self.check_tribute(player, min, max)), procs)
+    }
+
+    /// The parameters `SummonRule` pushes before a procedure's target and operation.
+    fn summon_procedure_params(target: CardId, zone: u32) -> Vec<super::ProcParam> {
+        vec![super::ProcParam::Card(target), super::ProcParam::Int(0), super::ProcParam::Int(i64::from(zone)), super::ProcParam::Int(0xff_00ff), super::ProcParam::Effect(None)]
+    }
+
     /// Upstream: `field::process(Processors::SummonRule&)`.
-    pub(super) fn summon_rule(&mut self, player: Player, target: CardId, zone: u32, ignore_count: bool, step: u16) -> Flow {
+    pub(super) fn summon_rule(&mut self, player: Player, target: CardId, zone: u32, ignore_count: bool, proc_effect: &mut Option<EffectId>, step: u16) -> Flow {
         let p = usize::from(player.id());
         match step {
             0 => {
-                if !self.is_can_be_summoned_ignoring(target, player, ignore_count) {
+                if !self.is_summonable_card(target) {
                     return Flow::Done;
                 }
-                self.returns = 0i32.to_le_bytes().to_vec(); // the only option: the ordinary Summon
-                Flow::Next
-            }
-            1 => {
+                if crate::script::lua::DuelAccess::check_unique_onfield(self, target, player.id(), c::LOCATION_MZONE as u32, None) {
+                    return Flow::Done;
+                }
+                if self.card_is_affected_by_effect(target, c::EFFECT_CANNOT_SUMMON as u32).is_some() {
+                    return Flow::Done;
+                }
+                if self.cards[target.0 as usize].location == MZONE {
+                    return Flow::Done; // a Gemini summon needs EFFECT_GEMINI_SUMMONABLE
+                }
+                let (res, eset) = self.card_filter_summon_procedure(target, player, ignore_count, 0, zone);
+                if let Some(pe) = *proc_effect {
+                    if res < 0 || !self.card_check_summon_procedure(target, pe, player, ignore_count, 0, zone) {
+                        return Flow::Done;
+                    }
+                } else {
+                    if res == -2 {
+                        return Flow::Done;
+                    }
+                    self.core.summon_choices.clear();
+                    self.core.select_options.clear();
+                    if res > 0 {
+                        self.core.summon_choices.push(None);
+                        self.core.select_options.push(1);
+                    }
+                    for peff in eset {
+                        self.core.summon_choices.push(Some(peff));
+                        self.core.select_options.push(self.effects[peff.0 as usize].description);
+                    }
+                    if self.core.select_options.is_empty() {
+                        return Flow::Done;
+                    }
+                    if self.core.select_options.len() == 1 {
+                        self.set_returns_i32(0);
+                    } else {
+                        self.proc.emplace(Unit::SelectOption { player });
+                    }
+                }
                 self.cards[target.0 as usize].material_cards.clear();
                 Flow::Next
             }
+            1 => {
+                if proc_effect.is_none() {
+                    let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
+                    *proc_effect = *self.core.summon_choices.get(choice).expect("the selected option names an ordinary Summon or a procedure");
+                }
+                // without `EFFECT_EXTRA_SUMMON_COUNT` the ordinary Summon is the only count option
+                Flow::Next
+            }
             2 => {
+                if proc_effect.is_some() {
+                    return Flow::Jump(3);
+                }
                 self.core.tributes.clear();
                 let (min, max) = self.tribute_count(target);
                 self.select_tributes(player, zone, min, max);
                 Flow::Jump(4)
             }
-            5 => {
-                if self.return_cards.canceled {
-                    return Flow::Done;
+            4 => {
+                let pe = proc_effect.expect("step 4 runs for a procedure");
+                self.set_returns_i32(1);
+                if self.effects[pe.0 as usize].target != 0 {
+                    self.core.proc_params = Self::summon_procedure_params(target, zone);
+                    self.events.sub_solving_event.push(crate::chain::TEvent::default());
+                    self.proc.emplace(Unit::ExecuteTarget { effect: pe, player: player.id() });
                 }
-                self.core.tributes = self.return_cards.list.clone();
                 Flow::Next
+            }
+            5 => {
+                if proc_effect.is_some() {
+                    if self.returns_i32() == 0 {
+                        return Flow::Done;
+                    }
+                } else {
+                    if self.return_cards.canceled {
+                        return Flow::Done;
+                    }
+                    self.core.tributes = self.return_cards.list.clone();
+                }
+                self.core.summon_cost_effects = self.card_filter_effect(target, c::EFFECT_SUMMON_COST as u32, true);
+                for e in self.core.summon_cost_effects.clone() {
+                    if self.effects[e.0 as usize].operation != 0 {
+                        self.events.sub_solving_event.push(crate::chain::TEvent::default());
+                        self.proc.emplace(Unit::ExecuteOperation { effect: e, player: player.id() });
+                    }
+                }
+                if proc_effect.is_some() { Flow::Jump(6) } else { Flow::Next }
             }
             13 => {
                 if self.core.current_chain.is_empty() {
@@ -124,18 +274,50 @@ impl<H: Host> Duel<H> {
                     self.cards[target.0 as usize].summon_type |= 0x0100_0000; // SUMMON_TYPE_ADVANCE
                     self.adjust_all();
                 }
+                self.cards[target.0 as usize].reason_effect = None;
                 self.cards[target.0 as usize].reason_player = Some(player);
                 Flow::Jump(7)
             }
+            7 => {
+                let pe = proc_effect.expect("step 7 runs for a procedure");
+                let value = self.effect_get_value(pe, Some(target), &[]) as u32;
+                {
+                    let k = &mut self.cards[target.0 as usize];
+                    k.summon_location = crate::field::HAND;
+                    k.summon_type = (value & 0x0fff_ffff) | 0x1000_0000;
+                    k.reason_effect = Some(pe);
+                    k.reason_player = Some(player);
+                }
+                self.set_returns_i32(1);
+                if self.effects[pe.0 as usize].operation != 0 {
+                    self.core.proc_params = Self::summon_procedure_params(target, zone);
+                    self.events.sub_solving_event.push(crate::chain::TEvent::default());
+                    self.proc.emplace(Unit::ExecuteOperation { effect: pe, player: player.id() });
+                }
+                self.effect_dec_count(pe, player.id());
+                Flow::Next
+            }
             8 => {
                 self.break_effect(true);
-                self.core.summon_count[p] += 1;
+                if !ignore_count {
+                    self.core.summon_count[p] += 1;
+                }
                 Flow::Next
             }
             9 => {
-                let positions = if self.field.is_flag(c::DUEL_NORMAL_SUMMON_FACEUP_DEF) { c::POS_FACEUP } else { c::POS_FACEUP_ATTACK };
+                let mut positions = if self.field.is_flag(c::DUEL_NORMAL_SUMMON_FACEUP_DEF) { c::POS_FACEUP as u32 } else { c::POS_FACEUP_ATTACK as u32 };
+                let mut targetplayer = player;
+                if let Some(pe) = *proc_effect {
+                    let d = &self.effects[pe.0 as usize];
+                    if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0 {
+                        positions = u32::from(d.s_range) & c::POS_FACEUP as u32;
+                        if d.o_range != 0 {
+                            targetplayer = Player::from_id(1 - player.id()).expect("a player id is 0 or 1");
+                        }
+                    }
+                }
                 self.card_enable_field_effect(target, false);
-                self.move_to_field(target, player, player, MZONE, positions as u32, false, zone);
+                self.move_to_field(target, player, targetplayer, MZONE, positions, false, zone);
                 Flow::Jump(11)
             }
             12 => {
@@ -161,9 +343,9 @@ impl<H: Host> Duel<H> {
                 let materials = self.cards[target.0 as usize].material_cards.clone();
                 if !materials.is_empty() {
                     for &m in &materials {
-                        self.raise_single_event(m, None, c::EVENT_BE_PRE_MATERIAL as u32, None, c::REASON_SUMMON as u32, player.id(), player.id(), 0);
+                        self.raise_single_event(m, None, c::EVENT_BE_PRE_MATERIAL as u32, *proc_effect, c::REASON_SUMMON as u32, player.id(), player.id(), 0);
                     }
-                    self.raise_event_cards(Some(materials), c::EVENT_BE_PRE_MATERIAL as u32, None, c::REASON_SUMMON as u32, player.id(), player.id(), 0);
+                    self.raise_event_cards(Some(materials), c::EVENT_BE_PRE_MATERIAL as u32, *proc_effect, c::REASON_SUMMON as u32, player.id(), player.id(), 0);
                 }
                 self.process_single_event();
                 self.process_instant_event();
@@ -173,7 +355,7 @@ impl<H: Host> Duel<H> {
                 let card = &mut self.cards[target.0 as usize];
                 card.status |= c::STATUS_SUMMONING as u32;
                 card.status &= !(c::STATUS_SUMMON_DISABLED as u32);
-                self.raise_event(Some(target), c::EVENT_SUMMON as u32, None, 0, player.id(), player.id(), 0);
+                self.raise_event(Some(target), c::EVENT_SUMMON as u32, *proc_effect, 0, player.id(), player.id(), 0);
                 self.process_instant_event();
                 self.proc.emplace(Unit::PointEvent { skip_trigger: true, skip_freechain: true, skip_new: true });
                 Flow::Next
@@ -183,6 +365,16 @@ impl<H: Host> Duel<H> {
                     return Flow::Jump(15); // still summoning: nothing negated it
                 }
                 // negated (`Duel.NegateSummon`): the monster goes to the Graveyard
+                if let Some(pe) = *proc_effect {
+                    if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
+                        self.remove_oath_effect(pe);
+                        let d = &self.effects[pe.0 as usize];
+                        assert!(!(d.flag[0] & crate::chain::eflag::COUNT_LIMIT != 0 && u64::from(d.count_flag) & c::EFFECT_COUNT_CODE_OATH != 0), "oath count codes on a procedure are not ported yet");
+                    }
+                }
+                for e in self.core.summon_cost_effects.clone() {
+                    self.remove_oath_effect(e);
+                }
                 if self.cards[target.0 as usize].location == MZONE {
                     self.send_to_grave(vec![target], c::REASON_RULE as u32, Some(player), Some(player));
                 }
@@ -191,6 +383,12 @@ impl<H: Host> Duel<H> {
                 Flow::Done
             }
             16 => {
+                if let Some(pe) = *proc_effect {
+                    self.release_oath_relation(pe);
+                }
+                for e in std::mem::take(&mut self.core.summon_cost_effects) {
+                    self.release_oath_relation(e);
+                }
                 let card = &mut self.cards[target.0 as usize];
                 card.status &= !(c::STATUS_SUMMONING as u32);
                 card.status |= c::STATUS_SUMMON_TURN as u32;
@@ -205,9 +403,9 @@ impl<H: Host> Duel<H> {
                 let materials = self.cards[target.0 as usize].material_cards.clone();
                 if !materials.is_empty() {
                     for &m in &materials {
-                        self.raise_single_event(m, None, c::EVENT_BE_MATERIAL as u32, None, c::REASON_SUMMON as u32, player.id(), player.id(), 0);
+                        self.raise_single_event(m, None, c::EVENT_BE_MATERIAL as u32, *proc_effect, c::REASON_SUMMON as u32, player.id(), player.id(), 0);
                     }
-                    self.raise_event_cards(Some(materials), c::EVENT_BE_MATERIAL as u32, None, c::REASON_SUMMON as u32, player.id(), player.id(), 0);
+                    self.raise_event_cards(Some(materials), c::EVENT_BE_MATERIAL as u32, *proc_effect, c::REASON_SUMMON as u32, player.id(), player.id(), 0);
                 }
                 self.process_single_event();
                 self.process_instant_event();
@@ -220,9 +418,9 @@ impl<H: Host> Duel<H> {
                     self.check_card_counter(target, 1, p as u8);
                     self.check_card_counter(target, 2, p as u8);
                 }
-                self.raise_single_event(target, None, c::EVENT_SUMMON_SUCCESS as u32, None, 0, player.id(), player.id(), 0);
+                self.raise_single_event(target, None, c::EVENT_SUMMON_SUCCESS as u32, *proc_effect, 0, player.id(), player.id(), 0);
                 self.process_single_event();
-                self.raise_event(Some(target), c::EVENT_SUMMON_SUCCESS as u32, None, 0, player.id(), player.id(), 0);
+                self.raise_event(Some(target), c::EVENT_SUMMON_SUCCESS as u32, *proc_effect, 0, player.id(), player.id(), 0);
                 self.process_instant_event();
                 if self.core.current_chain.is_empty() {
                     self.adjust_all();

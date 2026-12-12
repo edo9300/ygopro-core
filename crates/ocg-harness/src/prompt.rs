@@ -59,7 +59,7 @@ pub enum Prompt {
         /// Allowed position bits.
         positions: u8,
     },
-    /// `MSG_SELECT_CARD`.
+    /// `MSG_SELECT_CARD` / `MSG_SELECT_TRIBUTE` (the same leading fields).
     Cards {
         /// Player to answer.
         player: u8,
@@ -144,7 +144,7 @@ pub fn decode(frame: &[u8]) -> Result<Prompt, Truncated> {
             let _code = r.u32()?;
             Prompt::Position { player, positions: r.u8()? }
         }
-        c::MSG_SELECT_CARD => {
+        c::MSG_SELECT_CARD | c::MSG_SELECT_TRIBUTE => {
             let player = r.u8()?;
             let cancelable = r.u8()? != 0;
             Prompt::Cards { player, cancelable, min: r.u32()?, max: r.u32()?, candidates: r.u32()? }

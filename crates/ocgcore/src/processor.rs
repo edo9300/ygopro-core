@@ -126,7 +126,7 @@ pub(crate) enum Unit {
     SortDeck { sort_player: Player, target_player: Player, count: u16, bottom: bool },
     FlipSummon { player: Player, target: CardId },
     ChangePos { targets: Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool },
-    SummonRule { player: Player, target: CardId, zone: u32, ignore_count: bool },
+    SummonRule { player: Player, target: CardId, zone: u32, ignore_count: bool, proc_effect: Option<crate::ids::EffectId> },
     /// Upstream: `Processors::SpSummonRule` (without the `EFFECT_SPSUMMON_PROC_G` steps).
     SpSummonRule { sumplayer: u8, target: CardId, summon_type: u32, proc_effect: Option<crate::ids::EffectId>, is_mid_chain: bool, group: Option<crate::ids::GroupId>, it: usize },
     /// Upstream: `Processors::SpSummonRuleGroup` (`Duel.PendulumSummon`, `Duel.ProcedureSummonGroup`).
@@ -460,6 +460,10 @@ pub(crate) struct Core {
     pub(crate) tributes: Vec<CardId>,
     /// Upstream: `core.summon_cancelable`.
     pub(crate) summon_cancelable: bool,
+    /// Upstream: `core.select_effects` of `SummonRule`: the ordinary Summon (`None`) and the summon procedures on offer.
+    pub(crate) summon_choices: Vec<Option<crate::ids::EffectId>>,
+    /// Upstream: `SummonRule::summon_cost_effects` (the `EFFECT_SUMMON_COST` effects of the card being summoned).
+    pub(crate) summon_cost_effects: Vec<crate::ids::EffectId>,
     /// Upstream: the parameters a caller pushes (`lua->add_param`) before `ExecuteTarget`/`ExecuteOperation`;
     /// they follow the event parameters in the function's argument list.
     pub(crate) proc_params: Vec<ProcParam>,
@@ -730,7 +734,7 @@ impl<H: Host> Duel<H> {
             Unit::SelectYesNo { player, description } => self.select_yes_no(*player, *description, step),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
             Unit::ChangePos { targets, reason_effect, reason_player, enable } => self.change_pos(targets, *reason_effect, *reason_player, *enable, step),
-            Unit::SummonRule { player, target, zone, ignore_count } => self.summon_rule(*player, *target, *zone, *ignore_count, step),
+            Unit::SummonRule { player, target, zone, ignore_count, proc_effect } => self.summon_rule(*player, *target, *zone, *ignore_count, proc_effect, step),
             Unit::SpSummonRule { sumplayer, target, summon_type, proc_effect, is_mid_chain, group, it } => self.sp_summon_rule(*sumplayer, *target, *summon_type, proc_effect, *is_mid_chain, group, it, step),
             Unit::SpSummonRuleGroup { sumplayer, summon_type } => self.sp_summon_rule_group(*sumplayer, *summon_type, step),
             Unit::SpSummon { reason_effect, reason_player, targets, zone } => self.sp_summon(*reason_effect, *reason_player, *targets, *zone, step),
@@ -1555,7 +1559,7 @@ impl<H: Host> Duel<H> {
                 if ctype == 0 {
                     self.core.summon_cancelable = true;
                     let target = self.core.summonable[(choice >> 16) as usize];
-                    self.proc.emplace(Unit::SummonRule { player: self.infos.turn_player, target, zone: 0x1f, ignore_count: false });
+                    self.proc.emplace(Unit::SummonRule { player: self.infos.turn_player, target, zone: 0x1f, ignore_count: false, proc_effect: None });
                     return Flow::Restart;
                 }
                 if ctype == 3 {
@@ -2264,6 +2268,11 @@ impl<H: Host> Duel<H> {
 
     /// `card::is_can_be_summoned(playerid, ignore_count, nullptr, 0)` without effects.
     pub(crate) fn is_can_be_summoned_ignoring(&mut self, id: CardId, player: Player, ignore_count: bool) -> bool {
+        self.is_can_be_summoned_with(id, player, ignore_count, None, 0, 0x1f)
+    }
+
+    /// Upstream: `card::is_can_be_summoned(playerid, ignore_count, peffect, min_tribute, zone)`.
+    pub(crate) fn is_can_be_summoned_with(&mut self, id: CardId, player: Player, ignore_count: bool, peffect: Option<crate::ids::EffectId>, min_tribute: u32, zone: u32) -> bool {
         if !self.is_summonable_card(id) {
             return false;
         }
@@ -2288,21 +2297,11 @@ impl<H: Host> Duel<H> {
         if self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_SUMMON as u32).is_some() {
             return false;
         }
-        assert!(
-            self.card_filter_effect(id, c::EFFECT_SUMMON_PROC as u32, true).is_empty() && self.card_filter_effect(id, c::EFFECT_LIMIT_SUMMON_PROC as u32, true).is_empty(),
-            "summon procedure effects are not ported yet"
-        );
-        if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0, player.id(), id, player.id(), false) {
-            return false;
+        let (res, procs) = self.card_filter_summon_procedure(id, player, ignore_count, min_tribute, zone);
+        if let Some(pe) = peffect {
+            return res >= 0 && self.card_check_summon_procedure(id, pe, player, ignore_count, min_tribute, zone);
         }
-        if crate::script::lua::DuelAccess::check_unique_onfield(self, id, player.id(), c::LOCATION_MZONE as u32, None) {
-            return false;
-        }
-        let (min, mut max) = self.tribute_count(id);
-        if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, player.id(), id, player.id(), false) {
-            max = 0;
-        }
-        self.check_tribute(player, min, max)
+        !procs.is_empty() || (res != 0 && res != -2)
     }
 
     /// Upstream: `card::is_capable_change_position` without effects.
@@ -2361,6 +2360,11 @@ impl<H: Host> Duel<H> {
 
     /// `card::is_setable_mzone(playerid, ignore_count, nullptr, 0)` without effects.
     pub(crate) fn is_setable_mzone_ignoring(&mut self, id: CardId, player: Player, ignore_count: bool) -> bool {
+        self.is_setable_mzone_min(id, player, ignore_count, 0)
+    }
+
+    /// `card::is_setable_mzone(playerid, ignore_count, nullptr, min_tribute)` without effects.
+    pub(crate) fn is_setable_mzone_min(&mut self, id: CardId, player: Player, ignore_count: bool, min_tribute: u32) -> bool {
         if !self.is_summonable_card(id) || self.cards[id.0 as usize].location == MZONE {
             return false;
         }
@@ -2369,7 +2373,8 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let (min, max) = self.tribute_count(id);
-        self.check_tribute(player, min, max)
+        let min = min.max(min_tribute);
+        max >= min && self.check_tribute(player, min, max)
     }
 
     /// The `EFFECT_CANNOT_SSET` part of `card::is_setable_szone` / `field::is_player_can_sset`:

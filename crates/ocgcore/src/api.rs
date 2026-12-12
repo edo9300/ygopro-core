@@ -789,10 +789,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.card_is_affected_by_effect(card, crate::types::constants::EFFECT_GEMINI_STATUS as u32).is_some()
     }
 
-    fn card_is_summonable(&mut self, card: CardId, ignore_count: bool, set: bool) -> bool {
+    fn card_is_summonable(&mut self, card: CardId, ignore_count: bool, set: bool, peffect: Option<crate::ids::EffectId>, min_tribute: u32, zone: u32) -> bool {
         let player = self.core.reason_player;
         let Some(p) = crate::types::Player::from_id(player) else { return false };
-        if set { self.is_setable_mzone_ignoring(card, p, ignore_count) } else { self.is_can_be_summoned_ignoring(card, p, ignore_count) }
+        if set {
+            self.is_setable_mzone_min(card, p, ignore_count, min_tribute)
+        } else {
+            self.is_can_be_summoned_with(card, p, ignore_count, peffect, min_tribute, zone)
+        }
     }
 
     fn card_is_capable_attack(&mut self, card: CardId) -> bool {
@@ -819,7 +823,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let unit = if set {
             crate::processor::Unit::MonsterSet { player: p, target: card, zone: 0x1f, ignore_count }
         } else {
-            crate::processor::Unit::SummonRule { player: p, target: card, zone: 0x1f, ignore_count }
+            crate::processor::Unit::SummonRule { player: p, target: card, zone: 0x1f, ignore_count, proc_effect: None }
         };
         self.proc.emplace(unit);
         if !self.core.current_chain.is_empty() {

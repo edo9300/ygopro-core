@@ -705,10 +705,12 @@ fn summonable_native(cx: &mut Cx<'_>, set: bool) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
     let ignore = bool::from_lua(cx, 2)?;
     let default_zone: u32 = if set { 0xff } else { 0x1f };
-    if (cx.arg_count() >= 3 && !cx.is_nil(3)) || cx.int_or::<u32>(4, 0) != 0 || cx.int_or::<u32>(5, default_zone) != default_zone {
-        return Err(ScriptError::new("a summon-procedure effect, minimum tribute count or zone mask is not ported yet"));
+    let peffect = if cx.arg_count() >= 3 && !cx.is_nil(3) { Some(crate::ids::EffectId::from_lua(cx, 3)?) } else { None };
+    let (min_tribute, zone) = (cx.int_or::<u32>(4, 0), cx.int_or::<u32>(5, default_zone));
+    if set && (peffect.is_some() || zone != default_zone) {
+        return Err(ScriptError::new("a set-procedure effect or zone mask is not ported yet"));
     }
-    let b = duel_of(cx)?.card_is_summonable(id, ignore, set);
+    let b = duel_of(cx)?.card_is_summonable(id, ignore, set, peffect, min_tribute, zone);
     cx.push_boolean(b);
     Ok(Flow::Return)
 }
