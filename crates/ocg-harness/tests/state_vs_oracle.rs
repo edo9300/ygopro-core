@@ -99,7 +99,7 @@ fn same(label: &str, oracle: &[u8], rust: &[u8]) {
     panic!("{label}: differ at byte {at} (oracle len {}, rust len {})\n  oracle ...{:?}\n  rust   ...{:?}", oracle.len(), rust.len(), window(oracle), window(rust));
 }
 
-fn compare(oracle: &mut OracleDuel<'_>, rust: &Duel<CorpusHost<'_>>, label: &str) -> usize {
+fn compare(oracle: &mut OracleDuel<'_>, rust: &mut Duel<CorpusHost<'_>>, label: &str) -> usize {
     let mut compared = 0;
     same(&format!("{label}: field query"), &oracle.query_field(), &rust.query_field());
     for team in 0..2u8 {
@@ -131,8 +131,8 @@ fn starting_state_queries_match_the_oracle() {
     let mut total = 0;
     for (round, flags) in [0u64, 0x0200, 0x2000 | 0x800 | 0x1000].into_iter().enumerate() {
         let ps = placements(&corpus, 400, [round as u64 + 1, 7, 11, 13]);
-        let (mut oracle, rust) = build_both(&lib, &corpus, flags, &ps);
-        total += compare(&mut oracle, &rust, &format!("round {round} flags {flags:#x}"));
+        let (mut oracle, mut rust) = build_both(&lib, &corpus, flags, &ps);
+        total += compare(&mut oracle, &mut rust, &format!("round {round} flags {flags:#x}"));
         assert!(rust.card_count() > 100, "most placements should be accepted");
     }
     eprintln!("compared {total} query buffers");
@@ -143,7 +143,7 @@ fn starting_state_queries_match_the_oracle() {
 fn debug_attack_differences() {
     let Some((lib, corpus)) = setup() else { return };
     let ps = placements(&corpus, 400, [1, 7, 11, 13]);
-    let (mut oracle, rust) = build_both(&lib, &corpus, 0, &ps);
+    let (mut oracle, mut rust) = build_both(&lib, &corpus, 0, &ps);
     for team in 0..2u8 {
         for seq in 0..7u32 {
             let (o, r) = (oracle.query_card(team, 0x04, seq, 0x1 | 0x100 | 0x200), rust.query_card(team, 0x04, seq, 0x1 | 0x100 | 0x200));

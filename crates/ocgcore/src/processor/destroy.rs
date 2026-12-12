@@ -518,6 +518,22 @@ impl<H: Host> Duel<H> {
                         card.sendto.location = crate::field::GRAVE;
                     }
                 }
+                // a redirected destination the card cannot go to falls back to the Graveyard
+                for id in targets.clone() {
+                    let (dest, pos) = (u64::from(self.cards[id.0 as usize].sendto.location), self.cards[id.0 as usize].sendto.position);
+                    let ok = if dest == c::LOCATION_HAND {
+                        crate::script::lua::DuelAccess::card_able_to(self, id, crate::script::lua::SendTo::Hand, Some(rp), 1)
+                    } else if dest == c::LOCATION_DECK {
+                        crate::script::lua::DuelAccess::card_able_to_deck(self, id, false)
+                    } else if dest == c::LOCATION_REMOVED {
+                        crate::script::lua::DuelAccess::card_able_to(self, id, crate::script::lua::SendTo::Remove, Some(rp), pos)
+                    } else {
+                        Some(true)
+                    };
+                    if !ok.expect("CANNOT_TO_* effects are not ported yet") {
+                        self.cards[id.0 as usize].sendto.location = crate::field::GRAVE;
+                    }
+                }
                 assert!(self.field.effects.continuous.range(c::EFFECT_SEND_REPLACE as u32).is_empty(), "EFFECT_SEND_REPLACE effects are not ported yet");
                 let mut unit = Unit::send_to(targets.clone(), reason_effect, reason | c::REASON_DESTROY as u32, Player::from_id(rp));
                 if let Unit::SendTo { selfdes, .. } = &mut unit {

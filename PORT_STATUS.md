@@ -1350,3 +1350,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Destroy` steps 10–12, `DestroyReplace` (battle form), `OperationReplace` steps 10–13, 15, 16 with `core.desrep_chain` and `core.battle_destroy_rep`; the Damage Step (28, 29) now runs them, and the cards a replacement kept are dropped before the destroyed statuses are set. The battle-destruction assertion is gone.
 - Oracle scenario `a_destroy_replace_effect_saves_a_card_from_battle_destruction` matches. Not covered: `EFFECT_BATTLE_DESTROY_REDIRECT`, send-replace. The port is not finished.
+
+## Slice 23: stat effects in queries and battle, EFFECT_BATTLE_DESTROY_REDIRECT
+
+- Bug found by a new oracle scenario: slice 18 admitted single stat effects through the gate, but `OCG_DuelQuery*` and the battle damage calculation still read printed ATK/DEF/level. Queries now report `card_get_level/rank/attack/defense/base_*` for cards that carry stat or level effects (`query_card`, `query_location` take `&mut self` now), and the battle calculation uses `card_get_attack/defense`.
+- `EFFECT_BATTLE_DESTROY_REDIRECT` (destination and sequence from the effect value) in the Damage Step; `Destroy` step 4 falls back to the Graveyard when the redirected destination is refused (hand/deck/banish capability checks panic if a `CANNOT_TO_*` effect exists, as before).
+- Oracle scenario `battle_destroy_redirect_sends_the_destroyed_monster_elsewhere`; the battle destroy-replace scenario now runs the whole battle. 365 tests pass. Send-replace is still not ported; the port is not finished.

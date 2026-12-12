@@ -6749,7 +6749,41 @@ fn a_destroy_replace_effect_saves_a_card_from_battle_destruction() {
   c:RegisterEffect(d)
 end",
         cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
-        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn battle_destroy_redirect_sends_the_destroyed_monster_elsewhere() {
+    run(&Scenario {
+        name: "battle destroy redirect",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_MZONE, LOCATION_MZONE)
+    local tc = g:GetFirst()
+    while tc do
+      local e1 = Effect.CreateEffect(tc)
+      e1:SetType(EFFECT_TYPE_SINGLE) e1:SetCode(EFFECT_BATTLE_DESTROY_REDIRECT) e1:SetValue(function(e, c) Debug.Message('redirect value', c:GetCode()) return LOCATION_REMOVED end)
+      tc:RegisterEffect(e1)
+      local d = Effect.CreateEffect(tc)
+      d:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F) d:SetCode(EVENT_REMOVE)
+      d:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('removed', tp, r, e:GetHandler():GetLocation()) end)
+      tc:RegisterEffect(d)
+      local a = Effect.CreateEffect(tc)
+      a:SetType(EFFECT_TYPE_SINGLE) a:SetCode(EFFECT_SET_ATTACK_FINAL) a:SetValue(tc:IsControler(0) and 0 or 3000)
+      Debug.Message('reg', tc:RegisterEffect(a))
+      Debug.Message('atk', tc:GetAttack(), tc:GetBaseAttack())
+      tc = g:GetNext()
+    end
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b],
         activations: None, draws: (0, 0),
     });

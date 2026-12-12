@@ -22,16 +22,12 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    fn atk(&self, id: CardId) -> u32 {
-        u32::try_from(self.cards[id.0 as usize].data.attack).unwrap_or(0)
+    fn atk(&mut self, id: CardId) -> u32 {
+        self.card_get_attack(id).cast_unsigned()
     }
 
-    fn def(&self, id: CardId) -> u32 {
-        let card = &self.cards[id.0 as usize];
-        if u64::from(card.data.card_type) & c::TYPE_LINK != 0 {
-            return 0;
-        }
-        u32::try_from(card.data.defense).unwrap_or(0)
+    fn def(&mut self, id: CardId) -> u32 {
+        self.card_get_defense(id).cast_unsigned()
     }
 
     /// Upstream: `field::adjust_all`; only the win check is observable without effects.
@@ -1463,6 +1459,16 @@ impl<H: Host> Duel<H> {
                     card.reason_player = other_controller;
                     card.sendto = super::cards::SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
                     card.status |= c::STATUS_DESTROY_CONFIRMED as u32;
+                    // `EFFECT_BATTLE_DESTROY_REDIRECT` on the other monster sends a destroyed monster elsewhere
+                    if let Some(o) = other {
+                        let monster = self.cards[id.0 as usize].data.card_type & (c::TYPE_MONSTER as u32) != 0;
+                        if let Some(redirect) = self.card_is_affected_by_effect(o, c::EFFECT_BATTLE_DESTROY_REDIRECT as u32).filter(|_| monster) {
+                            let dest = self.effect_get_value(redirect, Some(id), &[]) as u32;
+                            let card = &mut self.cards[id.0 as usize];
+                            card.sendto.sequence = dest >> 16;
+                            card.sendto.location = (dest & 0xffff) as u8;
+                        }
+                    }
                 }
                 for id in [Some(attacker), target].into_iter().flatten() {
                     self.cards[id.0 as usize].status &= !(c::STATUS_BATTLE_RESULT as u32);

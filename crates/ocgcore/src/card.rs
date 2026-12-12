@@ -332,7 +332,7 @@ impl Card {
     ///
     /// Each requested field is `u16 size, u32 flag, value`; `IS_PUBLIC` and the terminating
     /// `QUERY_END` are always written.
-    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, equip_target: Option<&Card>, card_type: u32, props: (u32, u64), targets: &[&Card], materials: &[u32], w: &mut Writer) {
+    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, equip_target: Option<&Card>, card_type: u32, props: (u32, u64), stats: Option<[i32; 6]>, targets: &[&Card], materials: &[u32], w: &mut Writer) {
         let field32 = |w: &mut Writer, flag: u32, v: u32| {
             if flags & flag != 0 {
                 w.u16(8).u32(flag).u32(v);
@@ -342,17 +342,18 @@ impl Card {
         field32(w, QUERY_POSITION, self.position);
         field32(w, QUERY_ALIAS, self.code());
         field32(w, QUERY_TYPE, card_type);
-        field32(w, QUERY_LEVEL, self.level());
-        field32(w, QUERY_RANK, self.rank());
+        // `stats`: level, rank, attack, defense, base attack and base defense after the stat effects
+        field32(w, QUERY_LEVEL, stats.map_or_else(|| self.level(), |s| s[0].cast_unsigned()));
+        field32(w, QUERY_RANK, stats.map_or_else(|| self.rank(), |s| s[1].cast_unsigned()));
         field32(w, QUERY_ATTRIBUTE, props.0);
         if flags & QUERY_RACE != 0 {
             w.u16(12).u32(QUERY_RACE).u64(props.1);
         }
         // Signed stats are written as the C++ `static_cast<uint32_t>` does.
-        field32(w, QUERY_ATTACK, self.attack().cast_unsigned());
-        field32(w, QUERY_DEFENSE, self.defense().cast_unsigned());
-        field32(w, QUERY_BASE_ATTACK, self.attack().cast_unsigned());
-        field32(w, QUERY_BASE_DEFENSE, self.defense().cast_unsigned());
+        field32(w, QUERY_ATTACK, stats.map_or_else(|| self.attack(), |s| s[2]).cast_unsigned());
+        field32(w, QUERY_DEFENSE, stats.map_or_else(|| self.defense(), |s| s[3]).cast_unsigned());
+        field32(w, QUERY_BASE_ATTACK, stats.map_or_else(|| self.attack(), |s| s[4]).cast_unsigned());
+        field32(w, QUERY_BASE_DEFENSE, stats.map_or_else(|| self.defense(), |s| s[5]).cast_unsigned());
         field32(w, QUERY_REASON, self.reason);
         field32(w, QUERY_COVER, self.cover);
         if flags & QUERY_REASON_CARD != 0 {
@@ -496,7 +497,7 @@ mod tests {
     #[test]
     fn query_always_ends_with_public_and_end_markers() {
         let mut w = Writer::new();
-        card(TYPE_MONSTER, 4).write_infos(0, false, None, None, 0, (0, 0), &[], &[], &mut w);
+        card(TYPE_MONSTER, 4).write_infos(0, false, None, None, 0, (0, 0), None, &[], &[], &mut w);
         // IS_PUBLIC (u16 5, u32 flag, u8) then QUERY_END (u16 4, u32 flag)
         assert_eq!(w.finish().len(), 7 + 6);
     }

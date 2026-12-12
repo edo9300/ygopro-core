@@ -4285,10 +4285,31 @@ impl<H: Host> Duel<H> {
         kind
     }
 
+    /// The stats a query reports for a card with stat or level effects; `None` for the printed values.
+    fn query_stats(&mut self, id: CardId) -> Option<[i32; 6]> {
+        use crate::types::constants as c;
+        let codes = [
+            c::EFFECT_UPDATE_ATTACK, c::EFFECT_SET_ATTACK, c::EFFECT_SET_ATTACK_FINAL, c::EFFECT_UPDATE_DEFENSE, c::EFFECT_SET_DEFENSE, c::EFFECT_SET_DEFENSE_FINAL,
+            c::EFFECT_REVERSE_UPDATE, c::EFFECT_SWAP_AD, c::EFFECT_SWAP_BASE_AD, c::EFFECT_UPDATE_LEVEL, c::EFFECT_UPDATE_RANK, c::EFFECT_CHANGE_RANK,
+            c::EFFECT_CHANGE_LEVEL, c::EFFECT_CHANGE_LEVEL_FINAL, c::EFFECT_CHANGE_RANK_FINAL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE,
+        ];
+        let any = codes.iter().any(|&code| !self.cards[id.0 as usize].effects.single.range(code as u32).is_empty());
+        any.then(|| {
+            [
+                self.card_get_level(id).cast_signed(),
+                self.card_get_rank(id).cast_signed(),
+                self.card_get_attack(id),
+                self.card_get_defense(id),
+                self.card_get_base_attack(id),
+                self.card_get_base_defense(id),
+            ]
+        })
+    }
+
     /// Query one card. Upstream: `OCG_DuelQuery`. Returns `None` when there is no such card
     /// (or the location is invalid).
     #[must_use]
-    pub fn query_card(&self, team: u8, location: u32, sequence: u32, flags: u32) -> Option<Vec<u8>> {
+    pub fn query_card(&mut self, team: u8, location: u32, sequence: u32, flags: u32) -> Option<Vec<u8>> {
         #[allow(clippy::cast_possible_truncation)]
         let overlay = c::LOCATION_OVERLAY as u32;
         if (location & !overlay).count_ones() != 1 || location & overlay != 0 {
@@ -4298,7 +4319,8 @@ impl<H: Host> Duel<H> {
         let id = self.field_card(player, u8::try_from(location).ok()?, sequence)?;
         let mut w = Writer::new();
         let related = self.is_related_to_chains(id);
-        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), self.query_props(id), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
+        let stats = self.query_stats(id);
+        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), self.query_props(id), stats, &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
         Some(w.finish())
     }
 
@@ -4328,7 +4350,7 @@ impl<H: Host> Duel<H> {
     /// The result is the concatenated card infos (an empty zone slot is a zero `i16`), prefixed
     /// with their total byte length. Invalid arguments give an empty buffer, as in the C++.
     #[must_use]
-    pub fn query_location(&self, team: u8, location: u32, flags: u32) -> Vec<u8> {
+    pub fn query_location(&mut self, team: u8, location: u32, flags: u32) -> Vec<u8> {
         #[allow(clippy::cast_possible_truncation)]
         let overlay = c::LOCATION_OVERLAY as u32;
         let Some(player) = Player::from_id(team) else { return Vec::new() };
@@ -4339,9 +4361,18 @@ impl<H: Host> Duel<H> {
         if location & overlay != 0 {
             body.i16(0);
         } else if let Ok(loc) = u8::try_from(location) {
+            let ids: Vec<CardId> = {
+                let pf = &self.field.players[usize::from(player.id())];
+                match loc {
+                    field::MZONE => pf.mzone.iter().flatten().copied().collect(),
+                    field::SZONE => pf.szone.iter().flatten().copied().collect(),
+                    _ => pf.list(loc).map(|l| l.to_vec()).unwrap_or_default(),
+                }
+            };
+            let stats: std::collections::HashMap<CardId, [i32; 6]> = ids.into_iter().filter_map(|id| self.query_stats(id).map(|s| (id, s))).collect();
             let pf = &self.field.players[usize::from(player.id())];
             let mut one = |slot: Option<CardId>| match slot {
-                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), self.query_props(id), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
+                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), self.query_props(id), stats.get(&id).copied(), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
                 None => {
                     body.i16(0);
                 }
