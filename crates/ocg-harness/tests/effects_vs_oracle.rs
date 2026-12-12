@@ -4766,6 +4766,48 @@ end",
 }
 
 #[test]
+fn field_battle_target_restrictions_change_the_attackable_targets() {
+    run(&Scenario {
+        name: "field attack restrictions",
+        script: "local function show(tag, a)
+  local g, d = a:GetAttackableTarget()
+  local t = {}
+  local tc = g:GetFirst()
+  while tc do t[#t + 1] = tc:GetSequence() tc = g:GetNext() end
+  Debug.Message(tag, g:GetCount(), d, table.concat(t, ','))
+end
+local function add(c, code, value, tr)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_FIELD) e:SetCode(code) e:SetRange(LOCATION_MZONE)
+  e:SetTargetRange(tr[1], tr[2])
+  e:SetValue(value)
+  c:RegisterEffect(e)
+  return e
+end
+function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    local mine = Duel.GetFieldCard(0, LOCATION_MZONE, 0)
+    local o0 = Duel.GetFieldCard(1, LOCATION_MZONE, 0)
+    show('plain', mine)
+    local cb = add(o0, EFFECT_CANNOT_BE_BATTLE_TARGET, function(e, a) Debug.Message('cbt', a:GetSequence()) return true end, {0, LOCATION_MZONE})
+    show('cannot be target', mine)
+    cb:Reset()
+    show('reset', mine)
+    local cs = add(mine, EFFECT_CANNOT_SELECT_BATTLE_TARGET, function(e, c) Debug.Message('csbt', c:GetSequence()) return c:GetSequence() == 1 end, {LOCATION_MZONE, 0})
+    show('cannot select', mine)
+  end)
+  Duel.RegisterEffect(e1, 0)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn first_attack_and_must_attack_restrict_the_battle_command() {
     run(&Scenario {
         name: "first attack",

@@ -1459,3 +1459,5 @@ Slice 41b: card-registered (single/field) `EFFECT_CANNOT_INACTIVATE` / `EFFECT_C
 - Probe card 3055018 (Field Spell) now stops on the separate, loud "Field and Pendulum activation not ported" refusal. All seven masks show no divergence except the 3 known Field Spell log refusals.
 
 Slice 42b: field-type `EFFECT_CANNOT_SELECT_BATTLE_TARGET` / `EFFECT_CANNOT_BE_BATTLE_TARGET` admitted to the gate (their consumers already use `is_affected_by_effect`, which includes field effects). Probe card 1942635 matches the oracle, but the probe does not run a battle, so there is no scenario exercising the field form in combat: unverified in battle.
+
+Slice 42c: scenario `field_battle_target_restrictions_change_the_attackable_targets` now exercises the field forms against the oracle (attackable-target lists). The field `CANNOT_SELECT_BATTLE_TARGET` filters targets identically in both cores; the field `CANNOT_BE_BATTLE_TARGET` value function was never invoked in either core, so that form is only shown to agree, not shown to take effect. Combat resolution with these effects is still not run.
