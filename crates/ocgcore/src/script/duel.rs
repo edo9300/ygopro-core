@@ -3306,6 +3306,12 @@ fn chain_attack(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.AssumeReset()`.
+fn assume_reset(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    duel(cx)?.assume_reset();
+    Ok(Flow::Return)
+}
+
 /// `Duel.NegateSummon(card_or_group)`: Normal Summons only.
 fn negate_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -3607,6 +3613,7 @@ pub fn register(state: &mut State) {
             ("SkipPhase", skip_phase),
             ("SwapControl", swap_control),
             ("NegateSummon", negate_summon),
+            ("AssumeReset", assume_reset),
             ("ChangeAttacker", change_attacker),
             ("ChainAttack", chain_attack),
             ("ChangeAttackTarget", change_attack_target),

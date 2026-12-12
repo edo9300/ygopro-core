@@ -1996,6 +1996,19 @@ fn get_attackable_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:AssumeProperty(assume, value)`: `assume` is `ASSUME_CODE` (1) to `ASSUME_LINKMARKER` (10).
+fn assume_property(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let kind = u32::from_lua(cx, 2)?;
+    if !(1..=10).contains(&kind) {
+        return Err(ScriptError::new("Invalid ASSUME value"));
+    }
+    let value = u64::from_lua(cx, 3)?;
+    duel_of(cx)?.assume_property(id, kind, value);
+    Ok(Flow::Return)
+}
+
 /// `Card:SetSPSummonOnce(code)`: ignored while the card is copying an effect.
 fn set_spsummon_once(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -2246,6 +2259,7 @@ pub fn register(state: &mut State) {
             ("ResetNegateEffect", reset_negate_effect),
             ("SetSPSummonOnce", set_spsummon_once),
             ("Setcode", setcode),
+            ("AssumeProperty", assume_property),
             ("GetAttackableTarget", get_attackable_target),
             ("Cover", cover),
             ("IsHasEffect", is_has_effect),

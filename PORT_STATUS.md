@@ -994,3 +994,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `core.unique_cards`, `add_unique_card`/`remove_unique_card` (hooked into `apply_field_effect`/`cancel_field_effect`), `unique_fieldid` marking after field-id changes (place, move, flip, control change), the `unique_cards` loop of `check_unique_onfield`, `Card:SetUniqueOnField` on a card already on the field, `get_unique_target`, the unique part of `adjust_self_destroy_set` and `Unit::SelfDestroyUnique` (including its select prompt, hint 534).
 - `Duel::new_card` now calls `adjust_instant` after `enable_field_effect(true)` like `OCG_DuelNewCard`; this also fixes the missing initial adjust for `EFFECT_SELF_DESTROY` cards loaded onto the field.
 - Oracle scenario: `unique_on_field_destroys_all_but_one_copy` (the select prompt itself is not exercised: one candidate is flagged, so it is chosen automatically). Still refused: `SetUniqueOnField` with a function, swaps of unique cards, removing the unique-check effect. The port is unfinished.
+
+## Slice: Card.AssumeProperty, Duel.AssumeReset
+
+- `Card.assume` map read first by `get_code/type/attack/attribute/race`, after the early-outs by `get_defense/level/rank` (as upstream); `Core.assumes` is what `AssumeReset` clears. Link and link-marker getters do not exist in Rust yet, so ASSUME_LINK/LINKMARKER are stored but unread.
+- Oracle scenario: `assume_property_overrides_getters_until_reset`. The port is unfinished.

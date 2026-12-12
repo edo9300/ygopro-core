@@ -447,6 +447,7 @@ pub(crate) struct Core {
     pub(crate) self_tograve_flag: bool,
     /// Upstream: `core.unique_cards` and `core.unique_destroy_set`.
     pub(crate) unique_cards: [std::collections::BTreeSet<CardId>; 2],
+    pub(crate) assumes: std::collections::BTreeSet<CardId>,
     pub(crate) unique_destroy_set: std::collections::BTreeSet<CardId>,
     pub(crate) shuffle_check_was_disabled: Vec<bool>,
     /// Upstream: `field::nil_event`, a persistent event the idle and phase code mutate.

@@ -30,6 +30,9 @@ impl<H: Host> Duel<H> {
     /// Upstream: `card::get_code`: the current card name.
     pub(crate) fn card_get_code(&mut self, card: CardId) -> u32 {
         let i = card.0 as usize;
+        if let Some(v) = self.cards[i].assume.get(&1) {
+            return *v as u32;
+        }
         if self.cards[i].temp_code != u32::MAX {
             return self.cards[i].temp_code;
         }
@@ -158,6 +161,9 @@ impl<H: Host> Duel<H> {
     /// Upstream: `card::get_type` without the summon-context arguments.
     pub(crate) fn card_get_type(&mut self, card: CardId) -> u32 {
         let i = card.0 as usize;
+        if let Some(v) = self.cards[i].assume.get(&2) {
+            return *v as u32;
+        }
         let c_ = &self.cards[i];
         let where_ = u64::from(c_.location);
         if where_ & (c::LOCATION_ONFIELD | c::LOCATION_HAND | c::LOCATION_GRAVE) == 0 {
@@ -237,6 +243,9 @@ impl<H: Host> Duel<H> {
     /// Upstream: `card::get_attribute` without the summon-context arguments.
     pub(crate) fn card_get_attribute(&mut self, card: CardId) -> u32 {
         let i = card.0 as usize;
+        if let Some(v) = self.cards[i].assume.get(&5) {
+            return *v as u32;
+        }
         if !self.is_monster_now(card) {
             return 0;
         }
@@ -251,6 +260,9 @@ impl<H: Host> Duel<H> {
     /// Upstream: `card::get_race` without the summon-context arguments.
     pub(crate) fn card_get_race(&mut self, card: CardId) -> u64 {
         let i = card.0 as usize;
+        if let Some(v) = self.cards[i].assume.get(&6) {
+            return *v;
+        }
         if !self.is_monster_now(card) {
             return 0;
         }
@@ -272,6 +284,9 @@ impl<H: Host> Duel<H> {
             if ((!xyz || status & c::STATUS_NO_LEVEL != 0) && !level_as_rank) || link {
                 return 0;
             }
+            if let Some(v) = self.cards[i].assume.get(&4) {
+                return *v as u32;
+            }
             if u64::from(self.cards[i].location) & c::LOCATION_MZONE == 0 {
                 return self.cards[i].data.level;
             }
@@ -282,6 +297,9 @@ impl<H: Host> Duel<H> {
             }
             if kind & c::TYPE_MONSTER as u32 == 0 && self.card_get_type(card) & c::TYPE_MONSTER as u32 == 0 && !self.affected(card, c::EFFECT_PRE_MONSTER) {
                 return 0;
+            }
+            if let Some(v) = self.cards[i].assume.get(&3) {
+                return *v as u32;
             }
         }
         let guard = |k: &mut crate::card::Card| if rank { k.temp_rank } else { k.temp_level };
@@ -544,6 +562,9 @@ impl<H: Host> Duel<H> {
     /// Upstream: `card::get_attack`.
     pub(crate) fn card_get_attack(&mut self, card: CardId) -> i32 {
         let i = card.0 as usize;
+        if let Some(v) = self.cards[i].assume.get(&7) {
+            return *v as i32;
+        }
         let printed = self.cards[i].data.attack;
         if let Err(v) = self.stat_gate(card, printed) {
             return v;
@@ -642,6 +663,9 @@ impl<H: Host> Duel<H> {
         let i = card.0 as usize;
         if self.cards[i].data.card_type & c::TYPE_LINK as u32 != 0 {
             return 0;
+        }
+        if let Some(v) = self.cards[i].assume.get(&8) {
+            return *v as i32;
         }
         let printed = self.cards[i].data.defense;
         if let Err(v) = self.stat_gate(card, printed) {

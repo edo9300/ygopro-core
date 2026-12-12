@@ -4570,6 +4570,32 @@ end",
 }
 
 #[test]
+fn assume_property_overrides_getters_until_reset() {
+    run(&Scenario {
+        name: "assume property",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local tc = e:GetHandler()
+    Debug.Message('before', tc:GetCode(), tc:GetType(), tc:GetAttack(), tc:GetDefense(), tc:GetLevel(), tc:GetAttribute(), tc:GetRace())
+    tc:AssumeProperty(1, 12345) tc:AssumeProperty(2, 0x21) tc:AssumeProperty(3, 7) tc:AssumeProperty(5, 0x10)
+    tc:AssumeProperty(6, 0x2) tc:AssumeProperty(7, 2500) tc:AssumeProperty(8, 1800)
+    Debug.Message('assumed', tc:GetCode(), tc:GetType(), tc:GetAttack(), tc:GetDefense(), tc:GetLevel(), tc:GetAttribute(), tc:GetRace())
+    Duel.AssumeReset()
+    Debug.Message('after', tc:GetCode(), tc:GetType(), tc:GetAttack(), tc:GetDefense(), tc:GetLevel(), tc:GetAttribute(), tc:GetRace())
+    return false
+  end)
+  c:RegisterEffect(e)
+end",
+        cards: &[Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(0), draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {
