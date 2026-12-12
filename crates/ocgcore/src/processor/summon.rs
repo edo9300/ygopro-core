@@ -102,7 +102,7 @@ impl<H: Host> Duel<H> {
             6 => {
                 let tributes = std::mem::take(&mut self.core.tributes);
                 if !tributes.is_empty() {
-                    self.release(tributes, None, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, player);
+                    self.release(tributes, None, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, Some(player));
                     self.adjust_all();
                 }
                 self.cards[target.0 as usize].reason_player = Some(player);
@@ -229,7 +229,7 @@ impl<H: Host> Duel<H> {
             5 => {
                 let tributes = std::mem::take(&mut self.core.tributes);
                 if !tributes.is_empty() {
-                    self.release(tributes, None, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, player);
+                    self.release(tributes, None, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, Some(player));
                     self.adjust_all();
                 }
                 self.cards[target.0 as usize].reason_player = Some(player);

@@ -920,7 +920,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     fn release_cards(&mut self, cards: Vec<CardId>, reason: u32, reason_player: Option<u8>) {
         let rp = reason_player.unwrap_or(self.core.reason_player);
         let effect = self.core.reason_effect;
-        self.release(cards, effect, reason, crate::types::Player::from_id(rp).expect("a reason player is 0 or 1"));
+        self.release(cards, effect, reason, crate::types::Player::from_id(rp));
     }
 
     fn chain_solving(&self) -> bool {
