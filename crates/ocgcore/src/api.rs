@@ -710,6 +710,32 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn card_create_relation(&mut self, card: CardId, target: CardId, reset: u32) {
+        self.cards[card.0 as usize].relations.insert(target, reset);
+    }
+
+    fn card_release_relation(&mut self, card: CardId, target: CardId) {
+        self.cards[card.0 as usize].relations.remove(&target);
+    }
+
+    fn card_is_related_to_card(&self, card: CardId, target: CardId) -> bool {
+        self.cards[card.0 as usize].relations.contains_key(&target)
+    }
+
+    fn card_create_effect_relation(&mut self, card: CardId, effect: crate::ids::EffectId) {
+        let chain_id = self.core.current_chain.iter().rev().find(|ch| ch.triggering_effect == effect).map_or(0, |ch| ch.chain_id);
+        self.cards[card.0 as usize].relate_effect.insert((effect, chain_id));
+    }
+
+    fn card_release_effect_relation(&mut self, card: CardId, effect: crate::ids::EffectId) {
+        let chain_id = self.core.current_chain.iter().rev().find(|ch| ch.triggering_effect == effect).map_or(0, |ch| ch.chain_id);
+        self.cards[card.0 as usize].relate_effect.remove(&(effect, chain_id));
+    }
+
+    fn card_clear_effect_relation(&mut self, card: CardId) {
+        self.cards[card.0 as usize].relate_effect.clear();
+    }
+
     fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
         Duel::card_synchro_level(self, card, scard)
     }

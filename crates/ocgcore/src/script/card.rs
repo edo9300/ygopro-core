@@ -528,6 +528,60 @@ fn get_effect_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:CreateRelation(card, reset)`.
+fn create_relation(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let target = CardId::from_lua(cx, 2)?;
+    let reset = u32::from_lua(cx, 3)?;
+    duel_of(cx)?.card_create_relation(id, target, reset);
+    Ok(Flow::Return)
+}
+
+/// `Card:ReleaseRelation(card)`.
+fn release_relation(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let target = CardId::from_lua(cx, 2)?;
+    duel_of(cx)?.card_release_relation(id, target);
+    Ok(Flow::Return)
+}
+
+/// `Card:IsRelateToCard(card)`.
+fn is_relate_to_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let target = CardId::from_lua(cx, 2)?;
+    let b = duel_of(cx)?.card_is_related_to_card(id, target);
+    cx.push_boolean(b);
+    Ok(Flow::Return)
+}
+
+/// `Card:CreateEffectRelation(effect)`.
+fn create_effect_relation(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let e = crate::ids::EffectId::from_lua(cx, 2)?;
+    duel_of(cx)?.card_create_effect_relation(id, e);
+    Ok(Flow::Return)
+}
+
+/// `Card:ReleaseEffectRelation(effect)`.
+fn release_effect_relation(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let e = crate::ids::EffectId::from_lua(cx, 2)?;
+    duel_of(cx)?.card_release_effect_relation(id, e);
+    Ok(Flow::Return)
+}
+
+/// `Card:ClearEffectRelation()`.
+fn clear_effect_relation(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    duel_of(cx)?.card_clear_effect_relation(id);
+    Ok(Flow::Return)
+}
+
 /// `Card:GetOriginalSetCard()`.
 fn get_original_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1801,6 +1855,12 @@ pub fn register(state: &mut State) {
             ("IsPreviousLocation", is_previous_location),
             ("GetPreviousLocation", get_previous_location),
             ("GetFieldID", get_field_id),
+            ("CreateRelation", create_relation),
+            ("ReleaseRelation", release_relation),
+            ("IsRelateToCard", is_relate_to_card),
+            ("CreateEffectRelation", create_effect_relation),
+            ("ReleaseEffectRelation", release_effect_relation),
+            ("ClearEffectRelation", clear_effect_relation),
             ("SetStatus", set_status),
             ("GetCardEffect", get_card_effect),
             ("GetOwnEffects", get_own_effects),

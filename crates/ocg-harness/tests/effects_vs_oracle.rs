@@ -2628,6 +2628,51 @@ end",
 }
 
 #[test]
+fn card_and_effect_relations() {
+    run(&Scenario {
+        name: "relations",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldCard(tp, LOCATION_MZONE, 0)
+    local b = Duel.GetFieldCard(tp, LOCATION_MZONE, 1)
+    local d = Duel.GetFieldCard(tp, LOCATION_MZONE, 2)
+    local h = e:GetHandler()
+    Debug.Message('start', a:IsRelateToCard(b), a:IsRelateToEffect(e), h:IsRelateToEffect(e))
+    a:CreateRelation(b, RESET_EVENT + RESET_TOGRAVE)
+    a:CreateRelation(d, RESET_EVENT + RESET_REMOVE)
+    Debug.Message('rel', a:IsRelateToCard(b), a:IsRelateToCard(d), b:IsRelateToCard(a))
+    a:ReleaseRelation(d)
+    Debug.Message('rel2', a:IsRelateToCard(b), a:IsRelateToCard(d))
+    a:CreateEffectRelation(e)
+    Debug.Message('eff', a:IsRelateToEffect(e), a:IsRelateToChain(1))
+    a:ReleaseEffectRelation(e)
+    Debug.Message('eff2', a:IsRelateToEffect(e), a:IsRelateToChain(1))
+    a:CreateEffectRelation(e)
+    b:CreateEffectRelation(e)
+    a:ClearEffectRelation()
+    Debug.Message('eff3', a:IsRelateToEffect(e), b:IsRelateToEffect(e))
+    a:CreateRelation(d, RESET_EVENT + RESET_TOGRAVE)
+    Duel.SendtoGrave(a, REASON_EFFECT)
+    Debug.Message('after', a:IsRelateToCard(b), a:IsRelateToCard(d))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 2, position: 0x1 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

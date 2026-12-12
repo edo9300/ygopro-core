@@ -493,6 +493,14 @@ pub trait DuelAccess {
     fn card_get_own_effects(&self, card: crate::ids::CardId) -> Vec<super::ObjHandle>;
     fn card_effect_count(&mut self, card: crate::ids::CardId, code: u32) -> usize;
     fn card_set_status(&mut self, card: crate::ids::CardId, status: u32, enable: bool);
+    /// `Card:CreateRelation` / `ReleaseRelation` / `IsRelateToCard` (card to card).
+    fn card_create_relation(&mut self, card: crate::ids::CardId, target: crate::ids::CardId, reset: u32);
+    fn card_release_relation(&mut self, card: crate::ids::CardId, target: crate::ids::CardId);
+    fn card_is_related_to_card(&self, card: crate::ids::CardId, target: crate::ids::CardId) -> bool;
+    /// `Card:CreateEffectRelation` / `ReleaseEffectRelation` / `ClearEffectRelation`.
+    fn card_create_effect_relation(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId);
+    fn card_release_effect_relation(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId);
+    fn card_clear_effect_relation(&mut self, card: crate::ids::CardId);
     fn card_synchro_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_ritual_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_check_xyz_level(&mut self, card: crate::ids::CardId, xyz: Option<crate::ids::CardId>, lv: u32) -> bool;

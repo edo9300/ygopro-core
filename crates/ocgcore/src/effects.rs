@@ -353,6 +353,7 @@ impl<H: Host> Duel<H> {
         if t == c::RESET_EVENT {
             let id64 = u64::from(id);
             let any = |mask: u64| id64 & mask != 0;
+            self.cards[card_id.0 as usize].relations.retain(|_, reset| *reset & 0xffff_0000 & id == 0);
             let base = c::RESET_TODECK | c::RESET_TOHAND | c::RESET_TOGRAVE | c::RESET_REMOVE | c::RESET_TEMP_REMOVE;
             if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE) {
                 self.cards[card_id.0 as usize].relate_effect.clear();
