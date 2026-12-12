@@ -1449,6 +1449,34 @@ end",
 }
 
 #[test]
+fn sort_decktop_and_deckbottom_reorder_the_deck() {
+    let d2 = Card { team: 0, code: 1, location: 0x01, sequence: 2, position: 0x8 };
+    let d3 = Card { team: 0, code: 1, location: 0x01, sequence: 3, position: 0x8 };
+    run(&Scenario {
+        name: "sort deck",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    Duel.SortDecktop(tp, tp, 3)
+    local g = Duel.GetFieldGroup(tp, LOCATION_DECK, 0)
+    local tc = g:GetFirst()
+    while tc do Debug.Message('s', tc:GetSequence(), tc:GetFieldID()) tc = g:GetNext() end
+    Duel.SortDeckbottom(tp, tp, 2)
+    Duel.SortDecktop(tp, tp, 0)
+    Duel.SortDecktop(tp, 1 - tp, 2)
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, DECK0, DECK1, d2, d3],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![2, 0, 1], vec![1, 0], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x19, 0x32],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

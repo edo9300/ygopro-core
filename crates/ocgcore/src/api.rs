@@ -715,6 +715,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(unit);
     }
 
+    fn sort_deck(&mut self, sort_player: u8, target_player: u8, count: u16, bottom: bool) {
+        let (Some(sp), Some(tp)) = (crate::types::Player::from_id(sort_player), crate::types::Player::from_id(target_player)) else { return };
+        self.proc.emplace(crate::processor::Unit::SortDeck { sort_player: sp, target_player: tp, count, bottom });
+    }
+
     fn start_select_option(&mut self, player: u8, options: Vec<u64>) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.core.select_options = options;

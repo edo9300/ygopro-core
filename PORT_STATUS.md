@@ -628,3 +628,9 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 
 - `Duel.IsEnvironment(code[, player[, location]])` over face-up, effect-enabled field cards; oracle scenario `is_environment_checks_field_cards` matches. An available `EFFECT_CHANGE_ENVIRONMENT` effect (only consulted when no Field Spell is enabled) raises a "not ported yet" error.
 - Duel is now 107/242; the port is still unfinished.
+
+## Duel.SortDecktop / SortDeckbottom
+
+- New units `SortCard` (MSG_SORT_CARD, retry on a bad permutation, SIMPLE_AI skip) and `SortDeck`; natives `Duel.SortDecktop`, `Duel.SortDeckbottom`. Oracle scenario `sort_decktop_and_deckbottom_reorder_the_deck` matches frames and logs, including the invalid-count and opponent-deck calls.
+- The MSG_MOVE emitted by a deck sort carries code 0 (upstream writes a literal 0), so `emit_move_pair` now takes the code explicitly. The `GLOBALFLAG_DECK_REVERSE_CHECK` MSG_DECK_TOP branch is omitted (reverse-deck effects are refused at registration).
+- Duel is now 109/242; the port is still unfinished.

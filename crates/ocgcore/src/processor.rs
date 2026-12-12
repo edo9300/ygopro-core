@@ -88,6 +88,10 @@ pub(crate) enum Unit {
     SelectYesNo { player: Player, description: u64 },
     /// `Duel.SelectOption` (the options are in `core.select_options`).
     SelectOption { player: Player },
+    /// `Processors::SortCard` over `core.select_cards`.
+    SortCard { player: Player },
+    /// `Duel.SortDecktop` / `Duel.SortDeckbottom`.
+    SortDeck { sort_player: Player, target_player: Player, count: u16, bottom: bool },
     FlipSummon { player: Player, target: CardId },
     ChangePos { targets: Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool },
     SummonRule { player: Player, target: CardId, zone: u32 },
@@ -158,6 +162,7 @@ impl Unit {
             | Self::SelectEffectYesNo { player, .. }
             | Self::SelectYesNo { player, .. }
             | Self::SelectOption { player }
+            | Self::SortCard { player }
             | Self::SelectPlace { player, .. }
             | Self::SelectPosition { player, .. }
             | Self::SelectCard { player, .. }
@@ -169,7 +174,7 @@ impl Unit {
 
     /// Upstream: `needs_answer`.
     fn needs_answer(&self) -> bool {
-        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SortCard { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
     }
 }
 
@@ -501,6 +506,8 @@ impl<H: Host> Duel<H> {
             Unit::SelectChain { player, spe_count, forced } => self.select_chain(*player, *spe_count, *forced, step),
             Unit::SelectEffectYesNo { player, description, card } => self.select_effect_yes_no(*player, *description, *card, step),
             Unit::SelectOption { player } => self.select_option(*player, step),
+            Unit::SortCard { player } => self.sort_card(*player, step),
+            Unit::SortDeck { sort_player, target_player, count, bottom } => self.sort_deck(*sort_player, *target_player, *count, *bottom, step),
             Unit::SelectYesNo { player, description } => self.select_yes_no(*player, *description, step),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
             Unit::ChangePos { targets, reason_effect, reason_player, enable } => self.change_pos(targets, *reason_effect, *reason_player, *enable, step),

@@ -89,7 +89,7 @@ impl<H: Host> Duel<H> {
                 let ctl = preplayer.expect("a located card has a controller");
                 if loc == DECK {
                     if ctl == player {
-                        self.emit_move_pair(id, |d| {
+                        self.emit_move_pair(id, self.cards[id.0 as usize].data.code, |d| {
                             let pf = &mut d.field.players[usize::from(ctl.id())];
                             pf.main.remove(seq as usize);
                             if sequence == 1 {
@@ -185,7 +185,7 @@ impl<H: Host> Duel<H> {
                     if loc != crate::field::EXTRA && seq as usize == len - 1 {
                         return false;
                     }
-                    self.emit_move_pair(id, |d| {
+                    self.emit_move_pair(id, self.cards[id.0 as usize].data.code, |d| {
                         let pf = &mut d.field.players[usize::from(ctl.id())];
                         let list = match loc {
                             crate::field::GRAVE => &mut pf.grave,
@@ -212,13 +212,94 @@ impl<H: Host> Duel<H> {
         self.place_card(player, id, location, sequence)
     }
 
+    /// Upstream: `field::process(Processors::SortCard&)` (the chain-order variant is not used here).
+    pub(super) fn sort_card(&mut self, player: Player, step: u16) -> Flow {
+        if step == 0 {
+            self.returns.clear();
+            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+                self.set_returns_byte(0, 0xff);
+                return Flow::Done;
+            }
+            if self.core.select_cards.is_empty() {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
+                });
+                return Flow::Done;
+            }
+            let cards: Vec<CardId> = self.core.select_cards.clone();
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_SORT_CARD as u8).u8(player.id()).u32(cards.len() as u32);
+                for id in &cards {
+                    let k = &self.cards[id.0 as usize];
+                    w.u32(k.data.code).u8(k.controller.map_or(2, Player::id)).u32(u32::from(k.location)).u32(k.sequence);
+                }
+            });
+            return Flow::Next;
+        }
+        if self.returns_byte(0) as i8 == -1 {
+            return Flow::Done;
+        }
+        let m = self.core.select_cards.len();
+        let mut seen = vec![false; m];
+        for i in 0..m {
+            let v = self.returns_byte(i) as i8;
+            if v < 0 || v as usize >= m || seen[v as usize] {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_RETRY as u8);
+                });
+                return Flow::Next;
+            }
+            seen[v as usize] = true;
+        }
+        Flow::Done
+    }
+
+    /// Upstream: `field::process(Processors::SortDeck&)` (no `EFFECT_REVERSE_DECK`).
+    pub(super) fn sort_deck(&mut self, sort_player: Player, target_player: Player, count: u16, bottom: bool, step: u16) -> Flow {
+        let tp = usize::from(target_player.id());
+        let len = self.field.players[tp].main.len();
+        let count = usize::from(count).min(len);
+        match step {
+            0 => {
+                let list = &self.field.players[tp].main;
+                self.core.select_cards = if bottom { list[..count].to_vec() } else { list.iter().rev().take(count).copied().collect() };
+                self.proc.emplace(Unit::SortCard { player: sort_player });
+                Flow::Next
+            }
+            _ => {
+                if self.returns_byte(0) as i8 == -1 || count == 0 {
+                    return Flow::Done;
+                }
+                let mut tc = vec![CardId(0); self.core.select_cards.len()];
+                for i in 0..count {
+                    tc[usize::from(self.returns_byte(i))] = self.core.select_cards[i];
+                }
+                for i in 0..count {
+                    let id = if bottom { tc[i] } else { tc[count - i - 1] };
+                    self.emit_move_pair(id, 0, |d| {
+                        let seq = d.cards[id.0 as usize].sequence as usize;
+                        let list = &mut d.field.players[tp].main;
+                        list.remove(seq);
+                        if bottom {
+                            list.insert(0, id);
+                        } else {
+                            list.push(id);
+                        }
+                        d.field.reset_sequence(&mut d.cards, target_player, DECK);
+                    });
+                }
+                Flow::Done
+            }
+        }
+    }
+
     /// Writes the `MSG_MOVE` around an in-place reorder.
-    fn emit_move_pair(&mut self, id: CardId, change: impl FnOnce(&mut Self)) {
+    fn emit_move_pair(&mut self, id: CardId, code: u32, change: impl FnOnce(&mut Self)) {
         let before = self.cards[id.0 as usize].clone();
         change(self);
         let card = &self.cards[id.0 as usize];
         emit(&mut self.out, |w| {
-            w.u8(c::MSG_MOVE as u8).u32(before.data.code);
+            w.u8(c::MSG_MOVE as u8).u32(code);
             before.write_info_location(w);
             card.write_info_location(w);
             w.u32(card.reason);

@@ -691,6 +691,28 @@ fn is_player_can_discard_deck_impl(cx: &mut Cx<'_>, as_cost: bool) -> Result<Flo
     Ok(Flow::Return)
 }
 
+/// `Duel.SortDecktop(sort_player, target_player, count)` and `Duel.SortDeckbottom(...)`.
+fn sort_deck_native(cx: &mut Cx<'_>, bottom: bool) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let sort_player = u8::from_lua(cx, 1)?;
+    let target_player = u8::from_lua(cx, 2)?;
+    let count = u16::from_lua(cx, 3)?;
+    if sort_player > 1 || target_player > 1 || !(1..=64).contains(&count) {
+        return Ok(Flow::Return);
+    }
+    duel(cx)?.sort_deck(sort_player, target_player, count, bottom);
+    Ok(Flow::Yield)
+}
+
+fn sort_decktop(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    sort_deck_native(cx, false)
+}
+
+fn sort_deckbottom(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    sort_deck_native(cx, true)
+}
+
 /// `Duel.IsEnvironment(code[, player[, location]])`.
 fn is_environment(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -1798,6 +1820,8 @@ pub fn register(state: &mut State) {
             ("IsDuelType", is_duel_type),
             ("IsPlayerCanDraw", is_player_can_draw),
             ("IsEnvironment", is_environment),
+            ("SortDecktop", sort_decktop),
+            ("SortDeckbottom", sort_deckbottom),
             ("IsPlayerCanDiscardDeck", is_player_can_discard_deck),
             ("IsPlayerCanDiscardDeckAsCost", is_player_can_discard_deck_as_cost),
             ("RegisterEffect", register_effect),
