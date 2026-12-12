@@ -6879,3 +6879,72 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn target_filter_pieces_of_a_summon_success_trap_agree() {
+    run(&Scenario {
+        name: "summon trap filter pieces",
+        script: "function s.initial_effect(c)
+  if c:IsLocation(LOCATION_DECK) then return end
+  local f = Effect.CreateEffect(c)
+  f:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS)
+  f:SetCode(EVENT_SUMMON_SUCCESS)
+  f:SetOperation(function(e, tp, eg, ep, ev)
+    local tc = eg:GetFirst()
+    while tc do
+      Debug.Message('pieces', tc:IsFaceup(), tc:IsLocation(LOCATION_MZONE), tc:IsAttackBelow(2000), tc:IsCanBeEffectTarget(e), tc:IsControler(tp),
+        Duel.IsExistingMatchingCard(Card.IsCode, tp, LOCATION_HAND|LOCATION_DECK, 0, 1, nil, tc:GetCode()),
+        Duel.GetFieldGroupCount(tc:GetControler(), LOCATION_HAND|LOCATION_DECK, 0), tc:GetAttack(), eg:GetCount())
+      local tg = eg:Filter(function(c) return c:IsFaceup() end, nil)
+      Debug.Message('filter', #tg, tg:IsContains(tc))
+      tc = eg:GetNext()
+    end
+  end)
+  Duel.RegisterEffect(f, 0)
+end",
+        cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }, Card { team: 0, code: 0, location: 0x01, sequence: 0, position: 0x8 }],
+        responses: &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x3c],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn a_card_target_trap_on_summon_success_is_offered_after_a_summon() {
+    run(&Scenario {
+        name: "summon trap activation",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetCategory(CATEGORY_DESTROY)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetProperty(EFFECT_FLAG_CARD_TARGET)
+  e1:SetCode(EVENT_SUMMON_SUCCESS)
+  e1:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk, chkc)
+    local tg = eg:Filter(function(c) return c:IsFaceup() and c:IsLocation(LOCATION_MZONE) and c:IsAttackBelow(2000) and c:IsCanBeEffectTarget(e) end, nil)
+    Debug.Message('target', chk, #tg, chkc ~= nil)
+    if chkc then return tg:IsContains(chkc) end
+    if chk == 0 then return #tg > 0 end
+    local tc = tg:GetFirst()
+    Duel.SetTargetCard(tc)
+  end)
+  e1:SetOperation(function(e, tp) Debug.Message('trap op', Duel.GetFirstTarget():GetCode()) end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[Card { team: 0, code: 0, location: 0x08, sequence: 0, position: 0x8 }, Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x8 }],
+        responses: &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn chain_destruction_real_card_is_offered_after_a_summon() {
+    run_with(&Scenario {
+        name: "chain destruction real",
+        script: "",
+        cards: &[Card { team: 0, code: 0, location: 0x08, sequence: 0, position: 0x8 }, Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x8 }],
+        responses: &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    }, true, Some(1248895));
+}
