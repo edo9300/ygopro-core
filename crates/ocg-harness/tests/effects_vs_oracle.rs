@@ -4260,6 +4260,24 @@ end",
 }
 
 #[test]
+fn a_forced_trigger_on_attack_announce_chains_and_resolves() {
+    run(&Scenario {
+        name: "attack announce trigger",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_TRIGGER_F) e1:SetCode(EVENT_ATTACK_ANNOUNCE)
+  e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('announce trigger', tp, ep, ev, rp, eg and eg:GetCount()) end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x5b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn attack_bookkeeping_getters_after_a_direct_attack() {
     run(&Scenario {
         name: "attack bookkeeping direct",

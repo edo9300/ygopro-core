@@ -1475,3 +1475,7 @@ Slice 42c: scenario `field_battle_target_restrictions_change_the_attackable_targ
 ## Slice 45: Field Spell activation from the hand
 - The activation step now moves a Field Spell activated from the hand into the Field Zone (Spell zone, sequence 5, as `LOCATION_FZONE`); Pendulum activation from the hand stays a loud refusal. The `DUEL_1_FACEUP_FIELD` branches stay refusals (asserted in `move_to_field_unit`).
 - Verified by the real-card probe only (no dedicated scenario): mask 524290 (Field Spell) went from 131 agreeing card runs to 207 with no divergence; masks 2, 4, 65538, 131074, 131076 and 262146 still show no divergence (298, 294, 282, 213, 42, 44 agree). Workspace tests green.
+
+## Slice 46: field triggers on EVENT_ATTACK_ANNOUNCE
+- `EVENT_ATTACK_ANNOUNCE` admitted to the single/field trigger list (its raise site was already ported for continuous effects). Oracle scenario `a_forced_trigger_on_attack_announce_chains_and_resolves` (forced field trigger on a direct attack; fires and matches the oracle). Probe: mask 524290 219 agree (was 207), masks 2, 4, 65538, 131074 unchanged, no divergence.
+- Only the forced (`TRIGGER_F`) form is scenario-checked; an optional (`TRIGGER_O`) prompt on attack announce is covered by the probe only, which does not battle.
