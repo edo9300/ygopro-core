@@ -589,6 +589,19 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn card_summon_tribute_count(&mut self, card: CardId) -> Option<(u32, u32)> {
+        use crate::types::constants as c;
+        let level = self.card_get_level(card);
+        if level < 5 {
+            return Some((0, 0));
+        }
+        if !self.card_filter_effect(card, c::EFFECT_DECREASE_TRIBUTE as u32, false).is_empty() {
+            return None;
+        }
+        let n = if level < 7 { 1 } else { 2 };
+        Some((n, n))
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }

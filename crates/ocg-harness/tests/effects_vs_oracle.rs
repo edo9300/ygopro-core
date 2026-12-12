@@ -2150,6 +2150,37 @@ end",
 }
 
 #[test]
+fn get_tribute_requirement_by_level() {
+    run(&Scenario {
+        name: "tribute requirement",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND, 0)
+    local tc = g:GetFirst()
+    while tc do
+      Debug.Message('t', tc:GetCode(), tc:GetLevel(), tc:GetTributeRequirement())
+      tc = g:GetNext()
+    end
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
+            Card { team: 0, code: 89631139, location: 0x02, sequence: 2, position: 0x8 },
+            Card { team: 0, code: 46986414, location: 0x02, sequence: 3, position: 0x8 },
+            Card { team: 0, code: 70781052, location: 0x02, sequence: 4, position: 0x8 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

@@ -739,3 +739,5 @@ Duel-level `GetLinkedGroup`, `GetLinkedGroupCount`, `GetLinkedZone` and `GetFree
 Card `IsAbleToHandAsCost`, `IsAbleToDeckAsCost`, `IsAbleToExtraAsCost` and `IsAbleToDeckOrExtraAsCost` are ported (scenario `able_to_hand_deck_extra_as_cost`); like the grave/remove variants they raise "not ported yet" when a cost-restriction or redirect effect exists. The port is still unfinished.
 
 Card `IsReleasable` and `IsReleasableByEffect` are ported (scenario `is_releasable_and_releasable_by_effect`); release-restriction effects raise "not ported yet". The port is still unfinished.
+
+Card `GetTributeRequirement` is ported (scenario `get_tribute_requirement_by_level`); `EFFECT_DECREASE_TRIBUTE` effects raise "not ported yet". The port is still unfinished.

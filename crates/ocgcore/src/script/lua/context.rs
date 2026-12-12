@@ -475,6 +475,7 @@ pub trait DuelAccess {
     fn card_able_to_cost_zone(&mut self, card: crate::ids::CardId, kind: u8, player: Option<u8>) -> Option<bool>;
     fn reason_player_value(&self) -> u8;
     fn card_releasable_lua(&mut self, card: crate::ids::CardId, player: u8, by_effect: bool) -> Option<bool>;
+    fn card_summon_tribute_count(&mut self, card: crate::ids::CardId) -> Option<(u32, u32)>;
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent>;
     fn chain_operation_count(&self, chain_count: u32) -> Option<usize>;
     fn clear_chain_target_cards(&mut self);

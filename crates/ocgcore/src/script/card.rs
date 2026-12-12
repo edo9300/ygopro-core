@@ -328,6 +328,16 @@ fn is_releasable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn is_releasable_by_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     is_releasable_native(cx, true)
 }
+/// `Card:GetTributeRequirement()`.
+fn get_tribute_requirement(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let Some((min, max)) = duel_of(cx)?.card_summon_tribute_count(id) else {
+        return Err(ScriptError::new("EFFECT_DECREASE_TRIBUTE effects are not ported yet"));
+    };
+    cx.push_integer(i64::from(min));
+    cx.push_integer(i64::from(max));
+    Ok(Flow::Return)
+}
 fn is_able_to_grave_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     is_able_to_cost(cx, crate::script::lua::SendTo::Grave)
 }
@@ -1522,6 +1532,7 @@ pub fn register(state: &mut State) {
             ("IsAbleToHand", is_able_to_hand),
             ("IsAbleToGrave", is_able_to_grave),
             ("IsAbleToGraveAsCost", is_able_to_grave_as_cost),
+            ("GetTributeRequirement", get_tribute_requirement),
             ("IsReleasable", is_releasable),
             ("IsReleasableByEffect", is_releasable_by_effect),
             ("IsAbleToHandAsCost", is_able_to_hand_as_cost),
