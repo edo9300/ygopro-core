@@ -83,11 +83,15 @@ impl Responder {
                 let mut used = flag;
                 for _ in 0..count {
                     let free = !used & !flag | free & !used;
-                    let pick = (0..7).find(|s| free & (1 << s) != 0).map(|s| (player, c::LOCATION_MZONE as u8, s as u8)).or_else(|| {
-                        (0..8).find(|s| free & (1 << (s + 8)) != 0).map(|s| (player, c::LOCATION_SZONE as u8, s as u8))
-                    });
+                    let pick = (0..7)
+                        .find(|s| free & (1 << s) != 0)
+                        .map(|s| (player, c::LOCATION_MZONE as u8, s as u8))
+                        .or_else(|| (0..8).find(|s| free & (1 << (s + 8)) != 0).map(|s| (player, c::LOCATION_SZONE as u8, s as u8)))
+                        // the opponent's side (the high half of the mask)
+                        .or_else(|| (0..7).find(|s| free & (1 << (s + 16)) != 0).map(|s| (1 - player, c::LOCATION_MZONE as u8, s as u8)))
+                        .or_else(|| (0..8).find(|s| free & (1 << (s + 24)) != 0).map(|s| (1 - player, c::LOCATION_SZONE as u8, s as u8)));
                     let (p, l, s) = pick.expect("no free zone offered");
-                    used |= 1 << (u32::from(s) + if l == c::LOCATION_SZONE as u8 { 8 } else { 0 });
+                    used |= 1 << (u32::from(s) + if l == c::LOCATION_SZONE as u8 { 8 } else { 0 } + if p == player { 0 } else { 16 });
                     zones.push((p, l, s));
                 }
                 prompt::place_response(&zones)

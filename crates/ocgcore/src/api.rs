@@ -352,8 +352,9 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn increase_summoned_count(&mut self, card: Option<CardId>) -> Result<(), String> {
         if let Some(c) = card {
-            if self.card_is_affected_by_effect(c, crate::types::constants::EFFECT_EXTRA_SUMMON_COUNT as u32).is_some() {
-                return Err("an EFFECT_EXTRA_SUMMON_COUNT value is not ported yet".into());
+            if let Some(pextra) = self.card_is_affected_by_effect(c, crate::types::constants::EFFECT_EXTRA_SUMMON_COUNT as u32) {
+                self.effect_get_value(pextra, Some(c), &[]);
+                return Ok(());
             }
         }
         let p = usize::from(self.core.reason_player);
@@ -823,7 +824,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let unit = if set {
             crate::processor::Unit::MonsterSet { player: p, target: card, zone: 0x1f, ignore_count }
         } else {
-            crate::processor::Unit::SummonRule { player: p, target: card, zone: 0x1f, ignore_count, proc_effect: None }
+            crate::processor::Unit::SummonRule { player: p, target: card, zone: 0x1f, ignore_count, proc_effect: None, min_tribute: 0, extra: None }
         };
         self.proc.emplace(unit);
         if !self.core.current_chain.is_empty() {

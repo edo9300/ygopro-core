@@ -143,9 +143,38 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
                 }
                 if frame[0] == 0x1a {
                     // MSG_SELECT_UNSELECT_CARD: finishable, cancelable, min, max, count of candidates
+                    if std::env::var_os("DIFF_TRACE").is_some() {
+                        eprintln!("unselect prompt {frame:02x?}");
+                    }
                     let (finishable, cancelable) = (frame[2] != 0, frame[3] != 0);
                     let count = u32::from_le_bytes([frame[12], frame[13], frame[14], frame[15]]);
-                    let resp = if (finishable || cancelable) && (count == 0 || pick.below(2) == 0) { (-1i32).to_le_bytes().to_vec() } else { i32::try_from(pick.below(count.max(1))).unwrap().to_le_bytes().to_vec() };
+                    let resp = if (finishable || cancelable) && (count == 0 || pick.below(2) == 0) { (-1i32).to_le_bytes().to_vec() } else { [1i32, i32::try_from(pick.below(count.max(1))).unwrap()].iter().flat_map(|v| v.to_le_bytes()).collect() };
+                    oracle.set_response(&resp);
+                    rust.respond(&resp);
+                    responses += 1;
+                    continue;
+                }
+                if frame[0] == 0x19 {
+                    // MSG_SORT_CARD: keep the order
+                    let resp = (-1i32).to_le_bytes().to_vec();
+                    oracle.set_response(&resp);
+                    rust.respond(&resp);
+                    responses += 1;
+                    continue;
+                }
+                if frame[0] == 0x8c || frame[0] == 0x8d {
+                    // MSG_ANNOUNCE_RACE (64-bit mask) / MSG_ANNOUNCE_ATTRIB (32-bit): player, count, available; declare the lowest `count` bits
+                    let race = frame[0] == 0x8c;
+                    let count = frame[2];
+                    let avail = if race { u64::from_le_bytes(frame[3..11].try_into().unwrap()) } else { u64::from(u32::from_le_bytes(frame[3..7].try_into().unwrap())) };
+                    let (mut mask, mut left) = (0u64, count);
+                    for bit in 0..64 {
+                        if left > 0 && avail & (1 << bit) != 0 {
+                            mask |= 1 << bit;
+                            left -= 1;
+                        }
+                    }
+                    let resp = if race { mask.to_le_bytes().to_vec() } else { (mask as u32).to_le_bytes().to_vec() };
                     oracle.set_response(&resp);
                     rust.respond(&resp);
                     responses += 1;

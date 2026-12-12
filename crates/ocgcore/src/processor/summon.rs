@@ -95,6 +95,19 @@ impl<H: Host> Duel<H> {
         result
     }
 
+    /// The `(min_tribute, zone, releasable)` an `EFFECT_EXTRA_SUMMON_COUNT` effect's value returns (`default_zone` when it omits one).
+    /// A `releasable` mask other than the default is not ported: the tribute checks ignore it.
+    fn extra_summon_params(&mut self, peff: EffectId, card: CardId, default_zone: u32) -> (u32, u32, u32) {
+        let rv = self.effect_get_values(peff, Some(card), &[]);
+        let min = rv.first().map_or(0, |&v| u32::from(v as u8));
+        let zone = rv.get(1).map_or(default_zone, |&v| v as u32);
+        if let Some(&r) = rv.get(2) {
+            let releasable = if r < 0 { 0xff_00ffu32.wrapping_add(r as i32 as u32) } else { r as u32 };
+            assert!(releasable == 0xff_00ff, "an EFFECT_EXTRA_SUMMON_COUNT release mask is not ported yet");
+        }
+        (min, zone, 0xff_00ff)
+    }
+
     /// Upstream: `card::check_summon_procedure`. A card with `EFFECT_EXTRA_SUMMON_COUNT` after the summon count is used up is refused.
     pub(crate) fn card_check_summon_procedure(&mut self, card: CardId, peffect: EffectId, player: Player, ignore_count: bool, min_tribute: u32, zone: u32) -> bool {
         let p = player.id();
@@ -111,7 +124,18 @@ impl<H: Host> Duel<H> {
             return false;
         }
         if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit() {
-            assert!(self.card_filter_effect(card, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true).is_empty(), "EFFECT_EXTRA_SUMMON_COUNT summons are not ported yet");
+            for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true) {
+                let (mut new_min, mut new_zone, releasable) = self.extra_summon_params(peff, card, 0x1f_001f);
+                new_min = new_min.max(min_tribute);
+                let d = &self.effects[peffect.0 as usize];
+                if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0 && d.o_range != 0 {
+                    new_zone = (new_zone >> 16) | (new_zone & 0xffff_0000);
+                }
+                new_zone &= zone;
+                if self.card_is_summonable(card, peffect, new_min, new_zone, releasable, Some(peff)) {
+                    return true;
+                }
+            }
             return false;
         }
         self.card_is_summonable(card, peffect, min_tribute, zone, 0xff_00ff, None)
@@ -145,20 +169,29 @@ impl<H: Host> Duel<H> {
             return (0, procs);
         }
         if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit() {
-            assert!(self.card_filter_effect(card, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true).is_empty(), "EFFECT_EXTRA_SUMMON_COUNT summons are not ported yet");
+            for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true) {
+                let (new_min, new_zone, _) = self.extra_summon_params(peff, card, 0x1f);
+                let _ = new_zone & zone; // `check_tribute` does not look at zones yet
+                if self.check_tribute(player, new_min.max(min), max) {
+                    return (1, procs);
+                }
+            }
             return (0, procs);
         }
         (i32::from(self.check_tribute(player, min, max)), procs)
     }
 
     /// The parameters `SummonRule` pushes before a procedure's target and operation.
-    fn summon_procedure_params(target: CardId, zone: u32) -> Vec<super::ProcParam> {
-        vec![super::ProcParam::Card(target), super::ProcParam::Int(0), super::ProcParam::Int(i64::from(zone)), super::ProcParam::Int(0xff_00ff), super::ProcParam::Effect(None)]
+    fn summon_procedure_params(&mut self, target: CardId, min_tribute: u32, zone: u32, pextra: Option<EffectId>) -> Vec<super::ProcParam> {
+        let releasable = pextra.map_or(0xff_00ff, |pe| self.extra_summon_params(pe, target, 0x1f_001f).2);
+        vec![super::ProcParam::Card(target), super::ProcParam::Int(i64::from(min_tribute)), super::ProcParam::Int(i64::from(zone)), super::ProcParam::Int(i64::from(releasable)), super::ProcParam::Effect(pextra)]
     }
 
     /// Upstream: `field::process(Processors::SummonRule&)`.
-    pub(super) fn summon_rule(&mut self, player: Player, target: CardId, zone: u32, ignore_count: bool, proc_effect: &mut Option<EffectId>, step: u16) -> Flow {
+    pub(super) fn summon_rule(&mut self, player: Player, target: CardId, zone_arg: &mut u32, ignore_count: bool, proc_effect: &mut Option<EffectId>, min_arg: &mut u32, extra: &mut Option<EffectId>, step: u16) -> Flow {
         let p = usize::from(player.id());
+        // upstream reads `arg.zone` / `arg.min_tribute` once per call, so step 2's update is seen from the next step on
+        let (zone, min_tribute) = (*zone_arg, *min_arg);
         match step {
             0 => {
                 if !self.is_summonable_card(target) {
@@ -173,9 +206,9 @@ impl<H: Host> Duel<H> {
                 if self.cards[target.0 as usize].location == MZONE {
                     return Flow::Done; // a Gemini summon needs EFFECT_GEMINI_SUMMONABLE
                 }
-                let (res, eset) = self.card_filter_summon_procedure(target, player, ignore_count, 0, zone);
+                let (res, eset) = self.card_filter_summon_procedure(target, player, ignore_count, min_tribute, zone);
                 if let Some(pe) = *proc_effect {
-                    if res < 0 || !self.card_check_summon_procedure(target, pe, player, ignore_count, 0, zone) {
+                    if res < 0 || !self.card_check_summon_procedure(target, pe, player, ignore_count, min_tribute, zone) {
                         return Flow::Done;
                     }
                 } else {
@@ -205,19 +238,83 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             1 => {
+                let extras = self.card_filter_effect(target, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true);
                 if proc_effect.is_none() {
                     let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                     *proc_effect = *self.core.summon_choices.get(choice).expect("the selected option names an ordinary Summon or a procedure");
                 }
-                // without `EFFECT_EXTRA_SUMMON_COUNT` the ordinary Summon is the only count option
+                self.core.summon_choices.clear();
+                self.core.select_options.clear();
+                if ignore_count || self.core.summon_count[p] < self.summon_count_limit() {
+                    self.core.summon_choices.push(None);
+                    self.core.select_options.push(1);
+                }
+                if !ignore_count && !self.core.extra_summon[p] {
+                    for peff in extras {
+                        let (mut new_min, mut new_zone, releasable) = self.extra_summon_params(peff, target, 0x1f_001f);
+                        if let Some(pe) = *proc_effect {
+                            let d = &self.effects[pe.0 as usize];
+                            if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0 && d.o_range != 0 {
+                                new_zone = (new_zone >> 16) | (new_zone & 0xffff_0000);
+                            }
+                        }
+                        new_zone &= zone;
+                        if let Some(pe) = *proc_effect {
+                            new_min = new_min.max(min_tribute);
+                            if !self.card_is_summonable(target, pe, new_min, new_zone, releasable, Some(peff)) {
+                                continue;
+                            }
+                        } else {
+                            let (mut min, mut max) = self.tribute_count(target);
+                            if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, player.id(), target, player.id(), false) {
+                                max = 0;
+                            }
+                            min = min.max(min_tribute);
+                            if max < min {
+                                continue;
+                            }
+                            min = min.max(new_min);
+                            if !self.check_tribute(player, min, max) {
+                                continue;
+                            }
+                        }
+                        self.core.summon_choices.push(Some(peff));
+                        self.core.select_options.push(self.effects[peff.0 as usize].description);
+                    }
+                }
+                if self.core.select_options.len() == 1 {
+                    self.set_returns_i32(0);
+                } else {
+                    self.proc.emplace(Unit::SelectOption { player });
+                }
                 Flow::Next
             }
             2 => {
+                let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
+                let pextra = *self.core.summon_choices.get(choice).expect("the selected option names the ordinary count or an extra effect");
+                *extra = pextra;
+                if let Some(pe) = pextra {
+                    let (new_min, mut new_zone, _) = self.extra_summon_params(pe, target, 0x1f_001f);
+                    if min_tribute < new_min {
+                        *min_arg = new_min;
+                    }
+                    if let Some(pr) = *proc_effect {
+                        let d = &self.effects[pr.0 as usize];
+                        if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0 && d.o_range != 0 {
+                            new_zone = (new_zone >> 16) | (new_zone & 0xffff_0000);
+                        }
+                    }
+                    *zone_arg &= new_zone;
+                }
                 if proc_effect.is_some() {
                     return Flow::Jump(3);
                 }
                 self.core.tributes.clear();
-                let (min, max) = self.tribute_count(target);
+                let (mut min, mut max) = self.tribute_count(target);
+                if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, player.id(), target, player.id(), false) {
+                    max = 0;
+                }
+                min = min.max(min_tribute);
                 self.select_tributes(player, zone, min, max);
                 Flow::Jump(4)
             }
@@ -225,7 +322,7 @@ impl<H: Host> Duel<H> {
                 let pe = proc_effect.expect("step 4 runs for a procedure");
                 self.set_returns_i32(1);
                 if self.effects[pe.0 as usize].target != 0 {
-                    self.core.proc_params = Self::summon_procedure_params(target, zone);
+                    self.core.proc_params = self.summon_procedure_params(target, min_tribute, zone, *extra);
                     self.events.sub_solving_event.push(crate::chain::TEvent::default());
                     self.proc.emplace(Unit::ExecuteTarget { effect: pe, player: player.id() });
                 }
@@ -290,7 +387,7 @@ impl<H: Host> Duel<H> {
                 }
                 self.set_returns_i32(1);
                 if self.effects[pe.0 as usize].operation != 0 {
-                    self.core.proc_params = Self::summon_procedure_params(target, zone);
+                    self.core.proc_params = self.summon_procedure_params(target, min_tribute, zone, *extra);
                     self.events.sub_solving_event.push(crate::chain::TEvent::default());
                     self.proc.emplace(Unit::ExecuteOperation { effect: pe, player: player.id() });
                 }
@@ -299,8 +396,25 @@ impl<H: Host> Duel<H> {
             }
             8 => {
                 self.break_effect(true);
-                if !ignore_count {
-                    self.core.summon_count[p] += 1;
+                if ignore_count {
+                    return Flow::Next;
+                }
+                match *extra {
+                    None => self.core.summon_count[p] += 1,
+                    Some(pextra) => {
+                        self.core.extra_summon[p] = true;
+                        if let Some(handler) = self.effects[pextra.0 as usize].handler {
+                            let code = self.cards[handler.0 as usize].data.code;
+                            emit(&mut self.out, |w| {
+                                w.u8(c::MSG_HINT as u8).u8(c::HINT_CARD as u8).u8(0).u64(u64::from(code));
+                            });
+                        }
+                        if self.effects[pextra.0 as usize].operation != 0 {
+                            self.core.proc_params = vec![super::ProcParam::Card(target)];
+                            self.events.sub_solving_event.push(crate::chain::TEvent::default());
+                            self.proc.emplace(Unit::ExecuteOperation { effect: pextra, player: player.id() });
+                        }
+                    }
                 }
                 Flow::Next
             }
@@ -464,20 +578,26 @@ impl<H: Host> Duel<H> {
             }
             5 => {
                 let tributes = std::mem::take(&mut self.core.tributes);
+                {
+                    let k = &mut self.cards[target.0 as usize];
+                    k.summon_location = crate::field::HAND;
+                    k.summon_type = 0x1000_0000; // SUMMON_TYPE_NORMAL
+                }
                 if !tributes.is_empty() {
+                    crate::script::lua::DuelAccess::card_set_material(self, target, tributes.clone());
                     self.release(tributes, None, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, Some(player));
+                    self.cards[target.0 as usize].summon_type |= 0x0100_0000; // SUMMON_TYPE_ADVANCE
                     self.adjust_all();
                 }
+                self.cards[target.0 as usize].summon_player = Some(player);
+                self.cards[target.0 as usize].reason_effect = None;
                 self.cards[target.0 as usize].reason_player = Some(player);
                 Flow::Jump(7)
             }
             8 => {
                 self.break_effect(true);
-                self.core.summon_count[p] += 1;
-                {
-                    let k = &mut self.cards[target.0 as usize];
-                    k.summon_location = crate::field::HAND;
-                    k.summon_type = 0x1000_0000; // SUMMON_TYPE_NORMAL
+                if !ignore_count {
+                    self.core.summon_count[p] += 1;
                 }
                 Flow::Next
             }

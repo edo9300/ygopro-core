@@ -126,7 +126,7 @@ pub(crate) enum Unit {
     SortDeck { sort_player: Player, target_player: Player, count: u16, bottom: bool },
     FlipSummon { player: Player, target: CardId },
     ChangePos { targets: Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool },
-    SummonRule { player: Player, target: CardId, zone: u32, ignore_count: bool, proc_effect: Option<crate::ids::EffectId> },
+    SummonRule { player: Player, target: CardId, zone: u32, ignore_count: bool, proc_effect: Option<crate::ids::EffectId>, min_tribute: u32, extra: Option<crate::ids::EffectId> },
     /// Upstream: `Processors::SpSummonRule` (without the `EFFECT_SPSUMMON_PROC_G` steps).
     SpSummonRule { sumplayer: u8, target: CardId, summon_type: u32, proc_effect: Option<crate::ids::EffectId>, is_mid_chain: bool, group: Option<crate::ids::GroupId>, it: usize },
     /// Upstream: `Processors::SpSummonRuleGroup` (`Duel.PendulumSummon`, `Duel.ProcedureSummonGroup`).
@@ -734,7 +734,7 @@ impl<H: Host> Duel<H> {
             Unit::SelectYesNo { player, description } => self.select_yes_no(*player, *description, step),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
             Unit::ChangePos { targets, reason_effect, reason_player, enable } => self.change_pos(targets, *reason_effect, *reason_player, *enable, step),
-            Unit::SummonRule { player, target, zone, ignore_count, proc_effect } => self.summon_rule(*player, *target, *zone, *ignore_count, proc_effect, step),
+            Unit::SummonRule { player, target, zone, ignore_count, proc_effect, min_tribute, extra } => self.summon_rule(*player, *target, zone, *ignore_count, proc_effect, min_tribute, extra, step),
             Unit::SpSummonRule { sumplayer, target, summon_type, proc_effect, is_mid_chain, group, it } => self.sp_summon_rule(*sumplayer, *target, *summon_type, proc_effect, *is_mid_chain, group, it, step),
             Unit::SpSummonRuleGroup { sumplayer, summon_type } => self.sp_summon_rule_group(*sumplayer, *summon_type, step),
             Unit::SpSummon { reason_effect, reason_player, targets, zone } => self.sp_summon(*reason_effect, *reason_player, *targets, *zone, step),
@@ -1559,7 +1559,7 @@ impl<H: Host> Duel<H> {
                 if ctype == 0 {
                     self.core.summon_cancelable = true;
                     let target = self.core.summonable[(choice >> 16) as usize];
-                    self.proc.emplace(Unit::SummonRule { player: self.infos.turn_player, target, zone: 0x1f, ignore_count: false, proc_effect: None });
+                    self.proc.emplace(Unit::SummonRule { player: self.infos.turn_player, target, zone: 0x1f, ignore_count: false, proc_effect: None, min_tribute: 0, extra: None });
                     return Flow::Restart;
                 }
                 if ctype == 3 {
@@ -2281,10 +2281,6 @@ impl<H: Host> Duel<H> {
         if !ignore_count && (self.core.extra_summon[p] || !extra_count) && self.core.summon_count[p] >= self.summon_count_limit() {
             return false;
         }
-        assert!(
-            ignore_count || !extra_count || self.core.summon_count[p] < self.summon_count_limit(),
-            "EFFECT_EXTRA_SUMMON_COUNT summons are not ported yet"
-        );
         if self.cards[id.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0 {
             return false;
         }
