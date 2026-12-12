@@ -16,6 +16,7 @@ mod battle;
 mod cards;
 mod control;
 mod destroy;
+pub(crate) mod restrict;
 pub(crate) use cards::{ReturnCards, SendToParam};
 mod ops;
 mod spsummon;

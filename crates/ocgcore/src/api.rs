@@ -550,7 +550,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         if !self.card_filter_effect(card, c::EFFECT_CANNOT_USE_AS_COST as u32, false).is_empty() {
             return None;
         }
-        let sendable = if kind == 0 { self.card_able_to(card, crate::script::lua::SendTo::Hand, player, 1)? } else { self.card_able_to_deck(card, false)? };
+        let sendable = self.card_able_to_args(card, if kind == 0 { 1 } else { 2 }, player, 1, c::REASON_COST as u32, None);
         if !sendable {
             return Some(false);
         }
@@ -577,6 +577,17 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn player_can_release_lua(&mut self, player: u8, card: CardId, reason: u32, effect: Option<crate::ids::EffectId>) -> bool {
         self.player_can_release(player, card, reason, effect)
+    }
+
+    fn player_can_send_to_lua(&mut self, kind: u8, player: u8, card: CardId, reason: u32, effect: Option<crate::ids::EffectId>) -> bool {
+        use crate::processor::restrict::Dest;
+        let dest = match kind {
+            0 => Dest::Grave,
+            1 => Dest::Hand,
+            2 => Dest::Deck,
+            _ => Dest::Remove,
+        };
+        self.player_can_send_to(dest, player, card, reason, effect)
     }
 
     fn reason_effect_value(&self) -> Option<crate::ids::EffectId> {
@@ -2467,48 +2478,25 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn card_able_to(&mut self, card: CardId, to: crate::script::lua::SendTo, player: Option<u8>, pos: u32) -> Option<bool> {
         use crate::script::lua::SendTo;
-        use crate::types::constants as c;
-        let i = card.0 as usize;
-        let ed = self.field.extra_deck_types();
-        let extra_monster = self.cards[i].is_extra_deck_monster(ed);
-        let status = u64::from(self.cards[i].status);
-        let in_extra = u64::from(self.cards[i].location) == c::LOCATION_EXTRA;
-        let mut codes: Vec<u64> = Vec::new();
-        match to {
-            SendTo::Hand => {
-                if status & c::STATUS_LEAVE_CONFIRMED != 0 || (in_extra && extra_monster) {
-                    return Some(false);
-                }
-                codes.push(c::EFFECT_CANNOT_TO_HAND);
-                if extra_monster {
-                    codes.push(c::EFFECT_CANNOT_TO_DECK);
-                }
-            }
-            SendTo::Grave => codes.push(c::EFFECT_CANNOT_TO_GRAVE),
-            SendTo::Remove => {
-                if self.cards[i].data.card_type & c::TYPE_TOKEN as u32 != 0 && u64::from(pos) & c::POS_FACEDOWN != 0 {
-                    // the player-level EFFECT_CANNOT_REMOVE check comes first upstream but has no side effects
-                    return Some(false);
-                }
-                codes.push(c::EFFECT_CANNOT_REMOVE);
-            }
-        }
-        // Their value functions take the reason effect (an object argument): not ported yet.
-        let players: Vec<u8> = match player {
-            Some(p) if p < 2 => vec![p],
-            _ => vec![0, 1],
+        let kind = match to {
+            SendTo::Hand => 1,
+            SendTo::Grave => 0,
+            SendTo::Remove => 4,
         };
-        for code in codes {
-            if !self.card_filter_effect(card, u32::try_from(code).unwrap(), false).is_empty() {
-                return None;
-            }
-            for &p in &players {
-                if !self.filter_player_effect(p, code).is_empty() {
-                    return None;
-                }
-            }
+        Some(self.card_able_to_args(card, kind, player, pos, crate::types::constants::REASON_EFFECT as u32, None))
+    }
+
+    /// `Card:IsAbleToX(...)` with every argument: `kind` is 0 Grave, 1 Hand, 2 Deck, 3 Extra, 4 Remove.
+    fn card_able_to_args(&mut self, card: CardId, kind: u8, player: Option<u8>, pos: u32, reason: u32, re: Option<crate::ids::EffectId>) -> bool {
+        use crate::processor::restrict::Dest;
+        let p = player.unwrap_or(self.core.reason_player);
+        match kind {
+            0 => self.card_capable_send_to(Dest::Grave, card, p, reason, re),
+            1 => self.card_capable_send_to(Dest::Hand, card, p, reason, re),
+            2 => self.card_capable_send_to(Dest::Deck, card, p, reason, re),
+            3 => self.card_capable_send_to(Dest::Extra, card, p, reason, re),
+            _ => self.card_removeable(card, p, pos, reason, re),
         }
-        Some(true)
     }
 
     /// `card::is_capable_send_to_deck` / `is_capable_send_to_extra`. `None` when an
@@ -2608,26 +2596,8 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn card_able_to_deck(&mut self, card: CardId, extra: bool) -> Option<bool> {
-        use crate::types::constants as c;
-        let i = card.0 as usize;
-        let ed = self.field.extra_deck_types();
-        let extra_monster = self.cards[i].is_extra_deck_monster(ed);
-        if extra {
-            if !extra_monster && self.cards[i].data.card_type & c::TYPE_PENDULUM as u32 == 0 {
-                return Some(false);
-            }
-        } else if u64::from(self.cards[i].status) & c::STATUS_LEAVE_CONFIRMED != 0 || (u64::from(self.cards[i].location) == c::LOCATION_EXTRA && extra_monster) {
-            return Some(false);
-        }
-        if !self.card_filter_effect(card, c::EFFECT_CANNOT_TO_DECK as u32, false).is_empty() {
-            return None;
-        }
-        for p in 0..2u8 {
-            if !self.filter_player_effect(p, c::EFFECT_CANNOT_TO_DECK).is_empty() {
-                return None;
-            }
-        }
-        Some(true)
+        let kind = if extra { 3 } else { 2 };
+        Some(self.card_able_to_args(card, kind, None, 1, crate::types::constants::REASON_EFFECT as u32, None))
     }
 
     /// `card::is_capable_cost_to_grave` / `is_removeable_as_cost`. `None` when a cost-restriction or
@@ -2673,7 +2643,8 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
                 }
             }
         }
-        self.card_able_to(card, to, player, pos)
+        let kind = if matches!(to, SendTo::Grave) { 0 } else if matches!(to, SendTo::Hand) { 1 } else { 4 };
+        Some(self.card_able_to_args(card, kind, player, pos, c::REASON_COST as u32, None))
     }
 
     fn change_positions(&mut self, cards: Vec<CardId>, positions: [u8; 4], flag: u32) {

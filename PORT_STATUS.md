@@ -1392,3 +1392,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 ## Slice 30: activation-timing markers and EFFECT_REMAIN_FIELD
 
 - Gate: single effects `EFFECT_TRAP_ACT_IN_HAND`, `EFFECT_QP_ACT_IN_NTPHAND`, the two `_ACT_IN_SET_TURN` codes, `EFFECT_BECOME_QUICK` and `EFFECT_REMAIN_FIELD`; their readers were already ported (`can_activate_effect`, chain resolution). Oracle scenario `remain_field_keeps_a_resolved_spell_on_the_field`. Port unfinished.
+
+## Slice 31: CANNOT_TO_GRAVE/HAND/DECK/REMOVE restrictions
+
+- New `processor/restrict.rs`: `player_can_send_to`, `card_capable_send_to` (grave/hand/deck/extra), `card_removeable`, `card_can_go_to`, ported from `card::is_capable_send_to_*`, `is_removeable` and `field::is_player_can_send_to_*` / `is_player_can_remove` (note the upstream argument-order quirk: hand/deck pass `(reason_effect, reason)`, grave/remove `(reason, reason_effect)`).
+- The SendTo unit (step 0) and the Destroy unit (step 4) now run the per-destination check upstream makes (previously only the Extra Deck). `Card.IsAbleToHand/Grave/Deck/Extra/Remove` take their player/reason/effect arguments; `Duel.IsPlayerCanSendtoHand/Grave/Deck/Remove(player, card, reason, effect)` call the player-level check. The default `pos` of `IsAbleToRemove(AsCost)` was 1; upstream's is `POS_FACEUP` (5), found by the oracle scenario.
+- Cost variants now use `REASON_COST` (their redirect-effect handling is still refused).
+- Gate: codes 64/65-family (`CANNOT_TO_HAND/GRAVE/DECK/REMOVE`) as single, card-field and player effects. Scenario `cannot_send_restrictions_agree_with_the_oracle` (including real `SendtoGrave`/`SendtoHand` calls). Normal Spell probe: 293 agree. Port unfinished.

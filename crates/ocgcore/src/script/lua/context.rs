@@ -302,6 +302,7 @@ pub trait DuelAccess {
     /// A player's life points; `None` unless the player is 0 or 1.
     /// `Card.IsAbleTo{Hand,Grave,Remove}`; `None` when a CANNOT_TO_* effect exists (not ported).
     fn card_able_to(&mut self, card: crate::ids::CardId, to: SendTo, player: Option<u8>, pos: u32) -> Option<bool>;
+    fn card_able_to_args(&mut self, card: crate::ids::CardId, kind: u8, player: Option<u8>, pos: u32, reason: u32, re: Option<crate::ids::EffectId>) -> bool;
     fn card_able_to_deck(&mut self, card: crate::ids::CardId, extra: bool) -> Option<bool>;
     fn card_able_to_cost(&mut self, card: crate::ids::CardId, to: SendTo, player: Option<u8>, pos: u32) -> Option<bool>;
     /// `filter_player_effect` for one code (player flag effects).
@@ -630,6 +631,7 @@ pub trait DuelAccess {
     fn card_able_to_cost_zone(&mut self, card: crate::ids::CardId, kind: u8, player: Option<u8>) -> Option<bool>;
     fn reason_player_value(&self) -> u8;
     fn player_can_release_lua(&mut self, player: u8, card: crate::ids::CardId, reason: u32, effect: Option<crate::ids::EffectId>) -> bool;
+    fn player_can_send_to_lua(&mut self, kind: u8, player: u8, card: crate::ids::CardId, reason: u32, effect: Option<crate::ids::EffectId>) -> bool;
     fn reason_effect_value(&self) -> Option<crate::ids::EffectId>;
     fn card_releasable_lua(&mut self, card: crate::ids::CardId, player: u8, reason: u32, by_effect: Option<Option<crate::ids::EffectId>>) -> bool;
     fn card_summon_tribute_count(&mut self, card: crate::ids::CardId) -> Option<(u32, u32)>;

@@ -256,46 +256,51 @@ fn is_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.push_boolean(found);
     Ok(Flow::Return)
 }
-/// `Card:IsAbleToHand/Grave/Remove`: only the no-restriction case is ported.
-fn is_able_to(cx: &mut Cx<'_>, to: crate::script::lua::SendTo) -> Result<Flow, ScriptError> {
-    use crate::script::lua::SendTo;
+/// `Card:IsAbleToHand(player, reason, effect)`, `IsAbleToDeck`, `IsAbleToExtra` (same arguments),
+/// `IsAbleToGrave(reason, player, effect)` and `IsAbleToRemove(player, pos, reason, effect)`.
+/// `kind`: 0 Grave, 1 Hand, 2 Deck, 3 Extra, 4 Remove.
+fn is_able_to(cx: &mut Cx<'_>, kind: u8) -> Result<Flow, ScriptError> {
+    use crate::types::constants as k;
     let id = CardId::from_lua(cx, 1)?;
-    // argument positions: Hand(player, reason, effect), Grave(reason, player, effect),
-    // Remove(player, pos, reason, effect)
-    let player_idx = if matches!(to, SendTo::Grave) { 3 } else { 2 };
     // `lua_get<T>(L, idx, default)`: absent, nil or of another type gives the default
-    let player = Option::<u8>::from_lua(cx, player_idx)?;
-    let pos = if matches!(to, SendTo::Remove) { Option::<u8>::from_lua(cx, 3)?.map_or(1, u32::from) } else { 1 };
-    let r = duel_of(cx)?.card_able_to(id, to, player, pos);
-    match r {
-        Some(b) => cx.push_boolean(b),
-        None => return Err(ScriptError::new("CANNOT_TO_* effects are not ported yet")),
-    }
+    let (player, pos, reason, re) = match kind {
+        0 => (
+            <Option<u8>>::from_lua(cx, 3)?,
+            1,
+            <Option<u32>>::from_lua(cx, 2)?.unwrap_or(k::REASON_EFFECT as u32),
+            <Option<crate::ids::EffectId>>::from_lua(cx, 4)?,
+        ),
+        4 => (
+            <Option<u8>>::from_lua(cx, 2)?,
+            <Option<u8>>::from_lua(cx, 3)?.map_or(5, u32::from),
+            <Option<u32>>::from_lua(cx, 4)?.unwrap_or(k::REASON_EFFECT as u32),
+            <Option<crate::ids::EffectId>>::from_lua(cx, 5)?,
+        ),
+        _ => (
+            <Option<u8>>::from_lua(cx, 2)?,
+            1,
+            <Option<u32>>::from_lua(cx, 3)?.unwrap_or(k::REASON_EFFECT as u32),
+            <Option<crate::ids::EffectId>>::from_lua(cx, 4)?,
+        ),
+    };
+    let b = duel_of(cx)?.card_able_to_args(id, kind, player, pos, reason, re);
+    cx.push_boolean(b);
     Ok(Flow::Return)
 }
 fn is_able_to_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    is_able_to(cx, crate::script::lua::SendTo::Hand)
+    is_able_to(cx, 1)
 }
 fn is_able_to_grave(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    is_able_to(cx, crate::script::lua::SendTo::Grave)
+    is_able_to(cx, 0)
 }
 fn is_able_to_remove(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    is_able_to(cx, crate::script::lua::SendTo::Remove)
-}
-/// `Card:IsAbleToDeck([player[, reason[, effect]]])` and `Card:IsAbleToExtra(...)`.
-fn is_able_to_deck_or_extra(cx: &mut Cx<'_>, extra: bool) -> Result<Flow, ScriptError> {
-    let id = CardId::from_lua(cx, 1)?;
-    match duel_of(cx)?.card_able_to_deck(id, extra) {
-        Some(b) => cx.push_boolean(b),
-        None => return Err(ScriptError::new("EFFECT_CANNOT_TO_DECK effects are not ported yet")),
-    }
-    Ok(Flow::Return)
+    is_able_to(cx, 4)
 }
 fn is_able_to_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    is_able_to_deck_or_extra(cx, false)
+    is_able_to(cx, 2)
 }
 fn is_able_to_extra(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    is_able_to_deck_or_extra(cx, true)
+    is_able_to(cx, 3)
 }
 /// `Card:IsCanBeEffectTarget([effect])`.
 fn is_can_be_effect_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
@@ -324,7 +329,7 @@ fn is_able_to_cost(cx: &mut Cx<'_>, to: crate::script::lua::SendTo) -> Result<Fl
     let remove = matches!(to, crate::script::lua::SendTo::Remove);
     let player_idx = if remove { 3 } else { 2 };
     let player = <Option<u8>>::from_lua(cx, player_idx)?;
-    let pos = if remove { <Option<u8>>::from_lua(cx, 2)?.map_or(1, u32::from) } else { 1 };
+    let pos = if remove { <Option<u8>>::from_lua(cx, 2)?.map_or(5, u32::from) } else { 1 };
     match duel_of(cx)?.card_able_to_cost(id, to, player, pos) {
         Some(b) => cx.push_boolean(b),
         None => return Err(ScriptError::new("cost restriction and redirect effects are not ported yet")),

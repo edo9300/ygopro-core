@@ -7035,3 +7035,45 @@ end",
         activations: Some(1), draws: (0, 0),
     });
 }
+
+#[test]
+fn cannot_send_restrictions_agree_with_the_oracle() {
+    run(&Scenario {
+        name: "cannot send",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_MZONE, LOCATION_MZONE)
+    local tc = g:GetFirst()
+    Debug.Message('before', tc:IsAbleToHand(), tc:IsAbleToGrave(), tc:IsAbleToRemove(), tc:IsAbleToDeck(), tc:IsAbleToExtra())
+    local e1 = Effect.CreateEffect(tc)
+    e1:SetType(EFFECT_TYPE_SINGLE) e1:SetCode(EFFECT_CANNOT_TO_HAND)
+    e1:SetValue(function(e, c, p, r, re) Debug.Message('hand value', c:GetCode(), p, r, re ~= nil) return r == REASON_COST end)
+    tc:RegisterEffect(e1)
+    local e5 = Effect.CreateEffect(tc)
+    e5:SetType(EFFECT_TYPE_SINGLE) e5:SetCode(EFFECT_CANNOT_REMOVE)
+    e5:SetValue(function(e, c, pos, p, r, re) Debug.Message('remove value', pos, p, r) return pos == POS_FACEDOWN end)
+    tc:RegisterEffect(e5)
+    Debug.Message('card', tc:IsAbleToHand(), tc:IsAbleToHand(0, REASON_COST), tc:IsAbleToRemove(), tc:IsAbleToRemove(0, POS_FACEDOWN, REASON_EFFECT))
+    local e3 = Effect.CreateEffect(tc)
+    e3:SetType(EFFECT_TYPE_FIELD) e3:SetCode(EFFECT_CANNOT_TO_GRAVE)
+    e3:SetProperty(EFFECT_FLAG_PLAYER_TARGET) e3:SetTargetRange(1, 0)
+    e3:SetTarget(function(e, c, p, r, re) Debug.Message('grave target', c:GetCode(), p, r, re ~= nil) return r == REASON_COST end)
+    Duel.RegisterEffect(e3, 0)
+    local e4 = Effect.CreateEffect(tc)
+    e4:SetType(EFFECT_TYPE_FIELD) e4:SetCode(EFFECT_CANNOT_TO_DECK)
+    e4:SetProperty(EFFECT_FLAG_PLAYER_TARGET) e4:SetTargetRange(1, 0)
+    e4:SetTarget(function(e, c, p, re, r) Debug.Message('deck target', p, re ~= nil, r) return true end)
+    Duel.RegisterEffect(e4, 0)
+    Debug.Message('player', tc:IsAbleToGrave(), tc:IsAbleToGrave(REASON_COST), Duel.IsPlayerCanSendtoGrave(0, tc), Duel.IsPlayerCanSendtoGrave(0, tc, REASON_COST), Duel.IsPlayerCanSendtoDeck(0, tc), Duel.IsPlayerCanSendtoDeck(0), tc:IsAbleToDeck(), tc:IsAbleToHand())
+    Debug.Message('send', Duel.SendtoGrave(tc, REASON_COST), Duel.SendtoHand(tc, nil, REASON_EFFECT), tc:GetLocation())
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
