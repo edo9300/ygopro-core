@@ -102,12 +102,12 @@ pub(crate) enum Unit {
     SortDeck { sort_player: Player, target_player: Player, count: u16, bottom: bool },
     FlipSummon { player: Player, target: CardId },
     ChangePos { targets: Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool },
-    SummonRule { player: Player, target: CardId, zone: u32 },
+    SummonRule { player: Player, target: CardId, zone: u32, ignore_count: bool },
     /// Upstream: `Processors::SpSummon`.
     SpSummon { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, targets: crate::ids::GroupId, zone: u32 },
     /// Upstream: `Processors::SpSummonStep`; `targets` is `None` for `Duel.SpecialSummonStep`.
     SpSummonStep { targets: Option<crate::ids::GroupId>, target: CardId, zone: u32 },
-    MonsterSet { player: Player, target: CardId, zone: u32 },
+    MonsterSet { player: Player, target: CardId, zone: u32, ignore_count: bool },
     BattleCommand { phase_to_change_to: u32 },
     Destroy { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8 },
     Damage { player: Player, amount: u32 },
@@ -225,6 +225,11 @@ impl Processor {
         self.subunits.push(Frame { unit, step: 0 });
     }
 
+    /// Upstream: `std::move(core.subunits.back()); core.subunits.pop_back()`.
+    pub(crate) fn pop_subunit(&mut self) -> Option<Unit> {
+        self.subunits.pop().map(|f| f.unit)
+    }
+
     /// `emplace_process<..>(Step{ n }, ..)`: the unit starts at step `n`.
     pub(crate) fn emplace_at(&mut self, unit: Unit, step: u16) {
         self.subunits.push(Frame { unit, step });
@@ -337,6 +342,10 @@ pub(crate) struct Core {
     pub(crate) tributes: Vec<CardId>,
     /// Upstream: `core.summon_cancelable`.
     pub(crate) summon_cancelable: bool,
+    /// Upstream: `core.reserved`: a summon started inside a chain, run when the chain resolves.
+    pub(crate) reserved: Option<Unit>,
+    /// Upstream: `core.summoning_card`.
+    pub(crate) summoning_card: Option<CardId>,
     pub(crate) phase_action: bool,
     pub(crate) current_player: Option<Player>,
     /// Upstream: `core.reason_effect`, `core.reason_player` (`PLAYER_NONE` when none).
@@ -540,10 +549,10 @@ impl<H: Host> Duel<H> {
             Unit::SelectYesNo { player, description } => self.select_yes_no(*player, *description, step),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
             Unit::ChangePos { targets, reason_effect, reason_player, enable } => self.change_pos(targets, *reason_effect, *reason_player, *enable, step),
-            Unit::SummonRule { player, target, zone } => self.summon_rule(*player, *target, *zone, step),
+            Unit::SummonRule { player, target, zone, ignore_count } => self.summon_rule(*player, *target, *zone, *ignore_count, step),
             Unit::SpSummon { reason_effect, reason_player, targets, zone } => self.sp_summon(*reason_effect, *reason_player, *targets, *zone, step),
             Unit::SpSummonStep { targets, target, zone } => self.sp_summon_step(*targets, *target, *zone, step),
-            Unit::MonsterSet { player, target, zone } => self.monster_set(*player, *target, *zone, step),
+            Unit::MonsterSet { player, target, zone, ignore_count } => self.monster_set(*player, *target, *zone, *ignore_count, step),
             Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
             Unit::SelectSum { player, acc, min, max } => self.select_sum(*player, *acc, *min, *max, step),
             Unit::BattleCommand { phase_to_change_to } => self.battle_command(phase_to_change_to, step),
@@ -1170,14 +1179,14 @@ impl<H: Host> Duel<H> {
                 if ctype == 0 {
                     self.core.summon_cancelable = true;
                     let target = self.core.summonable[(choice >> 16) as usize];
-                    self.proc.emplace(Unit::SummonRule { player: self.infos.turn_player, target, zone: 0x1f });
+                    self.proc.emplace(Unit::SummonRule { player: self.infos.turn_player, target, zone: 0x1f, ignore_count: false });
                     return Flow::Restart;
                 }
                 if ctype == 3 {
                     self.core.summon_cancelable = true;
                     let target = self.core.msetable[(choice >> 16) as usize];
                     let controller = self.cards[target.0 as usize].controller.expect("in hand");
-                    self.proc.emplace(Unit::MonsterSet { player: controller, target, zone: 0x1f });
+                    self.proc.emplace(Unit::MonsterSet { player: controller, target, zone: 0x1f, ignore_count: false });
                     return Flow::Restart;
                 }
                 if ctype == 2 {

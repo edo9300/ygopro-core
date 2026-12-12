@@ -1848,6 +1848,35 @@ fn get_usable_mzone_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.Summon(player, card, ignore_count, effect[, min_tribute[, zone]])` and `Duel.MSet(...)`: only
+/// the default procedure is ported.
+fn summon_native(cx: &mut Cx<'_>, set: bool) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(4)?;
+    if duel(cx)?.in_effect_damage_step() {
+        return Ok(Flow::Return);
+    }
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let card = crate::ids::CardId::from_lua(cx, 2)?;
+    let ignore = bool::from_lua(cx, 3)?;
+    if !cx.is_nil(4) || cx.int_or::<u32>(5, 0) != 0 || cx.int_or::<u32>(6, 0x1f) != 0x1f {
+        return Err(ScriptError::new("a summon-procedure effect, minimum tribute count or zone mask is not ported yet"));
+    }
+    duel(cx)?.queue_summon(p, card, ignore, set);
+    Ok(Flow::Yield)
+}
+
+fn summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    summon_native(cx, false)
+}
+
+fn mset(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    summon_native(cx, true)
+}
+
 /// `Duel.Draw(player, count, reason)`: queues the draw, yields, and returns how many were drawn.
 fn draw(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -2679,6 +2708,8 @@ pub fn register(state: &mut State) {
             ("SSet", sset),
             ("GetMZoneCount", get_mzone_count),
             ("GetLocationCountFromEx", get_location_count_fromex),
+            ("Summon", summon),
+            ("MSet", mset),
             ("GetUsableMZoneCount", get_usable_mzone_count),
             ("SelectOption", select_option),
             ("DiscardHand", discard_hand),

@@ -514,6 +514,11 @@ pub trait DuelAccess {
     fn card_is_summonable(&mut self, card: crate::ids::CardId, ignore_count: bool, set: bool) -> bool;
     /// `Card:CanAttack()`.
     fn card_is_capable_attack(&mut self, card: crate::ids::CardId) -> bool;
+    /// `Duel.Summon` / `Duel.MSet` for the default procedure: queues the unit (held back until the
+    /// chain resolves when the script runs inside one).
+    fn queue_summon(&mut self, player: u8, card: crate::ids::CardId, ignore_count: bool, set: bool);
+    /// `core.effect_damage_step != 0`.
+    fn in_effect_damage_step(&self) -> bool;
     fn card_synchro_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_ritual_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_check_xyz_level(&mut self, card: crate::ids::CardId, xyz: Option<crate::ids::CardId>, lv: u32) -> bool;

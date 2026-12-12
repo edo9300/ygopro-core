@@ -799,6 +799,25 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.filter_player_effect(turn_player, k::EFFECT_SKIP_BP).is_empty()
     }
 
+    fn queue_summon(&mut self, player: u8, card: CardId, ignore_count: bool, set: bool) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.core.summon_cancelable = false;
+        let unit = if set {
+            crate::processor::Unit::MonsterSet { player: p, target: card, zone: 0x1f, ignore_count }
+        } else {
+            crate::processor::Unit::SummonRule { player: p, target: card, zone: 0x1f, ignore_count }
+        };
+        self.proc.emplace(unit);
+        if !self.core.current_chain.is_empty() {
+            self.core.reserved = self.proc.pop_subunit();
+            self.core.summoning_card = Some(card);
+        }
+    }
+
+    fn in_effect_damage_step(&self) -> bool {
+        false // the damage step is not modelled
+    }
+
     fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
         Duel::card_synchro_level(self, card, scard)
     }

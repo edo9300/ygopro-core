@@ -74,11 +74,11 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::SummonRule&)`.
-    pub(super) fn summon_rule(&mut self, player: Player, target: CardId, zone: u32, step: u16) -> Flow {
+    pub(super) fn summon_rule(&mut self, player: Player, target: CardId, zone: u32, ignore_count: bool, step: u16) -> Flow {
         let p = usize::from(player.id());
         match step {
             0 => {
-                if !self.is_can_be_summoned(target, player) {
+                if !self.is_can_be_summoned_ignoring(target, player, ignore_count) {
                     return Flow::Done;
                 }
                 self.returns = 0i32.to_le_bytes().to_vec(); // the only option: the ordinary Summon
@@ -204,12 +204,12 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::MonsterSet&)`.
-    pub(super) fn monster_set(&mut self, player: Player, target: CardId, zone: u32, step: u16) -> Flow {
+    pub(super) fn monster_set(&mut self, player: Player, target: CardId, zone: u32, ignore_count: bool, step: u16) -> Flow {
         let p = usize::from(player.id());
         match step {
             0 => {
                 let card = &self.cards[target.0 as usize];
-                if card.location != crate::field::HAND || u64::from(card.data.card_type) & c::TYPE_MONSTER == 0 {
+                if card.location != crate::field::HAND || u64::from(card.data.card_type) & c::TYPE_MONSTER == 0 || !self.is_setable_mzone_ignoring(target, player, ignore_count) {
                     return Flow::Done;
                 }
                 self.returns = 0i32.to_le_bytes().to_vec();

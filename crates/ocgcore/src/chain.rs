@@ -1968,10 +1968,22 @@ impl<H: Host> Duel<H> {
                     self.clear_chain_limit();
                     return Flow::Next;
                 }
+                self.release_reserved_summon();
                 Flow::Restart
             }
             _ => self.solve_chain_tail(skip_trigger, skip_freechain, skip_new, step),
         }
+    }
+
+    /// `if (core.summoning_card && core.reserved) subunits.push_back(reserved); core.summoning_card = nullptr`:
+    /// a Summon or Set an effect asked for runs once the chain link that asked for it has resolved.
+    fn release_reserved_summon(&mut self) {
+        if self.core.summoning_card.is_some() {
+            if let Some(unit) = self.core.reserved.take() {
+                self.proc.emplace(unit);
+            }
+        }
+        self.core.summoning_card = None;
     }
 
     /// Steps 11 to 13 of `SolveChain`: confirmed leavers, chain end, and the point event.
@@ -1993,6 +2005,7 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_CHAIN_END as u8);
                 });
                 self.reset_chain();
+                self.release_reserved_summon();
                 Flow::Next
             }
             13 => {

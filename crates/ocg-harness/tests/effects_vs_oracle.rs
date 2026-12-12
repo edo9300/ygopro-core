@@ -182,6 +182,9 @@ fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
         assert_eq!(os, rname, "{label}: status");
         for f in ocgcore::wire::frames(&ob).unwrap() {
             seen.insert(f[0]);
+            if std::env::var_os("OCG_TRACE_FRAMES").is_some() {
+                eprintln!("{label}: frame {:#04x}", f[0]);
+            }
             if f[0] == 0x0b && std::env::var_os("OCG_SHOW_LOGS").is_some() {
                 eprintln!("{label}: idle prompt offers {} activations", idle_activations(f));
             }
@@ -2752,6 +2755,52 @@ end",
         expect: &[0x0b],
         activations: None, draws: (0, 0),
     }, true, None);
+}
+
+#[test]
+fn duel_summon_runs_after_the_chain_resolves() {
+    run(&Scenario {
+        name: "duel summon",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local m = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    Debug.Message('before', m:IsLocation(LOCATION_HAND), Duel.GetFieldGroupCount(tp, LOCATION_MZONE, 0))
+    Duel.Summon(tp, m, false, nil)
+    Debug.Message('after', m:IsLocation(LOCATION_HAND), Duel.GetFieldGroupCount(tp, LOCATION_MZONE, 0), Duel.GetActivityCount(tp, ACTIVITY_NORMALSUMMON))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, HAND_MONSTER, Card { team: 0, code: 1, location: 0x02, sequence: 2, position: 0x8 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn duel_mset_runs_after_the_chain_resolves() {
+    run(&Scenario {
+        name: "duel mset",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local m = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    Debug.Message('before', m:IsLocation(LOCATION_HAND), Duel.GetFieldGroupCount(tp, LOCATION_MZONE, 0))
+    Duel.MSet(tp, m, false, nil)
+    Debug.Message('after', m:IsLocation(LOCATION_HAND), Duel.GetFieldGroupCount(tp, LOCATION_MZONE, 0), Duel.GetActivityCount(tp, ACTIVITY_NORMALSUMMON))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, HAND_MONSTER, Card { team: 0, code: 1, location: 0x02, sequence: 2, position: 0x8 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
 }
 
 #[test]
