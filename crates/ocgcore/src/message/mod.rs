@@ -154,6 +154,32 @@ mod tests {
         assert!(c::MSG_REMOVE_CARDS < 256 && c::MSG_CUSTOM_MSG < 256);
     }
 
+    /// A deterministic xorshift stream stands in for a fuzzer: arbitrary payloads never panic and,
+    /// when they decode, re-encode to the same bytes (the `Raw` fallback keeps this lossless).
+    #[test]
+    fn arbitrary_payloads_decode_without_panicking_and_round_trip() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..20_000 {
+            let len = (next() % 12) as usize;
+            let mut payload: Vec<u8> = (0..len).map(|_| next().to_le_bytes()[0]).collect();
+            if let Some(first) = payload.first_mut() {
+                // bias the id toward the typed messages so every branch is reached
+                if next() % 2 == 0 {
+                    *first = [1_u8, 2, 3, 4, 5, 6, 7, 8][(next() % 8) as usize].min(255);
+                }
+            }
+            if let Ok(m) = Message::decode(&payload) {
+                assert_eq!(m.encode(), payload, "payload {payload:02x?}");
+            }
+        }
+    }
+
     #[test]
     fn typed_messages_round_trip() {
         let msgs = [
