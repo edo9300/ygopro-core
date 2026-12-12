@@ -749,3 +749,5 @@ Card `GetTributeRequirement` is ported (scenario `get_tribute_requirement_by_lev
 `Duel.Readjust` (with the per-card `readjust_map`) and `Duel.AdjustInstantly` are ported (scenario `readjust_and_adjust_instantly_run_without_side_effects`). The fourth `Readjust` of one card, which upstream sends to the Graveyard, raises "not ported yet". Duel natives are now 164/242. The port is still unfinished.
 
 Card `IsNotTuner`, `GetOriginalCodeRule` and `IsOriginalCodeRule` are ported (scenario `is_not_tuner_and_original_code_rule`); `EFFECT_NONTUNER` and `EFFECT_ADD_CODE` effects raise "not ported yet". The port is still unfinished.
+
+Effect `IsActivatable` is ported on top of `effect_is_activateable` (scenario `effect_is_activatable_checks_conditions_and_locations`), so it inherits that function's supported-effect limits. The port is still unfinished.

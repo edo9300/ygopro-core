@@ -653,6 +653,20 @@ fn get_handler_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Effect:IsActivatable(player[, neglect_loc, neglect_target])`.
+fn is_activatable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 2)?;
+    let flag = |cx: &mut Cx<'_>, i: i32| -> Result<bool, ScriptError> {
+        if cx.arg_count() >= i && !cx.is_nil(i) { bool::from_lua(cx, i) } else { Ok(false) }
+    };
+    let (loc, target) = (flag(cx, 3)?, flag(cx, 4)?);
+    let ok = cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))?.effect_activatable_lua(id, player, loc, target);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
 /// `Effect:IsActivated()`.
 fn is_activated(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
@@ -780,6 +794,7 @@ pub fn register(state: &mut State) {
             ("GetHandlerPlayer", get_handler_player),
             ("GetActiveType", get_active_type),
             ("IsActivated", is_activated),
+            ("IsActivatable", is_activatable),
             ("GetActivateLocation", get_activate_location),
             ("GetActivateSequence", get_activate_sequence),
             ("IsActiveType", is_active_type),

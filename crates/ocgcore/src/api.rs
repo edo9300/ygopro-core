@@ -700,6 +700,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(if d.alias != 0 { (d.alias, 0) } else { (d.code, 0) })
     }
 
+    fn effect_activatable_lua(&mut self, effect: crate::ids::EffectId, player: u8, neglect_loc: bool, neglect_target: bool) -> bool {
+        let evt = self.core.nil_event.clone();
+        self.effect_is_activateable(effect, player, &evt, [false, false, neglect_target, neglect_loc, false])
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }
