@@ -638,6 +638,38 @@ fn get_activate_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:IsSummonable(ignore_count[, effect[, min_tribute[, zone]]])` and `Card:IsMSetable(...)`:
+/// only the default procedure is ported, so a procedure effect, a minimum tribute count or a zone
+/// mask is refused.
+fn summonable_native(cx: &mut Cx<'_>, set: bool) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let ignore = bool::from_lua(cx, 2)?;
+    let default_zone: u32 = if set { 0xff } else { 0x1f };
+    if (cx.arg_count() >= 3 && !cx.is_nil(3)) || cx.int_or::<u32>(4, 0) != 0 || cx.int_or::<u32>(5, default_zone) != default_zone {
+        return Err(ScriptError::new("a summon-procedure effect, minimum tribute count or zone mask is not ported yet"));
+    }
+    let b = duel_of(cx)?.card_is_summonable(id, ignore, set);
+    cx.push_boolean(b);
+    Ok(Flow::Return)
+}
+
+fn is_summonable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    summonable_native(cx, false)
+}
+
+fn is_msetable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    summonable_native(cx, true)
+}
+
+/// `Card:CanAttack()`.
+fn can_attack(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let b = duel_of(cx)?.card_is_capable_attack(id);
+    cx.push_boolean(b);
+    Ok(Flow::Return)
+}
+
 /// `Card:GetOriginalSetCard()`.
 fn get_original_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1911,6 +1943,9 @@ pub fn register(state: &mut State) {
             ("IsPreviousLocation", is_previous_location),
             ("GetPreviousLocation", get_previous_location),
             ("GetFieldID", get_field_id),
+            ("IsSummonable", is_summonable),
+            ("IsMSetable", is_msetable),
+            ("CanAttack", can_attack),
             ("SetMaterial", set_material),
             ("GetMaterial", get_material),
             ("GetMaterialCount", get_material_count),

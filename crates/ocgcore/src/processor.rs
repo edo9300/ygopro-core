@@ -1710,11 +1710,16 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `card::is_can_be_summoned(playerid, FALSE, nullptr, 0)` without effects.
     fn is_can_be_summoned(&mut self, id: CardId, player: Player) -> bool {
+        self.is_can_be_summoned_ignoring(id, player, false)
+    }
+
+    /// `card::is_can_be_summoned(playerid, ignore_count, nullptr, 0)` without effects.
+    pub(crate) fn is_can_be_summoned_ignoring(&mut self, id: CardId, player: Player, ignore_count: bool) -> bool {
         if !self.is_summonable_card(id) {
             return false;
         }
         let p = usize::from(player.id());
-        if !self.core.extra_summon[p] && self.core.summon_count[p] >= self.summon_count_limit() {
+        if !ignore_count && !self.core.extra_summon[p] && self.core.summon_count[p] >= self.summon_count_limit() {
             return false;
         }
         if self.cards[id.0 as usize].location == MZONE {
@@ -1755,11 +1760,16 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `card::is_setable_mzone(playerid, FALSE, nullptr, 0)` without effects.
     fn is_setable_mzone(&mut self, id: CardId, player: Player) -> bool {
+        self.is_setable_mzone_ignoring(id, player, false)
+    }
+
+    /// `card::is_setable_mzone(playerid, ignore_count, nullptr, 0)` without effects.
+    pub(crate) fn is_setable_mzone_ignoring(&mut self, id: CardId, player: Player, ignore_count: bool) -> bool {
         if !self.is_summonable_card(id) || self.cards[id.0 as usize].location == MZONE {
             return false;
         }
         let p = usize::from(player.id());
-        if !self.core.extra_summon[p] && self.core.summon_count[p] >= self.summon_count_limit() {
+        if !ignore_count && !self.core.extra_summon[p] && self.core.summon_count[p] >= self.summon_count_limit() {
             return false;
         }
         let (min, max) = self.tribute_count(id);

@@ -2714,6 +2714,47 @@ end",
 }
 
 #[test]
+fn is_summonable_is_msetable_and_can_attack() {
+    run_with(&Scenario {
+        name: "summonable",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local hand = Duel.GetFieldGroup(tp, LOCATION_HAND, 0)
+    local low, high = nil, nil
+    for tc in aux.Next(hand) do
+      if tc:GetLevel() == 4 then low = tc elseif tc:GetLevel() == 8 then high = tc end
+    end
+    local atk = Duel.GetFieldCard(tp, LOCATION_MZONE, 0)
+    local def = Duel.GetFieldCard(tp, LOCATION_MZONE, 1)
+    local fd = Duel.GetFieldCard(tp, LOCATION_MZONE, 2)
+    local function show(tag)
+      Debug.Message(tag, low:IsSummonable(false), low:IsSummonable(true), high:IsSummonable(false), low:IsMSetable(false), low:IsMSetable(true), high:IsMSetable(false))
+      Debug.Message(tag .. 'atk', atk:CanAttack(), def:CanAttack(), fd:CanAttack(), low:CanAttack(), atk:IsSummonable(false), atk:IsMSetable(true))
+    end
+    show('before')
+    Duel.IncreaseSummonedCount()
+    show('after')
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            HAND_MONSTER,
+            Card { team: 0, code: 89631139, location: 0x02, sequence: 1, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x4 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 2, position: 0x8 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    }, true, None);
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

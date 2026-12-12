@@ -509,6 +509,11 @@ pub trait DuelAccess {
     /// `Card:GetActivateEffect`: the card's `EFFECT_TYPE_ACTIVATE` effects.
     fn card_activate_effects(&self, card: crate::ids::CardId) -> Vec<super::ObjHandle>;
     fn card_is_gemini_state(&mut self, card: crate::ids::CardId) -> bool;
+    /// `Card:IsSummonable(ignore_count)` / `Card:IsMSetable(ignore_count)` for the default procedure
+    /// (no summon-procedure effect, no minimum tribute count, the default zones), as the reason player.
+    fn card_is_summonable(&mut self, card: crate::ids::CardId, ignore_count: bool, set: bool) -> bool;
+    /// `Card:CanAttack()`.
+    fn card_is_capable_attack(&mut self, card: crate::ids::CardId) -> bool;
     fn card_synchro_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_ritual_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_check_xyz_level(&mut self, card: crate::ids::CardId, xyz: Option<crate::ids::CardId>, lv: u32) -> bool;

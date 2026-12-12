@@ -775,6 +775,30 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.card_is_affected_by_effect(card, crate::types::constants::EFFECT_GEMINI_STATUS as u32).is_some()
     }
 
+    fn card_is_summonable(&mut self, card: CardId, ignore_count: bool, set: bool) -> bool {
+        let player = self.core.reason_player;
+        let Some(p) = crate::types::Player::from_id(player) else { return false };
+        if set { self.is_setable_mzone_ignoring(card, p, ignore_count) } else { self.is_can_be_summoned_ignoring(card, p, ignore_count) }
+    }
+
+    fn card_is_capable_attack(&mut self, card: CardId) -> bool {
+        use crate::types::constants as k;
+        let affected = |d: &mut Self, code: u64| d.card_is_affected_by_effect(card, code as u32).is_some();
+        let position = u64::from(self.cards[card.0 as usize].position);
+        if position & k::POS_FACEUP_ATTACK == 0 && !(position & k::POS_FACEUP_DEFENSE != 0 && affected(self, k::EFFECT_DEFENSE_ATTACK)) {
+            return false;
+        }
+        if affected(self, k::EFFECT_FORBIDDEN) {
+            return false;
+        }
+        let unstoppable = affected(self, k::EFFECT_UNSTOPPABLE_ATTACK);
+        if (affected(self, k::EFFECT_CANNOT_ATTACK) || affected(self, k::EFFECT_ATTACK_DISABLED)) && !unstoppable {
+            return false;
+        }
+        let turn_player = self.infos.turn_player.id();
+        self.filter_player_effect(turn_player, k::EFFECT_SKIP_BP).is_empty()
+    }
+
     fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
         Duel::card_synchro_level(self, card, scard)
     }
