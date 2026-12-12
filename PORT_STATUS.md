@@ -806,3 +806,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - Ported with `Unit::SelectRelease` (hint 500, `SelectCard`, operated set, min check), the `check_field` zone/forced-zone accounting for `CheckReleaseGroup`, filters, exception card/group, `use_oppo`. Oracle scenario matches frames and logs.
 - Not ported: extra-release effects (EFFECT_EXTRA_RELEASE*) and the `must_choose_one` SelectUnselect path (a `SelectReleaseGroup` with `check_field` that has to free a zone raises a "not ported" error). Tribute natives (`SelectTribute`, `CheckTribute`) still remain. The port is unfinished.
+
+## Slice: Duel.CheckTribute / Duel.SelectTribute
+
+- Ported. `CheckTribute` follows `field::check_tribute`; `SelectTribute` drives the existing `Unit::SelectTribute`, now taking a target, `toplayer` and `core.release_cards` (the Summon path is unchanged). Oracle scenario matches frames and logs.
+- Not ported: tributes with double/triple-tribute or extra-release effects (script error), and a `SelectTribute` with no free zone (needs `SelectUnselectCard`; script error). The port is unfinished.

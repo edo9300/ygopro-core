@@ -560,6 +560,9 @@ pub trait DuelAccess {
     fn release_candidates(&mut self, player: u8, use_hand: bool, use_oppo: bool, filtered: bool, exclude: &[crate::ids::CardId]) -> Option<Vec<(crate::ids::CardId, bool)>>;
     fn release_field_check(&mut self, to_check: Option<crate::ids::CardId>, player: u8, uplayer: u8, zone: u32, cards: &[crate::ids::CardId]) -> (i32, Vec<crate::ids::CardId>);
     fn start_select_release(&mut self, player: u8, cancelable: bool, min: u16, max: u16, cards: Vec<crate::ids::CardId>);
+    fn check_tribute_lua(&mut self, target: crate::ids::CardId, min: u16, max: u16, mg: Option<Vec<crate::ids::CardId>>, toplayer: u8, zone: u32) -> Option<bool>;
+    fn tribute_room(&mut self, target: crate::ids::CardId, player: u8, toplayer: u8, zone: u32) -> i32;
+    fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: crate::ids::CardId, cards: Vec<crate::ids::CardId>);
     fn start_announce_card(&mut self, player: u8, options: Vec<u64>);
     fn start_announce_number(&mut self, player: u8, options: Vec<u64>);
     fn last_return_u64(&self) -> u64;

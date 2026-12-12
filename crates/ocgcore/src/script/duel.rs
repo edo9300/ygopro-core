@@ -740,6 +740,62 @@ fn get_tribute_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+fn optional_group_cards(cx: &mut Cx<'_>, idx: i32) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
+    if cx.arg_count() >= idx && !cx.is_nil(idx) {
+        let g = crate::ids::GroupId::from_lua(cx, idx)?;
+        Ok(Some(duel(cx)?.group_cards(g)))
+    } else {
+        Ok(None)
+    }
+}
+
+/// `Duel.CheckTribute(card, min[, max, group, to_player, zone])`.
+fn check_tribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let target = crate::ids::CardId::from_lua(cx, 1)?;
+    let min = u16::from_lua(cx, 2)?;
+    let max = Option::<u16>::from_lua(cx, 3)?.unwrap_or(min);
+    let mg = optional_group_cards(cx, 4)?;
+    let controller = duel(cx)?.card_controller(target);
+    let toplayer = Option::<u8>::from_lua(cx, 5)?.unwrap_or(controller);
+    let zone = Option::<u32>::from_lua(cx, 6)?.unwrap_or(0x1f);
+    match duel(cx)?.check_tribute_lua(target, min, max, mg, toplayer, zone) {
+        Some(r) => {
+            cx.push_boolean(r);
+            Ok(Flow::Return)
+        }
+        None => Err(ScriptError::new("tribute and release restriction effects are not ported yet")),
+    }
+}
+
+/// `Duel.SelectTribute(player, card, min, max[, group, to_player, zone, cancelable])`.
+fn select_tribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(4)?;
+    let target = crate::ids::CardId::from_lua(cx, 2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let (min, max) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
+    let mg = optional_group_cards(cx, 5)?;
+    let toplayer = Option::<u8>::from_lua(cx, 6)?.unwrap_or(player);
+    if toplayer > 1 {
+        return Ok(Flow::Return);
+    }
+    let ex = toplayer != player;
+    let zone = Option::<u32>::from_lua(cx, 7)?.unwrap_or(0x1f);
+    let cancelable = opt_bool(cx, 8)?;
+    let Some(cards) = duel(cx)?.summon_release_list_lua(target, mg, ex) else {
+        return Err(ScriptError::new("tribute and release restriction effects are not ported yet"));
+    };
+    if duel(cx)?.tribute_room(target, player, toplayer, zone) <= 0 {
+        return Err(ScriptError::new("tribute selection with a full field is not ported yet"));
+    }
+    duel(cx)?.start_select_tribute(player, cancelable, min, max, toplayer, zone, target, cards);
+    Ok(Flow::YieldThen(select_matching_card_done))
+}
+
 /// `Duel.Readjust()`.
 fn readjust(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     duel(cx)?.lua_readjust().map_err(|m| ScriptError::new(&m))?;
@@ -3205,6 +3261,8 @@ pub fn register(state: &mut State) {
             ("AnnounceAttribute", announce_attribute),
             ("AnnounceNumber", announce_number),
             ("AnnounceCard", announce_card),
+            ("CheckTribute", check_tribute),
+            ("SelectTribute", select_tribute),
             ("CheckReleaseGroup", check_release_group),
             ("CheckReleaseGroupEx", check_release_group_ex),
             ("SelectReleaseGroup", select_release_group),

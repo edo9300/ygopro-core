@@ -813,14 +813,28 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::process(Processors::SelectTribute&)` with only the summoner's own
     /// monsters as tributes (`core.release_cards`) and a free zone for the Summon.
-    pub(super) fn select_tribute(&mut self, player: Player, cancelable: bool, min: u8, max: u8, zone: u32, step: u16) -> Flow {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn select_tribute(&mut self, player: Player, cancelable: bool, min: u8, max: u8, zone: u32, target: Option<CardId>, toplayer: u8, from_release_cards: bool, step: u16) -> Flow {
         assert!(step == 0, "tribute selection with a full field needs SelectUnselectCard, not ported yet");
-        let zone = zone & 0x1f;
-        assert!(self.useable_count(player, MZONE, zone).count > 0, "tribute selection with a full field needs SelectUnselectCard, not ported yet");
+        let zone = if from_release_cards {
+            let zone = zone & 0x1f & self.forced_zones(target, toplayer, MZONE, player.id(), crate::zones::LOCATION_REASON_TOFIELD);
+            let (ct, _) = self.tofield_count(target, toplayer, MZONE, player.id(), crate::zones::LOCATION_REASON_TOFIELD, zone);
+            assert!(ct > 0, "tribute selection with a full field needs SelectUnselectCard, not ported yet");
+            zone
+        } else {
+            let zone = zone & 0x1f;
+            assert!(self.useable_count(player, MZONE, zone).count > 0, "tribute selection with a full field needs SelectUnselectCard, not ported yet");
+            zone
+        };
+        let _ = zone;
         emit(&mut self.out, |w| {
             w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(500);
         });
-        self.core.select_cards = self.field.players[usize::from(player.id())].mzone.iter().flatten().copied().collect();
+        self.core.select_cards = if from_release_cards {
+            self.core.release_cards.clone()
+        } else {
+            self.field.players[usize::from(player.id())].mzone.iter().flatten().copied().collect()
+        };
         self.proc.emplace(Unit::SelectTributeP { player, cancelable, min, max });
         Flow::Done
     }

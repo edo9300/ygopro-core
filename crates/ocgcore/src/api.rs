@@ -1103,6 +1103,55 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::SelectRelease { player: p, cancelable, min, max });
     }
 
+    fn check_tribute_lua(&mut self, target: CardId, min: u16, max: u16, mg: Option<Vec<CardId>>, toplayer: u8, zone: u32) -> Option<bool> {
+        use crate::types::constants as c;
+        let sumplayer = self.cards[target.0 as usize].controller.map_or(0, |p| p.id());
+        let ex = toplayer == 1 - sumplayer;
+        let list = self.summon_release_list_lua(target, mg, ex)?;
+        let (min, mut max) = (i32::from(min), i32::from(max));
+        max = max.min(list.len() as i32);
+        if min > max {
+            return Some(false);
+        }
+        let reason = crate::zones::LOCATION_REASON_TOFIELD;
+        let zone = zone & 0x1f & self.forced_zones(Some(target), toplayer, c::LOCATION_MZONE as u8, sumplayer, reason);
+        let (mut ct, _) = self.tofield_count(Some(target), toplayer, c::LOCATION_MZONE as u8, sumplayer, reason, zone);
+        if ct <= 0 && max <= 0 {
+            return Some(false);
+        }
+        let mut s = 0;
+        for id in &list {
+            let k = &self.cards[id.0 as usize];
+            if u64::from(k.location) == c::LOCATION_MZONE && k.controller.is_some_and(|p| p.id() == toplayer) {
+                s += 1;
+                if (zone >> k.sequence) & 1 != 0 {
+                    ct += 1;
+                }
+            }
+        }
+        if ct <= 0 {
+            return Some(false);
+        }
+        let fcount = self.mzone_limit(toplayer, sumplayer, reason);
+        if s < -fcount + 1 {
+            return Some(false);
+        }
+        let max = max.max(0);
+        Some(max >= -fcount + 1)
+    }
+
+    fn tribute_room(&mut self, target: CardId, player: u8, toplayer: u8, zone: u32) -> i32 {
+        let reason = crate::zones::LOCATION_REASON_TOFIELD;
+        let zone = zone & 0x1f & self.forced_zones(Some(target), toplayer, crate::types::constants::LOCATION_MZONE as u8, player, reason);
+        self.tofield_count(Some(target), toplayer, crate::types::constants::LOCATION_MZONE as u8, player, reason, zone).0
+    }
+
+    fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: CardId, cards: Vec<CardId>) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.core.release_cards = cards;
+        self.proc.emplace(crate::processor::Unit::SelectTribute { player: p, cancelable, min: min as u8, max: max as u8, zone, target: Some(target), toplayer, from_release_cards: true });
+    }
+
     fn start_announce_card(&mut self, player: u8, options: Vec<u64>) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.core.select_options = options;
