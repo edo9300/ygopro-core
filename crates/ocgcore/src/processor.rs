@@ -94,6 +94,8 @@ pub(crate) enum Unit {
     AnnounceMask { player: Player, count: u8, available: u64, attribute: bool },
     /// `Duel.AnnounceNumber` over `core.select_options`.
     AnnounceNumber { player: Player },
+    /// `Duel.AnnounceCard` over the opcode list in `core.select_options`.
+    AnnounceCard { player: Player },
     /// `Duel.TossCoin`.
     TossCoin { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, player: u8, count: u8 },
     /// `Duel.TossDice`.
@@ -179,6 +181,7 @@ impl Unit {
             | Self::SortCard { player }
             | Self::AnnounceMask { player, .. }
             | Self::AnnounceNumber { player }
+            | Self::AnnounceCard { player }
             | Self::SelectPlace { player, .. }
             | Self::SelectPosition { player, .. }
             | Self::SelectCard { player, .. }
@@ -192,7 +195,7 @@ impl Unit {
 
     /// Upstream: `needs_answer`.
     fn needs_answer(&self) -> bool {
-        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SortCard { .. } | Self::AnnounceMask { .. } | Self::AnnounceNumber { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectSum { .. } | Self::SelectCounter { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SortCard { .. } | Self::AnnounceMask { .. } | Self::AnnounceNumber { .. } | Self::AnnounceCard { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectSum { .. } | Self::SelectCounter { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
     }
 }
 
@@ -547,6 +550,7 @@ impl<H: Host> Duel<H> {
             Unit::SortCard { player } => self.sort_card(*player, step),
             Unit::AnnounceMask { player, count, available, attribute } => self.announce_mask(*player, *count, *available, *attribute, step),
             Unit::AnnounceNumber { player } => self.announce_number(*player, step),
+            Unit::AnnounceCard { player } => self.announce_card(*player, step),
             Unit::TossCoin { reason_effect, reason_player, player, count } => self.toss_coin(*reason_effect, *reason_player, *player, *count, step),
             Unit::TossDice { reason_effect, reason_player, player, count1, count2 } => self.toss_dice(*reason_effect, *reason_player, *player, *count1, *count2, step),
             Unit::SortDeck { sort_player, target_player, count, bottom } => self.sort_deck(*sort_player, *target_player, *count, *bottom, step),

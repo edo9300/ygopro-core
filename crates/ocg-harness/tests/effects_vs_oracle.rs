@@ -1915,6 +1915,33 @@ end",
 }
 
 #[test]
+fn announce_card_filters_by_opcodes() {
+    run(&Scenario {
+        name: "announce card",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    Debug.Message('mon', Duel.AnnounceCard(tp, TYPE_MONSTER))
+    Debug.Message('any', Duel.AnnounceCard(tp))
+    Debug.Message('ops', Duel.AnnounceCard(tp, {89631139, OPCODE_ISCODE}))
+    Debug.Message('race', Duel.AnnounceCard(tp, TYPE_MONSTER, OPCODE_ISTYPE, RACE_DRAGON, OPCODE_ISRACE, OPCODE_AND))
+    Debug.Message('bad', pcall(Duel.AnnounceCard, tp, OPCODE_ADD))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[
+            resp(5), vec![0, 0x08, 0], resp(-1), resp(-1),
+            resp(98978921), resp(89631139), resp(89631139), resp(89631139),
+        ],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn announce_natives_prompt_and_report() {
     run(&Scenario {
         name: "announce",

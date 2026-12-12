@@ -335,6 +335,32 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
+    /// Upstream: `field::process(Processors::AnnounceCard&)`.
+    pub(super) fn announce_card(&mut self, player: Player, step: u16) -> Flow {
+        if step == 0 {
+            let options = self.core.select_options.clone();
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_ANNOUNCE_CARD as u8).u8(player.id()).u8(options.len() as u8);
+                for o in &options {
+                    w.u64(*o);
+                }
+            });
+            return Flow::Next;
+        }
+        let code = self.returns_i32() as u32;
+        let data = if code == 0 { crate::api::CardData::default() } else { self.host.card_data(code).unwrap_or_default() };
+        if data.code == 0 || !is_declarable(&data, &self.core.select_options) {
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_RETRY as u8);
+            });
+            return Flow::Next;
+        }
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_HINT as u8).u8(c::HINT_CODE as u8).u8(player.id()).u64(u64::from(code));
+        });
+        Flow::Done
+    }
+
     /// Upstream: `field::process(Processors::AnnounceNumber&)`.
     pub(super) fn announce_number(&mut self, player: Player, step: u16) -> Flow {
         if step == 0 {
@@ -874,3 +900,65 @@ impl<H: Host> Duel<H> {
 
 #[allow(dead_code)]
 const _: u8 = HAND; // HAND is used by callers in the parent module
+
+/// Upstream: `is_declarable` (playerop.cpp): runs the opcode stack over a card's data.
+fn is_declarable(cd: &crate::api::CardData, opcodes: &[u64]) -> bool {
+    const MARINE_DOLPHIN: u32 = 78_734_254;
+    const TWINKLE_MOSS: u32 = 13_857_930;
+    let mut stack: Vec<i64> = Vec::new();
+    let (mut alias, mut token) = (false, false);
+    let bin = |stack: &mut Vec<i64>, f: &dyn Fn(i64, i64) -> i64| {
+        if stack.len() >= 2 {
+            let rhs = stack.pop().expect("len checked");
+            let lhs = stack.pop().expect("len checked");
+            stack.push(f(lhs, rhs));
+        }
+    };
+    let un = |stack: &mut Vec<i64>, f: &dyn Fn(i64) -> i64| {
+        if let Some(v) = stack.pop() {
+            stack.push(f(v));
+        }
+    };
+    for &op in opcodes {
+        match op {
+            c::OPCODE_ADD => bin(&mut stack, &|a, b| a.wrapping_add(b)),
+            c::OPCODE_SUB => bin(&mut stack, &|a, b| a.wrapping_sub(b)),
+            c::OPCODE_MUL => bin(&mut stack, &|a, b| a.wrapping_mul(b)),
+            c::OPCODE_DIV => bin(&mut stack, &|a, b| a.checked_div(b).unwrap_or(0)),
+            c::OPCODE_AND => bin(&mut stack, &|a, b| i64::from(a != 0 && b != 0)),
+            c::OPCODE_OR => bin(&mut stack, &|a, b| i64::from(a != 0 || b != 0)),
+            c::OPCODE_NEG => un(&mut stack, &|v| v.wrapping_neg()),
+            c::OPCODE_NOT => un(&mut stack, &|v| i64::from(v == 0)),
+            c::OPCODE_BAND => bin(&mut stack, &|a, b| a & b),
+            c::OPCODE_BOR => bin(&mut stack, &|a, b| a | b),
+            c::OPCODE_BXOR => bin(&mut stack, &|a, b| a ^ b),
+            c::OPCODE_BNOT => un(&mut stack, &|v| !v),
+            c::OPCODE_LSHIFT => bin(&mut stack, &|a, b| a.checked_shl(b as u32).unwrap_or(0)),
+            c::OPCODE_RSHIFT => bin(&mut stack, &|a, b| a.checked_shr(b as u32).unwrap_or(0)),
+            c::OPCODE_ISCODE => un(&mut stack, &|v| i64::from(cd.code == v as u32)),
+            c::OPCODE_ISTYPE => un(&mut stack, &|v| i64::from(cd.card_type) & v),
+            c::OPCODE_ISRACE => un(&mut stack, &|v| (cd.race as i64) & v),
+            c::OPCODE_ISATTRIBUTE => un(&mut stack, &|v| i64::from(cd.attribute) & v),
+            c::OPCODE_GETCODE => stack.push(i64::from(cd.code)),
+            c::OPCODE_GETTYPE => stack.push(i64::from(cd.card_type)),
+            c::OPCODE_GETRACE => stack.push(cd.race as i64),
+            c::OPCODE_GETATTRIBUTE => stack.push(i64::from(cd.attribute)),
+            c::OPCODE_ISSETCARD => {
+                if let Some(v) = stack.pop() {
+                    let set = v as i32;
+                    let (settype, subtype) = ((set & 0xfff) as u16, (set & 0xf000) as u16);
+                    let hit = cd.setcodes.iter().any(|sc| sc & 0xfff == settype && sc & 0xf000 & subtype == subtype);
+                    stack.push(i64::from(hit));
+                }
+            }
+            c::OPCODE_ALLOW_ALIASES => alias = true,
+            c::OPCODE_ALLOW_TOKENS => token = true,
+            other => stack.push(other as i64),
+        }
+    }
+    if stack.len() != 1 || stack[0] == 0 {
+        return false;
+    }
+    let both = (c::TYPE_MONSTER | c::TYPE_TOKEN) as u32;
+    cd.code == MARINE_DOLPHIN || cd.code == TWINKLE_MOSS || ((alias || cd.alias == 0) && (token || cd.card_type & both != both))
+}

@@ -1356,6 +1356,56 @@ fn announce_attribute_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.AnnounceCard(player[, type | opcodes...])`.
+fn announce_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::types::constants as c;
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    let top = cx.arg_count();
+    let mut options: Vec<u64> = Vec::new();
+    if top > 2 || cx.is_table(2) {
+        cx.for_each_table_or_stack(2, |cx| {
+            options.push(u64::from_lua(cx, -1)?);
+            Ok(())
+        })?;
+    } else {
+        let ttype = if top == 2 { u64::from(u32::from_lua(cx, 2)?) } else { c::TYPE_MONSTER | c::TYPE_SPELL | c::TYPE_TRAP };
+        options.push(ttype);
+        options.push(c::OPCODE_ISTYPE);
+    }
+    let mut size: i32 = 0;
+    let mut has_opcodes = false;
+    for &op in &options {
+        if op != c::OPCODE_ALLOW_ALIASES && op != c::OPCODE_ALLOW_TOKENS {
+            has_opcodes = true;
+        }
+        match op {
+            c::OPCODE_ADD | c::OPCODE_SUB | c::OPCODE_MUL | c::OPCODE_DIV | c::OPCODE_AND | c::OPCODE_OR | c::OPCODE_BAND | c::OPCODE_BOR | c::OPCODE_BXOR | c::OPCODE_LSHIFT | c::OPCODE_RSHIFT => size -= 1,
+            c::OPCODE_NEG | c::OPCODE_NOT | c::OPCODE_BNOT | c::OPCODE_ISCODE | c::OPCODE_ISSETCARD | c::OPCODE_ISTYPE | c::OPCODE_ISRACE | c::OPCODE_ISATTRIBUTE | c::OPCODE_ALLOW_ALIASES | c::OPCODE_ALLOW_TOKENS => {}
+            _ => size += 1,
+        }
+        if size <= 0 {
+            break;
+        }
+    }
+    if size != 1 && has_opcodes {
+        return Err(ScriptError::new("Parameters are invalid."));
+    }
+    if !has_opcodes {
+        options.push(c::TYPE_MONSTER | c::TYPE_SPELL | c::TYPE_TRAP);
+        options.push(c::OPCODE_ISTYPE);
+    }
+    duel(cx)?.start_announce_card(player, options);
+    Ok(Flow::YieldThen(announce_card_done))
+}
+
+fn announce_card_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let n = duel(cx)?.returns_i32();
+    cx.push_integer(i64::from(n));
+    Ok(Flow::Return)
+}
+
 /// `Duel.AnnounceNumber(player, ...)`.
 fn announce_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -2967,6 +3017,7 @@ pub fn register(state: &mut State) {
             ("AnnounceRace", announce_race),
             ("AnnounceAttribute", announce_attribute),
             ("AnnounceNumber", announce_number),
+            ("AnnounceCard", announce_card),
             ("AnnounceNumberRange", announce_number_range),
             ("AnnounceLevel", announce_number_range),
             ("AnnounceType", announce_type),

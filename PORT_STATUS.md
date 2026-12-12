@@ -791,3 +791,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Duel.SwapDeckAndGrave` ported (previous-location bookkeeping, field-effect cancel/apply, extra-deck monsters routed to the Extra Deck, `MSG_SWAP_GRAVE_DECK` with bit mask, deck shuffle, `EVENT_LEAVE_GRAVE` single and group). Oracle scenario matches.
 - `AnnounceCard` and the other listed natives remain. The port is unfinished.
+
+## Slice: Duel.AnnounceCard
+
+- `Duel.AnnounceCard` ported with a new `Unit::AnnounceCard` and the opcode-stack `is_declarable` filter (cdb lookup, alias/token rules, retry on an invalid declaration, `HINT_CODE`). Oracle scenario covers type filter, default, `OPCODE_ISCODE`, a combined race expression and the invalid-parameter error.
+- Remaining unported natives and larger pieces are unchanged. The port is unfinished.

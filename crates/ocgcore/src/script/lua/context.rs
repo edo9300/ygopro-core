@@ -555,6 +555,7 @@ pub trait DuelAccess {
     fn chain_operation_count(&self, chain_count: u32) -> Option<usize>;
     fn clear_chain_target_cards(&mut self);
     fn start_announce_mask(&mut self, player: u8, count: u8, available: u64, attribute: bool);
+    fn start_announce_card(&mut self, player: u8, options: Vec<u64>);
     fn start_announce_number(&mut self, player: u8, options: Vec<u64>);
     fn last_return_u64(&self) -> u64;
     fn start_select_position(&mut self, player: u8, code: u32, positions: u8);

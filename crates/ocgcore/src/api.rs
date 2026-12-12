@@ -1042,6 +1042,12 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::AnnounceMask { player: p, count, available, attribute });
     }
 
+    fn start_announce_card(&mut self, player: u8, options: Vec<u64>) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.core.select_options = options;
+        self.proc.emplace(crate::processor::Unit::AnnounceCard { player: p });
+    }
+
     fn start_announce_number(&mut self, player: u8, options: Vec<u64>) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.core.select_options = options;
