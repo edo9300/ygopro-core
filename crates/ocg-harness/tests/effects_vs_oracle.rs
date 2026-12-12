@@ -7077,3 +7077,31 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn a_global_summon_ban_and_a_draw_trigger_agree() {
+    run(&Scenario {
+        name: "draw single trigger",
+        script: "function s.initial_effect(c)
+  local d = Effect.CreateEffect(c)
+  d:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F) d:SetCode(EVENT_DRAW)
+  d:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('drawn', tp, ep, r, e:GetHandler():GetLocation()) end)
+  c:RegisterEffect(d)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local b = Effect.CreateEffect(c)
+    b:SetType(EFFECT_TYPE_FIELD) b:SetCode(EFFECT_CANNOT_SPECIAL_SUMMON)
+    b:SetProperty(EFFECT_FLAG_PLAYER_TARGET) b:SetTargetRange(1, 0)
+    Duel.RegisterEffect(b, 0)
+    Debug.Message('can', Duel.IsPlayerCanSpecialSummon(0))
+    Debug.Message('draw', Duel.Draw(0, 6, REASON_EFFECT))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[Card { team: 0, code: 0, location: 0x01, sequence: 0, position: 0x8 }],
+        responses: &[resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}

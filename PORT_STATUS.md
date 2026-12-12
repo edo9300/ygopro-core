@@ -1399,3 +1399,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - The SendTo unit (step 0) and the Destroy unit (step 4) now run the per-destination check upstream makes (previously only the Extra Deck). `Card.IsAbleToHand/Grave/Deck/Extra/Remove` take their player/reason/effect arguments; `Duel.IsPlayerCanSendtoHand/Grave/Deck/Remove(player, card, reason, effect)` call the player-level check. The default `pos` of `IsAbleToRemove(AsCost)` was 1; upstream's is `POS_FACEUP` (5), found by the oracle scenario.
 - Cost variants now use `REASON_COST` (their redirect-effect handling is still refused).
 - Gate: codes 64/65-family (`CANNOT_TO_HAND/GRAVE/DECK/REMOVE`) as single, card-field and player effects. Scenario `cannot_send_restrictions_agree_with_the_oracle` (including real `SendtoGrave`/`SendtoHand` calls). Normal Spell probe: 293 agree. Port unfinished.
+
+## Slice 32: EVENT_DRAW single triggers and the global CANNOT_SPECIAL_SUMMON ban
+
+- Gate: `EVENT_DRAW` joins the single-trigger events (its raise site in `Draw` already existed); `EFFECT_CANNOT_SPECIAL_SUMMON` joins the global aura codes (a `Duel.RegisterEffect` player ban).
+- Scenario `a_global_summon_ban_and_a_draw_trigger_agree`: the ban is verified (`IsPlayerCanSpecialSummon` is false in both cores). The draw trigger's operation never ran in either core in this scenario, so the trigger path itself is not yet verified by script output. Port unfinished.
