@@ -691,6 +691,76 @@ fn is_player_can_discard_deck_impl(cx: &mut Cx<'_>, as_cost: bool) -> Result<Flo
     Ok(Flow::Return)
 }
 
+/// `Duel.CheckEvent(code[, get_info])`.
+fn check_event(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let code = u32::from_lua(cx, 1)?;
+    let info = <Option<bool>>::from_lua(cx, 2)?.unwrap_or(false);
+    let found = duel(cx)?.check_event(code);
+    let Some(ev) = found else {
+        cx.push_boolean(false);
+        return Ok(Flow::Return);
+    };
+    cx.push_boolean(true);
+    if info {
+        match ev.event_cards {
+            Some(g) => {
+                let h = duel(cx)?.group_handle(g);
+                cx.push_object(&h);
+            }
+            None => cx.push_nil(),
+        }
+        cx.push_integer(i64::from(ev.event_player));
+        cx.push_integer(i64::from(ev.event_value));
+        match ev.reason_effect {
+            Some(e) => {
+                let h = duel(cx)?.effect_handle(e);
+                cx.push_object(&h);
+            }
+            None => cx.push_nil(),
+        }
+        cx.push_integer(i64::from(ev.reason));
+        cx.push_integer(i64::from(ev.reason_player));
+    }
+    Ok(Flow::Return)
+}
+
+/// `Duel.RaiseEvent(card_or_group, code, effect, reason, reason_player, event_player, value)`.
+fn raise_event(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    cx.check_action_permission()?;
+    cx.check_count(7)?;
+    let code = u32::from_lua(cx, 2)?;
+    let effect = <Option<crate::ids::EffectId>>::from_lua(cx, 3)?;
+    let reason = u32::from_lua(cx, 4)?;
+    let rp = u8::from_lua(cx, 5)?;
+    let ep = u8::from_lua(cx, 6)?;
+    let ev = u32::from_lua(cx, 7)?;
+    let cards = match cx.object(1) {
+        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(ObjKind::Card, id)) => vec![crate::ids::CardId(id)],
+        Some(ObjRef::Live(ObjKind::Group, id)) => duel(cx)?.group_cards(crate::ids::GroupId(id)),
+        _ => return Err(cx.param_error_for(1, "Card\" or \"Group")),
+    };
+    duel(cx)?.raise_event_lua(cards, code, effect, reason, rp, ep, ev);
+    Ok(Flow::Yield)
+}
+
+/// `Duel.RaiseSingleEvent(card, code, effect, reason, reason_player, event_player, value)`.
+fn raise_single_event(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(7)?;
+    let card = crate::ids::CardId::from_lua(cx, 1)?;
+    let code = u32::from_lua(cx, 2)?;
+    let effect = <Option<crate::ids::EffectId>>::from_lua(cx, 3)?;
+    let reason = u32::from_lua(cx, 4)?;
+    let rp = u8::from_lua(cx, 5)?;
+    let ep = u8::from_lua(cx, 6)?;
+    let ev = u32::from_lua(cx, 7)?;
+    duel(cx)?.raise_single_event_lua(card, code, effect, reason, rp, ep, ev);
+    Ok(Flow::Yield)
+}
+
 /// `Duel.TossCoin(player, count)`.
 fn toss_coin(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1872,6 +1942,9 @@ pub fn register(state: &mut State) {
             ("IsPlayerCanDraw", is_player_can_draw),
             ("IsEnvironment", is_environment),
             ("SortDecktop", sort_decktop),
+            ("CheckEvent", check_event),
+            ("RaiseEvent", raise_event),
+            ("RaiseSingleEvent", raise_single_event),
             ("TossCoin", toss_coin),
             ("TossDice", toss_dice),
             ("GetCoinResult", get_coin_result),

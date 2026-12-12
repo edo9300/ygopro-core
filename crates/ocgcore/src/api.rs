@@ -715,6 +715,20 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(unit);
     }
 
+    fn raise_event_lua(&mut self, cards: Vec<CardId>, code: u32, effect: Option<crate::ids::EffectId>, reason: u32, rp: u8, ep: u8, ev: u32) {
+        self.raise_event_cards(Some(cards), code, effect, reason, rp, ep, ev);
+        self.process_instant_event();
+    }
+
+    fn raise_single_event_lua(&mut self, card: CardId, code: u32, effect: Option<crate::ids::EffectId>, reason: u32, rp: u8, ep: u8, ev: u32) {
+        self.raise_single_event(card, None, code, effect, reason, rp, ep, ev);
+        self.process_single_event();
+    }
+
+    fn check_event(&self, code: u32) -> Option<crate::chain::TEvent> {
+        self.events.point_event.iter().chain(self.events.instant_event.iter()).find(|e| e.event_code == code).cloned()
+    }
+
     fn toss_coin(&mut self, player: u8, count: u8) {
         let (re, rp) = (self.core.reason_effect, self.core.reason_player);
         self.proc.emplace(crate::processor::Unit::TossCoin { reason_effect: re, reason_player: rp, player, count });

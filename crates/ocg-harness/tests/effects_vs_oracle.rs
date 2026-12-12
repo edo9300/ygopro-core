@@ -1503,6 +1503,41 @@ end",
 }
 
 #[test]
+fn raise_event_and_check_event_reach_continuous_effects() {
+    run(&Scenario {
+        name: "raise event",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local c = e:GetHandler()
+    local e2 = Effect.GlobalEffect()
+    e2:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_CONTINUOUS)
+    e2:SetCode(EVENT_CUSTOM + 7)
+    e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+      Debug.Message('cont', eg:GetCount(), ep, ev, r, rp, re ~= nil)
+      Debug.Message('chk', Duel.CheckEvent(EVENT_CUSTOM + 7), Duel.CheckEvent(EVENT_CUSTOM + 8))
+      local a, b, c2, d, e3, f, g = Duel.CheckEvent(EVENT_CUSTOM + 7, true)
+      Debug.Message('chk2', a, b ~= nil, c2, d, e3 ~= nil, f, g)
+    end)
+    Duel.RegisterEffect(e2, tp)
+    Debug.Message('before', Duel.CheckEvent(EVENT_CUSTOM + 7))
+    Duel.RaiseEvent(c, EVENT_CUSTOM + 7, e, REASON_EFFECT, tp, tp, 5)
+    Duel.RaiseEvent(Duel.GetFieldGroup(tp, LOCATION_HAND, 0), EVENT_CUSTOM + 7, nil, 0, 1 - tp, 1 - tp, 6)
+    Duel.RaiseSingleEvent(c, EVENT_CUSTOM + 8, e, REASON_EFFECT, tp, tp, 1)
+    Debug.Message('after', Duel.CheckEvent(EVENT_CUSTOM + 7))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

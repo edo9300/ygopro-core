@@ -640,3 +640,9 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 - New units `TossCoin` and `TossDice` (MSG_TOSS_COIN/DICE, `EVENT_TOSS_*_NEGATE` then `EVENT_TOSS_*`), `Core.coin_results` / `dice_results`. Oracle scenario `toss_coin_and_dice_roll_and_report` matches frames, logs and the random sequence, including the count clamp (coins > 5) and the invalid-player/zero-count early returns.
 - `EFFECT_TOSS_COIN/DICE_REPLACE/CHOOSE` effects assert (not ported); `SetCoinResult` / `SetDiceResult` are still unported.
 - Duel is now 113/242; the port is still unfinished.
+
+## Duel.RaiseEvent / RaiseSingleEvent / CheckEvent; custom events
+
+- `Duel.RaiseEvent` (card or group), `Duel.RaiseSingleEvent`, `Duel.CheckEvent` (plain and the seven-value info form). Oracle scenario `raise_event_and_check_event_reach_continuous_effects` matches (a global continuous effect on `EVENT_CUSTOM + 7` sees the group, players, value, reason effect, reason and reason player; `CheckEvent` is true only while the event is pending).
+- The support gate now admits single triggers, field triggers, field continuous and global continuous effects keyed by `EVENT_CUSTOM + n`, because every raise site of such a code is a Lua native that is ported. Quick effects on custom events are still outside the gate.
+- Duel is now 116/242; the port is still unfinished.
