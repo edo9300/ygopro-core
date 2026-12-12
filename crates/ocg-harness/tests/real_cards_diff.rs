@@ -80,6 +80,10 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
             Err(e) => return Err(format!("rust panicked: {}", e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| (*s).to_owned())).unwrap_or_default())),
         };
         let (ob, rb) = (oracle.messages(), rust.take_messages());
+        if std::env::var_os("DIFF_TRACE").is_some() {
+            let ids = |b: &[u8]| ocgcore::wire::frames(b).map(|f| f.iter().map(|x| x[0]).collect::<Vec<_>>()).unwrap_or_default();
+            eprintln!("call {call}: oracle {:02x?} rust {:02x?}", ids(&ob), ids(&rb));
+        }
         if ob != rb {
             let at = ob.iter().zip(&rb).position(|(a, b)| a != b).unwrap_or(ob.len().min(rb.len()));
             let ids = |b: &[u8]| ocgcore::wire::frames(b).map(|f| f.iter().map(|x| x[0]).collect::<Vec<_>>()).unwrap_or_default();

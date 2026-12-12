@@ -1206,9 +1206,17 @@ impl<H: Host> Duel<H> {
         let spsummon_proc = kind == c::EFFECT_TYPE_FIELD && [c::EFFECT_SPSUMMON_PROC, c::EFFECT_SPSUMMON_PROC_G].contains(&u64::from(d.code)) && d.handler.is_some();
         // The plain-value monster properties `Card:AddMonsterAttribute` adds: read only by `card_props`.
         let monster_props = kind == c::EFFECT_TYPE_SINGLE
-            && [c::EFFECT_PRE_MONSTER, c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_ADD_RACE, c::EFFECT_CHANGE_LEVEL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE,
+            && [c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_ADD_RACE, c::EFFECT_CHANGE_LEVEL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE,
                 c::EFFECT_REMOVE_ATTRIBUTE, c::EFFECT_CHANGE_ATTRIBUTE, c::EFFECT_REMOVE_RACE, c::EFFECT_CHANGE_RACE, c::EFFECT_ADD_CODE, c::EFFECT_REMOVE_CODE, c::EFFECT_CHANGE_CODE, c::EFFECT_CHANGE_SETCODE].contains(&u64::from(d.code))
             && d.handler.is_some()
+            && d.condition == 0
+            && d.operation == 0
+            && d.flag[0] & 0x2 == 0;
+        // `EFFECT_PRE_MONSTER` on a Trap card is a Trap Monster: its Special Summon changes the disabled-location bits
+        // (`refresh_location_info_instant`, not ported), so only non-Trap cards may carry it.
+        let pre_monster = kind == c::EFFECT_TYPE_SINGLE
+            && u64::from(d.code) == c::EFFECT_PRE_MONSTER
+            && d.handler.is_some_and(|h| u64::from(self.cards[h.0 as usize].data.card_type) & c::TYPE_TRAP == 0)
             && d.condition == 0
             && d.operation == 0
             && d.flag[0] & 0x2 == 0;
@@ -1253,14 +1261,21 @@ impl<H: Host> Duel<H> {
                 }
                 _ => false,
             };
-        let shape = if timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        let shape = if pre_monster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
             // `is_chainable` refuses it and the free-chain, phase and event windows never list it;
             // that is what lets those windows ignore the `activate` registry.
-            let ok_card = d.handler.is_some_and(|h| [c::TYPE_SPELL, c::TYPE_TRAP, c::TYPE_SPELL | c::TYPE_QUICKPLAY].contains(&u64::from(self.cards[h.0 as usize].data.card_type)));
-            ok_card && kind & !(c::EFFECT_TYPE_ACTIVATE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && d.flag[1] == 0
+            let ok_card = d.handler.is_some_and(|h| [c::TYPE_SPELL, c::TYPE_TRAP, c::TYPE_SPELL | c::TYPE_QUICKPLAY, c::TYPE_SPELL | c::TYPE_CONTINUOUS, c::TYPE_TRAP | c::TYPE_CONTINUOUS].contains(&u64::from(self.cards[h.0 as usize].data.card_type)));
+            // a Continuous Trap activation with no cost, target or operation on `EVENT_FREE_CHAIN` is `field::get_cteffect`'s
+            // shape (the card's own trigger and quick effects may be used at once): not ported
+            let cteffect = d.handler.is_some_and(|h| u64::from(self.cards[h.0 as usize].data.card_type) == c::TYPE_TRAP | c::TYPE_CONTINUOUS)
+                && u64::from(d.code) == c::EVENT_FREE_CHAIN
+                && d.cost == 0
+                && d.target == 0
+                && d.operation == 0;
+            ok_card && !cteffect && kind & !(c::EFFECT_TYPE_ACTIVATE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && d.flag[1] == 0
         } else if kind & c::EFFECT_TYPE_IGNITION != 0 {
             kind & !(c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
         } else if kind & (c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F) != 0 {
