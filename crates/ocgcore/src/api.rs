@@ -2720,6 +2720,50 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.field.players[usize::from(player)].lp = i32::try_from(lp).unwrap_or(i32::MAX);
     }
 
+    fn debug_add_card(&mut self, code: u32, owner: u8, player: u8, location: u16, sequence: u16, position: u8, proc: bool) -> Result<Option<CardId>, String> {
+        let mut position = position;
+        let Some(owner_p) = Player::from_id(owner) else { return Ok(None) };
+        let Some(controller) = Player::from_id(player) else { return Ok(None) };
+        let loc = u8::try_from(location).map_err(|_| "Passed invalid location".to_owned())?;
+        if ![field::DECK, field::HAND, field::EXTRA, field::GRAVE, field::REMOVED, field::MZONE, field::SZONE].contains(&loc) {
+            return Err("Debug.AddCard: this location is not ported yet".to_owned());
+        }
+        let sequence = u32::from(sequence);
+        if (loc == field::MZONE && sequence > 6) || (loc == field::SZONE && sequence > 7) || sequence > 31 {
+            return Err("Passed invalid location".to_owned());
+        }
+        if !self.field.is_location_useable(controller, loc, sequence) {
+            assert!(loc & field::ONFIELD == 0, "Debug.AddCard: overlaying onto an occupied zone is not ported yet");
+            return Ok(None);
+        }
+        let data = self.host.card_data(code).unwrap_or(CardData { code, ..CardData::default() });
+        let script = crate::card::script_code(&data);
+        let is_pendulum = u64::from(data.card_type) & c::TYPE_PENDULUM != 0;
+        if loc == field::EXTRA && (position == 0 || !is_pendulum) {
+            position = c::POS_FACEDOWN_DEFENSE as u8;
+        }
+        let id = CardId(u32::try_from(self.cards.len()).expect("card count fits u32"));
+        let mut card = Card::new(data, owner_p);
+        card.lua = self.lua_mut().register_object(crate::script::lua::ObjKind::Card, id.0, false);
+        self.cards.push(card);
+        if code != 0 {
+            self.run_card_script(id, script);
+        }
+        let placed = self.place_card(controller, id, loc, sequence);
+        self.cards[id.0 as usize].position = u32::from(position);
+        if placed {
+            let faceup = u32::from(position) & (c::POS_FACEUP as u32) != 0;
+            if loc & field::ONFIELD == 0 || faceup {
+                self.card_enable_field_effect(id, true);
+                self.adjust_instant();
+            }
+            if proc {
+                self.cards[id.0 as usize].status |= c::STATUS_PROC_COMPLETE as u32;
+            }
+        }
+        Ok(Some(id))
+    }
+
     fn debug_pre_summon(&mut self, card: CardId, summon_type: u32, location: u8, sequence: u32) {
         let k = &mut self.cards[card.0 as usize];
         k.summon_type = summon_type;

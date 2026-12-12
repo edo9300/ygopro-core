@@ -28,6 +28,26 @@ fn set_player_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Debug.AddCard(code, owner, player, location, sequence, position[, proc])`.
+fn add_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(6)?;
+    let code = u32::from_lua(cx, 1)?;
+    let owner = u8::from_lua(cx, 2)?;
+    let player = u8::from_lua(cx, 3)?;
+    let location = u16::from_lua(cx, 4)?;
+    let sequence = u16::from_lua(cx, 5)?;
+    let position = u8::from_lua(cx, 6)?;
+    let proc = Option::<bool>::from_lua(cx, 7)?.unwrap_or(false);
+    let added = match cx.context::<DuelHandle>() {
+        Some(h) => h.duel().debug_add_card(code, owner, player, location, sequence, position, proc).map_err(ScriptError::new)?,
+        None => None,
+    };
+    let Some(id) = added else { return Ok(Flow::Return) };
+    let handle = cx.context::<DuelHandle>().expect("checked above").duel().card_handle(id);
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
 /// `Debug.PreSummon(card, summon_type[, location[, sequence[, pzone]]])`.
 fn pre_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -76,6 +96,6 @@ fn show_hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 pub fn register(state: &mut State) {
     state.register_library(
         "Debug",
-        &[("Message", message), ("SetPlayerInfo", set_player_info), ("PreSummon", pre_summon), ("PreAddCounter", pre_add_counter), ("SetAIName", set_ai_name), ("ShowHint", show_hint)],
+        &[("Message", message), ("AddCard", add_card), ("SetPlayerInfo", set_player_info), ("PreSummon", pre_summon), ("PreAddCounter", pre_add_counter), ("SetAIName", set_ai_name), ("ShowHint", show_hint)],
     );
 }

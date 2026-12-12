@@ -4824,6 +4824,35 @@ end",
 }
 
 #[test]
+fn debug_add_card_places_cards_in_zones() {
+    run(&Scenario {
+        name: "debug add card",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    local a = Debug.AddCard(1, 0, 0, LOCATION_MZONE, 2, POS_FACEUP_ATTACK, true)
+    local b = Debug.AddCard(1, 1, 0, LOCATION_HAND, 0, POS_FACEDOWN)
+    local d = Debug.AddCard(1, 0, 1, LOCATION_GRAVE, 0, POS_FACEUP)
+    local x = Debug.AddCard(1, 0, 1, LOCATION_EXTRA, 0, POS_FACEUP)
+    local dup = nil
+    local bad = Debug.AddCard(1, 2, 0, LOCATION_MZONE, 3, POS_FACEUP_ATTACK)
+    Debug.Message('added', a:GetLocation(), a:GetSequence(), a:GetPosition(), a:IsStatus(STATUS_PROC_COMPLETE), a:GetOwner(), a:GetControler())
+    Debug.Message('hand', b:GetLocation(), b:GetPosition(), b:GetOwner(), b:GetControler(), b:IsStatus(STATUS_PROC_COMPLETE))
+    Debug.Message('grave', d:GetLocation(), d:GetControler(), d:GetPosition())
+    Debug.Message('extra', x:GetLocation(), x:GetPosition())
+    Debug.Message('rest', dup == nil, bad == nil, Duel.GetFieldGroupCount(0, LOCATION_MZONE, 0), Duel.GetFieldGroupCount(0, LOCATION_HAND, 0))
+  end)
+  Duel.RegisterEffect(e1, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {

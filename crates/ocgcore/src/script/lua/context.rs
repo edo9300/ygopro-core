@@ -354,6 +354,8 @@ pub trait DuelAccess {
     fn assume_property(&mut self, card: crate::ids::CardId, kind: u32, value: u64);
     fn assume_reset(&mut self);
     fn debug_set_player_info(&mut self, player: u8, lp: u32, start_count: u32, draw_count: u32);
+    /// `Debug.AddCard` (deck, hand, extra, grave, banished, monster and spell zones only).
+    fn debug_add_card(&mut self, code: u32, owner: u8, player: u8, location: u16, sequence: u16, position: u8, proc: bool) -> Result<Option<crate::ids::CardId>, String>;
     fn debug_pre_summon(&mut self, card: crate::ids::CardId, summon_type: u32, location: u8, sequence: u32);
     fn debug_pre_add_counter(&mut self, card: crate::ids::CardId, countertype: u16, count: u16);
     fn debug_string_message(&mut self, message: u8, text: &[u8]);
