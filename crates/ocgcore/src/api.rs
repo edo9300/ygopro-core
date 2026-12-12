@@ -2764,6 +2764,27 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Ok(Some(id))
     }
 
+    fn debug_pre_equip(&mut self, equip_card: CardId, target: CardId) -> bool {
+        let (el, tl, tp) = (self.cards[equip_card.0 as usize].location, self.cards[target.0 as usize].location, self.cards[target.0 as usize].position);
+        if el != field::SZONE || tl != field::MZONE || tp & (c::POS_FACEDOWN as u32) != 0 {
+            return false;
+        }
+        self.card_equip(equip_card, target, false);
+        let t = &mut self.cards[equip_card.0 as usize].target_cards;
+        if let Err(at) = t.binary_search(&target) {
+            t.insert(at, target);
+        }
+        let o = &mut self.cards[target.0 as usize].target_owner;
+        if let Err(at) = o.binary_search(&equip_card) {
+            o.insert(at, equip_card);
+        }
+        true
+    }
+
+    fn debug_pre_set_target(&mut self, card: CardId, target: CardId) {
+        self.card_add_card_target(card, target);
+    }
+
     fn debug_pre_summon(&mut self, card: CardId, summon_type: u32, location: u8, sequence: u32) {
         let k = &mut self.cards[card.0 as usize];
         k.summon_type = summon_type;

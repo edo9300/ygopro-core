@@ -48,6 +48,27 @@ fn add_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Debug.PreEquip(equip_card, target)`.
+fn pre_equip(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let equip = CardId::from_lua(cx, 1)?;
+    let target = CardId::from_lua(cx, 2)?;
+    let ok = cx.context::<DuelHandle>().is_some_and(|h| h.duel().debug_pre_equip(equip, target));
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Debug.PreSetTarget(card, target)`.
+fn pre_set_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let card = CardId::from_lua(cx, 1)?;
+    let target = CardId::from_lua(cx, 2)?;
+    if let Some(h) = cx.context::<DuelHandle>() {
+        h.duel().debug_pre_set_target(card, target);
+    }
+    Ok(Flow::Return)
+}
+
 /// `Debug.PreSummon(card, summon_type[, location[, sequence[, pzone]]])`.
 fn pre_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -96,6 +117,6 @@ fn show_hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 pub fn register(state: &mut State) {
     state.register_library(
         "Debug",
-        &[("Message", message), ("AddCard", add_card), ("SetPlayerInfo", set_player_info), ("PreSummon", pre_summon), ("PreAddCounter", pre_add_counter), ("SetAIName", set_ai_name), ("ShowHint", show_hint)],
+        &[("Message", message), ("AddCard", add_card), ("PreEquip", pre_equip), ("PreSetTarget", pre_set_target), ("SetPlayerInfo", set_player_info), ("PreSummon", pre_summon), ("PreAddCounter", pre_add_counter), ("SetAIName", set_ai_name), ("ShowHint", show_hint)],
     );
 }

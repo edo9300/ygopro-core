@@ -4853,6 +4853,32 @@ end",
 }
 
 #[test]
+fn debug_pre_equip_and_pre_set_target_link_cards() {
+    run(&Scenario {
+        name: "pre equip",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    local m = Duel.GetFieldCard(0, LOCATION_MZONE, 0)
+    local q = Debug.AddCard(1, 0, 0, LOCATION_SZONE, 0, POS_FACEUP)
+    local d = Debug.AddCard(1, 0, 0, LOCATION_MZONE, 3, POS_FACEDOWN_DEFENSE)
+    local h = Debug.AddCard(1, 0, 0, LOCATION_HAND, 0, POS_FACEDOWN)
+    Debug.Message('bad', Debug.PreEquip(h, m), Debug.PreEquip(q, d), Debug.PreEquip(m, m))
+    Debug.Message('ok', Debug.PreEquip(q, m), q:GetEquipTarget() == m, m:GetEquipGroup():GetCount(), q:GetCardTarget():GetCount(), m:GetCardTargetCount())
+    Debug.PreSetTarget(m, d)
+    Debug.Message('target', m:GetCardTarget():GetCount(), d:IsHasCardTarget(m), m:IsHasCardTarget(d))
+  end)
+  Duel.RegisterEffect(e1, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {
