@@ -2407,6 +2407,35 @@ end",
 }
 
 #[test]
+fn reset_negate_effect_removes_effects_owned_by_a_card_code() {
+    run(&Scenario {
+        name: "reset negate",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local h = e:GetHandler()
+    local x = Effect.CreateEffect(h)
+    x:SetType(EFFECT_TYPE_SINGLE) x:SetCode(0) x:SetDescription(5)
+    tc:RegisterEffect(x)
+    Debug.Message('n1', #{tc:GetCardEffect(0)})
+    tc:ResetNegateEffect(1234)
+    Debug.Message('n2', #{tc:GetCardEffect(0)})
+    tc:ResetNegateEffect(h:GetOriginalCode())
+    Debug.Message('n3', #{tc:GetCardEffect(0)})
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE0],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn check_and_select_tribute() {
     let bewd = Card { team: 0, code: 89631139, location: 0x02, sequence: 1, position: 0x1 };
     run(&Scenario {

@@ -1076,6 +1076,18 @@ fn reset_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:ResetNegateEffect(code, ...)` (codes as arguments or one table): `reset(code, RESET_CARD)` for each.
+fn reset_negate_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let kind = u32::try_from(crate::types::constants::RESET_CARD).expect("fits");
+    cx.for_each_table_or_stack(2, |cx| {
+        let code = u32::from_lua(cx, -1)?;
+        duel_of(cx)?.reset_card(card, code, kind);
+        Ok(())
+    })?;
+    Ok(Flow::Return)
+}
+
 /// `Card:IsHasEffect(code, check_player = PLAYER_NONE)`: every effect of that code that applies
 /// to the card, or nil. The per-player count-limit filter is not ported, so a `check_player`
 /// other than `PLAYER_NONE` is refused.
@@ -2097,6 +2109,7 @@ pub fn register(state: &mut State) {
             ("SetFlagEffectLabel", set_flag_effect_label),
             ("GetFlagEffectLabel", get_flag_effect_label),
             ("ResetEffect", reset_effect),
+            ("ResetNegateEffect", reset_negate_effect),
             ("IsHasEffect", is_has_effect),
             ("IsRelateToEffect", is_relate_to_effect),
             ("IsRelateToBattle", is_relate_to_battle),

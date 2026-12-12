@@ -916,3 +916,7 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `Unit::SwapControl` (upstream `Processors::SwapControl`) with `swap_card` for two monsters of different controllers (MSG_SWAP / MSG_MOVE pair), two select-place prompts per pair, `EFFECT_SET_CONTROL` via `set_control`, `EVENT_CONTROL_CHANGED` / `EVENT_MOVE`; the `Duel.SwapControl` native (card/card or group/group). `EVENT_CONTROL_CHANGED` joins the global continuous-event list (all its raise sites are ported).
 - Not ported: trap monsters and unique-code cards in a swap (assert), `filter_disable_related_cards`, same-controller/other-location `swap_card` branches.
 - Oracle scenario `swap_control_exchanges_two_monsters` (single swap, failing self-swap, group swap back) matches frames and logs. Full workspace run: all tests pass (186 in the effects-vs-oracle binary). Port unfinished.
+
+## Card.ResetNegateEffect
+
+- `Card:ResetNegateEffect(code, ...)` (arguments or table) calls the existing `reset(code, RESET_CARD)`. Oracle scenario `reset_negate_effect_removes_effects_owned_by_a_card_code` matches (logs show the effect count dropping to 0 only for the owning card's code). Workspace tests pass. Port unfinished.
