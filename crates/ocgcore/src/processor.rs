@@ -547,6 +547,11 @@ pub(crate) struct Core {
     /// (non-public) variants.
     pub(crate) new_fchain: Vec<crate::chain::Chain>,
     pub(crate) new_ochain: Vec<crate::chain::Chain>,
+    /// Flip triggers raised during the damage step wait here until it ends (upstream `new_fchain_b` / `new_ochain_b`).
+    pub(crate) new_fchain_b: Vec<crate::chain::Chain>,
+    pub(crate) new_ochain_b: Vec<crate::chain::Chain>,
+    /// Upstream: `core.flip_delayed`.
+    pub(crate) flip_delayed: bool,
     pub(crate) new_fchain_s: Vec<crate::chain::Chain>,
     pub(crate) new_ochain_s: Vec<crate::chain::Chain>,
     pub(crate) new_ochain_h: Vec<crate::chain::Chain>,

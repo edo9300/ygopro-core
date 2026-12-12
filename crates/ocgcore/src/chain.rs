@@ -1491,10 +1491,12 @@ impl<H: Host> Duel<H> {
         };
         self.effect_set_active_type(e);
         self.cards[handler.0 as usize].relate_effect.insert((e, ch.chain_id));
-        if kind & c::EFFECT_TYPE_TRIGGER_O != 0 {
-            self.core.new_ochain.push(ch);
-        } else {
-            self.core.new_fchain.push(ch);
+        let delayed_flip = self.core.flip_delayed && ev.event_code == u32::try_from(c::EVENT_FLIP).expect("fits");
+        match (kind & c::EFFECT_TYPE_TRIGGER_O != 0, delayed_flip) {
+            (true, true) => self.core.new_ochain_b.push(ch),
+            (false, true) => self.core.new_fchain_b.push(ch),
+            (true, false) => self.core.new_ochain.push(ch),
+            (false, false) => self.core.new_fchain.push(ch),
         }
     }
 

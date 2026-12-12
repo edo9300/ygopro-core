@@ -37,6 +37,17 @@ impl<H: Host> Duel<H> {
         self.proc.emplace(Unit::Adjust);
     }
 
+    /// The end of the damage step's flip delay: the queued flip triggers go to the front of the pending chains.
+    fn end_flip_delay(&mut self) {
+        self.core.flip_delayed = false;
+        let mut f = std::mem::take(&mut self.core.new_fchain_b);
+        f.append(&mut self.core.new_fchain);
+        self.core.new_fchain = f;
+        let mut o = std::mem::take(&mut self.core.new_ochain_b);
+        o.append(&mut self.core.new_ochain);
+        self.core.new_ochain = o;
+    }
+
     /// Upstream: `field::adjust_instant`; the disable and self-destroy checks need effects that
     /// are not modelled.
     pub(crate) fn adjust_instant(&mut self) {
@@ -1369,6 +1380,8 @@ impl<H: Host> Duel<H> {
                 self.core.chain_attack = false;
                 *is_replaying_attack = false;
                 self.core.damage_calculated = false;
+                self.core.selfdes_disabled = true;
+                self.core.flip_delayed = true;
                 let attacker = self.core.attacker.expect("attacking");
                 self.cards[attacker.0 as usize].attack_controler = self.cards[attacker.0 as usize].controller;
                 self.core.pre_field[0] = self.cards[attacker.0 as usize].fieldid_r;
@@ -1532,11 +1545,14 @@ impl<H: Host> Duel<H> {
                     let card = &mut self.cards[id.0 as usize];
                     card.status |= c::STATUS_BATTLE_DESTROYED as u32;
                     card.status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
+                    self.card_filter_disable_related_cards(id);
                 }
+                self.core.selfdes_disabled = false;
                 self.adjust_all();
                 Flow::Next
             }
             31 => {
+                self.end_flip_delay();
                 // EVENT_BATTLED, then (step 32) the chain window after the damage calculation
                 let attacker = self.core.attacker.expect("attacking");
                 self.raise_single_event(attacker, None, c::EVENT_BATTLED as u32, None, 0, crate::chain::PLAYER_NONE, 0, 0);
@@ -1578,6 +1594,8 @@ impl<H: Host> Duel<H> {
             }
             34 => {
                 self.core.damage_calculated = true;
+                self.core.selfdes_disabled = false;
+                self.end_flip_delay();
                 let attacker = self.core.attacker.expect("attacking");
                 let target = self.core.attack_target;
                 let destroyed = |s: &Self, id: CardId| {

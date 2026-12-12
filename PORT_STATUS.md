@@ -1561,3 +1561,7 @@ Findings from reading upstream and the current port:
 ## Slice 59: MSG_SELECT_BATTLECMD direct-attack flag
 
 The battle command frame wrote `opponent_monsters == 0` as each attacker's direct flag; upstream writes `card->direct_attackable` (which `EFFECT_DIRECT_ATTACK` sets even when the opponent has monsters). Fixed. Effect-monster probe (`DIFF_ALL=33 DIFF_LIMIT=400`): 757 -> 761 agreeing, and the call-93 divergences (cards 402568, 2792265, 5901497) are gone. Remaining there: 5244497 (call 113) and 6116731 (flip trigger prompt). Probe-verified only.
+
+## Slice 60: damage-step flip delay and self-destroy suppression
+
+Ported `core.flip_delayed` with `new_fchain_b` / `new_ochain_b`: flip triggers raised inside the damage step wait and move to the front of the pending chains when it ends (BattleCommand steps 31 and 34). Also set `core.selfdes_disabled` for the damage step (steps 19 -> 30 / 34; it was only stored before, so the self-destroy check ran inside the damage step) and added the missing `filter_disable_related_cards` for battle-destroyed cards (step 30). Effect-monster probe: 761 -> 762 agreeing; card 6116731 now agrees; the only divergence left there is 5244497 (agrees alone, differs in the 400-card run). Probe-verified only.
