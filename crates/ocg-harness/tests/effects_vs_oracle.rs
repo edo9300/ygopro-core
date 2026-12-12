@@ -2306,6 +2306,41 @@ end",
 }
 
 #[test]
+fn group_select_with_sum_equal_and_greater() {
+    run(&Scenario {
+        name: "select with sum",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND, 0)
+    local f = function(c) return c:GetLevel() end
+    local a = g:SelectWithSumEqual(tp, f, 13, 2, 2)
+    Debug.Message('a', a:GetCount(), a:GetSum(f))
+    local b = g:SelectWithSumGreater(tp, f, 12)
+    Debug.Message('b', b:GetCount(), b:GetSum(f))
+    local c = g:SelectWithSumEqual(tp, f, 100, 1, 4)
+    Debug.Message('c', c:GetCount())
+    Debug.Message('d', pcall(g.SelectWithSumEqual, g, tp, function() return 0 end, 4, 1, 2))
+    Debug.Message('e', g:SelectWithSumEqual(2, f, 4, 1, 1))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
+            Card { team: 0, code: 89631139, location: 0x02, sequence: 2, position: 0x8 },
+            Card { team: 0, code: 46986414, location: 0x02, sequence: 3, position: 0x8 },
+            Card { team: 0, code: 70781052, location: 0x02, sequence: 4, position: 0x8 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![2, 0, 0, 0, 2, 0, 0, 0, 2, 3], vec![2, 0, 0, 0, 2, 0, 0, 0, 0, 1], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x17],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

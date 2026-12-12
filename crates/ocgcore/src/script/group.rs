@@ -186,14 +186,19 @@ fn operation_values(cx: &mut Cx<'_>, g: GroupId) -> Result<Vec<(CardId, i64)>, S
 
 /// Like [`operation_values`], with the extra arguments starting at stack index `first_extra`.
 fn operation_values_from(cx: &mut Cx<'_>, g: GroupId, first_extra: i32) -> Result<Vec<(CardId, i64)>, ScriptError> {
-    if !cx.is_function(2) {
-        return Err(cx.param_error_for(2, "Function"));
+    operation_values_at(cx, g, 2, first_extra)
+}
+
+/// [`operation_values_from`] with the function at argument `fi`.
+fn operation_values_at(cx: &mut Cx<'_>, g: GroupId, fi: i32, first_extra: i32) -> Result<Vec<(CardId, i64)>, ScriptError> {
+    if !cx.is_function(fi) {
+        return Err(cx.param_error_for(fi, "Function"));
     }
     let extra = (cx.arg_count() - (first_extra - 1)).max(0);
     let mut out = Vec::new();
     for c in duel(cx)?.group_cards(g) {
         let h = duel(cx)?.card_handle(c);
-        let v = match cx.operation_value(2, &h, first_extra, extra) {
+        let v = match cx.operation_value(fi, &h, first_extra, extra) {
             Ok(v) => v,
             Err(lines) => {
                 for m in lines {
@@ -311,6 +316,80 @@ fn check_with_sum_equal(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.push_boolean(ok);
     cx.push_boolean(should_continue);
     Ok(Flow::Return)
+}
+
+fn select_sum_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let (_, list) = duel(cx)?.return_cards();
+    let id = duel(cx)?.new_group(list);
+    push_group(cx, id)?;
+    Ok(Flow::Return)
+}
+
+/// The cards and values of a sum selection; a card whose value is 0 is an error.
+fn sum_cards(cx: &mut Cx<'_>, g: GroupId, first_extra: i32) -> Result<Vec<(CardId, u32)>, ScriptError> {
+    let mut out = Vec::new();
+    for (c, v) in operation_values_at(cx, g, 3, first_extra)? {
+        let v = v as u32;
+        if v == 0 {
+            return Err(ScriptError::new("Group contains a card for which the value function returned 0."));
+        }
+        out.push((c, v));
+    }
+    Ok(out)
+}
+
+/// `Group:SelectWithSumEqual(player, f, sum, min, max, ...)`.
+fn select_with_sum_equal(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(6)?;
+    let player = u8::from_lua(cx, 2)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let acc = u32::from_lua(cx, 4)?;
+    let mut min = i32::from_lua(cx, 5)?;
+    let mut max = i32::from_lua(cx, 6)?;
+    if min < 0 {
+        min = 0;
+    }
+    if max < min {
+        max = min;
+    }
+    let cards = sum_cards(cx, g, 7)?;
+    let mats: Vec<u32> = cards.iter().map(|&(_, v)| v).collect();
+    let mut should_continue = true;
+    let ok = if acc as i32 == 0 { 0 >= min && 0 <= max } else { sum_limit(&mats, acc as i32, 0, 1, min, max, &mut should_continue) };
+    if !ok {
+        let id = duel(cx)?.new_group(Vec::new());
+        push_group(cx, id)?;
+        return Ok(Flow::Return);
+    }
+    duel(cx)?.start_select_sum(player, acc, min, max, cards);
+    Ok(Flow::YieldThen(select_sum_done))
+}
+
+/// `Group:SelectWithSumGreater(player, f, sum, ...)`.
+fn select_with_sum_greater(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(4)?;
+    let player = u8::from_lua(cx, 2)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let acc = u32::from_lua(cx, 4)?;
+    let cards = sum_cards(cx, g, 5)?;
+    let mats: Vec<u32> = cards.iter().map(|&(_, v)| v).collect();
+    let a = acc as i32;
+    let ok = if a <= 0 { 0xffff + a > 0 && a + 0xffff > 0 } else { sum_greater_limit(&mats, a, 0, 0xffff) };
+    if !ok {
+        let id = duel(cx)?.new_group(Vec::new());
+        push_group(cx, id)?;
+        return Ok(Flow::Return);
+    }
+    duel(cx)?.start_select_sum(player, acc, 0, 0, cards);
+    Ok(Flow::YieldThen(select_sum_done))
 }
 
 /// `Group:CheckWithSumGreater(f, sum, ...)`.
@@ -736,6 +815,8 @@ pub fn register(state: &mut State) {
             ("GetClass", get_class),
             ("CheckWithSumEqual", check_with_sum_equal),
             ("CheckWithSumGreater", check_with_sum_greater),
+            ("SelectWithSumEqual", select_with_sum_equal),
+            ("SelectWithSumGreater", select_with_sum_greater),
             ("GetBinClassCount", get_bin_class_count),
             ("Select", select),
             ("FilterSelect", filter_select),

@@ -751,3 +751,5 @@ Card `GetTributeRequirement` is ported (scenario `get_tribute_requirement_by_lev
 Card `IsNotTuner`, `GetOriginalCodeRule` and `IsOriginalCodeRule` are ported (scenario `is_not_tuner_and_original_code_rule`); `EFFECT_NONTUNER` and `EFFECT_ADD_CODE` effects raise "not ported yet". The port is still unfinished.
 
 Effect `IsActivatable` is ported on top of `effect_is_activateable` (scenario `effect_is_activatable_checks_conditions_and_locations`), so it inherits that function's supported-effect limits. The port is still unfinished.
+
+`Group.SelectWithSumEqual` and `Group.SelectWithSumGreater` are ported with a `SelectSum` unit (`MSG_SELECT_SUM`, response validation and retry) and per-card sum parameters (scenario `group_select_with_sum_equal_and_greater`). `must_select_cards` is still always empty. Group natives: only `SelectUnselect` and the Lua-ref helpers remain unregistered. The port is still unfinished.

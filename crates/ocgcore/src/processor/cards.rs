@@ -140,6 +140,79 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
+    /// Upstream: `select_sum_check1`.
+    fn select_sum_check1(oparam: &[u32], size: usize, index: usize, acc: i32) -> bool {
+        if acc == 0 || index == size {
+            return false;
+        }
+        let (o1, o2) = ((oparam[index] & 0xffff) as i32, (oparam[index] >> 16) as i32);
+        if index == size - 1 {
+            return acc == o1 || acc == o2;
+        }
+        (acc > o1 && Self::select_sum_check1(oparam, size, index + 1, acc - o1)) || (o2 > 0 && acc > o2 && Self::select_sum_check1(oparam, size, index + 1, acc - o2))
+    }
+
+    /// Upstream: `field::process(Processors::SelectSum&)`; `must_select_cards` is always empty.
+    pub(super) fn select_sum(&mut self, player: Player, acc: u32, min: i32, max: i32, step: u16) -> Flow {
+        if step == 0 {
+            self.return_cards = ReturnCards::default();
+            self.returns.clear();
+            if self.core.select_cards.is_empty() {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
+                });
+                return Flow::Done;
+            }
+            let mut cards = std::mem::take(&mut self.core.select_cards);
+            cards.sort_by(|&a, &b| self.card_operation_less(a, b));
+            let maxv = if max < min { min } else { max };
+            let infos = &self.cards;
+            let params = &self.core.sum_params;
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_SELECT_SUM as u8).u8(player.id()).u8(u8::from(max == 0)).u32(acc & 0xffff).u32(min as u32).u32(maxv as u32).u32(0).u32(cards.len() as u32);
+                for id in &cards {
+                    let card = &infos[id.0 as usize];
+                    w.u32(card.data.code);
+                    card.write_info_location(w);
+                    w.u32(params.get(id).copied().unwrap_or(0));
+                }
+            });
+            self.core.select_cards = cards;
+            return Flow::Next;
+        }
+        let retry = |this: &mut Self| {
+            this.return_cards = ReturnCards::default();
+            emit(&mut this.out, |w| {
+                w.u8(c::MSG_RETRY as u8);
+            });
+            Flow::Next
+        };
+        if !self.parse_response_cards(false) {
+            return retry(self);
+        }
+        let list = self.return_cards.list.clone();
+        let oparam: Vec<u32> = list.iter().map(|id| self.core.sum_params.get(id).copied().unwrap_or(0)).collect();
+        if max != 0 {
+            let tot = list.len() as i32;
+            if tot < min || tot > max || !Self::select_sum_check1(&oparam, list.len(), 0, acc as i32) {
+                return retry(self);
+            }
+            return Flow::Done;
+        }
+        let (mut sum, mut mx, mut mn) = (0i32, 0i32, 0x7fff_ffffi32);
+        for op in &oparam {
+            let (o1, o2) = ((op & 0xffff) as i32, (op >> 16) as i32);
+            let ms = if o2 != 0 && o2 < o1 { o2 } else { o1 };
+            sum += ms;
+            mx += o2.max(o1);
+            mn = mn.min(ms);
+        }
+        if mx < acc as i32 || sum - mn >= acc as i32 {
+            return retry(self);
+        }
+        Flow::Done
+    }
+
     /// Upstream: `field::send_to(card_set, nullptr, ..., LOCATION_GRAVE, ...)` for rule moves.
     pub(crate) fn send_to_grave(&mut self, targets: Vec<CardId>, reason: u32, reason_player: Option<Player>, playerid: Option<Player>) {
         self.send_to_grave_by(targets, None, reason, reason_player, playerid);

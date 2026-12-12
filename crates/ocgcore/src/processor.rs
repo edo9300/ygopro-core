@@ -122,6 +122,8 @@ pub(crate) enum Unit {
     Adjust,
     SelectBattleCmd { player: Player },
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
+    /// `Processors::SelectSum` over `core.select_cards` with the values in `core.sum_params`.
+    SelectSum { player: Player, acc: u32, min: i32, max: i32 },
     SelectTribute { player: Player, cancelable: bool, min: u8, max: u8, zone: u32 },
     SelectTributeP { player: Player, cancelable: bool, min: u8, max: u8 },
     DiscardDeck { player: Player, count: u16, reason: u32 },
@@ -177,6 +179,7 @@ impl Unit {
             | Self::SelectPlace { player, .. }
             | Self::SelectPosition { player, .. }
             | Self::SelectCard { player, .. }
+            | Self::SelectSum { player, .. }
             | Self::SelectBattleCmd { player }
             | Self::SelectTributeP { player, .. } => Some(*player),
             _ => None,
@@ -185,7 +188,7 @@ impl Unit {
 
     /// Upstream: `needs_answer`.
     fn needs_answer(&self) -> bool {
-        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SortCard { .. } | Self::AnnounceMask { .. } | Self::AnnounceNumber { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SortCard { .. } | Self::AnnounceMask { .. } | Self::AnnounceNumber { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectSum { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
     }
 }
 
@@ -300,6 +303,8 @@ pub(crate) struct Core {
     pub(crate) hint_timing: [u32; 2],
     pub(crate) hand_adjusted: bool,
     pub(crate) select_cards: Vec<CardId>,
+    /// Upstream: `card::sum_param` of the cards of a `SelectSum`, and `core.must_select_cards`.
+    pub(crate) sum_params: std::collections::HashMap<CardId, u32>,
     /// Upstream: `core.select_options`.
     pub(crate) select_options: Vec<u64>,
     /// Upstream: `core.coin_results` / `core.dice_results`.
@@ -539,6 +544,7 @@ impl<H: Host> Duel<H> {
             Unit::SpSummonStep { targets, target, zone } => self.sp_summon_step(*targets, *target, *zone, step),
             Unit::MonsterSet { player, target, zone } => self.monster_set(*player, *target, *zone, step),
             Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
+            Unit::SelectSum { player, acc, min, max } => self.select_sum(*player, *acc, *min, *max, step),
             Unit::BattleCommand { phase_to_change_to } => self.battle_command(phase_to_change_to, step),
             Unit::Destroy { targets, reason_effect, reason, reason_player } => self.destroy_unit(targets, *reason_effect, *reason, *reason_player, step),
             Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),

@@ -1090,6 +1090,13 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::SelectCard { player: p, cancelable, min: min as u8, max: max as u8 });
     }
 
+    fn start_select_sum(&mut self, player: u8, acc: u32, min: i32, max: i32, cards: Vec<(CardId, u32)>) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.core.sum_params = cards.iter().copied().collect();
+        self.core.select_cards = cards.into_iter().map(|(c, _)| c).collect();
+        self.proc.emplace(crate::processor::Unit::SelectSum { player: p, acc, min, max });
+    }
+
     fn return_cards(&self) -> (bool, Vec<CardId>) {
         (self.return_cards.canceled, self.return_cards.list.clone())
     }
