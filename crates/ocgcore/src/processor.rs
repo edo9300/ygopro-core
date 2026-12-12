@@ -124,7 +124,7 @@ pub(crate) enum Unit {
     /// Upstream: `Processors::SpSummonStep`; `targets` is `None` for `Duel.SpecialSummonStep`.
     SpSummonStep { targets: Option<crate::ids::GroupId>, target: CardId, zone: u32 },
     MonsterSet { player: Player, target: CardId, zone: u32, ignore_count: bool },
-    BattleCommand { phase_to_change_to: u32 },
+    BattleCommand { phase_to_change_to: u32, is_replaying_attack: bool, attack_announce_failed: bool },
     Destroy { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8 },
     Damage { player: Player, amount: u32 },
     /// `Duel.Damage` / `Duel.Recover` (upstream `Processors::Damage` / `Recover`, not the battle path).
@@ -367,6 +367,14 @@ pub(crate) struct Core {
     /// Upstream: `core.pre_field` (the field ids of the attacker and target when the attack was declared;
     /// nothing sets them until the attack-replay state is ported).
     pub(crate) pre_field: [u32; 2],
+    /// Upstream: `core.attack_rollback`, `core.opp_mzone` (the opponent's field ids when the attack was declared),
+    /// `core.chain_attack`, `core.chain_attacker_id`, `core.chain_attack_target`, `core.attack_player`.
+    pub(crate) attack_rollback: bool,
+    pub(crate) opp_mzone: std::collections::BTreeSet<u32>,
+    pub(crate) chain_attack: bool,
+    pub(crate) chain_attacker_id: u32,
+    pub(crate) chain_attack_target: Option<CardId>,
+    pub(crate) attack_player: bool,
     pub(crate) attack_target: Option<CardId>,
     pub(crate) attack_cancelable: bool,
     /// Upstream: `core.battle_damage`.
@@ -606,7 +614,7 @@ impl<H: Host> Duel<H> {
             Unit::MonsterSet { player, target, zone, ignore_count } => self.monster_set(*player, *target, *zone, *ignore_count, step),
             Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
             Unit::SelectSum { player, acc, min, max } => self.select_sum(*player, *acc, *min, *max, step),
-            Unit::BattleCommand { phase_to_change_to } => self.battle_command(phase_to_change_to, step),
+            Unit::BattleCommand { phase_to_change_to, is_replaying_attack, attack_announce_failed } => self.battle_command(phase_to_change_to, is_replaying_attack, attack_announce_failed, step),
             Unit::Destroy { targets, reason_effect, reason, reason_player } => self.destroy_unit(targets, *reason_effect, *reason, *reason_player, step),
             Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),
             Unit::DiscardHand { player, min, max, reason } => self.discard_hand(*player, *min, *max, *reason, step),
@@ -697,6 +705,7 @@ impl<H: Host> Duel<H> {
                         card.attack_announce_count = 0;
                         card.attacked_count = 0;
                         card.attacked_cards.clear();
+                        card.announced_cards.clear();
                         card.battled_cards.clear();
                     }
                 }
@@ -828,7 +837,7 @@ impl<H: Host> Duel<H> {
                 self.infos.phase = c::PHASE_BATTLE_STEP as u32;
                 self.clear_pending_triggers();
                 self.core.phase_action = false;
-                self.proc.emplace(Unit::BattleCommand { phase_to_change_to: 0 });
+                self.proc.emplace(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false });
                 Flow::Next
             }
             13 => {

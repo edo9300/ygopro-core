@@ -941,3 +941,11 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - Six natives over one `card_can_be_material` (upstream `card::is_can_be_*_material`, `is_can_be_material`). A card carrying any `EFFECT_CANNOT_BE_*MATERIAL` / `EFFECT_EXTRA_*_MATERIAL` effect raises a "not ported yet" script error instead of guessing; player-level extra-material effects are likewise not consulted.
 - Oracle scenario `can_be_material_checks_without_restriction_effects` matches on all six checks (self-material, forbidden, non-monster, Xyz reason variants, generic dispatch by summon type). Workspace tests pass. Port unfinished.
+
+## Battle command: attack replay, `get_attack_target`, attack cancel
+
+- New state: `core.attack_rollback / opp_mzone / chain_attack / chain_attacker_id / chain_attack_target / attack_player`, `card.direct_attackable / attack_controler / announced_cards`, `BattleCommand { is_replaying_attack, attack_announce_failed }`.
+- `get_attack_target` (upstream `field::get_attack_target`, plain case only: every attack-target restriction effect asserts), `confirm_attack_target`.
+- Battle command steps 0-13 and 19 now follow upstream: selectable attackers use `get_attack_target`, the direct-attack yes/no prompt, the failed-announce and cancelled-selection paths, `MSG_ATTACK` target bookkeeping, the replay question (step 11/12) when the opponent's monster set changed, the replay restart (step 3/4), `announced_cards`, `attack_controler` / `pre_field` updates. `Adjust` step 14 (attack cancel) is complete (field-id, control and rollback conditions).
+- Not ported: attack costs (`EFFECT_ATTACK_COST`, asserts), `EFFECT_MUST_ATTACK`, `EFFECT_ATTACK_ALL`/extra attacks, forced attacks, `Duel.ChangeAttackTarget` and friends (next).
+- Oracle scenario `attack_replays_when_the_defender_gets_a_new_monster` (opponent special-summons a monster on attack announce; replay prompt, new target selection, attack on the new monster) matches frames and logs. All workspace tests pass. Port unfinished.

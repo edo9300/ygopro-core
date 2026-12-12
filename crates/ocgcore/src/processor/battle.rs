@@ -153,10 +153,7 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
-    /// Upstream: `Adjust` step 14, "attack cancel". Only the conditions that need no unported state:
-    /// the attacker (or its target) left the Monster Zone, or the attacker is in Defense Position
-    /// during the damage step. The field-id, control and attack-rollback conditions need the
-    /// attack-replay state (`pre_field`, `attack_controler`, `opp_mzone`), which is not ported.
+    /// Upstream: `Adjust` step 14, "attack cancel".
     fn adjust_attack_cancel(&mut self) {
         let Some(attacker) = self.core.attacker else { return };
         let unstoppable = self.card_is_affected_by_effect(attacker, c::EFFECT_UNSTOPPABLE_ATTACK as u32).is_some();
@@ -164,18 +161,95 @@ impl<H: Host> Duel<H> {
             return;
         }
         let in_damage = self.infos.phase == c::PHASE_DAMAGE as u32 || self.infos.phase == c::PHASE_DAMAGE_CAL as u32;
-        let k = &self.cards[attacker.0 as usize];
-        let left = k.location != MZONE;
         if !in_damage {
-            if left {
+            let capable = crate::script::lua::DuelAccess::card_is_capable_attack(self, attacker);
+            let k = &self.cards[attacker.0 as usize];
+            if !capable || k.controller != k.attack_controler || k.fieldid_r != self.core.pre_field[0] {
                 self.cards[attacker.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
+                return;
+            }
+            if self.core.attack_rollback {
+                return;
+            }
+            let tp = self.infos.turn_player;
+            let fidset: std::collections::BTreeSet<u32> = self.field.players[usize::from(tp.opponent().id())].mzone.iter().flatten().map(|&id| self.cards[id.0 as usize].fieldid_r).collect();
+            if fidset != self.core.opp_mzone || !self.confirm_attack_target() {
+                self.core.attack_rollback = true;
             }
             return;
         }
+        let k = &self.cards[attacker.0 as usize];
         let defense = k.position & c::POS_DEFENSE as u32 != 0 && self.card_is_affected_by_effect(attacker, c::EFFECT_DEFENSE_ATTACK as u32).is_none();
-        let target_left = self.core.attack_target.is_some_and(|t| self.cards[t.0 as usize].location != MZONE);
-        if left || defense || target_left {
+        let k = &self.cards[attacker.0 as usize];
+        let target_bad = self.core.attack_target.is_some_and(|t| {
+            let tk = &self.cards[t.0 as usize];
+            tk.location != MZONE || tk.controller != tk.attack_controler || tk.fieldid_r != self.core.pre_field[1]
+        });
+        if k.location != MZONE || k.fieldid_r != self.core.pre_field[0] || defense || k.controller != k.attack_controler || target_bad {
             self.cards[attacker.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
+        }
+    }
+
+    /// Upstream: `field::get_attack_target` for monsters that are affected by none of the attack-target
+    /// restriction effects (the support gate refuses those): the monsters the attacker may attack and
+    /// whether it may attack directly (`direct_attackable`). Returns `(atype, targets)`; `atype` is always 4.
+    pub(crate) fn get_attack_target(&mut self, pcard: CardId, chain_attack: bool, select_target: bool) -> (u8, Vec<CardId>) {
+        self.cards[pcard.0 as usize].direct_attackable = false;
+        let Some(p) = self.cards[pcard.0 as usize].controller else { return (4, Vec::new()) };
+        let opp: Vec<CardId> = self.field.players[usize::from(p.opponent().id())].mzone.iter().flatten().copied().collect();
+        for code in [c::EFFECT_ONLY_BE_ATTACKED] {
+            for &t in &opp {
+                assert!(self.card_is_affected_by_effect(t, code as u32).is_none(), "attack-target restriction effects are not ported yet");
+            }
+        }
+        for code in [
+            c::EFFECT_ONLY_ATTACK_MONSTER,
+            c::EFFECT_MUST_ATTACK_MONSTER,
+            c::EFFECT_EXTRA_ATTACK,
+            c::EFFECT_EXTRA_ATTACK_MONSTER,
+            c::EFFECT_ATTACK_ALL,
+            c::EFFECT_DIRECT_ATTACK,
+            c::EFFECT_CANNOT_DIRECT_ATTACK,
+        ] {
+            assert!(self.card_is_affected_by_effect(pcard, code as u32).is_none(), "attack-target restriction effects are not ported yet");
+        }
+        assert!(self.filter_player_effect(p.id(), c::EFFECT_SELF_ATTACK).is_empty(), "EFFECT_SELF_ATTACK is not ported yet");
+        let attacker = self.core.attacker;
+        let attack_tg: Vec<CardId> = opp.iter().copied().filter(|&t| Some(t) != attacker).collect();
+        let k = &self.cards[pcard.0 as usize];
+        if !chain_attack && k.announce_count > 0 {
+            return (4, Vec::new());
+        }
+        let mut v = Vec::new();
+        let mut mcount = 0;
+        for &t in &attack_tg {
+            if self.cards[t.0 as usize].controller != Some(p) {
+                mcount += 1;
+            }
+            if chain_attack && self.core.chain_attack_target.is_some_and(|ct| ct != t) {
+                continue;
+            }
+            if select_target {
+                assert!(
+                    self.card_is_affected_by_effect_for(t, c::EFFECT_CANNOT_BE_BATTLE_TARGET as u32, pcard).is_none() && self.card_is_affected_by_effect_for(pcard, c::EFFECT_CANNOT_SELECT_BATTLE_TARGET as u32, t).is_none(),
+                    "battle-target restriction effects are not ported yet"
+                );
+            }
+            v.push(t);
+        }
+        if (mcount == 0 || self.core.attack_player) && !(chain_attack && self.core.chain_attack_target.is_some()) {
+            self.cards[pcard.0 as usize].direct_attackable = true;
+        }
+        (4, v)
+    }
+
+    /// Upstream: `field::confirm_attack_target`.
+    fn confirm_attack_target(&mut self) -> bool {
+        let Some(attacker) = self.core.attacker else { return false };
+        let (_, cv) = self.get_attack_target(attacker, self.core.chain_attack, false);
+        match self.core.attack_target {
+            Some(t) => cv.contains(&t),
+            None => self.cards[attacker.0 as usize].direct_attackable,
         }
     }
 
@@ -328,7 +402,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::BattleCommand&)`.
-    pub(super) fn battle_command(&mut self, phase_to_change_to: &mut u32, step: u16) -> Flow {
+    pub(super) fn battle_command(&mut self, phase_to_change_to: &mut u32, is_replaying_attack: &mut bool, attack_announce_failed: &mut bool, step: u16) -> Flow {
         let tp = self.infos.turn_player;
         let ti = usize::from(tp.id());
         assert!(
@@ -337,6 +411,11 @@ impl<H: Host> Duel<H> {
         );
         match step {
             0 => {
+                if !self.core.chain_attack {
+                    self.core.chain_attacker_id = 0;
+                    self.core.chain_attack_target = None;
+                }
+                self.core.attack_player = false;
                 self.core.attacker = None;
                 self.core.attack_target = None;
                 self.core.select_chains.clear();
@@ -356,13 +435,20 @@ impl<H: Host> Duel<H> {
                 }
                 let mzone: Vec<CardId> = self.field.players[ti].mzone.iter().flatten().copied().collect();
                 // face-up attack position monsters that have not announced an attack yet
-                self.core.attackable = mzone
-                    .into_iter()
-                    .filter(|&id| {
-                        let card = &self.cards[id.0 as usize];
-                        card.position == c::POS_FACEUP_ATTACK as u32 && card.announce_count == 0
-                    })
-                    .collect();
+                let mut attackable = Vec::new();
+                for id in mzone {
+                    let card = &self.cards[id.0 as usize];
+                    if !(card.position == c::POS_FACEUP_ATTACK as u32 && card.announce_count == 0) {
+                        continue;
+                    }
+                    let chain_attack = self.core.chain_attack && self.core.chain_attacker_id == self.cards[id.0 as usize].fieldid;
+                    let (_, targets) = self.get_attack_target(id, chain_attack, false);
+                    if targets.is_empty() && !self.cards[id.0 as usize].direct_attackable {
+                        continue;
+                    }
+                    attackable.push(id);
+                }
+                self.core.attackable = attackable;
                 self.core.to_m2 = !self.field.is_flag(c::DUEL_NO_MAIN_PHASE_2);
                 self.core.to_ep = true;
                 self.core.attack_cancelable = true;
@@ -377,7 +463,18 @@ impl<H: Host> Duel<H> {
                     let sel = ((choice as u32) >> 16) as usize;
                     let attacker = self.core.attackable[sel];
                     self.core.attacker = Some(attacker);
-                    self.cards[attacker.0 as usize].status &= !(c::STATUS_ATTACK_CANCELED as u32);
+                    *attack_announce_failed = false;
+                    let k = &mut self.cards[attacker.0 as usize];
+                    k.status &= !(c::STATUS_ATTACK_CANCELED as u32);
+                    k.attack_controler = k.controller;
+                    let fid = k.fieldid;
+                    self.core.pre_field[0] = self.cards[attacker.0 as usize].fieldid_r;
+                    if self.core.chain_attack && self.core.chain_attacker_id != fid {
+                        self.core.chain_attack = false;
+                        self.core.chain_attacker_id = 0;
+                    }
+                    // attack costs (`EFFECT_ATTACK_COST`) are refused by the support gate
+                    assert!(self.filter_player_effect(tp.id(), c::EFFECT_ATTACK_COST).is_empty() && self.card_filter_effect(attacker, c::EFFECT_ATTACK_COST as u32, false).is_empty(), "attack costs are not ported yet");
                     return Flow::Jump(2);
                 }
                 if ctype == 0 {
@@ -421,35 +518,87 @@ impl<H: Host> Duel<H> {
                 self.proc.emplace(Unit::SolveChain { skip_trigger: false, skip_freechain: false, skip_new: false });
                 Flow::Restart
             }
-            // 3: no attack cost and the attack is not canceled
+            3 => {
+                *is_replaying_attack = false;
+                let attacker = self.core.attacker.expect("attacking");
+                if self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 {
+                    *attack_announce_failed = true;
+                    return Flow::Jump(6);
+                }
+                // cancel the attack cost
+                if self.core.attack_cost_paid != 1 && !self.core.attack_cancelable {
+                    return Flow::Restart;
+                }
+                Flow::Next
+            }
             4 => {
+                // select the attack target (the replay start point)
+                self.core.attack_player = false;
                 self.return_cards = super::cards::ReturnCards::default();
-                let targets: Vec<CardId> = self.field.players[usize::from(tp.opponent().id())].mzone.iter().flatten().copied().collect();
-                if targets.is_empty() {
-                    self.set_returns_i32(-2); // direct attack
-                    return Flow::Jump(5);
+                let attacker = self.core.attacker.expect("attacking");
+                let (atype, targets) = self.get_attack_target(attacker, self.core.chain_attack, true);
+                assert!(atype == 4 && self.filter_player_effect(tp.id(), c::EFFECT_PATRICIAN_OF_DARKNESS).is_empty(), "attack-target restriction effects are not ported yet");
+                self.core.select_cards = targets;
+                if self.cards[attacker.0 as usize].direct_attackable {
+                    if self.core.select_cards.is_empty() {
+                        self.set_returns_i32(-2); // direct attack
+                        return Flow::Jump(5);
+                    }
+                    self.proc.emplace(Unit::SelectYesNo { player: tp, description: 31 });
+                    return Flow::Next;
+                }
+                if self.core.select_cards.is_empty() {
+                    *attack_announce_failed = true;
+                    return Flow::Jump(6);
                 }
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.id()).u64(549);
                 });
-                self.core.select_cards = targets;
                 let cancelable = self.core.attack_cancelable;
                 self.proc.emplace(Unit::SelectCard { player: tp, cancelable, min: 1, max: 1 });
                 Flow::Jump(5)
             }
+            5 => {
+                // the answer of "direct attack or not"
+                if self.returns_i32() != 0 {
+                    self.set_returns_i32(-2);
+                } else if !self.core.select_cards.is_empty() {
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.id()).u64(549);
+                    });
+                    let cancelable = self.core.attack_cancelable;
+                    self.proc.emplace(Unit::SelectCard { player: tp, cancelable, min: 1, max: 1 });
+                } else {
+                    *attack_announce_failed = true;
+                    return Flow::Jump(6);
+                }
+                Flow::Next
+            }
             6 => {
                 if self.return_cards.canceled {
+                    // cancel the attack manually
+                    if *is_replaying_attack {
+                        return Flow::Jump(12);
+                    }
                     return Flow::Restart;
                 }
                 self.core.attack_target = if self.returns_i32() == -2 { None } else { Some(self.return_cards.list[0]) };
+                self.core.pre_field[1] = self.core.attack_target.map_or(0, |t| self.cards[t.0 as usize].fieldid_r);
                 Flow::Next
             }
             7 => {
-                self.core.phase_action = true;
-                self.core.activity[self.infos.turn_player as usize][super::ACT_ATTACK] += 1;
                 let attacker = self.core.attacker.expect("an attacker is selected");
-                self.check_card_counter(attacker, 5, self.infos.turn_player as u8);
-                self.cards[attacker.0 as usize].attack_announce_count += 1;
+                if !*is_replaying_attack {
+                    self.core.phase_action = true;
+                    self.core.activity[self.infos.turn_player as usize][super::ACT_ATTACK] += 1;
+                    self.check_card_counter(attacker, 5, self.infos.turn_player as u8);
+                    self.cards[attacker.0 as usize].attack_announce_count += 1;
+                }
+                if *attack_announce_failed {
+                    self.cards[attacker.0 as usize].announce_count += 1;
+                    self.core.chain_attack = false;
+                    return Flow::Restart;
+                }
                 Flow::Next
             }
             8 => {
@@ -465,8 +614,13 @@ impl<H: Host> Duel<H> {
                     self.raise_single_event(t, None, c::EVENT_BE_BATTLE_TARGET as u32, None, 0, 0, tp.opponent().id(), 0);
                     self.raise_event(Some(t), c::EVENT_BE_BATTLE_TARGET as u32, None, 0, 0, tp.opponent().id(), 0);
                 }
-                self.raise_single_event(attacker, None, c::EVENT_ATTACK_ANNOUNCE as u32, None, 0, 0, tp.id(), 0);
-                self.raise_event(Some(attacker), c::EVENT_ATTACK_ANNOUNCE as u32, None, 0, 0, tp.id(), 0);
+                self.core.attack_rollback = false;
+                self.core.opp_mzone = self.field.players[usize::from(tp.opponent().id())].mzone.iter().flatten().map(|&id| self.cards[id.0 as usize].fieldid_r).collect();
+                if !*is_replaying_attack {
+                    self.raise_single_event(attacker, None, c::EVENT_ATTACK_ANNOUNCE as u32, None, 0, 0, tp.id(), 0);
+                    self.raise_event(Some(attacker), c::EVENT_ATTACK_ANNOUNCE as u32, None, 0, 0, tp.id(), 0);
+                }
+                self.cards[attacker.0 as usize].attack_controler = self.cards[attacker.0 as usize].controller;
                 self.core.pre_field[0] = self.cards[attacker.0 as usize].fieldid_r;
                 self.process_single_event();
                 self.process_instant_event();
@@ -476,7 +630,7 @@ impl<H: Host> Duel<H> {
             }
             9 => {
                 let attacker = self.core.attacker.expect("attacking");
-                if !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).is_empty() || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 {
+                if !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).is_empty() || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 || self.core.attack_rollback {
                     return Flow::Jump(9);
                 }
                 self.hint_event(24);
@@ -503,24 +657,66 @@ impl<H: Host> Duel<H> {
                 if !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).is_empty() || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 {
                     return Flow::Jump(12);
                 }
-                // `core.attack_rollback` is only set by the opponent-field attack-cancel check, which is not ported
-                self.cards[attacker.0 as usize].announce_count += 1;
-                Flow::Jump(18)
+                // go to the damage step
+                if !self.core.attack_rollback {
+                    let target = self.core.attack_target.map(|t| (t, self.cards[t.0 as usize].fieldid_r));
+                    let k = &mut self.cards[attacker.0 as usize];
+                    k.announce_count += 1;
+                    k.announced_cards.add(target);
+                    // `attack_all_target_check` only matters with `EFFECT_ATTACK_ALL`, which is refused
+                    return Flow::Jump(18);
+                }
+                let (_, cv) = self.get_attack_target(attacker, self.core.chain_attack, false);
+                if cv.is_empty() && !self.cards[attacker.0 as usize].direct_attackable {
+                    return Flow::Jump(12);
+                }
+                // replay
+                if self.field.is_flag(c::DUEL_STORE_ATTACK_REPLAYS) && !self.core.chain_attack {
+                    self.set_returns_i32(0);
+                } else {
+                    assert!(self.card_is_affected_by_effect(attacker, c::EFFECT_MUST_ATTACK as u32).is_none(), "EFFECT_MUST_ATTACK is not ported yet");
+                    self.proc.emplace(Unit::SelectYesNo { player: tp, description: 30 });
+                }
+                Flow::Next
+            }
+            12 => {
+                // the answer of "replay or not"
+                if self.returns_i32() != 0 {
+                    *is_replaying_attack = true;
+                    *attack_announce_failed = false;
+                    return Flow::Jump(3);
+                }
+                Flow::Next
             }
             13 => {
                 let attacker = self.core.attacker.expect("attacking");
+                let store = self.field.is_flag(c::DUEL_STORE_ATTACK_REPLAYS) && !self.core.chain_attack;
                 let k = &self.cards[attacker.0 as usize];
-                if k.fieldid_r == self.core.pre_field[0] && (!self.field.is_flag(c::DUEL_STORE_ATTACK_REPLAYS) || k.status as u64 & c::STATUS_ATTACK_CANCELED != 0) {
-                    self.cards[attacker.0 as usize].announce_count += 1;
+                if k.fieldid_r == self.core.pre_field[0] && (!store || k.status as u64 & c::STATUS_ATTACK_CANCELED != 0) {
+                    let target = self.core.attack_target.map(|t| (t, self.cards[t.0 as usize].fieldid_r));
+                    let k = &mut self.cards[attacker.0 as usize];
+                    k.announce_count += 1;
+                    k.announced_cards.add(target);
                 }
+                self.core.chain_attack = false;
                 self.reset_phase(c::PHASE_DAMAGE as u32);
                 self.adjust_all();
                 Flow::Restart
             }
             19 => {
                 self.infos.phase = c::PHASE_DAMAGE as u32;
+                self.core.chain_attack = false;
+                *is_replaying_attack = false;
                 self.core.damage_calculated = false;
                 let attacker = self.core.attacker.expect("attacking");
+                self.cards[attacker.0 as usize].attack_controler = self.cards[attacker.0 as usize].controller;
+                self.core.pre_field[0] = self.cards[attacker.0 as usize].fieldid_r;
+                if let Some(t) = self.core.attack_target {
+                    self.cards[t.0 as usize].attack_controler = self.cards[t.0 as usize].controller;
+                    self.core.pre_field[1] = self.cards[t.0 as usize].fieldid_r;
+                } else {
+                    self.core.pre_field[1] = 0;
+                }
                 let target = self.core.attack_target.map(|t| (t, self.cards[t.0 as usize].fieldid_r));
                 let k = &mut self.cards[attacker.0 as usize];
                 k.attacked_count += 1;
