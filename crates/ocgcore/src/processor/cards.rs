@@ -433,13 +433,15 @@ impl<H: Host> Duel<H> {
         reason_effect: Option<crate::ids::EffectId>,
         reason: u32,
         reason_player: Option<Player>,
+        selfdes: bool,
         cv: &mut Vec<CardId>,
         cvit: &mut usize,
         leave_field: &mut Vec<CardId>,
         leave_grave: &mut Vec<CardId>,
         step: u16,
     ) -> Flow {
-        let rp = reason_player.map_or(crate::chain::PLAYER_NONE, Player::id);
+        // `PLAYER_SELFDES` is not a `Player`: a self-destroy keeps it for the group events
+        let rp = if selfdes { c::PLAYER_SELFDES as u8 } else { reason_player.map_or(crate::chain::PLAYER_NONE, Player::id) };
         let card_rp = |k: &crate::card::Card| k.reason_player.map_or(crate::chain::PLAYER_NONE, Player::id);
         match step {
             0 => {

@@ -4500,6 +4500,32 @@ end",
 }
 
 #[test]
+fn self_destroy_effect_destroys_the_card_when_its_condition_holds() {
+    run(&Scenario {
+        name: "self destroy",
+        script: "local armed = false
+function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_SINGLE) e:SetCode(EFFECT_SELF_DESTROY) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e) return armed end)
+  c:RegisterEffect(e)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e) armed = true end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_DESTROYED)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('destroyed', eg:GetCount(), r, rp, re ~= nil and re:GetCode()) end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {

@@ -139,6 +139,8 @@ pub(crate) enum Unit {
     /// `Processors::SelectCounter`: which of the field's cards give up how many counters.
     SelectCounter { player: Player, countertype: u16, count: u16, own: bool, opponent: bool },
     Adjust,
+    /// `Processors::SelfDestroy`: destroys the cards of `core.self_destroy_set` one by one.
+    SelfDestroy,
     SelectBattleCmd { player: Player },
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
     /// `Processors::SelectSum` over `core.select_cards` with the values in `core.sum_params`.
@@ -149,7 +151,7 @@ pub(crate) enum Unit {
     SwapControl { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, targets1: Vec<CardId>, targets2: Vec<CardId>, reset_phase: u16, reset_count: u8, self_selected_sequence: u8, index: usize },
     GetControl { reason_effect: Option<crate::ids::EffectId>, chose_player: u8, targets: Vec<CardId>, player: Player, reset_phase: u16, reset_count: u8, zone: u32, destroy_set: Vec<CardId>, index: usize },
     Release { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player> },
-    SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId> },
+    SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId>, selfdes: bool },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
     /// `Duel.SSet` (upstream `Processors::SpellSetGroup`); `pre_set`, `done`, `used_zones` and `seqs` are
     /// upstream's `core.set_group_*`.
@@ -182,7 +184,7 @@ impl Core {
 impl Unit {
     /// A fresh `Processors::SendTo`.
     pub(crate) fn send_to(targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>) -> Self {
-        Self::SendTo { targets, reason_effect, reason, reason_player, cv: Vec::new(), cvit: 0, leave_field: Vec::new(), leave_grave: Vec::new() }
+        Self::SendTo { targets, reason_effect, reason, reason_player, cv: Vec::new(), cvit: 0, leave_field: Vec::new(), leave_grave: Vec::new(), selfdes: false }
     }
 
     /// The player a prompt unit asks.
@@ -434,6 +436,8 @@ pub(crate) struct Core {
     pub(crate) shuffle_check_disabled: bool,
     /// Upstream: `core.selfdes_disabled`; only stored (the self-destroy adjustment is not ported).
     pub(crate) selfdes_disabled: bool,
+    /// Upstream: `core.self_destroy_set`.
+    pub(crate) self_destroy_set: std::collections::BTreeSet<CardId>,
     pub(crate) shuffle_check_was_disabled: Vec<bool>,
     /// Upstream: `field::nil_event`, a persistent event the idle and phase code mutate.
     pub(crate) nil_event: crate::chain::TEvent,
@@ -625,6 +629,7 @@ impl<H: Host> Duel<H> {
             Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, *cost, step),
             Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player } => self.lp_change(*player, *amount, *recover, *reason, *reason_effect, *reason_player, step),
             Unit::Adjust => self.adjust_unit(step),
+            Unit::SelfDestroy => self.self_destroy_unit(step),
             Unit::SelectBattleCmd { player } => self.select_battle_cmd(*player, step),
             Unit::SelectTribute { player, cancelable, min, max, zone, target, toplayer, from_release_cards, must } => self.select_tribute(*player, *cancelable, *min, *max, *zone, *target, *toplayer, *from_release_cards, must, step),
             Unit::SelectTributeP { player, cancelable, min, max } => self.select_tribute_p(*player, *cancelable, min, max, step),
@@ -636,8 +641,8 @@ impl<H: Host> Duel<H> {
                 self.get_control_unit(*reason_effect, *chose_player, targets, *player, *reset_phase, *reset_count, *zone, destroy_set, index, step)
             }
             Unit::Release { targets, reason_effect, reason, reason_player } => self.release_unit(targets, *reason_effect, *reason, *reason_player, step),
-            Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave } => {
-                self.send_to_unit(targets, *reason_effect, *reason, *reason_player, cv, cvit, leave_field, leave_grave, step)
+            Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave, selfdes } => {
+                self.send_to_unit(targets, *reason_effect, *reason, *reason_player, *selfdes, cv, cvit, leave_field, leave_grave, step)
             }
             Unit::SpellSetGroup { setplayer, toplayer, targets, confirm, reason_effect, set_cards, pre_set, done, used_zones, seqs } => self.spell_set_group(*setplayer, *toplayer, targets, *confirm, *reason_effect, set_cards, pre_set, done, used_zones, seqs, step),
             Unit::SpellSet { setplayer, toplayer, target } => self.spell_set(*setplayer, *toplayer, *target, step),

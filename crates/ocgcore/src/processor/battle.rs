@@ -44,6 +44,58 @@ impl<H: Host> Duel<H> {
     /// are not modelled.
     pub(crate) fn adjust_instant(&mut self) {
         self.infos.event_id += 1;
+        self.adjust_self_destroy_set();
+    }
+
+    /// Upstream: `field::adjust_self_destroy_set`, for `EFFECT_SELF_DESTROY` (`SetUniqueOnField` cards and
+    /// `EFFECT_SELF_TOGRAVE` cannot be on the field yet).
+    pub(crate) fn adjust_self_destroy_set(&mut self) {
+        if self.core.selfdes_disabled || !self.core.self_destroy_set.is_empty() {
+            return;
+        }
+        let mut cset = Vec::new();
+        for p in 0..2 {
+            let pf = &self.field.players[p];
+            let ids: Vec<CardId> = pf.mzone.iter().chain(pf.szone.iter()).flatten().copied().collect();
+            cset.extend(ids);
+        }
+        for id in cset {
+            let k = &self.cards[id.0 as usize];
+            let in_mzone = k.location == MZONE;
+            if k.position & c::POS_FACEUP as u32 == 0 || (in_mzone && k.status & c::STATUS_BATTLE_DESTROYED as u32 != 0) {
+                continue;
+            }
+            if self.card_is_affected_by_effect(id, c::EFFECT_SELF_DESTROY as u32).is_some() {
+                self.core.self_destroy_set.insert(id);
+            }
+        }
+        if !self.core.self_destroy_set.is_empty() {
+            self.proc.emplace(Unit::SelfDestroy);
+        }
+    }
+
+    /// Upstream: `field::process(Processors::SelfDestroy&)`.
+    pub(super) fn self_destroy_unit(&mut self, step: u16) -> Flow {
+        match step {
+            0 => {
+                let Some(id) = self.core.self_destroy_set.pop_first() else { return Flow::Next };
+                if let Some(e) = self.card_is_affected_by_effect(id, c::EFFECT_SELF_DESTROY as u32) {
+                    let hp = self.effect_handler_player(e);
+                    let k = &mut self.cards[id.0 as usize];
+                    k.temp_reason.1 = k.reason_effect;
+                    k.temp_reason.2 = k.reason_player;
+                    k.reason_effect = Some(e);
+                    k.reason_player = Player::from_id(hp);
+                    self.destroy_cards(vec![id], Some(e), c::REASON_EFFECT as u32, c::PLAYER_SELFDES as u8, 0);
+                }
+                Flow::Restart
+            }
+            _ => {
+                self.set_returns_i32(0);
+                self.core.operated_set.clear();
+                Flow::Done
+            }
+        }
     }
 
     /// The win check shared by `Adjust` step 1 and `break_effect`.
@@ -109,6 +161,12 @@ impl<H: Host> Duel<H> {
             return Flow::Next;
         }
         if step == 2 {
+            if !self.core.selfdes_disabled {
+                self.adjust_self_destroy_set();
+            }
+            return Flow::Next;
+        }
+        if step == 3 {
             // equip check: an equip card whose target no longer satisfies its equip limit is destroyed
             let tp = usize::from(self.infos.turn_player.id());
             let mut destroy_set = Vec::new();
@@ -501,7 +559,10 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 // `operation_replace(EFFECT_SEND_REPLACE)` finds nothing; the send enters at step 1
-                let unit = Unit::send_to(targets.clone(), reason_effect, reason | c::REASON_DESTROY as u32, Player::from_id(rp));
+                let mut unit = Unit::send_to(targets.clone(), reason_effect, reason | c::REASON_DESTROY as u32, Player::from_id(rp));
+                if let Unit::SendTo { selfdes, .. } = &mut unit {
+                    *selfdes = u64::from(rp) == c::PLAYER_SELFDES;
+                }
                 self.proc.subunits.push(Frame { unit, step: 1 });
                 Flow::Next
             }

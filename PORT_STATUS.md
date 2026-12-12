@@ -975,3 +975,11 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 ## Slice: Card.GetAttackableTarget
 
 - Uses the plain-case `get_attack_target` (restriction effects still refused loudly). Oracle scenario `get_attackable_target_lists_defenders_or_allows_a_direct_attack`. The port is unfinished.
+
+## Slice: EFFECT_SELF_DESTROY (adjust_self_destroy_set / SelfDestroy)
+
+- `adjust_self_destroy_set` (for `EFFECT_SELF_DESTROY` only) runs from `adjust_instant` and from the `Adjust` unit (new step before the equip check); `Unit::SelfDestroy` destroys the set one card at a time with `reason_player = PLAYER_SELFDES`.
+- `SendTo` now carries a `selfdes` flag so the group events keep reason player 5, as upstream (`Option<Player>` cannot hold it).
+- `EFFECT_SELF_DESTROY` single effects and `EVENT_DESTROYED` global listeners are admitted by the support gate.
+- Still unported: `EFFECT_SELF_TOGRAVE`, `SelfDestroyUnique` and the `unique_cards` set (cards with `SetUniqueOnField` still cannot enter the field).
+- Oracle scenario: `self_destroy_effect_destroys_the_card_when_its_condition_holds`. The port is unfinished.
