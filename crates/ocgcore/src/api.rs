@@ -566,6 +566,29 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn reason_player_value(&self) -> u8 {
+        self.core.reason_player
+    }
+
+    fn card_releasable_lua(&mut self, card: CardId, player: u8, by_effect: bool) -> Option<bool> {
+        use crate::types::constants as c;
+        let k = &self.cards[card.0 as usize];
+        let loc = u64::from(k.location);
+        if u64::from(k.status) & c::STATUS_SUMMONING != 0 || loc & (c::LOCATION_GRAVE | c::LOCATION_REMOVED) != 0 || loc == c::LOCATION_OVERLAY {
+            return Some(false);
+        }
+        if loc == c::LOCATION_HAND && u64::from(k.data.card_type) & (c::TYPE_SPELL | c::TYPE_TRAP) != 0 {
+            return Some(false);
+        }
+        let blocked = !self.filter_player_effect(player, c::EFFECT_CANNOT_RELEASE).is_empty()
+            || self.card_is_affected_by_effect(card, c::EFFECT_UNRELEASABLE_NONSUM as u32).is_some()
+            || (by_effect && !self.card_filter_effect(card, c::EFFECT_UNRELEASABLE_EFFECT as u32, false).is_empty());
+        if blocked {
+            return None;
+        }
+        Some(true)
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }

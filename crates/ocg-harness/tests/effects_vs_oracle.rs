@@ -2118,6 +2118,38 @@ end",
 }
 
 #[test]
+fn is_releasable_and_releasable_by_effect() {
+    run(&Scenario {
+        name: "releasable",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetMatchingGroup(nil, tp, LOCATION_HAND + LOCATION_ONFIELD + LOCATION_DECK + LOCATION_GRAVE, 0, nil)
+    local tc = g:GetFirst()
+    while tc do
+      Debug.Message('r', tc:GetCode(), tc:GetLocation(), tc:IsReleasable(), tc:IsReleasable(REASON_EFFECT), tc:IsReleasable(REASON_COST, 1), tc:IsReleasableByEffect(), tc:IsReleasableByEffect(e, 0))
+      tc = g:GetNext()
+    end
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x10, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x08, sequence: 1, position: 0x8 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

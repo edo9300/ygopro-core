@@ -308,6 +308,26 @@ fn is_able_to_extra_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn is_able_to_deck_or_extra_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     is_able_to_zone_cost(cx, 3)
 }
+/// `Card:IsReleasable([reason, player])` and `Card:IsReleasableByEffect([effect, player])`.
+fn is_releasable_native(cx: &mut Cx<'_>, by_effect: bool) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let player = <Option<u8>>::from_lua(cx, 3)?;
+    let player = match player {
+        Some(p) => p,
+        None => duel_of(cx)?.reason_player_value(),
+    };
+    match duel_of(cx)?.card_releasable_lua(id, player, by_effect) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("release restriction effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+fn is_releasable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_releasable_native(cx, false)
+}
+fn is_releasable_by_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_releasable_native(cx, true)
+}
 fn is_able_to_grave_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     is_able_to_cost(cx, crate::script::lua::SendTo::Grave)
 }
@@ -1502,6 +1522,8 @@ pub fn register(state: &mut State) {
             ("IsAbleToHand", is_able_to_hand),
             ("IsAbleToGrave", is_able_to_grave),
             ("IsAbleToGraveAsCost", is_able_to_grave_as_cost),
+            ("IsReleasable", is_releasable),
+            ("IsReleasableByEffect", is_releasable_by_effect),
             ("IsAbleToHandAsCost", is_able_to_hand_as_cost),
             ("IsAbleToDeckAsCost", is_able_to_deck_as_cost),
             ("IsAbleToExtraAsCost", is_able_to_extra_as_cost),

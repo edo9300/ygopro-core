@@ -737,3 +737,5 @@ Link and column getters are ported (`card_link.rs`): `Card.IsLinkMarker`, `GetLi
 Duel-level `GetLinkedGroup`, `GetLinkedGroupCount`, `GetLinkedZone` and `GetFreeLinkedZone` are ported on top of `field_linked_zone` (covered in the link scenario). Duel natives are now 158/242. The port is still unfinished.
 
 Card `IsAbleToHandAsCost`, `IsAbleToDeckAsCost`, `IsAbleToExtraAsCost` and `IsAbleToDeckOrExtraAsCost` are ported (scenario `able_to_hand_deck_extra_as_cost`); like the grave/remove variants they raise "not ported yet" when a cost-restriction or redirect effect exists. The port is still unfinished.
+
+Card `IsReleasable` and `IsReleasableByEffect` are ported (scenario `is_releasable_and_releasable_by_effect`); release-restriction effects raise "not ported yet". The port is still unfinished.
