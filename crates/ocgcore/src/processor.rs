@@ -120,7 +120,9 @@ pub(crate) enum Unit {
     ChangePos { targets: Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool },
     SummonRule { player: Player, target: CardId, zone: u32, ignore_count: bool },
     /// Upstream: `Processors::SpSummonRule` (without the `EFFECT_SPSUMMON_PROC_G` steps).
-    SpSummonRule { sumplayer: u8, target: CardId, summon_type: u32, proc_effect: Option<crate::ids::EffectId> },
+    SpSummonRule { sumplayer: u8, target: CardId, summon_type: u32, proc_effect: Option<crate::ids::EffectId>, is_mid_chain: bool, group: Option<crate::ids::GroupId>, it: usize },
+    /// Upstream: `Processors::SpSummonRuleGroup` (`Duel.PendulumSummon`, `Duel.ProcedureSummonGroup`).
+    SpSummonRuleGroup { sumplayer: u8, summon_type: u32 },
     /// Upstream: `Processors::SpSummon`.
     SpSummon { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, targets: crate::ids::GroupId, zone: u32 },
     /// Upstream: `Processors::SpSummonStep`; `targets` is `None` for `Duel.SpecialSummonStep`.
@@ -438,6 +440,8 @@ pub(crate) struct Core {
     pub(crate) effect_damage_step: u8,
     /// Upstream: `core.summoning_card`.
     pub(crate) summoning_card: Option<CardId>,
+    /// Upstream: `core.summoning_proc_group_type`.
+    pub(crate) summoning_proc_group_type: u32,
     pub(crate) phase_action: bool,
     pub(crate) current_player: Option<Player>,
     /// Upstream: `core.reason_effect`, `core.reason_player` (`PLAYER_NONE` when none).
@@ -675,7 +679,8 @@ impl<H: Host> Duel<H> {
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
             Unit::ChangePos { targets, reason_effect, reason_player, enable } => self.change_pos(targets, *reason_effect, *reason_player, *enable, step),
             Unit::SummonRule { player, target, zone, ignore_count } => self.summon_rule(*player, *target, *zone, *ignore_count, step),
-            Unit::SpSummonRule { sumplayer, target, summon_type, proc_effect } => self.sp_summon_rule(*sumplayer, *target, *summon_type, proc_effect, step),
+            Unit::SpSummonRule { sumplayer, target, summon_type, proc_effect, is_mid_chain, group, it } => self.sp_summon_rule(*sumplayer, *target, *summon_type, proc_effect, *is_mid_chain, group, it, step),
+            Unit::SpSummonRuleGroup { sumplayer, summon_type } => self.sp_summon_rule_group(*sumplayer, *summon_type, step),
             Unit::SpSummon { reason_effect, reason_player, targets, zone } => self.sp_summon(*reason_effect, *reason_player, *targets, *zone, step),
             Unit::SpSummonStep { targets, target, zone } => self.sp_summon_step(*targets, *target, *zone, step),
             Unit::MonsterSet { player, target, zone, ignore_count } => self.monster_set(*player, *target, *zone, *ignore_count, step),
@@ -1469,7 +1474,7 @@ impl<H: Host> Duel<H> {
                 if ctype == 1 {
                     self.core.summon_cancelable = true;
                     let target = self.core.spsummonable[(choice >> 16) as usize];
-                    self.proc.emplace(Unit::SpSummonRule { sumplayer: self.infos.turn_player.id(), target, summon_type: 0, proc_effect: None });
+                    self.proc.emplace(Unit::SpSummonRule { sumplayer: self.infos.turn_player.id(), target, summon_type: 0, proc_effect: None, is_mid_chain: false, group: None, it: 0 });
                     return Flow::Restart;
                 }
                 if ctype == 0 {

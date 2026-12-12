@@ -1027,7 +1027,7 @@ impl<H: Host> Duel<H> {
                 CArg::Card(c) => Some(self.cards[c.0 as usize].lua.clone()),
                 CArg::Effect(None) => Some(crate::script::lua::ObjHandle::default()),
                 CArg::Group(g) => Some(self.handle_of_group(g)),
-                CArg::Int(_) => None,
+                CArg::Int(_) | CArg::Bool(_) => None,
             })
             .collect();
         let mut errors = Vec::new();
@@ -1037,6 +1037,7 @@ impl<H: Host> Duel<H> {
                 .zip(&handles)
                 .map(|(a, h)| match (a, h) {
                     (CArg::Int(v), _) => crate::script::lua::Param::Int(*v),
+                    (CArg::Bool(v), _) => crate::script::lua::Param::Bool(*v),
                     (_, Some(h)) => crate::script::lua::Param::Object(h),
                     _ => crate::script::lua::Param::Int(0),
                 })
@@ -1061,5 +1062,7 @@ pub(crate) enum CArg {
     Int(i64),
     /// A group, or nil.
     Group(Option<crate::ids::GroupId>),
+    /// A boolean.
+    Bool(bool),
 }
 

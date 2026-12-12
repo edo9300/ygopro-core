@@ -2488,6 +2488,43 @@ fn link_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     procedure_summon_native(cx, 0x4c00_0000, 0)
 }
 
+/// `spsummon_rule_group`: `Duel.PendulumSummon(player)` and `Duel.ProcedureSummonGroup(player, sumtype)`.
+fn procedure_summon_group_native(cx: &mut Cx<'_>, summon_type: u32) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    duel(cx)?.queue_procedure_summon_group(p, summon_type);
+    Ok(Flow::Yield)
+}
+
+/// `is_player_can_procedure_summon_group`.
+fn can_procedure_summon_group_native(cx: &mut Cx<'_>, summon_type: u32) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    let ok = duel(cx)?.is_player_can_procedure_summon_group(p, summon_type);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+fn is_player_can_pendulum_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    can_procedure_summon_group_native(cx, 0x4a00_0000)
+}
+
+fn is_player_can_procedure_summon_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let sumtype = u32::from_lua(cx, 2)?;
+    can_procedure_summon_group_native(cx, sumtype)
+}
+
+fn pendulum_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    procedure_summon_group_native(cx, 0x4a00_0000)
+}
+
+fn procedure_summon_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let sumtype = u32::from_lua(cx, 2)?;
+    procedure_summon_group_native(cx, sumtype)
+}
+
 /// `Duel.ProcedureSummon(player, card, sumtype[, must, materials, minc, maxc])`.
 fn procedure_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
@@ -3633,6 +3670,10 @@ pub fn register(state: &mut State) {
             ("XyzSummon", xyz_summon),
             ("LinkSummon", link_summon),
             ("ProcedureSummon", procedure_summon),
+            ("PendulumSummon", pendulum_summon),
+            ("IsPlayerCanPendulumSummon", is_player_can_pendulum_summon),
+            ("IsPlayerCanProcedureSummonGroup", is_player_can_procedure_summon_group),
+            ("ProcedureSummonGroup", procedure_summon_group),
             ("MSet", mset),
             ("GetUsableMZoneCount", get_usable_mzone_count),
             ("SelectOption", select_option),

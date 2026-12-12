@@ -470,6 +470,10 @@ pub trait DuelAccess {
     /// `Card:IsSynchroSummonable` and siblings (`spsummonable_rule`): the card type must match.
     #[allow(clippy::too_many_arguments)]
     fn card_is_procedure_summonable(&mut self, card: crate::ids::CardId, card_type: u32, summon_type: u32, must: Option<Vec<crate::ids::CardId>>, only: Option<Vec<crate::ids::CardId>>, minc: u32, maxc: u32) -> Option<bool>;
+    /// `Duel.PendulumSummon` / `Duel.ProcedureSummonGroup`: a group procedure summon.
+    fn queue_procedure_summon_group(&mut self, player: u8, summon_type: u32);
+    /// `Duel.IsPlayerCanProcedureSummonGroup`: some group procedure of the type can be used.
+    fn is_player_can_procedure_summon_group(&mut self, player: u8, summon_type: u32) -> bool;
     /// `Card:IsSpecialSummonable(sumtype)` for the current reason player.
     fn card_is_special_summonable_by_rule(&mut self, card: crate::ids::CardId, summon_type: u32) -> bool;
     /// `Card:AddMonsterAttribute`: registers the pre-monster and property effects.

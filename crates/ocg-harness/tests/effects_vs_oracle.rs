@@ -5257,6 +5257,46 @@ end",
 }
 
 #[test]
+fn group_procedure_summons_a_group_of_cards() {
+    run(&Scenario {
+        name: "group procedure",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD)
+  e1:SetCode(EFFECT_SPSUMMON_PROC_G)
+  e1:SetProperty(EFFECT_FLAG_UNCOPYABLE+EFFECT_FLAG_CANNOT_DISABLE)
+  e1:SetRange(LOCATION_HAND)
+  e1:SetValue(SUMMON_TYPE_PENDULUM)
+  e1:SetCondition(function(e, c, inchain, re, tp)
+    Debug.Message('gcond', c ~= nil, inchain, tp)
+    return true
+  end)
+  e1:SetOperation(function(e, tp, eg, ep, ev, re, r, rp, c, sg, inchain)
+    sg:Merge(Duel.GetFieldGroup(tp, LOCATION_HAND, 0))
+    Debug.Message('gop', sg:GetCount(), inchain)
+  end)
+  c:RegisterEffect(e1)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_SPSUMMON_SUCCESS)
+  e3:SetOperation(function(e) Debug.Message('success', e:GetHandler():GetSummonType()) end)
+  c:RegisterEffect(e3)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    Debug.Message('can', Duel.IsPlayerCanPendulumSummon(0), Duel.IsPlayerCanProcedureSummonGroup(0, SUMMON_TYPE_PENDULUM), Duel.IsPlayerCanProcedureSummonGroup(0, SUMMON_TYPE_LINK), Duel.IsPlayerCanPendulumSummon(1))
+    Duel.PendulumSummon(0)
+    Debug.Message('queued')
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[vec![0, 0x04, 0], resp(1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

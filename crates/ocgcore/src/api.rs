@@ -820,7 +820,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn queue_special_summon_rule(&mut self, player: u8, card: CardId, summon_type: u32) {
         self.core.summon_cancelable = false;
-        self.proc.emplace(crate::processor::Unit::SpSummonRule { sumplayer: player, target: card, summon_type, proc_effect: None });
+        self.proc.emplace(crate::processor::Unit::SpSummonRule { sumplayer: player, target: card, summon_type, proc_effect: None, is_mid_chain: false, group: None, it: 0 });
         if !self.core.current_chain.is_empty() {
             self.core.reserved = self.proc.pop_subunit();
             self.core.summoning_card = Some(card);
@@ -850,6 +850,19 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.core.forced_summon_minc = 0;
         self.core.forced_summon_maxc = 0;
         Some(result)
+    }
+
+    fn is_player_can_procedure_summon_group(&mut self, player: u8, summon_type: u32) -> bool {
+        !self.procedure_group_candidates(player, summon_type, true).is_empty()
+    }
+
+    fn queue_procedure_summon_group(&mut self, player: u8, summon_type: u32) {
+        self.core.summon_cancelable = false;
+        self.proc.emplace(crate::processor::Unit::SpSummonRuleGroup { sumplayer: player, summon_type });
+        if !self.core.current_chain.is_empty() {
+            self.core.reserved = self.proc.pop_subunit();
+            self.core.summoning_proc_group_type = summon_type;
+        }
     }
 
     fn card_is_special_summonable_by_rule(&mut self, card: CardId, summon_type: u32) -> bool {

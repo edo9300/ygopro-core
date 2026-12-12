@@ -1130,3 +1130,12 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `spsummonable_rule`: a card of another type returns nothing (nil); otherwise the forced materials are set around `card_is_special_summonable` and cleared again.
 - Oracle scenario: `is_procedure_summonable_checks_type_and_forced_materials`.
+
+## Group special summon procedures (EFFECT_SPSUMMON_PROC_G), Pendulum and ProcedureSummonGroup
+
+- `SpSummonRule` steps 18-28 (a procedure fills a writable group in its operation; each card is moved to the field, then one `EVENT_SPSUMMON` window and one success event for the whole group) and `Unit::SpSummonRuleGroup` (procedure choice by `procedure_group_candidates`, then `SpSummonRule` resumed at step 20 with `is_mid_chain`).
+- `card_filter_spsummon_procedure_g`; the idle command also lists `PROC_G` cards; `core.summoning_proc_group_type` makes `release_reserved` resume a group summon asked for during a chain.
+- Natives: `Duel.PendulumSummon`, `Duel.ProcedureSummonGroup`, `Duel.IsPlayerCanPendulumSummon`, `Duel.IsPlayerCanProcedureSummonGroup`. `CArg::Bool` carries the `inchain` boolean to the procedure's condition.
+- The gate admits a field `EFFECT_SPSUMMON_PROC_G` on a card. Still refused/asserting: `EFFECT_SPSUMMON_COST`, oath count codes on a procedure.
+- Group order: a `Group` keeps insertion order here, upstream's `card_set` is ordered by card pointer/sort; scenarios with several cards in one summon may expose that.
+- Oracle scenario: `group_procedure_summons_a_group_of_cards` (one card).

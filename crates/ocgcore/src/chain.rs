@@ -1149,7 +1149,7 @@ impl<H: Host> Duel<H> {
         // `EFFECT_SELF_DESTROY` on a card: read only by `adjust_self_destroy_set`.
         let self_destroy = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_SELF_DESTROY, c::EFFECT_SELF_TOGRAVE].contains(&u64::from(d.code)) && d.handler.is_some();
         // A special summon procedure on a card (`EFFECT_SPSUMMON_PROC`, not the group form): read by `card_filter_spsummon_procedure`.
-        let spsummon_proc = kind == c::EFFECT_TYPE_FIELD && u64::from(d.code) == c::EFFECT_SPSUMMON_PROC && d.handler.is_some();
+        let spsummon_proc = kind == c::EFFECT_TYPE_FIELD && [c::EFFECT_SPSUMMON_PROC, c::EFFECT_SPSUMMON_PROC_G].contains(&u64::from(d.code)) && d.handler.is_some();
         // The plain-value monster properties `Card:AddMonsterAttribute` adds: read only by `card_props`.
         let monster_props = kind == c::EFFECT_TYPE_SINGLE
             && [c::EFFECT_PRE_MONSTER, c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_ADD_RACE, c::EFFECT_CHANGE_LEVEL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE].contains(&u64::from(d.code))
@@ -2071,13 +2071,14 @@ impl<H: Host> Duel<H> {
     /// `if ((core.summoning_card || core.effect_damage_step == 1) && core.reserved) subunits.push_back(reserved)`; the
     /// damage-step condition only applies at the chain end (`SolveChain` step 12).
     fn release_reserved(&mut self, chain_end: bool) {
-        if self.core.summoning_card.is_some() || (chain_end && self.core.effect_damage_step == 1) {
+        if self.core.summoning_card.is_some() || self.core.summoning_proc_group_type != 0 || (chain_end && self.core.effect_damage_step == 1) {
             if let Some(unit) = self.core.reserved.take() {
                 let step = std::mem::take(&mut self.core.reserved_step);
                 self.proc.emplace_at(unit, step);
             }
         }
         self.core.summoning_card = None;
+        self.core.summoning_proc_group_type = 0;
     }
 
     /// Steps 11 to 13 of `SolveChain`: confirmed leavers, chain end, and the point event.
