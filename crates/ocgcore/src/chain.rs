@@ -1311,7 +1311,7 @@ impl<H: Host> Duel<H> {
             && [c::EFFECT_IMMUNE_EFFECT, c::EFFECT_DISABLE, c::EFFECT_CANNOT_DISABLE, c::EFFECT_FORBIDDEN].contains(&u64::from(d.code))
             && d.handler.is_some();
         // `SINGLE_RANGE` is modelled by `effect_is_available` (range, enabled and face-up checks); admitted for the property-style shapes
-        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (monster_props || stat_effect || disable_effect || (destroy_effect && d.operation == 0));
+        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (monster_props || stat_effect || disable_effect || summon_limit || (destroy_effect && d.operation == 0));
         let shape = if disable_effect || battle_damage_effect || pre_monster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {

@@ -1594,3 +1594,7 @@ Ported `core.flip_delayed` with `new_fchain_b` / `new_ochain_b`: flip triggers r
 - `SummonRule` step 6 now sets the summon location/type there (as upstream: `NORMAL`, `|= ADVANCE` after releasing tributes; step 8 no longer overwrites it), records the tributes as the summoned card's materials (`set_material`) and raises `EVENT_BE_PRE_MATERIAL` (step 12) and `EVENT_BE_MATERIAL` (step 17). The effect-driven special-summon step 3 raises `EVENT_BE_MATERIAL` for cards with materials. Both events are in `SINGLE_TRIGGER_EVENTS` (29).
 - Effect-monster probe (`DIFF_ALL=33 DIFF_LIMIT=400`): 762 -> 786 agreeing; Quick-Play 1098 -> 1101, Continuous Spell 939 -> 944. Other masks unchanged; workspace tests pass. Probe-verified only.
 - Still refused: `Card.IsSummonable` / `Duel.Summon` with a procedure effect, minimum tribute count or zone mask (tribute-effect scripts such as `EFFECT_ADD_EXTRA_TRIBUTE` need `get_summon_release_list` and the tribute selection with extra lists).
+
+## Slice 65: summon-limit effects with a range
+
+`EFFECT_SPSUMMON_CONDITION` / `EFFECT_REVIVE_LIMIT` / `EFFECT_UNSUMMONABLE_CARD` with `EFFECT_FLAG_SINGLE_RANGE` (the usual form on Extra Deck and Ritual monsters) are now accepted by the gate. Effect-monster probe: 786 -> 789 agreeing, no regressions in the other masks; workspace tests pass. Probe-verified only.
