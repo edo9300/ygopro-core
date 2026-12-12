@@ -1571,6 +1571,60 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(unit);
     }
 
+    fn shuffle_set_cards(&mut self, group: crate::ids::GroupId) {
+        use crate::types::constants as c;
+        let cards = self.group_cards(group);
+        if cards.is_empty() || cards.len() > 5 {
+            return;
+        }
+        let first = &self.cards[cards[0].0 as usize];
+        let loc = first.location;
+        let Some(tp) = first.controller else { return };
+        if u64::from(loc) != c::LOCATION_MZONE && u64::from(loc) != c::LOCATION_SZONE {
+            return;
+        }
+        for id in &cards {
+            let k = &self.cards[id.0 as usize];
+            if k.location != loc || k.position as u64 & c::POS_FACEUP != 0 || k.sequence > 4 || k.controller != Some(tp) {
+                return;
+            }
+        }
+        let mut ms = cards.clone();
+        let seq: Vec<u32> = cards.iter().map(|id| self.cards[id.0 as usize].sequence).collect();
+        for i in (1..ms.len()).rev() {
+            let s = self.rng.next_in_range(0, i32::try_from(i).expect("small"));
+            ms.swap(i, usize::try_from(s).expect("in range"));
+        }
+        let mzone = u64::from(loc) == c::LOCATION_MZONE;
+        let before: Vec<Card> = cards.iter().map(|id| self.cards[id.0 as usize].clone()).collect();
+        let pi = usize::from(tp.id());
+        for (i, id) in ms.iter().enumerate() {
+            let pf = &mut self.field.players[pi];
+            let slots: &mut [Option<CardId>] = if mzone { &mut pf.mzone } else { &mut pf.szone };
+            slots[seq[i] as usize] = Some(*id);
+            self.cards[id.0 as usize].sequence = seq[i];
+            let (re, r, rp) = {
+                let k = &self.cards[id.0 as usize];
+                (k.reason_effect, k.reason, k.reason_player.map_or(2, |p| p.id()))
+            };
+            self.raise_single_event(*id, None, c::EVENT_MOVE as u32, re, r, rp, tp.id(), 0);
+        }
+        let (re, rp) = (self.core.reason_effect, self.core.reason_player);
+        self.raise_event_cards(Some(cards.clone()), c::EVENT_MOVE as u32, re, 0, rp, tp.id(), 0);
+        self.process_single_event();
+        self.process_instant_event();
+        // xyz materials are not modelled: every trailing entry is the empty location
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(c::MSG_SHUFFLE_SET_CARD as u8).u8(loc).u8(before.len() as u8);
+            for k in &before {
+                k.write_info_location(w);
+            }
+            for _ in &before {
+                w.u8(0).u8(0).u32(0).u32(0);
+            }
+        });
+    }
+
     fn swap_sequence(&mut self, card1: CardId, card2: CardId) {
         use crate::types::constants as c;
         let (k1, k2) = (&self.cards[card1.0 as usize], &self.cards[card2.0 as usize]);

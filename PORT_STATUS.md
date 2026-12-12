@@ -781,3 +781,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 `Duel.IsCanAddCounter`, `IsCanRemoveCounter` and `RemoveCounter` are ported, with the `SelectCounter` prompt unit (`MSG_SELECT_COUNTER`, per-card counts, retry on invalid answers) and the field path of `RemoveCounter` (select, remove, `EVENT_REMOVE_COUNTER`). `EFFECT_CANNOT_PLACE_COUNTER` and `EFFECT_RCOUNTER_REPLACE` effects still raise a "not ported yet" error. Scenario `duel_remove_counter_selects_counters_and_checks`. Duel natives are now 183/242. The port is still unfinished.
 
 `Duel.SelectDisableField` (including the `all_field` form and the filter argument) and `Duel.SelectFieldZone` are ported on the existing `SelectPlace` unit (scenario `select_disable_field_and_field_zone`). A duel with `DUEL_PZONE` set stops with a "not ported yet" panic because the pendulum zones are not modelled. Duel natives are now 185/242. The port is still unfinished.
+
+## Slice: Duel.ShuffleSetCard
+
+- `Duel.ShuffleSetCard` ported (RNG shuffle of facedown set cards, `MSG_SHUFFLE_SET_CARD`, `EVENT_MOVE` per card and for the group); oracle scenario matches frames, logs and queries. Xyz-material trailer entries are always empty (overlays not modelled).
+- `SwapDeckAndGrave` and `AnnounceCard` are still unported. The port is unfinished.

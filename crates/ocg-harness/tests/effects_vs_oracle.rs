@@ -1671,6 +1671,38 @@ end",
 }
 
 #[test]
+fn shuffle_set_card_shuffles_facedown_monsters() {
+    let fd = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x8 };
+    let up = Card { team: 0, code: 1, location: 0x04, sequence: 4, position: 0x1 };
+    run(&Scenario {
+        name: "shuffle set card",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetMatchingGroup(Card.IsFacedown, tp, LOCATION_MZONE, 0, nil)
+    Debug.Message('n', g:GetCount())
+    Duel.ShuffleSetCard(g)
+    local c = g:GetFirst()
+    while c do
+      Debug.Message('seq', c:GetSequence(), c:GetPreviousSequence())
+      c = g:GetNext()
+    end
+    local all = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    Duel.ShuffleSetCard(all)
+    Debug.Message('after', Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetCount())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, fd(0), fd(1), fd(3), up],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x24],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn equip_and_target_getters_without_relations() {
     run(&Scenario {
         name: "relation getters",
