@@ -870,3 +870,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Card.IsSummonCode(scard, sumtype, player, code...)` is ported for cards without conditional (operation-bearing) `EFFECT_ADD_CODE/REMOVE_CODE/CHANGE_CODE` effects; with one it raises a "not ported yet" error. `Card.GetUnionCount` returns `0, 0` because equip relations are never created (`Duel.Equip` is unported). Oracle scenario `is_summon_code_matches_card_names` matches.
 - `Card.CheckEquipTarget/CheckUnionTarget` remain unported: they need `is_affected_by_effect(code, target)` with `EFFECT_EQUIP_LIMIT`/`EFFECT_UNION_LIMIT`.
+
+## Slice: Card.CheckEquipTarget / CheckUnionTarget
+
+- Added `card_is_affected_by_effect_for` (upstream `is_affected_by_effect(code, target)`: single and aura sources; the equip, target and Xyz-material sources are not modelled) and `Card.CheckEquipTarget/CheckUnionTarget` on top of it. The union-count conditions are trivially true while equip relations do not exist. `EFFECT_EQUIP_LIMIT`/`EFFECT_UNION_LIMIT` single effects now pass the support gate (they are read only here). Oracle scenario `check_equip_target_reads_the_equip_limit` matches.
+- `Duel.Equip`/`EquipComplete` are still unported.

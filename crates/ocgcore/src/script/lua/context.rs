@@ -402,6 +402,8 @@ pub trait DuelAccess {
     fn card_hint(&mut self, card: crate::ids::CardId, hint: u8, value: u64);
     /// Whether an `EFFECT_ADD_CODE`/`REMOVE_CODE`/`CHANGE_CODE` effect with an operation applies to the card.
     fn card_has_conditional_code_effect(&mut self, card: crate::ids::CardId) -> bool;
+    /// `Card:CheckEquipTarget` / `CheckUnionTarget`: `limit_code` is `EFFECT_EQUIP_LIMIT` or `EFFECT_UNION_LIMIT`.
+    fn card_check_equip_like(&mut self, card: crate::ids::CardId, target: crate::ids::CardId, limit_code: u32) -> bool;
     fn battle_cards(&self) -> (Option<crate::ids::CardId>, Option<crate::ids::CardId>);
     /// The controller of a card, if it is on the field or in a zone.
     fn card_controller(&self, card: crate::ids::CardId) -> u8;

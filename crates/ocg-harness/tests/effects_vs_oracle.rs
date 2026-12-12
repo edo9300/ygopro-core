@@ -2058,6 +2058,41 @@ end",
 }
 
 #[test]
+fn check_equip_target_reads_the_equip_limit() {
+    let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
+    run(&Scenario {
+        name: "equip limit",
+        script: "function s.initial_effect(c)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_SINGLE)
+  e0:SetCode(EFFECT_EQUIP_LIMIT)
+  e0:SetValue(function(e, tc) return tc:GetSequence() == 0 end)
+  c:RegisterEffect(e0)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_SINGLE)
+  e2:SetCode(EFFECT_UNION_LIMIT)
+  e2:SetValue(1)
+  c:RegisterEffect(e2)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local c = e:GetHandler()
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local a = g:GetFirst()
+    local b = g:GetNext()
+    Debug.Message('eq', c:CheckEquipTarget(a), c:CheckEquipTarget(b), c:CheckUnionTarget(a), c:CheckUnionTarget(b), a:CheckEquipTarget(b))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, m(0), m(1)],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn confirm_extratop_and_disable_selfdestroy_check() {
     let ex = |code, seq| Card { team: 0, code, location: 0x40, sequence: seq, position: 0x8 };
     run(&Scenario {

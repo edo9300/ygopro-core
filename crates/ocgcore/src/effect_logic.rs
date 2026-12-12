@@ -254,6 +254,22 @@ impl<H: Host> Duel<H> {
         None
     }
 
+    /// Upstream: `card::is_affected_by_effect(code, target)`: as [`Self::card_is_affected_by_effect`],
+    /// but the effect's value must also be non-zero for `target` (equip sources are not modelled).
+    pub(crate) fn card_is_affected_by_effect_for(&mut self, card: CardId, code: u32, target: CardId) -> Option<EffectId> {
+        for e in self.cards[card.0 as usize].effects.single.range(code) {
+            if self.effect_is_available(e) && (!self.eflag(e, flag::SINGLE_RANGE) || self.card_is_affected_by(card, Some(e))) && self.effect_get_value(e, Some(target), &[]) != 0 {
+                return Some(e);
+            }
+        }
+        for e in self.field.effects.aura.range(code) {
+            if !self.eflag(e, flag::PLAYER_TARGET) && self.effect_is_available(e) && self.effect_is_target(e, card) && self.card_is_affected_by(card, Some(e)) && self.effect_get_value(e, Some(target), &[]) != 0 {
+                return Some(e);
+            }
+        }
+        None
+    }
+
     /// Upstream: `card::get_card_effect(code)` (`code` 0 means every code): the card's single and
     /// field effects, then the field's aura effects that apply to it. The equip, target and
     /// Xyz-material sources are not modelled.

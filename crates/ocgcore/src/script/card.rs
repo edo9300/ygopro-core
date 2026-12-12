@@ -1759,6 +1759,24 @@ fn is_summon_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:CheckEquipTarget(target)`.
+fn check_equip_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let target = CardId::from_lua(cx, 2)?;
+    let ok = duel_of(cx)?.card_check_equip_like(id, target, u32::try_from(crate::types::constants::EFFECT_EQUIP_LIMIT).expect("fits"));
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Card:CheckUnionTarget(target)`.
+fn check_union_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let target = CardId::from_lua(cx, 2)?;
+    let ok = duel_of(cx)?.card_check_equip_like(id, target, u32::try_from(crate::types::constants::EFFECT_UNION_LIMIT).expect("fits"));
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
 /// `Card:SetHint(type, value)`.
 fn set_hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
@@ -2021,6 +2039,8 @@ pub fn register(state: &mut State) {
             ("GetAttackAnnouncedCount", get_attack_announced_count),
             ("IsDirectAttacked", is_direct_attacked),
             ("SetHint", set_hint),
+            ("CheckEquipTarget", check_equip_target),
+            ("CheckUnionTarget", check_union_target),
             ("IsSummonCode", is_summon_code),
             ("SetUniqueOnField", set_unique_on_field),
             ("CheckUniqueOnField", check_unique_on_field),

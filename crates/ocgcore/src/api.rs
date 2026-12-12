@@ -2940,6 +2940,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             .any(|code| self.card_filter_effect(card, u32::try_from(code).expect("fits"), false).into_iter().any(|e| self.effects[e.0 as usize].operation != 0))
     }
 
+    fn card_check_equip_like(&mut self, card: CardId, target: CardId, limit_code: u32) -> bool {
+        // the union-count conditions hold: `get_union_count`/`get_old_union_count` are zero while no equip relation exists
+        self.card_is_affected_by_effect_for(card, limit_code, target).is_some()
+    }
+
     fn battle_cards(&self) -> (Option<CardId>, Option<CardId>) {
         (self.core.attacker, self.core.attack_target)
     }
