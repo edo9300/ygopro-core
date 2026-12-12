@@ -664,6 +664,21 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(out)
     }
 
+    fn lua_readjust(&mut self) -> Result<(), String> {
+        let handler = self.core.reason_effect.and_then(|e| self.effects[e.0 as usize].handler).ok_or("Duel.Readjust needs a reason effect with a handler")?;
+        let n = self.core.readjust_map.entry(handler).or_insert(0);
+        *n += 1;
+        if *n > 3 {
+            return Err("Duel.Readjust sending its card to the Graveyard after the fourth call is not ported yet".into());
+        }
+        self.core.re_adjust = true;
+        Ok(())
+    }
+
+    fn lua_adjust_instantly(&mut self) {
+        self.adjust_instant();
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }

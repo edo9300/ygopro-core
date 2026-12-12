@@ -745,3 +745,5 @@ Card `GetTributeRequirement` is ported (scenario `get_tribute_requirement_by_lev
 `Duel.GetReleaseGroup` and `Duel.GetReleaseGroupCount` are ported without the filter-function form of `get_release_list` (scenario `release_group_and_count`); release-restriction and `EFFECT_EXTRA_RELEASE*` effects raise "not ported yet". Duel natives are now 160/242. The port is still unfinished.
 
 `Duel.GetTributeGroup` and `Duel.GetTributeCount` are ported (covered in `release_group_and_count`) without double/triple-tribute, extra-release, tribute-limit and add-extra-tribute effects (these raise "not ported yet"). Duel natives are now 162/242. The port is still unfinished.
+
+`Duel.Readjust` (with the per-card `readjust_map`) and `Duel.AdjustInstantly` are ported (scenario `readjust_and_adjust_instantly_run_without_side_effects`). The fourth `Readjust` of one card, which upstream sends to the Graveyard, raises "not ported yet". Duel natives are now 164/242. The port is still unfinished.

@@ -281,6 +281,8 @@ pub(crate) const ACT_BATTLE_PHASE: usize = 5;
 pub(crate) struct Core {
     /// Upstream: `core.re_adjust`.
     pub(crate) re_adjust: bool,
+    /// Upstream: `core.readjust_map`, the per-card `Duel.Readjust` counters.
+    pub(crate) readjust_map: std::collections::HashMap<crate::ids::CardId, u32>,
     /// Upstream: `field::temp_card`, created on first use.
     pub(crate) temp_card: Option<CardId>,
     /// Upstream: `core.special_summoning`: cards of `Duel.SpecialSummonStep` waiting for `Complete`.

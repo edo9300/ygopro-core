@@ -740,6 +740,21 @@ fn get_tribute_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.Readjust()`.
+fn readjust(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    duel(cx)?.lua_readjust().map_err(|m| ScriptError::new(&m))?;
+    Ok(Flow::Return)
+}
+
+/// `Duel.AdjustInstantly([card])`.
+fn adjust_instantly(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    if cx.arg_count() > 0 {
+        let _ = crate::ids::CardId::from_lua(cx, 1)?;
+    }
+    duel(cx)?.lua_adjust_instantly();
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsAbleToEnterBP()`.
 fn is_able_to_enter_bp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let ok = duel(cx)?.is_able_to_enter_bp();
@@ -2562,6 +2577,8 @@ pub fn register(state: &mut State) {
             ("GetChainEvent", get_chain_event),
             ("CheckChainUniqueness", check_chain_uniqueness),
             ("GetReleaseGroup", get_release_group),
+            ("Readjust", readjust),
+            ("AdjustInstantly", adjust_instantly),
             ("GetTributeGroup", get_tribute_group),
             ("GetTributeCount", get_tribute_count),
             ("GetReleaseGroupCount", get_release_group_count),

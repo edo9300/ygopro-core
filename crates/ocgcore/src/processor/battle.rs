@@ -36,6 +36,7 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::adjust_all`; only the win check is observable without effects.
     pub(crate) fn adjust_all(&mut self) {
         self.infos.event_id += 1;
+        self.core.readjust_map.clear();
         self.proc.emplace(Unit::Adjust);
     }
 
