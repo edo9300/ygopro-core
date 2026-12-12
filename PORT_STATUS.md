@@ -1012,3 +1012,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - The gate admits these as single effects on a card (field-type card auras are still not supported); the harness now prints the battle command frame bytes under `OCG_TRACE_FRAMES`.
 - Still refused: `EFFECT_PATRICIAN_OF_DARKNESS` and several distinct `MUST_ATTACK_MONSTER` effects at once (the opponent chooses; upstream step 15), `EFFECT_FIRST_ATTACK`, `EFFECT_MUST_ATTACK`, attack costs.
 - Oracle scenarios: `only_be_attacked_limits_the_attack_targets`, `extra_attack_allows_a_second_attack_declaration`. `ATTACK_ALL`, `MUST_ATTACK_MONSTER` and the direct-attack effects are ported but not yet covered by a scenario. The port is unfinished.
+
+## Slice: attack restriction scenario and select_target defaults
+
+- Scenario `attack_restriction_effects_change_the_attackable_targets` covers DIRECT_ATTACK, CANNOT_DIRECT_ATTACK, CANNOT_BE_BATTLE_TARGET, MUST_ATTACK_MONSTER, ONLY_ATTACK_MONSTER and IGNORE_BATTLE_TARGET against the oracle.
+- It found that `Card:GetAttackableTarget`, `Card:CanChainAttack`, the attackable filter, the replay check and `Duel.ChangeAttackTarget` call `get_attack_target` with upstream's default `select_target = true` (only `confirm_attack_target` passes false); fixed. `ChangeAttackTarget` also honours `EFFECT_CANNOT_DIRECT_ATTACK` now. `EFFECT_ATTACK_ALL` still has no scenario. The port is unfinished.

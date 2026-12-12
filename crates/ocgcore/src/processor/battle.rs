@@ -604,7 +604,7 @@ impl<H: Host> Duel<H> {
         if (ac != 0 && k.announce_count >= u32::from(ac)) || (ac == 2 && self.card_is_affected_by_effect(card, c::EFFECT_EXTRA_ATTACK as u32).is_some()) {
             return false;
         }
-        let (_, cv) = self.get_attack_target(card, true, false);
+        let (_, cv) = self.get_attack_target(card, true, true);
         self.core.select_cards = cv.clone();
         !(cv.is_empty() && (monsters_only || !self.cards[card.0 as usize].direct_attackable))
     }
@@ -615,9 +615,8 @@ impl<H: Host> Duel<H> {
         if !crate::script::lua::DuelAccess::card_is_capable_attack(self, attacker) || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 {
             return false;
         }
-        let (_, cv) = self.get_attack_target(attacker, self.core.chain_attack, false);
-        assert!(self.card_is_affected_by_effect(attacker, c::EFFECT_CANNOT_DIRECT_ATTACK as u32).is_none(), "EFFECT_CANNOT_DIRECT_ATTACK is not ported yet");
-        let ok = target.is_some_and(|t| cv.contains(&t)) || ignore || target.is_none();
+        let (_, cv) = self.get_attack_target(attacker, self.core.chain_attack, true);
+        let ok = target.is_some_and(|t| cv.contains(&t)) || ignore || (target.is_none() && self.card_is_affected_by_effect(attacker, c::EFFECT_CANNOT_DIRECT_ATTACK as u32).is_none());
         if !ok {
             return false;
         }
@@ -849,7 +848,7 @@ impl<H: Host> Duel<H> {
                         continue;
                     }
                     let chain_attack = self.core.chain_attack && self.core.chain_attacker_id == self.cards[id.0 as usize].fieldid;
-                    let (_, targets) = self.get_attack_target(id, chain_attack, false);
+                    let (_, targets) = self.get_attack_target(id, chain_attack, true);
                     if targets.is_empty() && !self.cards[id.0 as usize].direct_attackable {
                         continue;
                     }
@@ -1074,7 +1073,7 @@ impl<H: Host> Duel<H> {
                     self.attack_all_target_check();
                     return Flow::Jump(18);
                 }
-                let (_, cv) = self.get_attack_target(attacker, self.core.chain_attack, false);
+                let (_, cv) = self.get_attack_target(attacker, self.core.chain_attack, true);
                 if cv.is_empty() && !self.cards[attacker.0 as usize].direct_attackable {
                     return Flow::Jump(12);
                 }

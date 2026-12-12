@@ -2697,7 +2697,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn card_attackable_targets(&mut self, card: CardId) -> (Vec<CardId>, bool) {
         let chain_attack = self.core.chain_attacker_id == self.cards[card.0 as usize].fieldid;
-        let (_, targets) = self.get_attack_target(card, chain_attack, false);
+        let (_, targets) = self.get_attack_target(card, chain_attack, true);
         (targets, self.cards[card.0 as usize].direct_attackable)
     }
 

@@ -4685,6 +4685,58 @@ end",
 }
 
 #[test]
+fn attack_restriction_effects_change_the_attackable_targets() {
+    run(&Scenario {
+        name: "attack restrictions",
+        script: "local function show(tag, a)
+  local g, d = a:GetAttackableTarget()
+  local t = {}
+  local tc = g:GetFirst()
+  while tc do t[#t + 1] = tc:GetSequence() tc = g:GetNext() end
+  Debug.Message(tag, g:GetCount(), d, table.concat(t, ','))
+end
+local function add(c, code, value, valuefn)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_SINGLE) e:SetCode(code)
+  if value then e:SetValue(value) end
+  c:RegisterEffect(e)
+  return e
+end
+function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    local mine = Duel.GetFieldCard(0, LOCATION_MZONE, 0)
+    local o0, o1 = Duel.GetFieldCard(1, LOCATION_MZONE, 0), Duel.GetFieldCard(1, LOCATION_MZONE, 1)
+    show('plain', mine)
+    local d = add(mine, EFFECT_DIRECT_ATTACK)
+    show('direct', mine)
+    d:Reset()
+    local cd = add(mine, EFFECT_CANNOT_DIRECT_ATTACK)
+    show('cannot direct', mine)
+    cd:Reset()
+    local cb = add(o0, EFFECT_CANNOT_BE_BATTLE_TARGET, 1)
+    show('cannot be target', mine)
+    cb:Reset()
+    local m = add(mine, EFFECT_MUST_ATTACK_MONSTER, function(e, c) return c == o1 end)
+    show('must attack', mine)
+    m:Reset()
+    local oa = add(mine, EFFECT_ONLY_ATTACK_MONSTER, function(e, c) return c == o0 end)
+    show('only attack', mine)
+    oa:Reset()
+    local ig = add(o1, EFFECT_IGNORE_BATTLE_TARGET, 1)
+    show('ignore', mine)
+  end)
+  Duel.RegisterEffect(e1, 0)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {
