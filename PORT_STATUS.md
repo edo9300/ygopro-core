@@ -1238,3 +1238,11 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
   The several-MUST_ATTACK_MONSTER branches (steps 15/16) have no scenario yet, and the direct-attack Patrician question is not exercised either.
 - Still unported: `SelectFusionMaterial`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`,
   `CardToStringWrapper`, tag/relay duels, `EFFECT_MUST_ATTACK`, plan phases 9-10.
+
+## EFFECT_MUST_ATTACK in the attack replay (slice)
+
+- The battle command's replay question (step 11) no longer asserts for a monster with `EFFECT_MUST_ATTACK`: the replay is
+  answered "yes" without asking and the attack becomes non-cancelable, as upstream.
+- Oracle scenario `must_attack_replays_without_asking` (the scenario drops the replay response the plain replay scenario needs).
+- Still unported: `SelectFusionMaterial`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`,
+  `CardToStringWrapper`, tag/relay duels, plan phases 9-10.

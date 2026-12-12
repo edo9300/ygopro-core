@@ -1350,9 +1350,11 @@ impl<H: Host> Duel<H> {
                 // replay
                 if self.field.is_flag(c::DUEL_STORE_ATTACK_REPLAYS) && !self.core.chain_attack {
                     self.set_returns_i32(0);
-                } else {
-                    assert!(self.card_is_affected_by_effect(attacker, c::EFFECT_MUST_ATTACK as u32).is_none(), "EFFECT_MUST_ATTACK is not ported yet");
+                } else if self.card_is_affected_by_effect(attacker, c::EFFECT_MUST_ATTACK as u32).is_none() {
                     self.proc.emplace(Unit::SelectYesNo { player: tp, description: 30 });
+                } else {
+                    self.set_returns_i32(1);
+                    self.core.attack_cancelable = false;
                 }
                 Flow::Next
             }

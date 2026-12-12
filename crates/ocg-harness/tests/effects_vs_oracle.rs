@@ -4349,6 +4349,33 @@ end",
 }
 
 #[test]
+fn must_attack_replays_without_asking() {
+    run(&Scenario {
+        name: "must attack replay",
+        script: "local done = false
+function s.initial_effect(c)
+  local em = Effect.CreateEffect(c)
+  em:SetType(EFFECT_TYPE_SINGLE) em:SetCode(EFFECT_MUST_ATTACK)
+  c:RegisterEffect(em)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_ATTACK_ANNOUNCE)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    Debug.Message('announce', Duel.GetAttackTarget() == nil)
+    if done then return end
+    done = true
+    local g = Duel.GetFieldGroup(1, LOCATION_HAND, 0)
+    Debug.Message('ss', Duel.SpecialSummon(g, 0, 1, 1, false, false, POS_FACEUP_ATTACK))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x02, sequence: 0, position: 0x8 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![1, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn change_attack_target_redirects_the_attack() {
     run(&Scenario {
         name: "change attack target",
