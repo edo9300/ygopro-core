@@ -872,6 +872,59 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     /// `card::is_capable_send_to_deck` / `is_capable_send_to_extra`. `None` when an
     /// `EFFECT_CANNOT_TO_DECK` effect exists (card or player level; their value functions are not ported).
+    fn is_environment(&mut self, code: u32, player: u8, loc: u16) -> Option<bool> {
+        use crate::types::constants as c;
+        let enabled = |d: &Self, id: Option<CardId>| -> Option<CardId> {
+            id.filter(|i| {
+                let k = &d.cards[i.0 as usize];
+                u64::from(k.position) & c::POS_FACEUP != 0 && k.status & c::STATUS_EFFECT_ENABLED as u32 != 0
+            })
+        };
+        let loc = u64::from(loc);
+        let players: Vec<u8> = (0..2u8).filter(|&p| player == p || player == 3).collect();
+        let mut fzone_enabled = false;
+        for p in 0..2usize {
+            if enabled(self, self.field.players[p].szone[5]).is_some() {
+                fzone_enabled = true;
+            }
+        }
+        for &p in &players {
+            let pi = usize::from(p);
+            if loc & c::LOCATION_FZONE != 0 {
+                if let Some(i) = enabled(self, self.field.players[pi].szone[5]) {
+                    if self.card_get_code(i) == code {
+                        return Some(true);
+                    }
+                }
+            }
+            if loc & c::LOCATION_SZONE != 0 {
+                for s in 0..8 {
+                    if let Some(i) = enabled(self, self.field.players[pi].szone[s]) {
+                        if self.card_get_code(i) == code {
+                            return Some(true);
+                        }
+                    }
+                }
+            }
+            if loc & c::LOCATION_MZONE != 0 {
+                for s in 0..7 {
+                    if let Some(i) = enabled(self, self.field.players[pi].mzone[s]) {
+                        if self.card_get_code(i) == code {
+                            return Some(true);
+                        }
+                    }
+                }
+            }
+        }
+        if loc & (c::LOCATION_FZONE | c::LOCATION_SZONE) != 0 && !fzone_enabled {
+            let effs = self.field.effects.aura.range(c::EFFECT_CHANGE_ENVIRONMENT as u32);
+            if effs.into_iter().any(|e| self.effect_is_available(e)) {
+                return None;
+            }
+        }
+        Some(false)
+    }
+
     fn card_can_turn_set(&mut self, card: CardId) -> Option<bool> {
         use crate::types::constants as c;
         let k = &self.cards[card.0 as usize];

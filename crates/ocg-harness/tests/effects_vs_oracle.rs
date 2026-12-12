@@ -1641,6 +1641,31 @@ end",
 }
 
 #[test]
+fn is_environment_checks_field_cards() {
+    run(&Scenario {
+        name: "environment",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local code = e:GetHandler():GetCode()
+    Debug.Message('e', Duel.IsEnvironment(code), Duel.IsEnvironment(code, tp), Duel.IsEnvironment(code, 1 - tp))
+    Debug.Message('e', Duel.IsEnvironment(code, tp, LOCATION_MZONE), Duel.IsEnvironment(code, tp, LOCATION_SZONE), Duel.IsEnvironment(1, PLAYER_ALL, LOCATION_MZONE))
+    Debug.Message('e', Duel.IsEnvironment(code, 4))
+    Debug.Message('x', Duel.IsEnvironment(code, PLAYER_ALL), Duel.IsEnvironment(code, nil), Duel.IsEnvironment(code, 3, LOCATION_MZONE))
+    return true
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn ssetable_checks() {
     run(&Scenario {
         name: "ssetable",

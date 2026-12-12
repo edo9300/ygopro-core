@@ -691,6 +691,22 @@ fn is_player_can_discard_deck_impl(cx: &mut Cx<'_>, as_cost: bool) -> Result<Flo
     Ok(Flow::Return)
 }
 
+/// `Duel.IsEnvironment(code[, player[, location]])`.
+fn is_environment(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let code = u32::from_lua(cx, 1)?;
+    let player = <Option<u8>>::from_lua(cx, 2)?.unwrap_or(3);
+    let loc = <Option<u16>>::from_lua(cx, 3)?.unwrap_or((crate::types::constants::LOCATION_FZONE | crate::types::constants::LOCATION_ONFIELD) as u16);
+    if player > 1 && player != 3 {
+        return Ok(Flow::Return);
+    }
+    match duel(cx)?.is_environment(code, player, loc) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("EFFECT_CHANGE_ENVIRONMENT effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsPlayerCanDiscardDeck(player, count)`.
 fn is_player_can_discard_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     is_player_can_discard_deck_impl(cx, false)
@@ -1781,6 +1797,7 @@ pub fn register(state: &mut State) {
             ("IsPhase", is_phase),
             ("IsDuelType", is_duel_type),
             ("IsPlayerCanDraw", is_player_can_draw),
+            ("IsEnvironment", is_environment),
             ("IsPlayerCanDiscardDeck", is_player_can_discard_deck),
             ("IsPlayerCanDiscardDeckAsCost", is_player_can_discard_deck_as_cost),
             ("RegisterEffect", register_effect),

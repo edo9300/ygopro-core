@@ -623,3 +623,8 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 
 - `Card.IsCanTurnSet`, `IsCanChangePosition`, `IsDiscardable`; oracle scenario `turn_set_position_and_discardable_checks` matches. `EFFECT_CANNOT_TURN_SET` / `EFFECT_CANNOT_DISCARD_HAND` effects raise a "not ported yet" error (their condition callbacks are not run).
 - Card is now 119/265; the port is still unfinished.
+
+## Duel.IsEnvironment
+
+- `Duel.IsEnvironment(code[, player[, location]])` over face-up, effect-enabled field cards; oracle scenario `is_environment_checks_field_cards` matches. An available `EFFECT_CHANGE_ENVIRONMENT` effect (only consulted when no Field Spell is enabled) raises a "not ported yet" error.
+- Duel is now 107/242; the port is still unfinished.
