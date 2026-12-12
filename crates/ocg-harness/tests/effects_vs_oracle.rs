@@ -5509,6 +5509,32 @@ end",
 }
 
 #[test]
+fn patrician_of_darkness_lets_the_opponent_choose_the_attack_target() {
+    run(&Scenario {
+        name: "patrician",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    local ea = Effect.CreateEffect(e:GetHandler())
+    ea:SetType(EFFECT_TYPE_FIELD) ea:SetCode(EFFECT_PATRICIAN_OF_DARKNESS)
+    ea:SetProperty(EFFECT_FLAG_PLAYER_TARGET) ea:SetTargetRange(1, 0)
+    Duel.RegisterEffect(ea, 0)
+  end)
+  Duel.RegisterEffect(e1, 0)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e0:SetCode(EVENT_ATTACK_ANNOUNCE)
+  e0:SetOperation(function(e, tp) Debug.Message('announce', Duel.GetAttackTarget():GetSequence()) end)
+  Duel.RegisterEffect(e0, 0)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x4 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x4 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 1], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x0a],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

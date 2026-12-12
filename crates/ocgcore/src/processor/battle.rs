@@ -1180,25 +1180,49 @@ impl<H: Host> Duel<H> {
                 let attacker = self.core.attacker.expect("attacking");
                 let (atype, targets) = self.get_attack_target(attacker, self.core.chain_attack, true);
                 let different_must: std::collections::BTreeSet<EffectId> = self.core.must_attack_map.iter().map(|&(e, _)| e).collect();
-                assert!(self.filter_player_effect(tp.id(), c::EFFECT_PATRICIAN_OF_DARKNESS).is_empty() && !(atype == 3 && different_must.len() != 1), "EFFECT_PATRICIAN_OF_DARKNESS and several MUST_ATTACK_MONSTER effects are not ported yet");
+                let patrician = !self.filter_player_effect(tp.id(), c::EFFECT_PATRICIAN_OF_DARKNESS).is_empty();
                 self.core.select_cards = targets;
                 if self.cards[attacker.0 as usize].direct_attackable {
                     if self.core.select_cards.is_empty() {
                         self.set_returns_i32(-2); // direct attack
                         return Flow::Jump(5);
                     }
-                    self.proc.emplace(Unit::SelectYesNo { player: tp, description: 31 });
+                    if patrician {
+                        self.proc.emplace(Unit::SelectEffectYesNo { player: tp.opponent(), description: 31, card: attacker });
+                    } else {
+                        self.proc.emplace(Unit::SelectYesNo { player: tp, description: 31 });
+                    }
                     return Flow::Next;
                 }
                 if self.core.select_cards.is_empty() {
                     *attack_announce_failed = true;
                     return Flow::Jump(6);
                 }
-                emit(&mut self.out, |w| {
-                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.id()).u64(549);
-                });
-                let cancelable = self.core.attack_cancelable;
-                self.proc.emplace(Unit::SelectCard { player: tp, cancelable, min: 1, max: 1 });
+                if patrician || (atype == 3 && different_must.len() != 1) {
+                    // the opponent chooses the target
+                    if self.core.select_cards.len() == 1 {
+                        self.return_cards.list.push(self.core.select_cards[0]);
+                    } else {
+                        let k = &self.cards[attacker.0 as usize];
+                        emit(&mut self.out, |w| {
+                            w.u8(c::MSG_CARD_SELECTED as u8).u32(1);
+                            k.write_info_location(w);
+                        });
+                        emit(&mut self.out, |w| {
+                            w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.opponent().id()).u64(549);
+                        });
+                        self.proc.emplace(Unit::SelectCard { player: tp.opponent(), cancelable: false, min: 1, max: 1 });
+                        if !patrician && atype == 3 && self.core.must_attack_map.len() != different_must.len() {
+                            return Flow::Jump(15);
+                        }
+                    }
+                } else {
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.id()).u64(549);
+                    });
+                    let cancelable = self.core.attack_cancelable;
+                    self.proc.emplace(Unit::SelectCard { player: tp, cancelable, min: 1, max: 1 });
+                }
                 Flow::Jump(5)
             }
             5 => {
@@ -1206,11 +1230,13 @@ impl<H: Host> Duel<H> {
                 if self.returns_i32() != 0 {
                     self.set_returns_i32(-2);
                 } else if !self.core.select_cards.is_empty() {
+                    let opposel = !self.filter_player_effect(tp.id(), c::EFFECT_PATRICIAN_OF_DARKNESS).is_empty();
+                    let sel_player = if opposel { tp.opponent() } else { tp };
                     emit(&mut self.out, |w| {
-                        w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.id()).u64(549);
+                        w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(sel_player.id()).u64(549);
                     });
-                    let cancelable = self.core.attack_cancelable;
-                    self.proc.emplace(Unit::SelectCard { player: tp, cancelable, min: 1, max: 1 });
+                    let cancelable = self.core.attack_cancelable && !opposel;
+                    self.proc.emplace(Unit::SelectCard { player: sel_player, cancelable, min: 1, max: 1 });
                 } else {
                     *attack_announce_failed = true;
                     return Flow::Jump(6);
@@ -1368,6 +1394,24 @@ impl<H: Host> Duel<H> {
                     self.adjust_all();
                 }
                 Flow::Jump(2)
+            }
+            // EFFECT_MUST_ATTACK_MONSTER where an effect affects more than 1 monster
+            16 => {
+                let selected = self.return_cards.list[0];
+                let effect = self.core.must_attack_map.iter().find(|&&(_, t)| t == selected).map(|&(e, _)| e).expect("the selected card came from the map");
+                let same: Vec<CardId> = self.core.must_attack_map.iter().filter(|&&(e, _)| e == effect).map(|&(_, t)| t).collect();
+                if same.len() < 2 {
+                    self.core.attack_target = Some(selected);
+                    self.core.pre_field[1] = self.cards[selected.0 as usize].fieldid_r;
+                    return Flow::Jump(5);
+                }
+                self.core.select_cards = same;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.id()).u64(549);
+                });
+                let cancelable = self.core.attack_cancelable;
+                self.proc.emplace(Unit::SelectCard { player: tp, cancelable, min: 1, max: 1 });
+                Flow::Jump(5)
             }
             19 => {
                 self.infos.phase = c::PHASE_DAMAGE as u32;

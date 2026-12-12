@@ -1227,3 +1227,14 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Oracle scenario `several_attack_costs_are_sorted_then_paid`: the chosen order (second cost first) is observed identically in both cores.
 - Still unported: `SelectFusionMaterial`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`,
   `CardToStringWrapper`, tag/relay duels, Patrician of Darkness / several MUST_ATTACK_MONSTER effects, plan phases 9-10.
+
+## Patrician of Darkness and several MUST_ATTACK_MONSTER effects (slice)
+
+- Battle command steps 4, 5 and 16 now follow upstream for `EFFECT_PATRICIAN_OF_DARKNESS` (the opponent chooses the
+  attack target through `SelectCard`, or answers the direct-attack question through `SelectEffectYesNo`) and for
+  `EFFECT_MUST_ATTACK_MONSTER` effects that affect several monsters (opponent picks, then the owner picks among that
+  effect's monsters). `EFFECT_PATRICIAN_OF_DARKNESS` joins the aura codes accepted by the support gate.
+- Oracle scenario `patrician_of_darkness_lets_the_opponent_choose_the_attack_target` matches frames and logs.
+  The several-MUST_ATTACK_MONSTER branches (steps 15/16) have no scenario yet, and the direct-attack Patrician question is not exercised either.
+- Still unported: `SelectFusionMaterial`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`,
+  `CardToStringWrapper`, tag/relay duels, `EFFECT_MUST_ATTACK`, plan phases 9-10.
