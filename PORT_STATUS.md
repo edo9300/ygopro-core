@@ -1096,3 +1096,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - The support gate admits those six single-effect codes when they are plain-valued (no condition/operation/function value).
 - Queries: attribute and race now include the ADD_* values when the card carries PRE_MONSTER (`query_props`). Query stats are otherwise still read from printed data (effect-aware level/attack/defense in queries is not ported; the gate keeps such effects out).
 - Oracle scenario: `add_monster_attribute_registers_the_monster_properties`.
+
+## EVENT_PRE_DAMAGE_CALCULATE
+
+- BattleCommand step 24 now runs the damage preview (`damage_calculation(false)`: fills `battle_damage` only; statuses and MSG_BATTLE stay at step 26) and raises EVENT_PRE_DAMAGE_CALCULATE on the attacker, the target and globally before the hint-42 point event.
+- The event is admitted by the support gate as a single-trigger and continuous event.
+- Oracle scenario: `pre_damage_calculate_is_raised_before_the_damage_is_applied` (single and field effects reading `Duel.GetBattleDamage`).

@@ -1407,13 +1407,23 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             24 => {
+                // the damage preview, then EVENT_PRE_DAMAGE_CALCULATE
+                self.damage_calculation(false);
+                let attacker = self.core.attacker.expect("attacking");
+                self.raise_single_event(attacker, None, c::EVENT_PRE_DAMAGE_CALCULATE as u32, None, 0, 0, 0, 0);
+                if let Some(t) = self.core.attack_target {
+                    self.raise_single_event(t, None, c::EVENT_PRE_DAMAGE_CALCULATE as u32, None, 0, 0, 0, 1);
+                }
+                self.raise_event_cards(None, c::EVENT_PRE_DAMAGE_CALCULATE as u32, None, 0, 0, 0, 0);
+                self.process_single_event();
+                self.process_instant_event();
                 self.hint_event(42);
                 self.core.hint_timing[ti] = timing::DAMAGE_CAL;
                 self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                 Flow::Next
             }
             26 => {
-                self.damage_calculation();
+                self.damage_calculation(true);
                 self.core.damage_calculated = true;
                 Flow::Next
             }
@@ -1607,7 +1617,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::calculate_battle_damage` and `BattleCommand` step 26, effect-free:
     /// sets `core.battle_damage`, the `BATTLE_RESULT` statuses and announces `MSG_BATTLE`.
-    fn damage_calculation(&mut self) {
+    fn damage_calculation(&mut self, announce: bool) {
         let attacker = self.core.attacker.expect("attacking");
         let target = self.core.attack_target;
         let pa = self.cards[attacker.0 as usize].controller.expect("on the field");
@@ -1639,7 +1649,7 @@ impl<H: Host> Duel<H> {
             } else if a < d {
                 damage[ia] = d - a;
             }
-            if pa != pd {
+            if pa != pd && announce {
                 self.cards[attacker.0 as usize].status |= c::STATUS_OPPO_BATTLE as u32;
                 self.cards[t.0 as usize].status |= c::STATUS_OPPO_BATTLE as u32;
             }
@@ -1647,6 +1657,10 @@ impl<H: Host> Duel<H> {
             damage[usize::from(pa.opponent().id())] = a;
         }
         self.core.battle_damage = damage;
+        if !announce {
+            // the step-24 preview only fills `battle_damage`; the statuses and MSG_BATTLE come at step 26
+            return;
+        }
         for (i, id) in [Some(attacker), target].into_iter().enumerate() {
             if let Some(id) = id {
                 let card = &mut self.cards[id.0 as usize];
