@@ -80,6 +80,9 @@ pub struct Card {
     pub(crate) unique_pos: [u8; 2],
     pub(crate) unique_code: u32,
     pub(crate) unique_location: u32,
+    /// Upstream: `unique_fieldid` (0: alone, `u32::MAX`: violates a uniqueness rule, else the field id of the card it conflicts with) and `unique_effect`.
+    pub(crate) unique_fieldid: u32,
+    pub(crate) unique_effect: Option<crate::ids::EffectId>,
     pub(crate) attacked_count: u32,
     /// Upstream: `attacked_cards`, `battled_cards`.
     pub(crate) attacked_cards: AttackerMap,
@@ -194,7 +197,7 @@ impl Default for Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, attack_announce_count: 0, equiping_target: None, pre_equip_target: None, equiping_cards: Vec::new(), unique_pos: [0; 2], unique_code: 0, unique_location: 0, attacked_count: 0, attacked_cards: AttackerMap::default(), announced_cards: AttackerMap::default(), direct_attackable: false, spsummon_code: 0, attack_controler: None, battled_cards: AttackerMap::default(), effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), xyz_materials: Vec::new(), overlay_target: None, pre_overlay_target: None, ov_loc: None, material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, attack_announce_count: 0, equiping_target: None, pre_equip_target: None, equiping_cards: Vec::new(), unique_pos: [0; 2], unique_code: 0, unique_location: 0, unique_fieldid: 0, unique_effect: None, attacked_count: 0, attacked_cards: AttackerMap::default(), announced_cards: AttackerMap::default(), direct_attackable: false, spsummon_code: 0, attack_controler: None, battled_cards: AttackerMap::default(), effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), xyz_materials: Vec::new(), overlay_target: None, pre_overlay_target: None, ov_loc: None, material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
     }
 
     /// The card's printed data.

@@ -50,8 +50,32 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::adjust_self_destroy_set`, for `EFFECT_SELF_DESTROY` (`SetUniqueOnField` cards and
     /// `EFFECT_SELF_TOGRAVE` cannot be on the field yet).
     pub(crate) fn adjust_self_destroy_set(&mut self) {
-        if self.core.selfdes_disabled || !self.core.self_destroy_set.is_empty() || !self.core.self_tograve_set.is_empty() {
+        if self.core.selfdes_disabled || !self.core.self_destroy_set.is_empty() || !self.core.self_tograve_set.is_empty() || !self.core.unique_destroy_set.is_empty() {
             return;
+        }
+        let mut p = usize::from(self.infos.turn_player.id());
+        for _ in 0..2 {
+            let mut uniq_set = Vec::new();
+            let ucards: Vec<CardId> = self.core.unique_cards[p].iter().copied().collect();
+            for u in ucards {
+                let k = &self.cards[u.0 as usize];
+                let blocked = (c::STATUS_DISABLED | c::STATUS_FORBIDDEN) as u32;
+                if k.position & c::POS_FACEUP as u32 == 0 || k.status & c::STATUS_EFFECT_ENABLED as u32 == 0 || k.status & blocked != 0 {
+                    continue;
+                }
+                let cset = self.card_get_unique_target(u, p as u8, None);
+                match cset.as_slice() {
+                    [] => self.cards[u.0 as usize].unique_fieldid = 0,
+                    [one] => self.cards[u.0 as usize].unique_fieldid = self.cards[one.0 as usize].fieldid,
+                    _ => uniq_set.push(u),
+                }
+            }
+            uniq_set.sort_by_key(|&u| self.cards[u.0 as usize].fieldid);
+            for u in uniq_set {
+                self.proc.emplace(Unit::SelfDestroyUnique { unique_card: u, playerid: p as u8 });
+                self.core.unique_destroy_set.insert(u);
+            }
+            p = 1 - p;
         }
         let mut cset = Vec::new();
         let mut cset_all = Vec::new();
@@ -83,6 +107,108 @@ impl<H: Host> Duel<H> {
         }
         if !self.core.self_tograve_set.is_empty() {
             self.proc.emplace(Unit::SelfToGrave);
+        }
+    }
+
+    /// Upstream: `card::check_unique_code`.
+    fn check_unique_code(&mut self, ucard: CardId, other: CardId) -> bool {
+        let ucode = self.cards[ucard.0 as usize].unique_code;
+        assert!(ucode != 1 || self.cards[ucard.0 as usize].unique_effect.is_none(), "SetUniqueOnField with a function is not ported");
+        let (c1, c2) = (self.card_get_code(other), self.card_get_another_code(other));
+        c1 == ucode || (c2 != 0 && c2 == ucode)
+    }
+
+    /// Upstream: `card::get_unique_target`.
+    pub(crate) fn card_get_unique_target(&mut self, ucard: CardId, controler: u8, icard: Option<CardId>) -> Vec<CardId> {
+        let (upos, uloc) = (self.cards[ucard.0 as usize].unique_pos, u64::from(self.cards[ucard.0 as usize].unique_location));
+        let mut out = std::collections::BTreeSet::new();
+        for p in 0..2u8 {
+            if upos[usize::from(p)] == 0 {
+                continue;
+            }
+            let pf = &self.field.players[usize::from(controler ^ p)];
+            let mut cands: Vec<(CardId, bool)> = Vec::new();
+            if uloc & c::LOCATION_MZONE != 0 {
+                cands.extend(pf.mzone.iter().flatten().map(|&x| (x, true)));
+            }
+            if uloc & c::LOCATION_SZONE != 0 {
+                cands.extend(pf.szone.iter().flatten().map(|&x| (x, false)));
+            }
+            for (x, mz) in cands {
+                let k = &self.cards[x.0 as usize];
+                if Some(x) != icard && k.position & c::POS_FACEUP as u32 != 0 && !(mz && k.status & c::STATUS_SPSUMMON_STEP as u32 != 0) && self.check_unique_code(ucard, x) {
+                    out.insert(x);
+                }
+            }
+        }
+        out.into_iter().collect()
+    }
+
+    /// Upstream: `field::process(Processors::SelfDestroyUnique&)`.
+    pub(super) fn self_destroy_unique_unit(&mut self, unique_card: CardId, playerid: &mut u8, step: u16) -> Flow {
+        match step {
+            0 => {
+                if !self.core.unique_cards[usize::from(*playerid)].contains(&unique_card) {
+                    self.core.unique_destroy_set.remove(&unique_card);
+                    return Flow::Done;
+                }
+                let cset = self.card_get_unique_target(unique_card, *playerid, None);
+                match cset.as_slice() {
+                    [] => self.cards[unique_card.0 as usize].unique_fieldid = 0,
+                    [one] => self.cards[unique_card.0 as usize].unique_fieldid = self.cards[one.0 as usize].fieldid,
+                    _ => {
+                        let mut select = Vec::new();
+                        for attempt in 0..4 {
+                            let want_flagged = attempt < 2;
+                            select = cset
+                                .iter()
+                                .copied()
+                                .filter(|&x| {
+                                    let k = &self.cards[x.0 as usize];
+                                    k.controller.is_some_and(|p| p.id() == *playerid) && (!want_flagged || k.unique_fieldid != u32::MAX)
+                                })
+                                .collect();
+                            if !select.is_empty() {
+                                break;
+                            }
+                            *playerid = 1 - *playerid;
+                        }
+                        self.core.select_cards.clone_from(&select);
+                        if let [only] = select.as_slice() {
+                            self.return_cards.list = vec![*only];
+                        } else {
+                            let pid = *playerid;
+                            emit(&mut self.out, |w| {
+                                w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(pid).u64(534);
+                            });
+                            self.proc.emplace(Unit::SelectCard { player: Player::from_id(pid).expect("a player"), cancelable: false, min: 1, max: 1 });
+                        }
+                        return Flow::Next;
+                    }
+                }
+                self.core.unique_destroy_set.remove(&unique_card);
+                Flow::Done
+            }
+            1 => {
+                let cset = self.card_get_unique_target(unique_card, *playerid, None);
+                let mcard = self.return_cards.list[0];
+                self.cards[unique_card.0 as usize].unique_fieldid = self.cards[mcard.0 as usize].fieldid;
+                let (effect, controller) = (self.cards[unique_card.0 as usize].unique_effect, self.cards[unique_card.0 as usize].controller);
+                let others: Vec<CardId> = cset.into_iter().filter(|&x| x != mcard).collect();
+                for &x in &others {
+                    let k = &mut self.cards[x.0 as usize];
+                    k.temp_reason.1 = k.reason_effect;
+                    k.temp_reason.2 = k.reason_player;
+                    k.reason_effect = effect;
+                    k.reason_player = controller;
+                }
+                self.destroy_cards(others, None, c::REASON_RULE as u32, c::PLAYER_SELFDES as u8, 0);
+                Flow::Next
+            }
+            _ => {
+                self.core.unique_destroy_set.remove(&unique_card);
+                Flow::Done
+            }
         }
     }
 

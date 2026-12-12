@@ -329,6 +329,12 @@ impl<H: Host> Duel<H> {
                 let returned = self.return_cards.list.clone();
                 destroy_set.extend(returned.iter().copied());
                 targets.retain(|t| !returned.contains(t));
+                for &t in targets.iter() {
+                    let k = &self.cards[t.0 as usize];
+                    if k.unique_code != 0 && u64::from(k.unique_location) & c::LOCATION_MZONE != 0 {
+                        self.remove_unique_card(t);
+                    }
+                }
                 Flow::Next
             }
             2 => {
@@ -359,6 +365,10 @@ impl<H: Host> Duel<H> {
                 targets.retain(|&t| u64::from(self.cards[t.0 as usize].location) & c::LOCATION_ONFIELD != 0);
                 let _ = ONFIELD;
                 for &card in targets.iter() {
+                    let k = &self.cards[card.0 as usize];
+                    if k.unique_code != 0 && u64::from(k.unique_location) & c::LOCATION_MZONE != 0 {
+                        self.add_unique_card(card);
+                    }
                     self.raise_single_event(card, None, c::EVENT_CONTROL_CHANGED as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, pid, 0);
                     self.raise_single_event(card, None, c::EVENT_MOVE as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, pid, 0);
                 }

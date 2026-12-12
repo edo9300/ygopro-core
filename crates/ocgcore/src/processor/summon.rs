@@ -438,6 +438,7 @@ impl<H: Host> Duel<H> {
                     card.status |= c::STATUS_JUST_POS as u32;
                     if flipped_up {
                         card.fieldid = fieldid_for_flip;
+                        self.mark_unique_violation(id);
                     }
                     let card = &self.cards[id.0 as usize];
                     let control = card.controller.expect("on the field");

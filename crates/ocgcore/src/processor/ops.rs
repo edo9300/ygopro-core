@@ -183,6 +183,7 @@ impl<H: Host> Duel<H> {
                     } else {
                         let fieldid = self.field.next_field_id();
                         self.cards[id.0 as usize].fieldid = fieldid;
+                        self.mark_unique_violation(id);
                     }
                     return true;
                 } else if loc == crate::field::HAND {

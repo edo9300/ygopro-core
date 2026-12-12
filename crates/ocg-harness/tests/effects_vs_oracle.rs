@@ -4552,6 +4552,24 @@ end",
 }
 
 #[test]
+fn unique_on_field_destroys_all_but_one_copy() {
+    run(&Scenario {
+        name: "unique on field",
+        script: "function s.initial_effect(c)
+  c:SetUniqueOnField(1, 0, c:GetOriginalCode())
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_DESTROYED)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('destroyed', eg:GetCount(), eg:GetFirst():GetSequence(), r, rp) end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, MZONE1],
+        responses: &[resp(7), resp(-1), resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {

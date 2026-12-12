@@ -753,25 +753,63 @@ impl<H: Host> Duel<H> {
         if self.cards[card_id.0 as usize].controller.is_none() {
             return Ok(());
         }
-        {
-            let k = &self.cards[card_id.0 as usize];
-            if k.unique_code != 0 && u32::from(k.location) & k.unique_location != 0 {
-                return Err("a SetUniqueOnField card entering the field is not supported yet (adjust_self_destroy_set)".to_owned());
-            }
-        }
         let list = self.cards[card_id.0 as usize].effects.field.0.clone();
         for (_, effect) in list {
             if self.registers_on_field(effect, card_id) {
                 self.field_add_effect(effect)?;
             }
         }
+        let k = &self.cards[card_id.0 as usize];
+        if k.unique_code != 0 && u32::from(k.location) & k.unique_location != 0 {
+            self.add_unique_card(card_id);
+        }
         Ok(())
+    }
+
+    /// Upstream: `field::add_unique_card`.
+    pub(crate) fn add_unique_card(&mut self, card_id: CardId) {
+        let k = &mut self.cards[card_id.0 as usize];
+        let Some(con) = k.controller else { return };
+        let pos = k.unique_pos;
+        k.unique_fieldid = 0;
+        if pos[0] != 0 {
+            self.core.unique_cards[usize::from(con.id())].insert(card_id);
+        }
+        if pos[1] != 0 {
+            self.core.unique_cards[usize::from(con.opponent().id())].insert(card_id);
+        }
+    }
+
+    /// Upstream: `field::remove_unique_card`.
+    pub(crate) fn remove_unique_card(&mut self, card_id: CardId) {
+        let k = &self.cards[card_id.0 as usize];
+        let Some(con) = k.controller else { return };
+        let pos = k.unique_pos;
+        if pos[0] != 0 {
+            self.core.unique_cards[usize::from(con.id())].remove(&card_id);
+        }
+        if pos[1] != 0 {
+            self.core.unique_cards[usize::from(con.opponent().id())].remove(&card_id);
+        }
+    }
+
+    /// The `check_unique_onfield` marking after a card changes its field id: a violation sets `u32::MAX`.
+    pub(crate) fn mark_unique_violation(&mut self, card_id: CardId) {
+        let k = &self.cards[card_id.0 as usize];
+        let (Some(con), loc) = (k.controller, u32::from(k.location)) else { return };
+        if crate::script::lua::DuelAccess::check_unique_onfield(self, card_id, con.id(), loc, None) {
+            self.cards[card_id.0 as usize].unique_fieldid = u32::MAX;
+        }
     }
 
     /// Upstream: `card::cancel_field_effect`.
     pub(crate) fn card_cancel_field_effect(&mut self, card_id: CardId) {
         if self.cards[card_id.0 as usize].controller.is_none() {
             return;
+        }
+        let k = &self.cards[card_id.0 as usize];
+        if k.unique_code != 0 && u32::from(k.location) & k.unique_location != 0 {
+            self.remove_unique_card(card_id);
         }
         let list = self.cards[card_id.0 as usize].effects.field.0.clone();
         for (_, effect) in list {
@@ -845,6 +883,7 @@ impl<H: Host> Duel<H> {
                 }
             }
             self.card_apply_field_effect(id).expect("field effects were validated at registration");
+            self.mark_unique_violation(id);
         }
         placed
     }

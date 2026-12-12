@@ -3100,15 +3100,34 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.effects.push(e);
         let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
         self.card_add_effect(card, id)?;
+        self.cards[card.0 as usize].unique_effect = Some(id);
         if u32::from(self.cards[card.0 as usize].location) & location != 0 {
-            return Err("SetUniqueOnField on a card already on the field is not supported yet".to_owned());
+            self.add_unique_card(card);
         }
         Ok(())
     }
 
     fn check_unique_onfield(&mut self, card: CardId, controller: u8, location: u32, ignore: Option<CardId>) -> bool {
         use crate::types::constants as c;
-        // `core.unique_cards` is always empty here: such cards cannot enter the field yet
+        let ucards: Vec<CardId> = self.core.unique_cards[usize::from(controller)].iter().copied().collect();
+        for u in ucards {
+            let k = &self.cards[u.0 as usize];
+            let blocked = (c::STATUS_DISABLED | c::STATUS_FORBIDDEN) as u32;
+            if u != card
+                && Some(u) != ignore
+                && k.position & c::POS_FACEUP as u32 != 0
+                && k.status & c::STATUS_EFFECT_ENABLED as u32 != 0
+                && k.status & blocked == 0
+                && k.unique_fieldid != 0
+                && k.unique_location & location != 0
+            {
+                let ucode = k.unique_code;
+                let (c1, c2) = (self.card_get_code(card), self.card_get_another_code(card));
+                if c1 == ucode || (c2 != 0 && c2 == ucode) {
+                    return true;
+                }
+            }
+        }
         let (ucode, uloc, upos) = {
             let k = &self.cards[card.0 as usize];
             (k.unique_code, k.unique_location, k.unique_pos)
@@ -3531,6 +3550,7 @@ impl<H: Host> Duel<H> {
             let faceup = self.cards[id.0 as usize].position & (c::POS_FACEUP as u32) != 0;
             if loc & field::ONFIELD == 0 || faceup {
                 self.card_enable_field_effect(id, true);
+                self.adjust_instant();
             }
             if loc == field::MZONE {
                 #[allow(clippy::cast_possible_truncation)]

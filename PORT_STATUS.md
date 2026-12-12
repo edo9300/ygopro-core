@@ -988,3 +988,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - Registering `EFFECT_SELF_TOGRAVE` sets the global flag; `adjust_self_destroy_set` now also fills `self_tograve_set` and runs `Unit::SelfToGrave`. `EVENT_TO_GRAVE` global listeners are admitted by the gate.
 - Oracle scenario: `self_to_grave_effect_sends_the_card_to_the_graveyard_when_its_condition_holds`. Still unported: `SelfDestroyUnique`/`unique_cards`. The port is unfinished.
+
+## Slice: SetUniqueOnField cards on the field (SelfDestroyUnique)
+
+- `core.unique_cards`, `add_unique_card`/`remove_unique_card` (hooked into `apply_field_effect`/`cancel_field_effect`), `unique_fieldid` marking after field-id changes (place, move, flip, control change), the `unique_cards` loop of `check_unique_onfield`, `Card:SetUniqueOnField` on a card already on the field, `get_unique_target`, the unique part of `adjust_self_destroy_set` and `Unit::SelfDestroyUnique` (including its select prompt, hint 534).
+- `Duel::new_card` now calls `adjust_instant` after `enable_field_effect(true)` like `OCG_DuelNewCard`; this also fixes the missing initial adjust for `EFFECT_SELF_DESTROY` cards loaded onto the field.
+- Oracle scenario: `unique_on_field_destroys_all_but_one_copy` (the select prompt itself is not exercised: one candidate is flagged, so it is chosen automatically). Still refused: `SetUniqueOnField` with a function, swaps of unique cards, removing the unique-check effect. The port is unfinished.
