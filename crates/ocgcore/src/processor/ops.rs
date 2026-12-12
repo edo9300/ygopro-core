@@ -300,6 +300,67 @@ impl<H: Host> Duel<H> {
         }
     }
 
+    /// Upstream: `field::process(Processors::AnnounceRace&)` and `AnnounceAttribute&`.
+    pub(super) fn announce_mask(&mut self, player: Player, count: u8, available: u64, attribute: bool, step: u16) -> Flow {
+        if step == 0 {
+            if count == 0 {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
+                });
+                return Flow::Done;
+            }
+            emit(&mut self.out, |w| {
+                if attribute {
+                    w.u8(c::MSG_ANNOUNCE_ATTRIB as u8).u8(player.id()).u8(count).u32(available as u32);
+                } else {
+                    w.u8(c::MSG_ANNOUNCE_RACE as u8).u8(player.id()).u8(count).u64(available);
+                }
+            });
+            return Flow::Next;
+        }
+        let mut raw = [0u8; 8];
+        for (i, b) in raw.iter_mut().enumerate() {
+            *b = self.returns_byte(i);
+        }
+        let selected = if attribute { u64::from(u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]])) } else { u64::from_le_bytes(raw) };
+        if selected & !available != 0 || selected.count_ones() != u32::from(count) {
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_RETRY as u8);
+            });
+            return Flow::Next;
+        }
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_HINT as u8).u8(if attribute { c::HINT_ATTRIB } else { c::HINT_RACE } as u8).u8(player.id()).u64(selected);
+        });
+        Flow::Done
+    }
+
+    /// Upstream: `field::process(Processors::AnnounceNumber&)`.
+    pub(super) fn announce_number(&mut self, player: Player, step: u16) -> Flow {
+        if step == 0 {
+            let options = self.core.select_options.clone();
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_ANNOUNCE_NUMBER as u8).u8(player.id()).u8(options.len() as u8);
+                for o in &options {
+                    w.u64(*o);
+                }
+            });
+            return Flow::Next;
+        }
+        let ret = self.returns_i32();
+        if ret < 0 || ret as usize >= self.core.select_options.len() {
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_RETRY as u8);
+            });
+            return Flow::Next;
+        }
+        let chosen = self.core.select_options[ret as usize];
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_HINT as u8).u8(c::HINT_NUMBER as u8).u8(player.id()).u64(chosen);
+        });
+        Flow::Done
+    }
+
     /// Upstream: `field::process(Processors::SortCard&)` (the chain-order variant is not used here).
     pub(super) fn sort_card(&mut self, player: Player, step: u16) -> Flow {
         if step == 0 {

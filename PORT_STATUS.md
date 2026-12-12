@@ -709,3 +709,9 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 
 - `Duel.SelectPosition(player, card, positions)` over the existing `SelectPosition` unit (zero positions and single positions answer without a prompt). Oracle scenario `select_position_prompts_and_shortcuts` matches.
 - Duel is now 130/242; the port is still unfinished. `Duel.Win` is blocked on match-end state (`win_player`) the Rust core does not model yet.
+
+## Announce natives
+
+- `Duel.AnnounceRace`, `AnnounceAttribute`, `AnnounceNumber` (stack or table), `AnnounceNumberRange` (also `AnnounceLevel`, an alias upstream), `AnnounceType`, `AnnounceCoin`. New units `AnnounceMask` (race/attribute) and `AnnounceNumber`; `AnnounceType` and `AnnounceCoin` ride on the existing `SelectOption` unit. Oracle scenario `announce_natives_prompt_and_report` matches frames and logs, including the swapped/excluded range, the empty range, count 0, and the invalid-race/attribute errors.
+- `Duel.AnnounceCard` (the card-declaration opcode machine) is still unported.
+- Duel is now 137/242; the port is still unfinished.

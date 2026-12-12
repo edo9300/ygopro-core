@@ -951,6 +951,139 @@ fn can_player_set_spell_trap(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     player_can_do(cx, crate::types::constants::EFFECT_CANNOT_SSET, "EFFECT_CANNOT_SSET")
 }
 
+/// `Duel.AnnounceRace(player, count, available)`.
+fn announce_race(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let player = u8::from_lua(cx, 1)?;
+    let available = u64::from_lua(cx, 3)?;
+    if available & !crate::types::constants::RACE_ALL != 0 {
+        return Err(ScriptError::new("Passed an invalid race."));
+    }
+    let count = u8::from_lua(cx, 2)?.min(available.count_ones() as u8);
+    duel(cx)?.start_announce_mask(player, count, available, false);
+    Ok(Flow::YieldThen(announce_race_done))
+}
+
+fn announce_race_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let v = duel(cx)?.last_return_u64();
+    cx.push_integer(v as i64);
+    Ok(Flow::Return)
+}
+
+/// `Duel.AnnounceAttribute(player, count, available)`.
+fn announce_attribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let player = u8::from_lua(cx, 1)?;
+    let available = u32::from_lua(cx, 3)?;
+    if u64::from(available) & !crate::types::constants::ATTRIBUTE_ALL != 0 {
+        return Err(ScriptError::new("Passed an invalid attribute."));
+    }
+    let count = u8::from_lua(cx, 2)?.min(available.count_ones() as u8);
+    duel(cx)?.start_announce_mask(player, count, u64::from(available), true);
+    Ok(Flow::YieldThen(announce_attribute_done))
+}
+
+fn announce_attribute_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let v = duel(cx)?.last_return_u64() as u32;
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
+
+/// `Duel.AnnounceNumber(player, ...)`.
+fn announce_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    let mut options: Vec<u64> = Vec::new();
+    cx.for_each_table_or_stack(2, |cx| {
+        options.push(u64::from_lua(cx, -1)?);
+        Ok(())
+    })?;
+    duel(cx)?.start_announce_number(player, options);
+    Ok(Flow::YieldThen(announce_number_done))
+}
+
+fn announce_number_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    // `select_options[returns]` and the index; `select_option_chosen` reads the same state
+    let (ret, chosen) = duel(cx)?.select_option_chosen();
+    cx.push_integer(chosen.map_or(0, |v| v as i64));
+    cx.push_integer(i64::from(ret));
+    Ok(Flow::Return)
+}
+
+/// `Duel.AnnounceNumberRange(player[, min[, max[, excluded...]]])` (also `Duel.AnnounceLevel`).
+fn announce_number_range(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    let mut min = <Option<u32>>::from_lua(cx, 2)?.unwrap_or(1);
+    let mut max = <Option<u32>>::from_lua(cx, 3)?.unwrap_or(12);
+    if min > max {
+        std::mem::swap(&mut min, &mut max);
+    }
+    let mut excluded = std::collections::BTreeSet::new();
+    cx.for_each_table_or_stack(4, |cx| {
+        if !cx.is_nil(-1) {
+            let v = u32::from_lua(cx, -1)?;
+            if v >= min && v <= max {
+                excluded.insert(v);
+            }
+        }
+        Ok(())
+    })?;
+    let options: Vec<u64> = (min..=max).filter(|v| !excluded.contains(v)).map(u64::from).collect();
+    if options.is_empty() {
+        return Ok(Flow::Return);
+    }
+    duel(cx)?.start_announce_number(player, options);
+    Ok(Flow::YieldThen(announce_number_done))
+}
+
+/// `Duel.AnnounceType(player)`.
+fn announce_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    duel(cx)?.start_select_option(player, vec![70, 71, 72]);
+    Ok(Flow::YieldThen(announce_type_done))
+}
+
+fn announce_type_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let player = u8::from_lua(cx, 1)?;
+    let (ret, chosen) = duel(cx)?.select_option_chosen();
+    if let Some(opt) = chosen {
+        duel(cx)?.emit_hint(c_hint_opselected(), player, opt);
+    }
+    cx.push_integer(i64::from(ret));
+    Ok(Flow::Return)
+}
+
+/// `Duel.AnnounceCoin(player[, description[, hint]])`.
+fn announce_coin(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    let desc = <Option<u64>>::from_lua(cx, 2)?.unwrap_or(552);
+    duel(cx)?.emit_hint(crate::types::constants::HINT_SELECTMSG as u8, player, desc);
+    duel(cx)?.start_select_option(player, vec![60, 61]);
+    Ok(Flow::YieldThen(announce_coin_done))
+}
+
+fn announce_coin_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let player = u8::from_lua(cx, 1)?;
+    let hint = if cx.is_boolean(2) { bool::from_lua(cx, 2)? } else { true };
+    let (ret, chosen) = duel(cx)?.select_option_chosen();
+    if hint {
+        if let Some(opt) = chosen {
+            duel(cx)?.emit_hint(c_hint_opselected(), player, opt);
+        }
+    }
+    cx.push_integer(i64::from(1 - ret));
+    Ok(Flow::Return)
+}
+
 /// `Duel.SelectPosition(player, card, positions)`.
 fn select_position(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -2097,6 +2230,13 @@ pub fn register(state: &mut State) {
             ("IsEnvironment", is_environment),
             ("CheckTiming", check_timing),
             ("SelectPosition", select_position),
+            ("AnnounceRace", announce_race),
+            ("AnnounceAttribute", announce_attribute),
+            ("AnnounceNumber", announce_number),
+            ("AnnounceNumberRange", announce_number_range),
+            ("AnnounceLevel", announce_number_range),
+            ("AnnounceType", announce_type),
+            ("AnnounceCoin", announce_coin),
             ("GetEnvironment", get_environment),
             ("IsPlayerCanRelease", is_player_can_release),
             ("IsPlayerCanRemove", is_player_can_remove),

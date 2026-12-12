@@ -443,6 +443,9 @@ pub trait DuelAccess {
     fn draw_cards(&mut self, player: u8, count: u32, reason: u32);
     /// `Duel.IsPlayerCanDraw`: no `EFFECT_CANNOT_DRAW` applies and the deck holds `count` cards.
     fn player_can_discard_deck(&mut self, player: u8, count: u32, as_cost: bool) -> Option<bool>;
+    fn start_announce_mask(&mut self, player: u8, count: u8, available: u64, attribute: bool);
+    fn start_announce_number(&mut self, player: u8, options: Vec<u64>);
+    fn last_return_u64(&self) -> u64;
     fn start_select_position(&mut self, player: u8, code: u32, positions: u8);
     fn hint_timing_hit(&self, mask: u32) -> bool;
     fn environment(&mut self) -> Option<(u32, u8)>;

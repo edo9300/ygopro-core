@@ -1843,6 +1843,43 @@ end",
 }
 
 #[test]
+fn announce_natives_prompt_and_report() {
+    run(&Scenario {
+        name: "announce",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    Debug.Message('race', Duel.AnnounceRace(tp, 1, RACE_WARRIOR + RACE_SPELLCASTER))
+    Debug.Message('zero', Duel.AnnounceRace(tp, 0, RACE_WARRIOR))
+    Debug.Message('attr', Duel.AnnounceAttribute(tp, 1, ATTRIBUTE_LIGHT + ATTRIBUTE_DARK))
+    Debug.Message('num', Duel.AnnounceNumber(tp, 5, 10, 15))
+    Debug.Message('numt', Duel.AnnounceNumber(tp, {7, 8, 9}))
+    Debug.Message('range', Duel.AnnounceNumberRange(tp, 1, 5, 2, 4))
+    Debug.Message('level', Duel.AnnounceLevel(tp))
+    Debug.Message('swap', Duel.AnnounceNumberRange(tp, 6, 4, 5))
+    Debug.Message('none', Duel.AnnounceNumberRange(tp, 3, 3, 3))
+    Debug.Message('type', Duel.AnnounceType(tp))
+    Debug.Message('coin', Duel.AnnounceCoin(tp))
+    Debug.Message('coin2', Duel.AnnounceCoin(tp, 700, false))
+    Debug.Message('bad', pcall(Duel.AnnounceRace, tp, 1, 0xffffffffff))
+    Debug.Message('bad2', pcall(Duel.AnnounceAttribute, tp, 1, 0x1000))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[
+            resp(5), vec![0, 0x08, 0], resp(-1), resp(-1),
+            1u64.to_le_bytes().to_vec(), resp(0x10), resp(1), resp(2), resp(2), resp(10),
+            resp(1), resp(2), resp(1), resp(0), resp(-1),
+        ],
+        expect: &[0x0b, 0x8c, 0x8d, 0x8f],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

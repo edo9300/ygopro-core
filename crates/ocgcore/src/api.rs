@@ -319,6 +319,25 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn start_announce_mask(&mut self, player: u8, count: u8, available: u64, attribute: bool) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.proc.emplace(crate::processor::Unit::AnnounceMask { player: p, count, available, attribute });
+    }
+
+    fn start_announce_number(&mut self, player: u8, options: Vec<u64>) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.core.select_options = options;
+        self.proc.emplace(crate::processor::Unit::AnnounceNumber { player: p });
+    }
+
+    fn last_return_u64(&self) -> u64 {
+        let mut raw = [0u8; 8];
+        for (i, b) in raw.iter_mut().enumerate() {
+            *b = self.returns.get(i).copied().unwrap_or(0);
+        }
+        u64::from_le_bytes(raw)
+    }
+
     fn start_select_position(&mut self, player: u8, code: u32, positions: u8) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.proc.emplace(crate::processor::Unit::SelectPosition { player: p, code, positions: u32::from(positions) });
