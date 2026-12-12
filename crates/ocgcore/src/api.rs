@@ -1571,6 +1571,103 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(unit);
     }
 
+    fn swap_deck_and_grave(&mut self, player: u8) {
+        use crate::types::constants as c;
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        let pi = usize::from(player);
+        let in_chain = !self.core.current_chain.is_empty();
+        let grave = self.field.players[pi].grave.clone();
+        let main = self.field.players[pi].main.clone();
+        for (list, loc) in [(&grave, c::LOCATION_GRAVE), (&main, c::LOCATION_DECK)] {
+            for &id in list {
+                if in_chain && !self.core.just_sent_cards.contains(&id) {
+                    self.core.just_sent_cards.push(id);
+                }
+                let k = &mut self.cards[id.0 as usize];
+                k.previous.location = loc as u8;
+                k.previous.sequence = k.sequence;
+                self.card_enable_field_effect(id, false);
+                self.card_cancel_field_effect(id);
+            }
+        }
+        {
+            let pf = &mut self.field.players[pi];
+            std::mem::swap(&mut pf.grave, &mut pf.main);
+        }
+        let ed_types = self.field.extra_deck_types();
+        let mut ex: Vec<CardId> = Vec::new();
+        let mut bits: Vec<u8> = Vec::new();
+        let mut kept: Vec<CardId> = Vec::new();
+        for (i, &id) in self.field.players[pi].main.iter().enumerate() {
+            if bits.len() < i / 8 + 1 {
+                bits.resize(i / 8 + 1, 0);
+            }
+            if self.cards[id.0 as usize].is_extra_deck_monster(ed_types) {
+                bits[i / 8] |= 1 << (i % 8);
+                ex.push(id);
+            } else {
+                kept.push(id);
+            }
+        }
+        self.field.players[pi].main = kept;
+        let (re, rp) = (self.core.reason_effect, self.core.reason_player);
+        let grave = self.field.players[pi].grave.clone();
+        let main = self.field.players[pi].main.clone();
+        let rpn = rp;
+        let rp = crate::types::Player::from_id(rp);
+        let reasoned = |this: &mut Self, id: CardId, loc: u64, pos: u64| {
+            let k = &mut this.cards[id.0 as usize];
+            k.position = pos as u32;
+            k.location = loc as u8;
+            k.reason = c::REASON_EFFECT as u32;
+            k.reason_effect = re;
+            k.reason_player = rp;
+        };
+        for &id in &grave {
+            reasoned(self, id, c::LOCATION_GRAVE, c::POS_FACEUP);
+            let _ = self.card_apply_field_effect(id);
+            self.card_enable_field_effect(id, true);
+            self.card_reset(id, c::RESET_TOGRAVE as u32, c::RESET_EVENT as u32);
+        }
+        for &id in &main {
+            reasoned(self, id, c::LOCATION_DECK, c::POS_FACEDOWN_DEFENSE);
+            let _ = self.card_apply_field_effect(id);
+            self.card_enable_field_effect(id, true);
+            self.card_reset(id, c::RESET_TODECK as u32, c::RESET_EVENT as u32);
+            self.raise_single_event(id, None, c::EVENT_LEAVE_GRAVE as u32, re, 0, rpn, 0, 0);
+        }
+        for &id in &ex {
+            reasoned(self, id, c::LOCATION_EXTRA, c::POS_FACEDOWN_DEFENSE);
+            let _ = self.card_apply_field_effect(id);
+            self.card_enable_field_effect(id, true);
+            self.card_reset(id, c::RESET_TODECK as u32, c::RESET_EVENT as u32);
+            self.raise_single_event(id, None, c::EVENT_LEAVE_GRAVE as u32, re, 0, rpn, 0, 0);
+        }
+        let epc = self.field.players[pi].extra_p_count as usize;
+        let ex_before = (self.field.players[pi].extra.len() - epc) as u32;
+        {
+            let extra = &mut self.field.players[pi].extra;
+            let at = extra.len() - epc;
+            extra.splice(at..at, ex.iter().copied());
+        }
+        self.field.reset_sequence(&mut self.cards, p, crate::field::GRAVE);
+        self.field.reset_sequence(&mut self.cards, p, crate::field::EXTRA);
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(c::MSG_SWAP_GRAVE_DECK as u8).u8(player).u32(ex_before).u32(bits.len() as u32);
+            for b in &bits {
+                w.u8(*b);
+            }
+        });
+        self.shuffle_deck(p);
+        if !main.is_empty() || !ex.is_empty() {
+            let mut all = ex.clone();
+            all.extend(main.iter().copied());
+            self.raise_event_cards(Some(all), c::EVENT_LEAVE_GRAVE as u32, re, 0, rpn, 0, 0);
+            self.process_single_event();
+            self.process_instant_event();
+        }
+    }
+
     fn shuffle_set_cards(&mut self, group: crate::ids::GroupId) {
         use crate::types::constants as c;
         let cards = self.group_cards(group);

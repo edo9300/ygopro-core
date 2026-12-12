@@ -1703,6 +1703,31 @@ end",
 }
 
 #[test]
+fn swap_deck_and_grave_moves_extra_monsters_to_the_extra_deck() {
+    let deck = |code, seq| Card { team: 0, code, location: 0x01, sequence: seq, position: 0x8 };
+    let grave = |code, seq| Card { team: 0, code, location: 0x10, sequence: seq, position: 0x1 };
+    run(&Scenario {
+        name: "swap deck and grave",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    Debug.Message('before', Duel.GetFieldGroupCount(tp, LOCATION_DECK, 0), Duel.GetFieldGroupCount(tp, LOCATION_GRAVE, 0), Duel.GetFieldGroupCount(tp, LOCATION_EXTRA, 0))
+    Duel.SwapDeckAndGrave(tp)
+    Debug.Message('after', Duel.GetFieldGroupCount(tp, LOCATION_DECK, 0), Duel.GetFieldGroupCount(tp, LOCATION_GRAVE, 0), Duel.GetFieldGroupCount(tp, LOCATION_EXTRA, 0))
+    Duel.SwapDeckAndGrave(2)
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, deck(1, 0), deck(1, 1), grave(1, 0), grave(98978921, 1), grave(1, 2)],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x23],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn equip_and_target_getters_without_relations() {
     run(&Scenario {
         name: "relation getters",

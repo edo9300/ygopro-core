@@ -1062,6 +1062,17 @@ fn swap_sequence(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.SwapDeckAndGrave(player)`.
+fn swap_deck_and_grave(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p <= 1 {
+        duel(cx)?.swap_deck_and_grave(p);
+    }
+    Ok(Flow::Return)
+}
+
 /// `Duel.ShuffleSetCard(group)`.
 fn shuffle_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -2972,6 +2983,7 @@ pub fn register(state: &mut State) {
             ("MoveSequence", move_sequence),
             ("SwapSequence", swap_sequence),
             ("ShuffleSetCard", shuffle_set_card),
+            ("SwapDeckAndGrave", swap_deck_and_grave),
             ("MoveToField", move_to_field),
             ("GetOverlayCount", get_overlay_count),
             ("GetOverlayGroup", get_overlay_group),

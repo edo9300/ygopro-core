@@ -786,3 +786,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Duel.ShuffleSetCard` ported (RNG shuffle of facedown set cards, `MSG_SHUFFLE_SET_CARD`, `EVENT_MOVE` per card and for the group); oracle scenario matches frames, logs and queries. Xyz-material trailer entries are always empty (overlays not modelled).
 - `SwapDeckAndGrave` and `AnnounceCard` are still unported. The port is unfinished.
+
+## Slice: Duel.SwapDeckAndGrave
+
+- `Duel.SwapDeckAndGrave` ported (previous-location bookkeeping, field-effect cancel/apply, extra-deck monsters routed to the Extra Deck, `MSG_SWAP_GRAVE_DECK` with bit mask, deck shuffle, `EVENT_LEAVE_GRAVE` single and group). Oracle scenario matches.
+- `AnnounceCard` and the other listed natives remain. The port is unfinished.
