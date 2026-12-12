@@ -1618,3 +1618,7 @@ Ported `core.flip_delayed` with `new_fchain_b` / `new_ochain_b`: flip triggers r
 ## Slice 68: single summon locks and ranged battle restrictions
 
 Single `EFFECT_CANNOT_SUMMON` / `EFFECT_CANNOT_FLIP_SUMMON` (both read through `card_is_affected_by_effect`) and the single battle-restriction effects with `EFFECT_FLAG_SINGLE_RANGE` (`EFFECT_CANNOT_BE_BATTLE_TARGET` etc.) are accepted. Probe (`DIFF_LIMIT=400`): Effect Monster 831 -> 840 agreeing and no frame differences remain there; Quick-Play 1106 -> 1107; Equip Spell 704 -> 707. Probe-verified only; workspace tests pass.
+
+## Slice 69: Eyes Restrict markers and material restrictions
+
+The Eyes Restrict equip-limit markers (`89785779`, `89785779 + EFFECT_EQUIP_LIMIT`, read only by `utility.lua`) join the equip-limit shape, and single `EFFECT_CANNOT_BE_{FUSION,SYNCHRO,XYZ,LINK}_MATERIAL`, `EFFECT_CANNOT_BE_MATERIAL` and `EFFECT_MATERIAL_CHECK` effects are accepted (read by `card_can_be_material` and `card_set_material`, both ported). Probe (`DIFF_LIMIT=400`): Effect Monster 840 -> 861 agreeing with no frame differences; Normal Spell 1156, Normal Trap 1146 (only 26357901 differs), Quick-Play 1110, Continuous Spell 963, Field Spell 767. Probe-verified only; workspace tests pass.

@@ -1226,11 +1226,15 @@ impl<H: Host> Duel<H> {
         // The `EFFECT_UNIQUE_CHECK` marker `Card:SetUniqueOnField` adds: only its removal reads it, and that is refused.
         let unique_marker = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_UNIQUE_CHECK && d.handler.is_some();
         // `EFFECT_EQUIP_LIMIT`/`EFFECT_UNION_LIMIT` on a card: read only by `Card:CheckEquipTarget`/`CheckUnionTarget` (equipping is unported).
-        let equip_limit = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_EQUIP_LIMIT, c::EFFECT_UNION_LIMIT].contains(&u64::from(d.code)) && d.handler.is_some();
+        let equip_limit = kind == c::EFFECT_TYPE_SINGLE && ([c::EFFECT_EQUIP_LIMIT, c::EFFECT_UNION_LIMIT, 89_785_779, 89_785_779 + c::EFFECT_EQUIP_LIMIT]).contains(&u64::from(d.code)) && d.handler.is_some();
         // The type-changing single effect `Duel.Equip` gives a non-equip card: read by `card_get_type`.
         let equip_type = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_ADD_TYPE, c::EFFECT_CHANGE_TYPE].contains(&u64::from(d.code)) && d.handler.is_some() && d.condition == 0 && d.operation == 0 && d.flag[0] & 0x400 != 0 && d.flag[0] & 0x2 == 0;
         // The marker `Duel.NegateAttack` adds to the attacker: read by the battle command, which resets it.
         let attack_disabled = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_ATTACK_DISABLED && d.handler.is_some();
+        // The `EFFECT_CANNOT_BE_*_MATERIAL` restrictions and `EFFECT_MATERIAL_CHECK` on a card: read by `card_can_be_material` and `card_set_material`.
+        let material_marker = kind == c::EFFECT_TYPE_SINGLE
+            && [c::EFFECT_CANNOT_BE_FUSION_MATERIAL, c::EFFECT_CANNOT_BE_SYNCHRO_MATERIAL, c::EFFECT_CANNOT_BE_XYZ_MATERIAL, c::EFFECT_CANNOT_BE_LINK_MATERIAL, c::EFFECT_CANNOT_BE_MATERIAL, c::EFFECT_MATERIAL_CHECK].contains(&u64::from(d.code))
+            && d.handler.is_some();
         // `EFFECT_SELF_DESTROY` on a card: read only by `adjust_self_destroy_set`.
         let self_destroy = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_SELF_DESTROY, c::EFFECT_SELF_TOGRAVE].contains(&u64::from(d.code)) && d.handler.is_some();
         // `EFFECT_SPSUMMON_COST` on a card: read by the summon units and `check_spsummon_cost_condition`.
@@ -1312,8 +1316,8 @@ impl<H: Host> Duel<H> {
             && [c::EFFECT_IMMUNE_EFFECT, c::EFFECT_DISABLE, c::EFFECT_CANNOT_DISABLE, c::EFFECT_FORBIDDEN].contains(&u64::from(d.code))
             && d.handler.is_some();
         // `SINGLE_RANGE` is modelled by `effect_is_available` (range, enabled and face-up checks); admitted for the property-style shapes
-        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (monster_props || stat_effect || disable_effect || summon_limit || battle_restriction || (destroy_effect && d.operation == 0));
-        let shape = if disable_effect || battle_damage_effect || pre_monster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (monster_props || stat_effect || disable_effect || summon_limit || battle_restriction || material_marker || (destroy_effect && d.operation == 0));
+        let shape = if material_marker || disable_effect || battle_damage_effect || pre_monster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
