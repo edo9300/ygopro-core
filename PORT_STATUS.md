@@ -1024,3 +1024,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Idle command step 0 gained `EFFECT_BP_FIRST_TURN`, `EFFECT_CANNOT_BP`, `EFFECT_CANNOT_EP` and the must-attack rule for `to_ep`. `EFFECT_SKIP_M1/M2` assert (not ported).
 - Gate: the new single and player effect codes are accepted. Oracle scenario `first_attack_and_must_attack_restrict_the_battle_command`; workspace: 326 passed, 0 failed.
 - Still not ported: `core.force_turn_end` (no native sets it yet), attack costs, ForceAttack, CalculateDamage, Patrician of Darkness.
+
+## Slice: EFFECT_SKIP_M1 / EFFECT_SKIP_M2
+
+- Idle command step 0 ports the skip-main-phase branch: with both Battle Phase and End Phase available it asks `SelectOption(80, 81)` (new step 12 reads the answer); otherwise it jumps straight to the available phase. Gate accepts the two player effect codes.
+- Oracle scenario `skip_main_phase_effects_jump_to_the_next_phase` (turn 1 skipped silently, turn 3 shows the option prompt, then the battle command). Workspace: 327 passed, 0 failed.
+- `core.force_turn_end` is still not ported.

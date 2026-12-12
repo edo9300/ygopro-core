@@ -1302,10 +1302,20 @@ impl<H: Host> Duel<H> {
                         self.core.to_ep = false;
                     }
                 }
-                assert!(
-                    self.filter_player_effect(tp.id(), c::EFFECT_SKIP_M1).is_empty() && self.filter_player_effect(tp.id(), c::EFFECT_SKIP_M2).is_empty(),
-                    "EFFECT_SKIP_M1/M2 are not ported yet"
-                );
+                let phase = self.infos.phase;
+                if (phase == c::PHASE_MAIN1 as u32 && !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_M1).is_empty())
+                    || (phase == c::PHASE_MAIN2 as u32 && !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_M2).is_empty())
+                {
+                    if self.core.to_bp && self.core.to_ep {
+                        self.core.select_options = vec![80, 81];
+                        self.proc.emplace(Unit::SelectOption { player: tp });
+                        return Flow::Jump(11);
+                    }
+                    *phase_to_change_to = if self.core.to_bp { 6 } else { 7 };
+                    self.reset_phase(phase);
+                    self.adjust_all();
+                    return Flow::Jump(10);
+                }
                 if self.infos.phase == c::PHASE_MAIN2 as u32 && self.core.skip_m2 {
                     self.core.skip_m2 = false;
                     self.set_returns_i32(7);
@@ -1461,6 +1471,12 @@ impl<H: Host> Duel<H> {
                 self.set_returns_i32(*phase_to_change_to as i32);
                 self.infos.can_shuffle = true;
                 Flow::Done
+            }
+            12 => {
+                *phase_to_change_to = if self.returns_i32() == 0 { 6 } else { 7 };
+                self.reset_phase(self.infos.phase);
+                self.adjust_all();
+                Flow::Jump(10)
             }
             _ => unreachable!("IdleCommand step {step} needs effects or summons"),
         }

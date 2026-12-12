@@ -4768,6 +4768,34 @@ end",
 }
 
 #[test]
+fn skip_main_phase_effects_jump_to_the_next_phase() {
+    run(&Scenario {
+        name: "skip main",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    for _, code in ipairs({EFFECT_SKIP_M1, EFFECT_SKIP_M2}) do
+      local ea = Effect.CreateEffect(e:GetHandler())
+      ea:SetType(EFFECT_TYPE_FIELD) ea:SetCode(code)
+      ea:SetProperty(EFFECT_FLAG_PLAYER_TARGET) ea:SetTargetRange(1, 0)
+      Duel.RegisterEffect(ea, 0)
+    end
+  end)
+  Duel.RegisterEffect(e1, 0)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e0:SetCode(EVENT_PHASE_START+PHASE_BATTLE_START)
+  e0:SetOperation(function(e, tp) Debug.Message('battle start', Duel.GetTurnCount()) end)
+  Duel.RegisterEffect(e0, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1), resp(0)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {
