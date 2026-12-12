@@ -903,6 +903,36 @@ fn is_can_remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:IsCanTurnSet()`.
+fn is_can_turn_set(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    match duel_of(cx)?.card_can_turn_set(id) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("EFFECT_CANNOT_TURN_SET effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:IsCanChangePosition()`.
+fn is_can_change_position(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let r = duel_of(cx)?.card_can_change_position_by_effect(id);
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
+/// `Card:IsDiscardable([reason[, player]])`.
+fn is_discardable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let reason = <Option<u32>>::from_lua(cx, 2)?.unwrap_or(c::REASON_COST as u32);
+    let player = <Option<u8>>::from_lua(cx, 3)?;
+    match duel_of(cx)?.card_discardable(id, reason, player) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("EFFECT_CANNOT_DISCARD_HAND effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
 /// `Card:IsSummonLocation(location)`.
 fn is_summon_location(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1013,6 +1043,9 @@ pub fn register(state: &mut State) {
             ("IsRelateToBattle", is_relate_to_battle),
             ("GetCounter", get_counter),
             ("IsSummonLocation", is_summon_location),
+            ("IsCanTurnSet", is_can_turn_set),
+            ("IsCanChangePosition", is_can_change_position),
+            ("IsDiscardable", is_discardable),
             ("IsSummonPlayer", is_summon_player),
             ("IsDisabled", is_disabled),
                         ("GetReasonCard", get_reason_card),

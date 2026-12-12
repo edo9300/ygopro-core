@@ -1618,6 +1618,29 @@ end",
 }
 
 #[test]
+fn turn_set_position_and_discardable_checks() {
+    run(&Scenario {
+        name: "turnset_discard",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND + LOCATION_MZONE, 0)
+    local tc = g:GetFirst()
+    while tc do Debug.Message('t', tc:GetCode(), tc:IsCanTurnSet(), tc:IsCanChangePosition(), tc:IsDiscardable(), tc:IsDiscardable(REASON_EFFECT)) tc = g:GetNext() end
+    return true
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0, SPELL_HAND, HAND_MONSTER],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn ssetable_checks() {
     run(&Scenario {
         name: "ssetable",

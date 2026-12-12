@@ -618,3 +618,8 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 - `Card.IsSummonLocation`, `IsSummonPlayer`, `IsDisabled`, `GetReasonCard`, `CancelToGrave`; `Effect.GetActiveType`, `IsActiveType`. Oracle scenario `summon_reason_and_status_getters` matches.
 - Fix found by the oracle: a never-summoned card's summon player is 0 upstream (zero-initialised), not `PLAYER_NONE`; `GetSummonPlayer` had the same bug.
 - Card is now 116/265 by count of registered natives; the port is still unfinished.
+
+## IsCanTurnSet / IsCanChangePosition / IsDiscardable
+
+- `Card.IsCanTurnSet`, `IsCanChangePosition`, `IsDiscardable`; oracle scenario `turn_set_position_and_discardable_checks` matches. `EFFECT_CANNOT_TURN_SET` / `EFFECT_CANNOT_DISCARD_HAND` effects raise a "not ported yet" error (their condition callbacks are not run).
+- Card is now 119/265; the port is still unfinished.

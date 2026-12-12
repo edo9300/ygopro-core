@@ -872,6 +872,47 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     /// `card::is_capable_send_to_deck` / `is_capable_send_to_extra`. `None` when an
     /// `EFFECT_CANNOT_TO_DECK` effect exists (card or player level; their value functions are not ported).
+    fn card_can_turn_set(&mut self, card: CardId) -> Option<bool> {
+        use crate::types::constants as c;
+        let k = &self.cards[card.0 as usize];
+        let t = k.data.card_type;
+        if t & c::TYPE_TOKEN as u32 != 0 || (t & c::TYPE_LINK as u32 != 0 && t & c::TYPE_MONSTER as u32 != 0) {
+            return Some(false);
+        }
+        if u64::from(k.position) & c::POS_FACEDOWN != 0 {
+            return Some(false);
+        }
+        if !self.card_filter_effect(card, c::EFFECT_CANNOT_TURN_SET as u32, false).is_empty() {
+            return None;
+        }
+        let rp = self.core.reason_player;
+        if rp < 2 && !self.filter_player_effect(rp, c::EFFECT_CANNOT_TURN_SET).is_empty() {
+            return None;
+        }
+        Some(true)
+    }
+
+    fn card_can_change_position_by_effect(&self, card: CardId) -> bool {
+        use crate::types::constants as c;
+        let t = self.cards[card.0 as usize].data.card_type;
+        !(t & c::TYPE_LINK as u32 != 0 && t & c::TYPE_MONSTER as u32 != 0)
+    }
+
+    fn card_discardable(&mut self, card: CardId, reason: u32, player: Option<u8>) -> Option<bool> {
+        use crate::types::constants as c;
+        if reason == c::REASON_COST as u32 && !self.card_filter_effect(card, c::EFFECT_CANNOT_USE_AS_COST as u32, false).is_empty() {
+            return Some(false);
+        }
+        if u64::from(self.cards[card.0 as usize].location) != c::LOCATION_HAND {
+            return Some(false);
+        }
+        let p = player.unwrap_or(self.core.reason_player);
+        if p < 2 && !self.filter_player_effect(p, c::EFFECT_CANNOT_DISCARD_HAND).is_empty() {
+            return None;
+        }
+        Some(true)
+    }
+
     fn card_able_to_deck(&mut self, card: CardId, extra: bool) -> Option<bool> {
         use crate::types::constants as c;
         let i = card.0 as usize;
