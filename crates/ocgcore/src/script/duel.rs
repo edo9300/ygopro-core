@@ -2428,6 +2428,23 @@ fn summon_native(cx: &mut Cx<'_>, set: bool) -> Result<Flow, ScriptError> {
     Ok(Flow::Yield)
 }
 
+/// `Duel.SpecialSummonRule(player, card[, sumtype])`: a special summon by the card's own procedure.
+fn special_summon_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    if duel(cx)?.in_effect_damage_step() {
+        return Ok(Flow::Return);
+    }
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let card = crate::ids::CardId::from_lua(cx, 2)?;
+    let sumtype = Option::<u32>::from_lua(cx, 3)?.unwrap_or(0);
+    duel(cx)?.queue_special_summon_rule(p, card, sumtype);
+    Ok(Flow::Yield)
+}
+
 fn summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     summon_native(cx, false)
 }
@@ -3561,6 +3578,7 @@ pub fn register(state: &mut State) {
             ("GetCardFromCardID", get_card_from_card_id),
             ("GetCardSetcodeFromCode", get_card_setcode_from_code),
             ("Summon", summon),
+            ("SpecialSummonRule", special_summon_rule),
             ("MSet", mset),
             ("GetUsableMZoneCount", get_usable_mzone_count),
             ("SelectOption", select_option),

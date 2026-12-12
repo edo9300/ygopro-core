@@ -1148,6 +1148,8 @@ impl<H: Host> Duel<H> {
         let attack_disabled = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_ATTACK_DISABLED && d.handler.is_some();
         // `EFFECT_SELF_DESTROY` on a card: read only by `adjust_self_destroy_set`.
         let self_destroy = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_SELF_DESTROY, c::EFFECT_SELF_TOGRAVE].contains(&u64::from(d.code)) && d.handler.is_some();
+        // A special summon procedure on a card (`EFFECT_SPSUMMON_PROC`, not the group form): read by `card_filter_spsummon_procedure`.
+        let spsummon_proc = kind == c::EFFECT_TYPE_FIELD && u64::from(d.code) == c::EFFECT_SPSUMMON_PROC && d.handler.is_some();
         // The plain-value monster properties `Card:AddMonsterAttribute` adds: read only by `card_props`.
         let monster_props = kind == c::EFFECT_TYPE_SINGLE
             && [c::EFFECT_PRE_MONSTER, c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_ADD_RACE, c::EFFECT_CHANGE_LEVEL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE].contains(&u64::from(d.code))
@@ -1164,7 +1166,7 @@ impl<H: Host> Duel<H> {
             ]
             .contains(&u64::from(d.code))
             && d.handler.is_some();
-        let shape = if monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        let shape = if spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
@@ -1583,6 +1585,7 @@ impl<H: Host> Duel<H> {
         };
         let chk = kind != FunctionKind::Operation;
         if function == 0 {
+            self.core.proc_params.clear();
             self.splice_sub_solving_event();
             if !self.events.solving_event.is_empty() {
                 self.events.solving_event.remove(0);
@@ -1603,6 +1606,15 @@ impl<H: Host> Duel<H> {
         self.core.reason_player = player;
         let evt = self.events.solving_event.first().cloned().unwrap_or_default();
         let (eh, gh, rh) = (self.handle_of_effect(Some(effect)), self.handle_of_group(evt.event_cards), self.handle_of_effect(evt.reason_effect));
+        let extra: Vec<(Option<ObjHandle>, Option<i64>, Option<bool>)> = std::mem::take(&mut self.core.proc_params)
+            .into_iter()
+            .map(|p| match p {
+                crate::processor::ProcParam::Card(k) => (Some(self.cards[k.0 as usize].lua.clone()), None, None),
+                crate::processor::ProcParam::Group(g) => (Some(self.handle_of_group(g)), None, None),
+                crate::processor::ProcParam::Int(v) => (None, Some(v), None),
+                crate::processor::ProcParam::Bool(b) => (None, None, Some(b)),
+            })
+            .collect();
         let mut errors = Vec::new();
         let result = self.with_lua(|lua| {
             let mut params = vec![
@@ -1617,6 +1629,14 @@ impl<H: Host> Duel<H> {
             ];
             if chk {
                 params.push(Param::Int(1));
+            }
+            for (h, i, b) in &extra {
+                match (h, i, b) {
+                    (Some(h), _, _) => params.push(Param::Object(h)),
+                    (_, Some(v), _) => params.push(Param::Int(*v)),
+                    (_, _, Some(v)) => params.push(Param::Bool(*v)),
+                    _ => {}
+                }
             }
             lua.call_coroutine(function, &params, step, &mut |m| errors.push(m.to_owned()))
         });

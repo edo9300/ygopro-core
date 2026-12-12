@@ -11,7 +11,7 @@ use crate::ids::{CardId, EffectId};
 use crate::script::lua::Param;
 use crate::types::constants as c;
 
-mod flag {
+pub(crate) mod flag {
     pub const FIELD_ONLY: u32 = 0x0008;
     pub const IGNORE_RANGE: u32 = 0x0020;
     pub const ABSOLUTE_TARGET: u32 = 0x0040;

@@ -818,6 +818,20 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn queue_special_summon_rule(&mut self, player: u8, card: CardId, summon_type: u32) {
+        self.core.summon_cancelable = false;
+        self.proc.emplace(crate::processor::Unit::SpSummonRule { sumplayer: player, target: card, summon_type, proc_effect: None });
+        if !self.core.current_chain.is_empty() {
+            self.core.reserved = self.proc.pop_subunit();
+            self.core.summoning_card = Some(card);
+        }
+    }
+
+    fn card_is_special_summonable_by_rule(&mut self, card: CardId, summon_type: u32) -> bool {
+        let player = self.core.reason_player;
+        self.card_is_special_summonable(card, player, summon_type)
+    }
+
     fn in_effect_damage_step(&self) -> bool {
         self.core.effect_damage_step != 0
     }

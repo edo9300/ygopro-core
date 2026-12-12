@@ -119,6 +119,8 @@ pub(crate) enum Unit {
     FlipSummon { player: Player, target: CardId },
     ChangePos { targets: Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool },
     SummonRule { player: Player, target: CardId, zone: u32, ignore_count: bool },
+    /// Upstream: `Processors::SpSummonRule` (without the `EFFECT_SPSUMMON_PROC_G` steps).
+    SpSummonRule { sumplayer: u8, target: CardId, summon_type: u32, proc_effect: Option<crate::ids::EffectId> },
     /// Upstream: `Processors::SpSummon`.
     SpSummon { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, targets: crate::ids::GroupId, zone: u32 },
     /// Upstream: `Processors::SpSummonStep`; `targets` is `None` for `Duel.SpecialSummonStep`.
@@ -323,6 +325,16 @@ pub(crate) const ACT_FLIPSUMMON: usize = 3;
 pub(crate) const ACT_ATTACK: usize = 4;
 pub(crate) const ACT_BATTLE_PHASE: usize = 5;
 
+/// A script parameter pushed by a caller ahead of `ExecuteTarget`/`ExecuteOperation`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ProcParam {
+    Card(CardId),
+    /// `None` is pushed as nil.
+    Group(Option<crate::ids::GroupId>),
+    Int(i64),
+    Bool(bool),
+}
+
 /// The parts of `processor` the supported units read. Upstream: `field::core`.
 #[derive(Debug, Default)]
 pub(crate) struct Core {
@@ -365,6 +377,10 @@ pub(crate) struct Core {
     pub(crate) must_select_cards: Vec<CardId>,
     /// Upstream: `core.select_options`.
     pub(crate) select_options: Vec<u64>,
+    /// Upstream: `core.select_effects`.
+    pub(crate) select_effects: Vec<crate::ids::EffectId>,
+    /// Upstream: `core.spsummonable_cards`.
+    pub(crate) spsummonable: Vec<CardId>,
     /// Upstream: `core.coin_results` / `core.dice_results`.
     pub(crate) coin_results: Vec<bool>,
     pub(crate) dice_results: Vec<u8>,
@@ -405,6 +421,9 @@ pub(crate) struct Core {
     pub(crate) tributes: Vec<CardId>,
     /// Upstream: `core.summon_cancelable`.
     pub(crate) summon_cancelable: bool,
+    /// Upstream: the parameters a caller pushes (`lua->add_param`) before `ExecuteTarget`/`ExecuteOperation`;
+    /// they follow the event parameters in the function's argument list.
+    pub(crate) proc_params: Vec<ProcParam>,
     /// Upstream: `core.reserved`: a summon started inside a chain, run when the chain resolves.
     pub(crate) reserved: Option<Unit>,
     /// The step the reserved unit resumes at (0 for a summon, 2 for a `DamageStep`).
@@ -650,6 +669,7 @@ impl<H: Host> Duel<H> {
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
             Unit::ChangePos { targets, reason_effect, reason_player, enable } => self.change_pos(targets, *reason_effect, *reason_player, *enable, step),
             Unit::SummonRule { player, target, zone, ignore_count } => self.summon_rule(*player, *target, *zone, *ignore_count, step),
+            Unit::SpSummonRule { sumplayer, target, summon_type, proc_effect } => self.sp_summon_rule(*sumplayer, *target, *summon_type, proc_effect, step),
             Unit::SpSummon { reason_effect, reason_player, targets, zone } => self.sp_summon(*reason_effect, *reason_player, *targets, *zone, step),
             Unit::SpSummonStep { targets, target, zone } => self.sp_summon_step(*targets, *target, *zone, step),
             Unit::MonsterSet { player, target, zone, ignore_count } => self.monster_set(*player, *target, *zone, *ignore_count, step),
@@ -1385,6 +1405,7 @@ impl<H: Host> Duel<H> {
                 }
                 let hand = self.field.players[usize::from(tp.id())].hand.clone();
                 self.core.summonable = hand.iter().copied().filter(|&id| self.is_can_be_summoned(id, tp)).collect();
+                self.core.spsummonable = self.spsummonable_cards_for_idle(tp.id());
                 // Cards on the field that can be summoned again (Gemini) need effects.
                 let mzone: Vec<CardId> = self.field.players[usize::from(tp.id())].mzone.iter().flatten().copied().collect();
                 self.core.repositionable = mzone
@@ -1437,6 +1458,12 @@ impl<H: Host> Duel<H> {
                     let target = self.core.ssetable[(choice >> 16) as usize];
                     let controller = self.cards[target.0 as usize].controller.expect("in hand");
                     self.proc.emplace(Unit::SpellSet { setplayer: controller, toplayer: controller, target });
+                    return Flow::Restart;
+                }
+                if ctype == 1 {
+                    self.core.summon_cancelable = true;
+                    let target = self.core.spsummonable[(choice >> 16) as usize];
+                    self.proc.emplace(Unit::SpSummonRule { sumplayer: self.infos.turn_player.id(), target, summon_type: 0, proc_effect: None });
                     return Flow::Restart;
                 }
                 if ctype == 0 {
@@ -1560,7 +1587,7 @@ impl<H: Host> Duel<H> {
             let hand = self.field.players[usize::from(player.id())].hand.len();
             let invalid = t > 8
                 || (t == 0 && sel >= self.core.summonable.len())
-                || t == 1 // no special summons without effects
+                || (t == 1 && sel >= self.core.spsummonable.len())
                 || (t == 2 && sel >= self.core.repositionable.len())
                 || (t == 3 && sel >= self.core.msetable.len())
                 || (t == 4 && sel >= self.core.ssetable.len())
@@ -1581,7 +1608,7 @@ impl<H: Host> Duel<H> {
             w.u32(card.data.code).u8(card.controller.map_or(2, Player::id)).u8(card.location);
             w.u32(card.sequence);
         };
-        let (summon, repos, mset, sset) = (self.core.summonable.clone(), self.core.repositionable.clone(), self.core.msetable.clone(), self.core.ssetable.clone());
+        let (summon, spsummon, repos, mset, sset) = (self.core.summonable.clone(), self.core.spsummonable.clone(), self.core.repositionable.clone(), self.core.msetable.clone(), self.core.ssetable.clone());
         self.core.select_chains.sort_by_key(|ch| self.effects[ch.triggering_effect.0 as usize].id);
         let activations: Vec<(u32, u8, u8, u32, u64, u8)> = self
             .core
@@ -1610,7 +1637,10 @@ impl<H: Host> Duel<H> {
             for &id in &summon {
                 info(cards, id, w);
             }
-            w.u32(0); // special summons: need effects
+            w.u32(spsummon.len() as u32);
+            for &id in &spsummon {
+                info(cards, id, w);
+            }
             w.u32(repos.len() as u32);
             for &id in &repos {
                 let card = &cards[id.0 as usize];

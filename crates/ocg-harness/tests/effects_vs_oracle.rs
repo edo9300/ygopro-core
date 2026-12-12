@@ -5127,6 +5127,65 @@ end",
 }
 
 #[test]
+fn special_summon_procedure_summons_from_the_idle_command() {
+    run(&Scenario {
+        name: "spsummon proc",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD)
+  e1:SetCode(EFFECT_SPSUMMON_PROC)
+  e1:SetProperty(EFFECT_FLAG_UNCOPYABLE+EFFECT_FLAG_CANNOT_DISABLE)
+  e1:SetRange(LOCATION_HAND)
+  e1:SetCondition(function(e, c)
+    if c == nil then return true end
+    Debug.Message('proc cond', c:GetLocation(), Duel.GetLocationCount(c:GetControler(), LOCATION_MZONE))
+    return Duel.GetLocationCount(c:GetControler(), LOCATION_MZONE) > 0
+  end)
+  e1:SetOperation(function(e, tp, eg, ep, ev, re, r, rp, c) Debug.Message('proc op', c:GetLocation(), tp) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_SPSUMMON_SUCCESS)
+  e2:SetOperation(function(e) Debug.Message('success', e:GetHandler():GetSummonType(), e:GetHandler():GetLocation()) end)
+  c:RegisterEffect(e2)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(1), vec![0, 0x04, 0], resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn special_summon_rule_native_summons_by_the_card_procedure() {
+    run(&Scenario {
+        name: "spsummon rule native",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD)
+  e1:SetCode(EFFECT_SPSUMMON_PROC)
+  e1:SetProperty(EFFECT_FLAG_UNCOPYABLE+EFFECT_FLAG_CANNOT_DISABLE)
+  e1:SetRange(LOCATION_HAND)
+  e1:SetCondition(function(e, c) return c == nil or Duel.GetLocationCount(c:GetControler(), LOCATION_MZONE) > 0 end)
+  e1:SetValue(SUMMON_TYPE_SPECIAL+7)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(0, LOCATION_HAND, 0):GetFirst()
+    Debug.Message('can', tc:IsSpecialSummonable(), tc:IsSpecialSummonable(SUMMON_TYPE_SPECIAL+7), tc:IsSpecialSummonable(SUMMON_TYPE_SPECIAL+8))
+    Duel.SpecialSummonRule(0, tc, 0)
+    Debug.Message('queued', tc:GetLocation())
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[vec![0, 0x04, 0], resp(1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

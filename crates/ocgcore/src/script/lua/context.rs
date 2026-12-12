@@ -462,6 +462,10 @@ pub trait DuelAccess {
     fn set_unique_on_field(&mut self, card: crate::ids::CardId, pos: [u8; 2], code: u32, location: u32) -> Result<(), String>;
     /// `field::check_unique_onfield` as a boolean (`true` when a uniqueness effect is violated).
     fn check_unique_onfield(&mut self, card: crate::ids::CardId, controller: u8, location: u32, ignore: Option<crate::ids::CardId>) -> bool;
+    /// `Duel.SpecialSummonRule`: queues the procedure summon (resumed after the chain when one is open).
+    fn queue_special_summon_rule(&mut self, player: u8, card: crate::ids::CardId, summon_type: u32);
+    /// `Card:IsSpecialSummonable(sumtype)` for the current reason player.
+    fn card_is_special_summonable_by_rule(&mut self, card: crate::ids::CardId, summon_type: u32) -> bool;
     /// `Card:AddMonsterAttribute`: registers the pre-monster and property effects.
     fn add_monster_attribute(&mut self, card: crate::ids::CardId, kind: u32, attribute: u32, race: u64, level: u32, attack: i32, defense: i32) -> Result<(), String>;
     /// `Card:ReverseInDeck`: turns a deck card face-up (MSG_DECK_TOP when it is on top).

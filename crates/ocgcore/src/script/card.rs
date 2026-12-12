@@ -2151,6 +2151,15 @@ fn add_monster_attribute_complete(_cx: &mut Cx<'_>) -> Result<Flow, ScriptError>
     Ok(Flow::Return)
 }
 
+/// `Card:IsSpecialSummonable([sumtype])`.
+fn is_special_summonable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let sumtype = Option::<u32>::from_lua(cx, 2)?.unwrap_or(0);
+    let ok = duel_of(cx)?.card_is_special_summonable_by_rule(card, sumtype);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
 /// `Card:ReverseInDeck()`.
 fn reverse_in_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -2423,6 +2432,7 @@ pub fn register(state: &mut State) {
             ("IsSummonCode", is_summon_code),
             ("SetUniqueOnField", set_unique_on_field),
             ("ReverseInDeck", reverse_in_deck),
+            ("IsSpecialSummonable", is_special_summonable),
             ("AddMonsterAttribute", add_monster_attribute),
             ("AddMonsterAttributeComplete", add_monster_attribute_complete),
             ("CheckUniqueOnField", check_unique_on_field),

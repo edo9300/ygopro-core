@@ -1109,3 +1109,12 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Oracle scenario: `debug_print_stacktrace_logs_the_lua_traceback`.
 - Remaining Debug natives: `ReloadFieldBegin/End` (reloads the whole field state) and `CardToStringWrapper` (prints a pointer, so it cannot be compared).
 - Scoping note for `Duel.SpecialSummonRule`/`Card.IsSpecialSummonable`: they need the whole special-summon-procedure path (EFFECT_SPSUMMON_PROC gate shape, idle-command listing, `SpSummonRule` unit, and an `ExecuteTarget`/`ExecuteOperation` variant that takes explicit script parameters). `SummonRule` here is effect-free, so that parameter mechanism does not exist yet.
+
+## Special summon procedures (EFFECT_SPSUMMON_PROC), Duel.SpecialSummonRule, Card.IsSpecialSummonable
+
+- `Core.proc_params` (`ProcParam`): the parameters a caller pushes before `ExecuteTarget`/`ExecuteOperation` (upstream `lua->add_param`), appended after the event parameters (and after `chk` for a target).
+- `Unit::SpSummonRule` (steps 0-7, 10, 11, 15-17 of upstream): procedure selection (`SelectOption` when several), target/operation calls with `(card, must_use_mats, only_use_mats)`, `EFFECT_FORCE_SPSUMMON_POSITION`, move to the field, `MSG_SPSUMMONING`, `EVENT_BE_PRE_MATERIAL`, the `EVENT_SPSUMMON` negation window, `EVENT_BE_MATERIAL`, `EVENT_SPSUMMON_SUCCESS` and the counters.
+- `card_filter_spsummon_procedure`, `card_is_spsummonable`, `card_is_special_summonable`; `is_player_can_spsummon_proc` carries the procedure effect to `EFFECT_CANNOT_SPECIAL_SUMMON` targets.
+- The idle command now lists special-summonable cards (message section and response type 1).
+- Gate: a field `EFFECT_SPSUMMON_PROC` on a card is admitted. Not ported: `EFFECT_SPSUMMON_PROC_G` (steps 18-30, `SpSummonRuleGroup`), `EFFECT_SPSUMMON_COST` (asserts), forced material groups (`must_use_mats`, `only_use_mats`, `forced_summon_minc/maxc` are passed as nil), oath count codes on a procedure (asserts).
+- Oracle scenarios: `special_summon_procedure_summons_from_the_idle_command`, `special_summon_rule_native_summons_by_the_card_procedure`.
