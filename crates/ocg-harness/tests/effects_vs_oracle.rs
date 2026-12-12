@@ -2338,3 +2338,34 @@ fn get_control_with_a_full_field_destroys_the_target_by_rule() {
         activations: None, draws: (0, 0),
     });
 }
+
+const PHASE_EVENTS_SCRIPT: &str = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_PHASE + PHASE_END) e1:SetRange(LOCATION_MZONE) e1:SetCountLimit(1)
+  e1:SetOperation(function(e, tp) Debug.Message('end phase', tp, Duel.GetTurnPlayer(), Duel.GetCurrentPhase()) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_F) e2:SetCode(EVENT_PHASE + PHASE_STANDBY) e2:SetRange(LOCATION_MZONE) e2:SetCountLimit(1)
+  e2:SetOperation(function(e, tp) Debug.Message('standby forced', tp, Duel.GetTurnPlayer()) end)
+  c:RegisterEffect(e2)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_PHASE_START + PHASE_MAIN1) e3:SetRange(LOCATION_MZONE)
+  e3:SetOperation(function(e, tp) Debug.Message('main1 start', tp, Duel.GetCurrentPhase()) end)
+  c:RegisterEffect(e3)
+  local e4 = Effect.CreateEffect(c)
+  e4:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_O) e4:SetCode(EVENT_PHASE + PHASE_DRAW) e4:SetRange(LOCATION_MZONE) e4:SetCountLimit(1)
+  e4:SetOperation(function(e, tp) Debug.Message('draw optional', tp) end)
+  c:RegisterEffect(e4)
+end";
+
+#[test]
+fn phase_keyed_continuous_and_trigger_effects() {
+    run(&Scenario {
+        name: "phase events",
+        script: PHASE_EVENTS_SCRIPT,
+        cards: &[MZONE0],
+        responses: &[resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x46],
+        activations: None, draws: (0, 0),
+    });
+}

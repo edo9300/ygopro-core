@@ -543,3 +543,12 @@ the biggest unregistered natives are:
 `Duel.HintSelection` (2449 corpus scripts), `SetPossibleOperationInfo`/`GetPossibleOperationInfo` (`chain::possibleopinfos`),
 `ConfirmDecktop` and `DisableShuffleCheck` are registered; oracle scenario checks the messages (`MSG_CARD_SELECTED`,
 `MSG_BECOME_TARGET`, `MSG_CONFIRM_DECKTOP`) and the returned values. Duel is now 97/242 registered.
+
+### Phase-keyed effects (Turn / PhaseEvent)
+Turn steps now raise `EVENT_PHASE_START+phase` / `EVENT_PHASE+phase` and run `PhaseEvent` with keyed scanning:
+`EVENT_PHASE` field continuous effects (`solve_continuous_effect`), forced (`trigger_f`) and optional (`trigger_o`)
+field triggers, the SET_CONTROL pheff scan (returns control at End Phase), and the End Phase clears / `TURN_END`.
+The `effect_is_supported` gate admits phase codes on global continuous effects and card-registered
+FIELD|ACTIONS|CONTINUOUS effects. Oracle scenario `phase_keyed_continuous_and_trigger_effects` (draw optional,
+standby forced, main1 start, end phase, next turn) matches frames and logs. Still not ported: `EVENT_PHASE` for
+PHASE_BATTLE, hand/deck-range field triggers, `Duel.SwapControl`, `ControlAdjust`. The port remains unfinished.

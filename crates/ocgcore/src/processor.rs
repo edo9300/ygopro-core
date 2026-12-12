@@ -583,17 +583,27 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_NEW_TURN as u8).u8(turn_player.id());
                 });
                 self.infos.phase = c::PHASE_DRAW as u32;
+                self.core.phase_action = false;
+                self.core.hand_adjusted = false;
+                self.raise_event(None, (c::EVENT_PHASE_START + c::PHASE_DRAW) as u32, None, 0, 0, turn_player.id(), 0);
+                self.process_instant_event();
                 self.adjust_all();
                 Flow::Next
             }
             2 => {
+                self.clear_pending_triggers();
                 let phase = self.infos.phase as u16;
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
                 });
+                self.raise_event(None, c::EVENT_PREDRAW as u32, None, 0, 0, turn_player.id(), 0);
+                self.process_instant_event();
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(turn_player.id()).u64(27);
                 });
+                if !self.core.new_fchain.is_empty() || !self.core.new_ochain.is_empty() {
+                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: true, skip_new: false });
+                }
                 Flow::Next
             }
             3 => {
@@ -614,6 +624,8 @@ impl<H: Host> Duel<H> {
             4 => Flow::Next, // EVENT_PHASE_PRESTART was removed upstream
             5 => {
                 self.infos.phase = c::PHASE_STANDBY as u32;
+                self.core.phase_action = false;
+                self.clear_pending_triggers();
                 if self.field.is_flag(c::DUEL_NO_STANDBY_PHASE) {
                     self.reset_phase(c::PHASE_STANDBY as u32);
                     self.adjust_all();
@@ -623,21 +635,30 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
                 });
+                self.raise_event(None, (c::EVENT_PHASE_START + c::PHASE_STANDBY) as u32, None, 0, 0, turn_player.id(), 0);
+                self.process_instant_event();
                 Flow::Next
             }
             6 => {
-                // The PointEvent is only emplaced when the last instant event is not the
-                // standby phase start, which step 5 just raised; so only the PhaseEvent remains.
+                // EVENT_PHASE_START + PHASE_STANDBY is a special case (c89642993)
+                let last_is_standby = self.events.instant_event.last().is_some_and(|e| u64::from(e.event_code) == c::EVENT_PHASE_START + c::PHASE_STANDBY);
+                if !self.core.new_fchain.is_empty() || !self.core.new_ochain.is_empty() || !last_is_standby {
+                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                }
                 self.proc.emplace(Unit::PhaseEvent { phase: c::PHASE_STANDBY as u32, is_opponent: false, priority_passed: false });
                 Flow::Next
             }
             7 => {
                 self.infos.phase = c::PHASE_MAIN1 as u32;
+                self.core.phase_action = false;
+                self.raise_event(None, (c::EVENT_PHASE_START + c::PHASE_MAIN1) as u32, None, 0, 0, turn_player.id(), 0);
+                self.process_instant_event();
                 self.adjust_all();
                 Flow::Next
             }
             8 => Flow::Next,
             9 => {
+                self.clear_pending_triggers();
                 let phase = self.infos.phase as u16;
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
@@ -653,18 +674,25 @@ impl<H: Host> Duel<H> {
                 self.infos.phase = c::PHASE_BATTLE_START as u32;
                 self.core.phase_action = false;
                 self.core.activity[self.infos.turn_player as usize][ACT_BATTLE_PHASE] += 1;
+                self.clear_pending_triggers();
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_BATTLE_START as u16);
                 });
+                self.raise_event(None, (c::EVENT_PHASE_START + c::PHASE_BATTLE_START) as u32, None, 0, 0, turn_player.id(), 0);
+                self.process_instant_event();
                 self.adjust_all();
                 Flow::Next
             }
             11 => {
+                if !self.core.new_fchain.is_empty() || !self.core.new_ochain.is_empty() {
+                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                }
                 self.proc.emplace(Unit::PhaseEvent { phase: c::PHASE_BATTLE_START as u32, is_opponent: false, priority_passed: false });
                 Flow::Next
             }
             12 => {
                 self.infos.phase = c::PHASE_BATTLE_STEP as u32;
+                self.clear_pending_triggers();
                 self.core.phase_action = false;
                 self.proc.emplace(Unit::BattleCommand { phase_to_change_to: 0 });
                 Flow::Next
@@ -678,11 +706,19 @@ impl<H: Host> Duel<H> {
                 self.core.skip_m2 = self.returns_i32() == 3;
                 self.infos.phase = c::PHASE_MAIN2 as u32;
                 self.core.phase_action = false;
+                self.raise_event(None, (c::EVENT_PHASE_START + c::PHASE_MAIN2) as u32, None, 0, 0, turn_player.id(), 0);
+                self.process_instant_event();
                 self.adjust_all();
                 Flow::Next
             }
-            14 => Flow::Next,
+            14 => {
+                if !self.core.new_fchain.is_empty() || !self.core.new_ochain.is_empty() {
+                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                }
+                Flow::Next
+            }
             15 => {
+                self.clear_pending_triggers();
                 let phase = self.infos.phase as u16;
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
@@ -726,6 +762,15 @@ impl<H: Host> Duel<H> {
             }
             _ => unimplemented!("Turn step {step}: battle phase and second main phase are not ported yet"),
         }
+    }
+
+    /// Upstream: `field::solve_continuous(playerid, peffect, e)`.
+    pub(crate) fn solve_continuous_effect(&mut self, player: u8, effect: crate::ids::EffectId, evt: crate::chain::TEvent) {
+        let mut ch = crate::chain::Chain::new(effect);
+        ch.triggering_player = player;
+        ch.evt = evt;
+        self.core.sub_solving_continuous.push(ch);
+        self.proc.emplace(Unit::SolveContinuous { reason_effect: None, reason_player: 0 });
     }
 
     /// The four clears that open and close the end phase's trigger window (`Turn` steps 18 and 20).
@@ -1136,19 +1181,33 @@ impl<H: Host> Duel<H> {
                 let check_player = if *is_opponent { tp.opponent() } else { tp };
                 self.core.select_chains.clear();
                 {
-                    // trigger, continuous and `pheff` effects keyed by a phase event are refused by the support gate
-                    let fe = &self.field.effects;
-                    let code = self.core.nil_event.event_code;
-                    assert!(
-                        fe.trigger_f.range(code).is_empty() && fe.trigger_o.range(code).is_empty() && fe.continuous.range(code).is_empty(),
-                        "effects keyed by a phase event are not ported yet"
-                    );
                     let free = c::EVENT_FREE_CHAIN as u32;
-                    assert!(fe.continuous.range(free).is_empty(), "continuous free-chain effects are not ported yet");
+                    assert!(self.field.effects.continuous.range(free).is_empty(), "continuous free-chain effects are not ported yet");
+                }
+                let phase_event = self.core.nil_event.event_code;
+                let nil_event = self.core.nil_event.clone();
+                let (mut tf_count, mut to_count) = (0, 0);
+                for e in self.field.effects.trigger_f.range(phase_event) {
+                    self.effect_set_activate_location(e);
+                    if !self.effect_is_activateable(e, check_player.id(), &nil_event, [false; 5]) {
+                        continue;
+                    }
+                    self.effects[e.0 as usize].id = self.field.next_field_id();
+                    self.core.select_chains.push(crate::chain::Chain::new(e));
+                    tf_count += 1;
+                }
+                let mut cn_count = 0;
+                for e in self.field.effects.continuous.range(phase_event) {
+                    // `effects.continuous_effect` may change in `is_activateable`
+                    if self.effect_handler_player(e) != check_player.id() || !self.effect_is_activateable(e, check_player.id(), &nil_event, [false; 5]) {
+                        continue;
+                    }
+                    self.effects[e.0 as usize].id = self.field.next_field_id();
+                    self.core.select_chains.push(crate::chain::Chain::new(e));
+                    cn_count += 1;
                 }
                 let mut free_chain_count = 0;
                 // all effects taking control non-permanently are only until End Phase, not until Turn end
-                let mut cn_count = 0;
                 for e in self.field.effects.pheff.clone() {
                     let d = &self.effects[e.0 as usize];
                     if u64::from(d.code) != c::EFFECT_SET_CONTROL || u64::from(d.reset_flag) & u64::from(phase) == 0 {
@@ -1172,6 +1231,16 @@ impl<H: Host> Duel<H> {
                 }
                 self.core.spe_effect[usize::from(check_player.id())] = 0;
                 if !self.core.hand_adjusted {
+                    for e in self.field.effects.trigger_o.range(phase_event) {
+                        self.effect_set_activate_location(e);
+                        if !self.effect_is_activateable(e, check_player.id(), &nil_event, [false; 5]) {
+                            continue;
+                        }
+                        self.effects[e.0 as usize].id = self.field.next_field_id();
+                        self.core.select_chains.push(crate::chain::Chain::new(e));
+                        to_count += 1;
+                        self.core.spe_effect[usize::from(check_player.id())] += 1;
+                    }
                     // (the hint timing was set above) `activate` effects are Normal Spells and never chainable
                     let free_event = self.core.nil_event.clone();
                     let quick: Vec<crate::ids::EffectId> = self.field.effects.quick_o.range(c::EVENT_FREE_CHAIN as u32);
@@ -1192,7 +1261,7 @@ impl<H: Host> Duel<H> {
                     self.set_returns_i32(-1);
                     return Flow::Jump(1);
                 }
-                if cn_count == 1 && free_chain_count == 0 {
+                if tf_count == 0 && cn_count == 1 && to_count == 0 && free_chain_count == 0 {
                     self.set_returns_i32(0);
                     return Flow::Jump(1);
                 }
@@ -1206,10 +1275,18 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(check_player.id()).u64(hint);
                 });
+                if tf_count == 0 && to_count == 1 && free_chain_count == 0 && cn_count == 0 {
+                    let handler = self.handler_of(self.core.select_chains[0].triggering_effect);
+                    self.proc.emplace(Unit::SelectEffectYesNo { player: check_player, description: 0, card: handler });
+                    return Flow::Next;
+                }
                 let spe_count = u8::try_from(self.core.spe_effect[usize::from(check_player.id())]).unwrap_or(u8::MAX);
-                let _ = free_chain_count;
-                self.proc.emplace(Unit::SelectChain { player: check_player, spe_count, forced: cn_count > 0 });
+                self.proc.emplace(Unit::SelectChain { player: check_player, spe_count, forced: tf_count + cn_count > 0 });
                 Flow::Jump(1)
+            }
+            1 => {
+                self.set_returns_i32(self.returns_i32() - 1);
+                Flow::Next
             }
             2 => {
                 if self.returns_i32() == -1 {
@@ -1231,8 +1308,13 @@ impl<H: Host> Duel<H> {
                     self.adjust_all();
                     return Flow::Jump(3);
                 }
+                if kind & c::EFFECT_TYPE_CONTINUOUS != 0 {
+                    self.core.select_chains.clear();
+                    let (player, evt) = (self.effect_handler_player(e), self.core.nil_event.clone());
+                    self.solve_continuous_effect(player, e, evt);
+                    return Flow::Jump(3);
+                }
                 let mut chain = self.core.select_chains.remove(sel);
-                assert!(kind & c::EFFECT_TYPE_CONTINUOUS == 0, "continuous effects in a phase window are not ported yet");
                 let handler = self.handler_of(e);
                 let tp = self.infos.turn_player;
                 let check_player = if *is_opponent { tp.opponent() } else { tp };

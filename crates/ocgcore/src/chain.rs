@@ -51,6 +51,13 @@ const CONTINUOUS_EVENTS: [u64; 15] = [
     c::EVENT_SPSUMMON_SUCCESS,
 ];
 
+/// `EVENT_PHASE_START + phase` and `EVENT_PHASE + phase` for the phases whose `Turn` steps and `PhaseEvent` are ported.
+fn phase_event_code(code: u64) -> bool {
+    let (base, phase) = (code & 0xffff_f000, code & 0x0fff);
+    (base == c::EVENT_PHASE_START && [c::PHASE_DRAW, c::PHASE_STANDBY, c::PHASE_MAIN1, c::PHASE_MAIN2, c::PHASE_BATTLE_START, c::PHASE_END].contains(&phase))
+        || (base == c::EVENT_PHASE && [c::PHASE_DRAW, c::PHASE_STANDBY, c::PHASE_BATTLE_START, c::PHASE_END].contains(&phase))
+}
+
 /// Global aura effects whose consumers are all ported or sit behind an unported native.
 /// `EFFECT_FORCE_SPSUMMON_POSITION` is read only by the unported special-summon functions;
 /// `EFFECT_FORCE_MZONE` (= `EFFECT_MUST_USE_MZONE`) by `forced_zones`, which is ported.
@@ -1039,14 +1046,20 @@ impl<H: Host> Duel<H> {
                 && d.handler.is_some()
         } else {
             // a field trigger on `EVENT_DRAW` or on an event whose raise sites are all ported (the single-trigger list)
+            (
             kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
-                && (u64::from(d.code) == c::EVENT_DRAW || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)))
+                && (u64::from(d.code) == c::EVENT_DRAW || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || phase_event_code(u64::from(d.code)))
                 && u64::from(d.range) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_EXTRA) == 0 // hand and deck triggers need `new_ochain_h`
+            )
+            || (kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS
+                && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || phase_event_code(u64::from(d.code)))
+                && d.handler.is_some()
+                && u64::from(d.range) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_EXTRA) == 0)
         };
         // A global effect (`Duel.RegisterEffect`): a continuous effect on an event every raise site of which is
         // ported, or an aura whose consumers are all ported. Count limits are modelled for these (`SolveContinuous`).
         let global = d.flag[0] & eflag::FIELD_ONLY != 0;
-        let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && CONTINUOUS_EVENTS.contains(&u64::from(d.code));
+        let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || phase_event_code(u64::from(d.code)));
         let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
         let shape = if global { global_continuous || global_aura } else { shape };
         shape
