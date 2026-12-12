@@ -1331,3 +1331,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `effect_is_action_check` now ports `effect::is_action_check` (cannot-activate value check, activate-cost target/cost check) instead of asserting.
 - Gate admits field-type `EFFECT_CANNOT_ACTIVATE` and `EFFECT_CANNOT_SPECIAL_SUMMON` on cards (its consumers were already ported). `EFFECT_ACTIVATE_COST` stays gated: the chain-activation cost path (`chain.rs`) still asserts.
 - Probe-covered only, no dedicated oracle scenario. 362 tests pass. The port is not finished (destroy-replace, events 1110/1140/1210, codes 15/17/42/113/122, phases 9/10).
+
+## Slice 20: more gate shapes
+
+- Events `EVENT_BATTLE_DESTROYED` (single and continuous) and `EVENT_TURN_END` (continuous): every raise site is ported.
+- Plain single property effects (`ADD_CODE`, `CHANGE_RACE/ATTRIBUTE/CODE/SETCODE`, `REMOVE_*`) pass the gate; `card_props` reads them.
+- Probe-only coverage (about 270–285 agreeing runs per sweep sample); 362 tests pass. Still gated: destroy-replace (50), codes 15/17/42/43/65, `EVENT_DRAW` single trigger (its raise site is not ported), events 1002/1012. The port is not finished.

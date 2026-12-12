@@ -1199,7 +1199,8 @@ impl<H: Host> Duel<H> {
         let spsummon_proc = kind == c::EFFECT_TYPE_FIELD && [c::EFFECT_SPSUMMON_PROC, c::EFFECT_SPSUMMON_PROC_G].contains(&u64::from(d.code)) && d.handler.is_some();
         // The plain-value monster properties `Card:AddMonsterAttribute` adds: read only by `card_props`.
         let monster_props = kind == c::EFFECT_TYPE_SINGLE
-            && [c::EFFECT_PRE_MONSTER, c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_ADD_RACE, c::EFFECT_CHANGE_LEVEL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE].contains(&u64::from(d.code))
+            && [c::EFFECT_PRE_MONSTER, c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_ADD_RACE, c::EFFECT_CHANGE_LEVEL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE,
+                c::EFFECT_REMOVE_ATTRIBUTE, c::EFFECT_CHANGE_ATTRIBUTE, c::EFFECT_REMOVE_RACE, c::EFFECT_CHANGE_RACE, c::EFFECT_ADD_CODE, c::EFFECT_REMOVE_CODE, c::EFFECT_CHANGE_CODE, c::EFFECT_CHANGE_SETCODE].contains(&u64::from(d.code))
             && d.handler.is_some()
             && d.condition == 0
             && d.operation == 0
