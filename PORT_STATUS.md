@@ -895,3 +895,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Gate: the marker effect shape, plus the three events added to the continuous-event list.
 - Oracle scenario `negate_attack_cancels_a_direct_attack` matches frames and logs.
 - Still not ported: `core.attack_rollback` / opponent-field attack cancel, `chain_attack`, `ChangeAttackTarget`, `ChangeAttacker`, `ForceAttack`, `CalculateDamage`, `ChainAttack`. The port is unfinished.
+
+## Card.IsCanBeDisabledByEffect and Card.IsCanBeBattleTarget
+
+- Both natives ported (`card_can_be_disabled_by_effect`, `card_can_be_battle_target`); an `EFFECT_IMMUNE_EFFECT` effect makes the first fail loudly, as for `IsImmuneToEffect`.
+- Oracle scenario `can_be_disabled_and_battle_target_checks` covers the default case only (no `CANNOT_DISABLE` / battle-target effects, as the support gate does not admit those shapes yet). The port is unfinished.

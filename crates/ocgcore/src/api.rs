@@ -2573,6 +2573,33 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     /// `!card::is_affect_by_effect(effect)`; `None` when an `EFFECT_IMMUNE_EFFECT` effect exists
     /// (the `immune_effect` list is not modelled).
+    /// Upstream: `card::is_can_be_disabled_by_effect`; `None` when an `EFFECT_IMMUNE_EFFECT` effect exists.
+    fn card_can_be_disabled_by_effect(&mut self, card: CardId, effect: crate::ids::EffectId, is_monster_effect: bool) -> Option<bool> {
+        use crate::types::constants as c;
+        let disabled = self.cards[card.0 as usize].status as u64 & c::STATUS_DISABLED != 0;
+        if is_monster_effect && disabled {
+            return Some(false);
+        }
+        if !is_monster_effect && disabled && u64::from(self.card_get_type(card)) & c::TYPE_TRAPMONSTER == 0 {
+            return Some(false);
+        }
+        if self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_DISABLE as u32).is_some() {
+            return Some(false);
+        }
+        if !self.card_filter_effect(card, c::EFFECT_IMMUNE_EFFECT as u32, false).is_empty() {
+            return None;
+        }
+        Some(self.card_is_affected_by(card, Some(effect)))
+    }
+
+    /// Upstream: `card::is_capable_be_battle_target(attacker)`.
+    fn card_can_be_battle_target(&mut self, card: CardId, attacker: CardId) -> bool {
+        use crate::types::constants as c;
+        self.card_is_affected_by_effect_for(card, c::EFFECT_CANNOT_BE_BATTLE_TARGET as u32, attacker).is_none()
+            && self.card_is_affected_by_effect_for(attacker, c::EFFECT_CANNOT_SELECT_BATTLE_TARGET as u32, card).is_none()
+            && self.card_is_affected_by_effect_for(card, c::EFFECT_IGNORE_BATTLE_TARGET as u32, attacker).is_none()
+    }
+
     fn card_immune_to_effect(&mut self, card: CardId, effect: crate::ids::EffectId) -> Option<bool> {
         use crate::types::constants as c;
         if !self.card_filter_effect(card, c::EFFECT_IMMUNE_EFFECT as u32, false).is_empty() {

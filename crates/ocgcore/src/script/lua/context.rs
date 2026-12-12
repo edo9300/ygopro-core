@@ -343,6 +343,8 @@ pub trait DuelAccess {
     fn chain_solving(&self) -> bool;
     fn phase_action(&self) -> bool;
     /// `core.attacker`, `core.attack_target`.
+    fn card_can_be_disabled_by_effect(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId, is_monster_effect: bool) -> Option<bool>;
+    fn card_can_be_battle_target(&mut self, card: crate::ids::CardId, attacker: crate::ids::CardId) -> bool;
     fn card_immune_to_effect(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId) -> Option<bool>;
     fn card_setable_szone(&mut self, card: crate::ids::CardId, player: u8, ignore_fd: bool) -> Option<bool>;
     fn spell_set_group(&mut self, setplayer: u8, toplayer: u8, cards: Vec<crate::ids::CardId>, confirm: bool);

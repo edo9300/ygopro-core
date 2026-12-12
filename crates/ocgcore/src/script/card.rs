@@ -1111,6 +1111,29 @@ fn is_immune_to_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:IsCanBeDisabledByEffect(effect, is_monster_effect)`.
+fn is_can_be_disabled_by_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let e = crate::ids::EffectId::from_lua(cx, 2)?;
+    let monster = Option::<bool>::from_lua(cx, 3)?.unwrap_or(true);
+    match duel_of(cx)?.card_can_be_disabled_by_effect(card, e, monster) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("EFFECT_IMMUNE_EFFECT effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:IsCanBeBattleTarget(attacker)`.
+fn is_can_be_battle_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let attacker = CardId::from_lua(cx, 2)?;
+    let b = duel_of(cx)?.card_can_be_battle_target(card, attacker);
+    cx.push_boolean(b);
+    Ok(Flow::Return)
+}
+
 /// `Card:IsSSetable([ignore_field[, player]])`.
 fn is_ssetable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -2116,6 +2139,8 @@ pub fn register(state: &mut State) {
             ("AddCounter", add_counter),
             ("IsSSetable", is_ssetable),
             ("IsImmuneToEffect", is_immune_to_effect),
+            ("IsCanBeDisabledByEffect", is_can_be_disabled_by_effect),
+            ("IsCanBeBattleTarget", is_can_be_battle_target),
             ("GetBattleTarget", get_battle_target),
             ("IsRelateToChain", is_relate_to_chain),
             ("GetCode", get_code),
