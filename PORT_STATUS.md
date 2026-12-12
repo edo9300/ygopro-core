@@ -1213,3 +1213,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
   (unit tests plus the differential scenarios). Not run here (no CI host); the old C++ workflow is untouched.
 - Phase 9 is otherwise not started: no long random-player runs, fuzzing, sanitizer runs, benchmarks,
   `docs/upstream-map.md` generator, or removal of the old build files.
+
+## Upstream map generator (plan sections 8 and 9, partial)
+
+- `tools/gen_upstream_map.py` collects the 466 `/// Upstream:` tags into `docs/upstream-map.md`.
+  The CI check that fails when a C++ function has no Rust counterpart or exemption is not written.
