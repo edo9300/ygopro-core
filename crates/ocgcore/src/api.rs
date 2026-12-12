@@ -2929,6 +2929,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         found.len() >= 2
     }
 
+    fn card_hint(&mut self, card: CardId, hint: u8, value: u64) {
+        self.emit_card_hint(card, hint, value);
+    }
+
     fn battle_cards(&self) -> (Option<CardId>, Option<CardId>) {
         (self.core.attacker, self.core.attack_target)
     }

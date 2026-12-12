@@ -2008,6 +2008,32 @@ end",
 }
 
 #[test]
+fn card_set_hint_emits_card_hint() {
+    run(&Scenario {
+        name: "card hint",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local tc = g:GetFirst()
+    tc:SetHint(CHINT_NUMBER, 3)
+    tc:SetHint(CHINT_CARD, 55)
+    tc:SetHint(6, 9)
+    tc:SetHint(200, 9)
+    Debug.Message('hint', tc:GetCode())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE0],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn confirm_extratop_and_disable_selfdestroy_check() {
     let ex = |code, seq| Card { team: 0, code, location: 0x40, sequence: seq, position: 0x8 };
     run(&Scenario {

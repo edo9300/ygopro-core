@@ -398,6 +398,8 @@ pub trait DuelAccess {
     fn set_unique_on_field(&mut self, card: crate::ids::CardId, pos: [u8; 2], code: u32, location: u32) -> Result<(), String>;
     /// `field::check_unique_onfield` as a boolean (`true` when a uniqueness effect is violated).
     fn check_unique_onfield(&mut self, card: crate::ids::CardId, controller: u8, location: u32, ignore: Option<crate::ids::CardId>) -> bool;
+    /// `Card:SetHint`: emits `MSG_CARD_HINT`.
+    fn card_hint(&mut self, card: crate::ids::CardId, hint: u8, value: u64);
     fn battle_cards(&self) -> (Option<crate::ids::CardId>, Option<crate::ids::CardId>);
     /// The controller of a card, if it is on the field or in a zone.
     fn card_controller(&self, card: crate::ids::CardId) -> u8;

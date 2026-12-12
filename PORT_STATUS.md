@@ -860,3 +860,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Card.SetUniqueOnField` (code form) stores `unique_pos/unique_code/unique_location` and registers the `EFFECT_UNIQUE_CHECK` marker; `Card.CheckUniqueOnField` runs the full `field::check_unique_onfield` card-vs-field check. Oracle scenario `check_unique_on_field_counts_matching_cards` matches.
 - Deliberately not ported: the function form of `SetUniqueOnField` (script error), `core.unique_cards`, `adjust_self_destroy_set`/`SelfDestroyUnique`, and the `check_unique_onfield` call sites in summon/move/set paths. A unique card that would enter the field (or is already on it) is refused with an error from `card_apply_field_effect`/`set_unique_on_field`, so the gap fails loudly instead of diverging silently.
+
+## Slice: Card.SetHint
+
+- `Card.SetHint(type, value)` emits `MSG_CARD_HINT` (ignored for `type >= CHINT_DESC_ADD`); oracle scenario `card_set_hint_emits_card_hint` matches.
+- `Card.ReverseInDeck` and `Card.SetSPSummonOnce` stay unported: both set global flags (`GLOBALFLAG_DECK_REVERSE_CHECK`, `GLOBALFLAG_SPSUMMON_ONCE`) whose consumers are still gated.

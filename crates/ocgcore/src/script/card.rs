@@ -1725,6 +1725,18 @@ fn is_direct_attacked(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:SetHint(type, value)`.
+fn set_hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(3)?;
+    let card = CardId::from_lua(cx, 1)?;
+    let hint = u8::from_lua(cx, 2)?;
+    let value = u64::from_lua(cx, 3)?;
+    if u64::from(hint) < crate::types::constants::CHINT_DESC_ADD {
+        duel_of(cx)?.card_hint(card, hint, value);
+    }
+    Ok(Flow::Return)
+}
+
 /// `Card:SetUniqueOnField(self_pos, oppo_pos, code_or_function[, location])`.
 fn set_unique_on_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(4)?;
@@ -1974,6 +1986,7 @@ pub fn register(state: &mut State) {
             ("GetBattledGroupCount", get_battled_group_count),
             ("GetAttackAnnouncedCount", get_attack_announced_count),
             ("IsDirectAttacked", is_direct_attacked),
+            ("SetHint", set_hint),
             ("SetUniqueOnField", set_unique_on_field),
             ("CheckUniqueOnField", check_unique_on_field),
             ("CheckRemoveOverlayCard", check_remove_overlay_card),
