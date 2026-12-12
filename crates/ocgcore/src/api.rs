@@ -715,6 +715,30 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(unit);
     }
 
+    fn move_to_field_lua(&mut self, card: CardId, move_player: u8, player: u8, destination: u16, positions: u8, enable: bool, zone: u32) -> Result<(), String> {
+        use crate::types::constants as c;
+        let (Some(mp), Some(p)) = (crate::types::Player::from_id(move_player), crate::types::Player::from_id(player)) else { return Err("invalid player".into()) };
+        let dest = u64::from(destination);
+        // upstream does both before `move_to_field` decides whether anything moves
+        self.card_enable_field_effect(card, false);
+        self.adjust_instant();
+        let (location, zone) = if dest == c::LOCATION_FZONE {
+            (c::LOCATION_SZONE as u8, 1u32 << 5)
+        } else if dest == c::LOCATION_MZONE || dest == c::LOCATION_SZONE {
+            (dest as u8, zone)
+        } else if dest & (c::LOCATION_MZONE | c::LOCATION_SZONE | c::LOCATION_PZONE | c::LOCATION_FZONE) == 0 || positions == 0 {
+            return Ok(());
+        } else {
+            return Err("moving to this zone (pendulum, main/extra monster, spell/trap) is not ported yet".into());
+        };
+        self.move_to_field(card, mp, p, location, u32::from(positions), enable, zone);
+        Ok(())
+    }
+
+    fn last_return_bool(&self) -> bool {
+        self.returns_i32() != 0
+    }
+
     fn move_sequence(&mut self, card: CardId, seq: u8, location: Option<u16>) -> Result<bool, String> {
         use crate::types::constants as c;
         let k = &self.cards[card.0 as usize];

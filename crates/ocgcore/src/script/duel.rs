@@ -716,6 +716,30 @@ fn get_overlay_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.MoveToField(card, move_player, player, location, positions, enable[, zone])`.
+fn move_to_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(6)?;
+    let card = crate::ids::CardId::from_lua(cx, 1)?;
+    let move_player = u8::from_lua(cx, 2)?;
+    let player = u8::from_lua(cx, 3)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let dest = u16::from_lua(cx, 4)?;
+    let positions = u8::from_lua(cx, 5)?;
+    let enable = bool::from_lua(cx, 6)?;
+    let zone = <Option<u32>>::from_lua(cx, 7)?.unwrap_or(0xff);
+    duel(cx)?.move_to_field_lua(card, move_player, player, dest, positions, enable, zone).map_err(ScriptError::new)?;
+    Ok(Flow::YieldThen(move_to_field_done))
+}
+
+fn move_to_field_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let r = duel(cx)?.last_return_bool();
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
 /// `Duel.MoveSequence(card, sequence[, location])`.
 fn move_sequence(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1981,6 +2005,7 @@ pub fn register(state: &mut State) {
             ("SortDecktop", sort_decktop),
             ("CheckEvent", check_event),
             ("MoveSequence", move_sequence),
+            ("MoveToField", move_to_field),
             ("GetOverlayCount", get_overlay_count),
             ("GetOverlayGroup", get_overlay_group),
             ("RaiseEvent", raise_event),

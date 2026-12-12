@@ -658,3 +658,11 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 - `Duel.MoveSequence(card, sequence[, location])` on top of the existing same-zone `move_card`: location/sequence validation errors, the `is_affect_by_effect` gate, then `EVENT_MOVE` as a single and a group event. Oracle scenario `move_sequence_moves_within_a_zone` matches (same slot, occupied slot, success with previous sequence, Field Zone, error paths).
 - Moving inside the Pendulum Zone (`LOCATION_PZONE`) raises "not ported yet"; the pzone flag is not tracked.
 - Duel is now 119/242; the port is still unfinished.
+
+## Duel.MoveToField
+
+- `Duel.MoveToField(card, move_player, player, location, positions, enable[, zone])` for `LOCATION_MZONE`, `LOCATION_SZONE` and `LOCATION_FZONE` over the existing `MoveToField` unit. Oracle scenario `move_to_field_places_cards_with_prompts` matches frames, logs and every prompt-time state query (place and position prompts, single position skip, same-zone and non-field destinations returning early with the stale result).
+- Fixes found on the way: the unit now honours `confirm` (a single allowed zone is still asked for unless the caller passed `confirm = false`; only `SpellSetGroup` does), and the native clears `STATUS_EFFECT_ENABLED` and bumps the event id even when the destination turns out not to be a field zone, as upstream does.
+- Pendulum, main/extra monster zone destinations raise "not ported yet". `Duel.ReturnToField` is still unported.
+- Harness: a query mismatch now reports the first differing byte with context.
+- Duel is now 120/242; the port is still unfinished.

@@ -198,7 +198,8 @@ fn run_with(s: &Scenario, utility: bool, real: Option<u32>) {
                 for loc in [0x01u32, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40] {
                     assert_eq!(oracle.query_count(team, loc), rust.query_count(team, loc), "{label}: team {team} location {loc:#x} count");
                     let (oq, rq) = (oracle.query_location(team, loc, 0x03ff_ffff), rust.query_location(team, loc, 0x03ff_ffff));
-                    assert!(oq == rq, "{label}: team {team} location {loc:#x} query\n oracle {oq:02x?}\n rust   {rq:02x?}");
+                    let at = oq.iter().zip(&rq).position(|(a, b)| a != b).unwrap_or(oq.len().min(rq.len()));
+                    assert!(oq == rq, "{label}: team {team} location {loc:#x} query differs at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", oq.len(), rq.len(), &oq[at.saturating_sub(120)..oq.len().min(at + 24)], &rq[at.saturating_sub(120)..rq.len().min(at + 24)]);
                 }
             }
             if next == s.responses.len() {
@@ -1589,6 +1590,34 @@ fn move_sequence_moves_within_a_zone() {
 end",
         cards: &[SPELL_HAND, MZONE0, m3],
         responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn move_to_field_places_cards_with_prompts() {
+    run(&Scenario {
+        name: "move to field",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local hm = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    Debug.Message('a', Duel.MoveToField(hm, tp, tp, LOCATION_MZONE, POS_FACEUP_ATTACK, true), hm:GetLocation(), hm:GetSequence(), hm:GetPosition())
+    Debug.Message('sa', hm:IsStatus(STATUS_EFFECT_ENABLED))
+    local dk = Duel.GetFieldGroup(tp, LOCATION_DECK, 0):GetFirst()
+    Debug.Message('b', Duel.MoveToField(dk, tp, tp, LOCATION_MZONE, POS_FACEDOWN_DEFENSE, false, 0x08), dk:GetLocation(), dk:GetSequence(), dk:GetPosition())
+    Debug.Message('sb', dk:IsStatus(STATUS_EFFECT_ENABLED))
+    Debug.Message('c', Duel.MoveToField(dk, tp, tp, LOCATION_MZONE, POS_FACEUP_ATTACK, false))
+    Debug.Message('d', pcall(Duel.MoveToField, dk, tp, 2, LOCATION_MZONE, POS_FACEUP_ATTACK, false))
+    Debug.Message('e', Duel.MoveToField(hm, tp, tp, LOCATION_GRAVE, POS_FACEUP_ATTACK, false))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, HAND_MONSTER, DECK0],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 2], vec![0, 0x04, 3], resp(-1), resp(-1)],
         expect: &[0x0b, 0x32],
         activations: Some(1), draws: (0, 0),
     });

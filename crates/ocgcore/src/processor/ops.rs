@@ -55,6 +55,12 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::move_to_field` for the zones used so far.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn move_to_field(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32) {
+        self.move_to_field_confirm(target, move_player, player, location, positions, enable, zone, true);
+    }
+
+    /// `field::move_to_field(..., confirm)`: with `confirm` a single allowed zone is still asked for.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn move_to_field_confirm(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, confirm: bool) {
         if positions == 0 {
             return;
         }
@@ -62,7 +68,7 @@ impl<H: Host> Duel<H> {
         if location == card.location && Some(player) == card.controller {
             return;
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone });
+        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm });
     }
 
     pub(crate) fn move_card_public(&mut self, player: Player, id: CardId, location: u8, sequence: u32) -> bool {
@@ -517,7 +523,7 @@ impl<H: Host> Duel<H> {
                     }
                     zone
                 };
-                self.move_to_field(target, setplayer, toplayer, SZONE, c::POS_FACEDOWN as u32, false, zone);
+                self.move_to_field_confirm(target, setplayer, toplayer, SZONE, c::POS_FACEDOWN as u32, false, zone, false);
                 Flow::Next
             }
             4 => {
@@ -605,7 +611,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::process(Processors::MoveToField&)`, effect-free, a fresh card (`ret == 0`).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn move_to_field_unit(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, step: u16) -> Flow {
+    pub(super) fn move_to_field_unit(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, confirm: bool, step: u16) -> Flow {
         let card = &self.cards[target.0 as usize];
         let is_field_spell = u64::from(card.data.card_type) & c::TYPE_FIELD != 0 && u64::from(card.data.card_type) & (c::TYPE_SPELL | c::TYPE_TRAP) != 0;
         match step {
@@ -632,7 +638,7 @@ impl<H: Host> Duel<H> {
                     return Flow::Done;
                 }
                 // a single allowed zone needs no prompt
-                if zone & zone.wrapping_sub(1) == 0 {
+                if !confirm && zone & zone.wrapping_sub(1) == 0 {
                     let seq = zone.trailing_zeros() as u8;
                     self.set_returns_byte(2, seq);
                     return Flow::Next;

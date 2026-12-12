@@ -128,7 +128,7 @@ pub(crate) enum Unit {
     /// `Duel.SSet` (upstream `Processors::SpellSetGroup`); `pre_set`, `done`, `used_zones` and `seqs` are
     /// upstream's `core.set_group_*`.
     SpellSetGroup { setplayer: Player, toplayer: Player, targets: Vec<CardId>, confirm: bool, reason_effect: Option<crate::ids::EffectId>, set_cards: Vec<CardId>, pre_set: Vec<CardId>, done: Vec<CardId>, used_zones: u32, seqs: Vec<u8> },
-    MoveToField { target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32 },
+    MoveToField { target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, confirm: bool },
     SelectPlace { player: Player, flag: u32, count: u8, disable_field: bool },
     SelectPosition { player: Player, code: u32, positions: u32 },
     AddChain,
@@ -546,8 +546,8 @@ impl<H: Host> Duel<H> {
             }
             Unit::SpellSetGroup { setplayer, toplayer, targets, confirm, reason_effect, set_cards, pre_set, done, used_zones, seqs } => self.spell_set_group(*setplayer, *toplayer, targets, *confirm, *reason_effect, set_cards, pre_set, done, used_zones, seqs, step),
             Unit::SpellSet { setplayer, toplayer, target } => self.spell_set(*setplayer, *toplayer, *target, step),
-            Unit::MoveToField { target, move_player, player, location, positions, enable, zone } => {
-                self.move_to_field_unit(*target, *move_player, *player, *location, *positions, *enable, *zone, step)
+            Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm } => {
+                self.move_to_field_unit(*target, *move_player, *player, *location, *positions, *enable, *zone, *confirm, step)
             }
             Unit::SelectPlace { player, flag, count, disable_field } => self.select_place(*player, *flag, *count, *disable_field, step),
             Unit::SelectPosition { player, code, positions } => self.select_position(*player, *code, *positions, step),
