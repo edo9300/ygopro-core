@@ -501,6 +501,7 @@ test!(is_faceup, |k| u64::from(k.position) & c::POS_FACEUP != 0);
 test!(is_facedown, |k| u64::from(k.position) & c::POS_FACEDOWN != 0);
 test!(is_attack_pos, |k| u64::from(k.position) & c::POS_ATTACK != 0);
 test!(is_defense_pos, |k| u64::from(k.position) & c::POS_DEFENSE != 0);
+test!(is_disabled, |k| has_status(k, c::STATUS_DISABLED));
 test!(is_forbidden, |k| has_status(k, c::STATUS_FORBIDDEN));
 test!(is_on_field, |k| {
     let hidden = c::STATUS_SUMMONING | c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED | c::STATUS_SPSUMMON_STEP;
@@ -902,6 +903,45 @@ fn is_can_remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:IsSummonLocation(location)`.
+fn is_summon_location(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let loc = u16::from_lua(cx, 2)?;
+    let r = duel_of(cx)?.card_summon_is_location(id, loc);
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
+/// `Card:IsSummonPlayer(player)`.
+fn is_summon_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let player = u8::from_lua(cx, 2)?;
+    let (_, _, p) = duel_of(cx)?.card_summon_info(id);
+    cx.push_boolean(p == player);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetReasonCard()`.
+fn get_reason_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    match duel_of(cx)?.card_reason_card(id) {
+        Some(c) => {
+            let h = duel_of(cx)?.card_handle(c);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:CancelToGrave([cancel])`.
+fn cancel_to_grave(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let cancel = if cx.arg_count() >= 2 && !cx.is_nil(2) { bool::from_lua(cx, 2)? } else { true };
+    duel_of(cx)?.set_leave_confirmed(id, cancel);
+    Ok(Flow::Return)
+}
+
 /// `Card:IsRelateToBattle()`.
 fn is_relate_to_battle(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -972,6 +1012,11 @@ pub fn register(state: &mut State) {
             ("IsRelateToEffect", is_relate_to_effect),
             ("IsRelateToBattle", is_relate_to_battle),
             ("GetCounter", get_counter),
+            ("IsSummonLocation", is_summon_location),
+            ("IsSummonPlayer", is_summon_player),
+            ("IsDisabled", is_disabled),
+                        ("GetReasonCard", get_reason_card),
+            ("CancelToGrave", cancel_to_grave),
             ("RemoveCounter", remove_counter),
             ("RemoveAllCounters", remove_all_counters),
             ("IsCanRemoveCounter", is_can_remove_counter),

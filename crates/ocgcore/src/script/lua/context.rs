@@ -347,6 +347,10 @@ pub trait DuelAccess {
     fn create_token_card(&mut self, player: u8, code: u32) -> crate::ids::CardId;
     fn player_can_spsummon_monster(&mut self, player: u8, toplayer: u8, pos: u8, sumtype: u32, data: crate::api::CardData) -> bool;
     fn card_data_of_code(&mut self, code: u32) -> crate::api::CardData;
+    fn card_summon_is_location(&self, card: crate::ids::CardId, loc: u16) -> bool;
+    fn card_reason_card(&self, card: crate::ids::CardId) -> Option<crate::ids::CardId>;
+    fn set_leave_confirmed(&mut self, card: crate::ids::CardId, cancel: bool);
+    fn effect_active_type(&mut self, effect: crate::ids::EffectId) -> u32;
     fn card_data_type(&self, card: crate::ids::CardId) -> u32;
     fn start_remove_counter(&mut self, card: crate::ids::CardId, rplayer: u8, kind: u16, count: u16);
     fn card_remove_all_counters(&mut self, card: crate::ids::CardId) -> u32;

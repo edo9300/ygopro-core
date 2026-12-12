@@ -389,7 +389,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn card_summon_info(&self, card: CardId) -> (u32, u8, u8) {
         let k = &self.cards[card.0 as usize];
-        (k.summon_type & 0xff00_ffff, k.summon_location, k.summon_player.map_or(crate::chain::PLAYER_NONE, |p| p.id()))
+        (k.summon_type & 0xff00_ffff, k.summon_location, k.summon_player.map_or(0, |p| p.id()))
     }
 
     fn operated_cards(&self) -> Vec<CardId> {
@@ -1180,6 +1180,34 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn card_data_of_code(&mut self, code: u32) -> CardData {
         if code == 0 { CardData::default() } else { self.host.card_data(code).unwrap_or_default() }
+    }
+
+    fn card_summon_is_location(&self, card: CardId, loc: u16) -> bool {
+        let k = &self.cards[card.0 as usize];
+        let mut probe = Card::new(CardData::default(), crate::types::Player::One);
+        probe.location = k.summon_location;
+        probe.sequence = k.summon_sequence;
+        probe.is_location(loc)
+    }
+
+    fn card_reason_card(&self, card: CardId) -> Option<CardId> {
+        self.cards[card.0 as usize].reason_card
+    }
+
+    fn set_leave_confirmed(&mut self, card: CardId, cancel: bool) {
+        let st = c::STATUS_LEAVE_CONFIRMED as u32;
+        if cancel {
+            self.cards[card.0 as usize].status &= !st;
+        } else {
+            if !self.core.leave_confirmed.contains(&card) {
+                self.core.leave_confirmed.push(card);
+            }
+            self.cards[card.0 as usize].status |= st;
+        }
+    }
+
+    fn effect_active_type(&mut self, effect: crate::ids::EffectId) -> u32 {
+        self.effect_get_active_type(effect)
     }
 
     fn card_data_type(&self, card: CardId) -> u32 {

@@ -653,6 +653,24 @@ fn get_handler_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Effect:GetActiveType()`.
+fn get_active_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let t = duel(cx)?.effect_active_type(id);
+    cx.push_integer(i64::from(t));
+    Ok(Flow::Return)
+}
+
+/// `Effect:IsActiveType(mask)`.
+fn is_active_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let mask = u32::from_lua(cx, 2)?;
+    let t = duel(cx)?.effect_active_type(id);
+    cx.push_boolean(t & mask != 0);
+    Ok(Flow::Return)
+}
+
 /// `Effect:IsHasProperty(flag1, flag2 = 0)`.
 fn is_has_property(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
@@ -736,6 +754,8 @@ pub fn register(state: &mut State) {
             ("GetHandler", get_handler),
             ("GetOwnerPlayer", get_owner_player),
             ("GetHandlerPlayer", get_handler_player),
+            ("GetActiveType", get_active_type),
+            ("IsActiveType", is_active_type),
             ("IsHasProperty", is_has_property),
             ("IsHasCategory", is_has_category),
             ("IsHasType", is_has_type),

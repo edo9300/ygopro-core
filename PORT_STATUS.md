@@ -612,3 +612,9 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 
 `Card:RemoveCounter` (`Unit::RemoveCounter`, the card path of `Processors::RemoveCounter`: step 3's event is skipped as upstream), `RemoveAllCounters`, `IsCanRemoveCounter`.
 `EFFECT_RCOUNTER_REPLACE` effects assert or raise as unported. The counters oracle scenario now covers them (remove some, too many, an absent type, remove all). Card is now 110/265.
+
+## Summon/reason/status getters
+
+- `Card.IsSummonLocation`, `IsSummonPlayer`, `IsDisabled`, `GetReasonCard`, `CancelToGrave`; `Effect.GetActiveType`, `IsActiveType`. Oracle scenario `summon_reason_and_status_getters` matches.
+- Fix found by the oracle: a never-summoned card's summon player is 0 upstream (zero-initialised), not `PLAYER_NONE`; `GetSummonPlayer` had the same bug.
+- Card is now 116/265 by count of registered natives; the port is still unfinished.

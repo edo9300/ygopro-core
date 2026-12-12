@@ -1591,6 +1591,33 @@ end",
 }
 
 #[test]
+fn summon_reason_and_status_getters() {
+    run(&Scenario {
+        name: "summon_getters",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('g', c:IsSummonLocation(LOCATION_HAND), c:IsSummonLocation(LOCATION_MZONE), c:IsSummonPlayer(tp), c:IsSummonPlayer(1 - tp))
+    Debug.Message('d', c:IsDisabled(), c:GetReasonCard() == nil)
+    Debug.Message('a', e:GetActiveType(), e:IsActiveType(TYPE_MONSTER), e:IsActiveType(TYPE_SPELL))
+    c:CancelToGrave()
+    c:CancelToGrave(false)
+    c:CancelToGrave(true)
+    return true
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn ssetable_checks() {
     run(&Scenario {
         name: "ssetable",
