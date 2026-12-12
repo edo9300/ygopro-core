@@ -2324,6 +2324,18 @@ fn group_select_with_sum_equal_and_greater() {
     Debug.Message('c', c:GetCount())
     Debug.Message('d', pcall(g.SelectWithSumEqual, g, tp, function() return 0 end, 4, 1, 2))
     Debug.Message('e', g:SelectWithSumEqual(2, f, 4, 1, 1))
+    Duel.SetSelectedCard(g:GetFirst())
+    Debug.Message('m1', g:CheckWithSumEqual(f, 12, 1, 2), g:CheckWithSumEqual(f, 12, 1, 2))
+    Duel.SetSelectedCard(g:GetFirst())
+    Debug.Message('m2', g:CheckWithSumGreater(f, 14))
+    Duel.SetSelectedCard(g:GetFirst())
+    local m = g:SelectWithSumEqual(tp, f, 12, 1, 2)
+    Debug.Message('m3', m:GetCount(), m:GetFirst():GetLevel(), Duel.GrabSelectedCard():GetCount())
+    Duel.SetSelectedCard(g)
+    Debug.Message('m4', Duel.GrabSelectedCard():GetCount(), Duel.GrabSelectedCard():GetCount())
+    Duel.SetSelectedCard(g:GetFirst())
+    local m2 = g:SelectWithSumGreater(tp, f, 14)
+    Debug.Message('m5', m2:GetCount())
   end)
   c:RegisterEffect(e1)
 end",
@@ -2334,7 +2346,7 @@ end",
             Card { team: 0, code: 46986414, location: 0x02, sequence: 3, position: 0x8 },
             Card { team: 0, code: 70781052, location: 0x02, sequence: 4, position: 0x8 },
         ],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![2, 0, 0, 0, 2, 0, 0, 0, 2, 3], vec![2, 0, 0, 0, 2, 0, 0, 0, 0, 1], resp(-1), resp(-1)],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![2, 0, 0, 0, 2, 0, 0, 0, 2, 3], vec![2, 0, 0, 0, 2, 0, 0, 0, 0, 1], vec![2, 0, 0, 0, 1, 0, 0, 0, 0], vec![2, 0, 0, 0, 2, 0, 0, 0, 1, 2], resp(-1), resp(-1)],
         expect: &[0x0b, 0x17],
         activations: Some(1), draws: (0, 0),
     });

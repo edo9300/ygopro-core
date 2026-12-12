@@ -168,8 +168,16 @@ impl<H: Host> Duel<H> {
             let maxv = if max < min { min } else { max };
             let infos = &self.cards;
             let params = &self.core.sum_params;
+            let must = &self.core.must_select_cards;
             emit(&mut self.out, |w| {
-                w.u8(c::MSG_SELECT_SUM as u8).u8(player.id()).u8(u8::from(max == 0)).u32(acc & 0xffff).u32(min as u32).u32(maxv as u32).u32(0).u32(cards.len() as u32);
+                w.u8(c::MSG_SELECT_SUM as u8).u8(player.id()).u8(u8::from(max == 0)).u32(acc & 0xffff).u32(min as u32).u32(maxv as u32).u32(must.len() as u32);
+                for id in must {
+                    let card = &infos[id.0 as usize];
+                    w.u32(card.data.code);
+                    card.write_info_location(w);
+                    w.u32(params.get(id).copied().unwrap_or(0));
+                }
+                w.u32(cards.len() as u32);
                 for id in &cards {
                     let card = &infos[id.0 as usize];
                     w.u32(card.data.code);
@@ -191,10 +199,11 @@ impl<H: Host> Duel<H> {
             return retry(self);
         }
         let list = self.return_cards.list.clone();
-        let oparam: Vec<u32> = list.iter().map(|id| self.core.sum_params.get(id).copied().unwrap_or(0)).collect();
+        let mcount = self.core.must_select_cards.len();
+        let oparam: Vec<u32> = self.core.must_select_cards.iter().chain(list.iter()).map(|id| self.core.sum_params.get(id).copied().unwrap_or(0)).collect();
         if max != 0 {
             let tot = list.len() as i32;
-            if tot < min || tot > max || !Self::select_sum_check1(&oparam, list.len(), 0, acc as i32) {
+            if tot < min || tot > max || !Self::select_sum_check1(&oparam, list.len() + mcount, 0, acc as i32) {
                 return retry(self);
             }
             return Flow::Done;

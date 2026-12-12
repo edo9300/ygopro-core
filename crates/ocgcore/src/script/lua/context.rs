@@ -515,7 +515,9 @@ pub trait DuelAccess {
     fn card_destructable(&mut self, card: crate::ids::CardId, effect: Option<crate::ids::EffectId>) -> Option<bool>;
     fn can_be_effect_target(&mut self, card: crate::ids::CardId) -> bool;
     /// Queues `Processors::SelectCard` over `cards` (`core.select_cards`).
-    fn start_select_sum(&mut self, player: u8, acc: u32, min: i32, max: i32, cards: Vec<(crate::ids::CardId, u32)>);
+    fn start_select_sum(&mut self, player: u8, acc: u32, min: i32, max: i32, cards: Vec<(crate::ids::CardId, u32)>, mcount: usize);
+    fn must_select_cards(&self) -> Vec<crate::ids::CardId>;
+    fn set_must_select_cards(&mut self, cards: Vec<crate::ids::CardId>);
     fn start_select_cards(&mut self, player: u8, cancelable: bool, min: u16, max: u16, cards: Vec<crate::ids::CardId>);
     /// `(return_cards.canceled, return_cards.list)`.
     fn return_cards(&self) -> (bool, Vec<crate::ids::CardId>);

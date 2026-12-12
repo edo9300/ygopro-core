@@ -305,6 +305,7 @@ pub(crate) struct Core {
     pub(crate) select_cards: Vec<CardId>,
     /// Upstream: `card::sum_param` of the cards of a `SelectSum`, and `core.must_select_cards`.
     pub(crate) sum_params: std::collections::HashMap<CardId, u32>,
+    pub(crate) must_select_cards: Vec<CardId>,
     /// Upstream: `core.select_options`.
     pub(crate) select_options: Vec<u64>,
     /// Upstream: `core.coin_results` / `core.dice_results`.

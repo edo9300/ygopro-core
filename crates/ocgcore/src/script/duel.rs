@@ -755,6 +755,22 @@ fn adjust_instantly(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.SetSelectedCard(card_or_group)`.
+fn set_selected_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.set_must_select_cards(cards);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GrabSelectedCard()`.
+fn grab_selected_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let must = duel(cx)?.must_select_cards();
+    duel(cx)?.set_must_select_cards(Vec::new());
+    push_new_group(cx, must)?;
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsAbleToEnterBP()`.
 fn is_able_to_enter_bp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let ok = duel(cx)?.is_able_to_enter_bp();
@@ -2577,6 +2593,8 @@ pub fn register(state: &mut State) {
             ("GetChainEvent", get_chain_event),
             ("CheckChainUniqueness", check_chain_uniqueness),
             ("GetReleaseGroup", get_release_group),
+            ("SetSelectedCard", set_selected_card),
+            ("GrabSelectedCard", grab_selected_card),
             ("Readjust", readjust),
             ("AdjustInstantly", adjust_instantly),
             ("GetTributeGroup", get_tribute_group),
