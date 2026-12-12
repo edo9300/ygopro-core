@@ -2132,6 +2132,13 @@ fn set_spsummon_once(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:ReverseInDeck()`.
+fn reverse_in_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    duel_of(cx)?.reverse_in_deck(card);
+    Ok(Flow::Return)
+}
+
 /// `Card:SetUniqueOnField(self_pos, oppo_pos, code_or_function[, location])`.
 fn set_unique_on_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(4)?;
@@ -2396,6 +2403,7 @@ pub fn register(state: &mut State) {
             ("CheckUnionTarget", check_union_target),
             ("IsSummonCode", is_summon_code),
             ("SetUniqueOnField", set_unique_on_field),
+            ("ReverseInDeck", reverse_in_deck),
             ("CheckUniqueOnField", check_unique_on_field),
             ("CheckRemoveOverlayCard", check_remove_overlay_card),
             ("RemoveOverlayCard", remove_overlay_card),

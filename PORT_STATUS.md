@@ -1084,3 +1084,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - BattleCommand step 31 returns early inside an effect damage step and otherwise falls through into step 32 without yielding (a split into two yielding steps shifted log timing and broke two oracle tests).
 - Oracle scenario: `calculate_damage_runs_a_damage_step_from_an_effect`.
 - Not ported: EVENT_PRE_DAMAGE_CALCULATE raising/gating, the step-24 pre-calculation. The port as a whole is still unfinished.
+
+## Card.ReverseInDeck
+
+- `DuelAccess::reverse_in_deck`: a deck card becomes face-up defense; MSG_DECK_TOP is emitted when it is the top card. `GLOBALFLAG_DECK_REVERSE_CHECK` is not modelled (only EFFECT_REVERSE_DECK uses it, and registration refuses that).
+- Oracle scenario: `reverse_in_deck_turns_deck_cards_face_up` (also covers the no-op for a non-deck card).

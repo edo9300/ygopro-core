@@ -460,6 +460,8 @@ pub trait DuelAccess {
     fn set_unique_on_field(&mut self, card: crate::ids::CardId, pos: [u8; 2], code: u32, location: u32) -> Result<(), String>;
     /// `field::check_unique_onfield` as a boolean (`true` when a uniqueness effect is violated).
     fn check_unique_onfield(&mut self, card: crate::ids::CardId, controller: u8, location: u32, ignore: Option<crate::ids::CardId>) -> bool;
+    /// `Card:ReverseInDeck`: turns a deck card face-up (MSG_DECK_TOP when it is on top).
+    fn reverse_in_deck(&mut self, card: crate::ids::CardId);
     /// `Card:SetHint`: emits `MSG_CARD_HINT`.
     fn card_hint(&mut self, card: crate::ids::CardId, hint: u8, value: u64);
     /// Whether an `EFFECT_ADD_CODE`/`REMOVE_CODE`/`CHANGE_CODE` effect with an operation applies to the card.

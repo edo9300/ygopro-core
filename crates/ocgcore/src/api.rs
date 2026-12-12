@@ -3438,6 +3438,22 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         found.len() >= 2
     }
 
+    fn reverse_in_deck(&mut self, card: CardId) {
+        use crate::types::constants as c;
+        let k = &mut self.cards[card.0 as usize];
+        if u64::from(k.location) != c::LOCATION_DECK {
+            return;
+        }
+        // GLOBALFLAG_DECK_REVERSE_CHECK only matters for EFFECT_REVERSE_DECK, which registration refuses.
+        k.position = c::POS_FACEUP_DEFENSE as u32;
+        let (Some(ctrl), seq, code, pos) = (k.controller, k.sequence, k.data.code, k.position) else { return };
+        if seq as usize + 1 == self.field.players[usize::from(ctrl.id())].main.len() {
+            crate::processor::emit(&mut self.out, |w| {
+                w.u8(c::MSG_DECK_TOP as u8).u8(ctrl.id()).u32(0).u32(code).u32(pos);
+            });
+        }
+    }
+
     fn card_hint(&mut self, card: CardId, hint: u8, value: u64) {
         self.emit_card_hint(card, hint, value);
     }
