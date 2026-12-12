@@ -69,7 +69,7 @@ fn phase_event_code(code: u64) -> bool {
 /// Global aura effects whose consumers are all ported or sit behind an unported native.
 /// `EFFECT_FORCE_SPSUMMON_POSITION` is read only by the unported special-summon functions;
 /// `EFFECT_FORCE_MZONE` (= `EFFECT_MUST_USE_MZONE`) by `forced_zones`, which is ported.
-const AURA_CODES: [u64; 8] = [c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
+const AURA_CODES: [u64; 13] = [c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
 
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {
@@ -1128,7 +1128,7 @@ impl<H: Host> Duel<H> {
             && [
                 c::EFFECT_ONLY_BE_ATTACKED, c::EFFECT_ONLY_ATTACK_MONSTER, c::EFFECT_MUST_ATTACK_MONSTER, c::EFFECT_EXTRA_ATTACK, c::EFFECT_EXTRA_ATTACK_MONSTER,
                 c::EFFECT_ATTACK_ALL, c::EFFECT_DIRECT_ATTACK, c::EFFECT_CANNOT_DIRECT_ATTACK, c::EFFECT_IGNORE_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET,
-                c::EFFECT_CANNOT_SELECT_BATTLE_TARGET,
+                c::EFFECT_CANNOT_SELECT_BATTLE_TARGET, c::EFFECT_FIRST_ATTACK, c::EFFECT_MUST_ATTACK,
             ]
             .contains(&u64::from(d.code))
             && d.handler.is_some();

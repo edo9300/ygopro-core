@@ -843,20 +843,39 @@ impl<H: Host> Duel<H> {
                 let mzone: Vec<CardId> = self.field.players[ti].mzone.iter().flatten().copied().collect();
                 // face-up attack position monsters that have not announced an attack yet
                 let mut attackable = Vec::new();
-                for id in mzone {
-                    if !self.card_is_capable_attack_announce(id) {
-                        continue;
+                let mut first_attack = Vec::new();
+                let mut must_attack = Vec::new();
+                if self.filter_player_effect(tp.id(), c::EFFECT_CANNOT_ATTACK_ANNOUNCE).is_empty() {
+                    for id in mzone {
+                        if !self.card_is_capable_attack_announce(id) {
+                            continue;
+                        }
+                        let chain_attack = self.core.chain_attack && self.core.chain_attacker_id == self.cards[id.0 as usize].fieldid;
+                        let (_, targets) = self.get_attack_target(id, chain_attack, true);
+                        if targets.is_empty() && !self.cards[id.0 as usize].direct_attackable {
+                            continue;
+                        }
+                        attackable.push(id);
+                        if self.card_is_affected_by_effect(id, c::EFFECT_FIRST_ATTACK as u32).is_some() {
+                            first_attack.push(id);
+                        }
+                        if self.card_is_affected_by_effect(id, c::EFFECT_MUST_ATTACK as u32).is_some() {
+                            must_attack.push(id);
+                        }
                     }
-                    let chain_attack = self.core.chain_attack && self.core.chain_attacker_id == self.cards[id.0 as usize].fieldid;
-                    let (_, targets) = self.get_attack_target(id, chain_attack, true);
-                    if targets.is_empty() && !self.cards[id.0 as usize].direct_attackable {
-                        continue;
-                    }
-                    attackable.push(id);
+                }
+                if !first_attack.is_empty() {
+                    attackable = first_attack;
                 }
                 self.core.attackable = attackable;
                 self.core.to_m2 = !self.field.is_flag(c::DUEL_NO_MAIN_PHASE_2);
                 self.core.to_ep = true;
+                if !must_attack.is_empty() || !self.filter_player_effect(tp.id(), c::EFFECT_CANNOT_M2).is_empty() {
+                    self.core.to_m2 = false;
+                }
+                if !must_attack.is_empty() {
+                    self.core.to_ep = false;
+                }
                 self.core.attack_cancelable = true;
                 self.core.attack_cost_paid = 0;
                 self.proc.emplace(Unit::SelectBattleCmd { player: tp });

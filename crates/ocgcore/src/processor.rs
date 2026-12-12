@@ -1285,9 +1285,27 @@ impl<H: Host> Duel<H> {
         match step {
             0 => {
                 let tp = self.infos.turn_player;
-                self.core.to_bp = !(!self.field.is_flag(c::DUEL_ATTACK_FIRST_TURN) && self.infos.turn_id == 1
-                    || self.infos.phase == c::PHASE_MAIN2 as u32);
+                self.core.to_bp = !(!self.field.is_flag(c::DUEL_ATTACK_FIRST_TURN) && self.infos.turn_id == 1 && self.filter_player_effect(tp.id(), c::EFFECT_BP_FIRST_TURN).is_empty()
+                    || self.infos.phase == c::PHASE_MAIN2 as u32
+                    || !self.filter_player_effect(tp.id(), c::EFFECT_CANNOT_BP).is_empty());
                 self.core.to_ep = true;
+                if self.infos.phase == c::PHASE_MAIN1 as u32 {
+                    let mzone: Vec<CardId> = self.field.players[usize::from(tp.id())].mzone.iter().flatten().copied().collect();
+                    let mut must_attack = false;
+                    for id in mzone {
+                        if crate::script::lua::DuelAccess::card_is_capable_attack(self, id) && self.card_is_affected_by_effect(id, c::EFFECT_MUST_ATTACK as u32).is_some() {
+                            must_attack = true;
+                            break;
+                        }
+                    }
+                    if self.core.to_bp && (must_attack || !self.filter_player_effect(tp.id(), c::EFFECT_CANNOT_EP).is_empty()) {
+                        self.core.to_ep = false;
+                    }
+                }
+                assert!(
+                    self.filter_player_effect(tp.id(), c::EFFECT_SKIP_M1).is_empty() && self.filter_player_effect(tp.id(), c::EFFECT_SKIP_M2).is_empty(),
+                    "EFFECT_SKIP_M1/M2 are not ported yet"
+                );
                 if self.infos.phase == c::PHASE_MAIN2 as u32 && self.core.skip_m2 {
                     self.core.skip_m2 = false;
                     self.set_returns_i32(7);

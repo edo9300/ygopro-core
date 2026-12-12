@@ -1017,3 +1017,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - Scenario `attack_restriction_effects_change_the_attackable_targets` covers DIRECT_ATTACK, CANNOT_DIRECT_ATTACK, CANNOT_BE_BATTLE_TARGET, MUST_ATTACK_MONSTER, ONLY_ATTACK_MONSTER and IGNORE_BATTLE_TARGET against the oracle.
 - It found that `Card:GetAttackableTarget`, `Card:CanChainAttack`, the attackable filter, the replay check and `Duel.ChangeAttackTarget` call `get_attack_target` with upstream's default `select_target = true` (only `confirm_attack_target` passes false); fixed. `ChangeAttackTarget` also honours `EFFECT_CANNOT_DIRECT_ATTACK` now. `EFFECT_ATTACK_ALL` still has no scenario. The port is unfinished.
+
+## Slice: EFFECT_FIRST_ATTACK / EFFECT_MUST_ATTACK, attack and phase restrictions
+
+- Battle command step 0 now follows upstream: `EFFECT_CANNOT_ATTACK_ANNOUNCE` empties the attackable set, `EFFECT_FIRST_ATTACK` narrows it, `EFFECT_MUST_ATTACK` and `EFFECT_CANNOT_M2` clear `to_m2`, and `EFFECT_MUST_ATTACK` clears `to_ep`.
+- Idle command step 0 gained `EFFECT_BP_FIRST_TURN`, `EFFECT_CANNOT_BP`, `EFFECT_CANNOT_EP` and the must-attack rule for `to_ep`. `EFFECT_SKIP_M1/M2` assert (not ported).
+- Gate: the new single and player effect codes are accepted. Oracle scenario `first_attack_and_must_attack_restrict_the_battle_command`; workspace: 326 passed, 0 failed.
+- Still not ported: `core.force_turn_end` (no native sets it yet), attack costs, ForceAttack, CalculateDamage, Patrician of Darkness.

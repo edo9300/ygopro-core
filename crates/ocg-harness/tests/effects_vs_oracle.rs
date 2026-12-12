@@ -4737,6 +4737,37 @@ end",
 }
 
 #[test]
+fn first_attack_and_must_attack_restrict_the_battle_command() {
+    run(&Scenario {
+        name: "first attack",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    local second = Duel.GetFieldCard(0, LOCATION_MZONE, 1)
+    local ea = Effect.CreateEffect(second)
+    ea:SetType(EFFECT_TYPE_SINGLE) ea:SetCode(EFFECT_FIRST_ATTACK)
+    second:RegisterEffect(ea)
+    local eb = Effect.CreateEffect(second)
+    eb:SetType(EFFECT_TYPE_SINGLE) eb:SetCode(EFFECT_MUST_ATTACK)
+    second:RegisterEffect(eb)
+  end)
+  Duel.RegisterEffect(e1, 0)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e0:SetCode(EVENT_ATTACK_ANNOUNCE)
+  e0:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    Debug.Message('announce', Duel.GetAttacker():GetSequence(), Duel.GetAttackTarget():GetSequence())
+  end)
+  Duel.RegisterEffect(e0, 0)
+end",
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x4 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x0a],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {
