@@ -101,6 +101,8 @@ pub(crate) enum Unit {
     LpChange { player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8 },
     /// `Duel.PayLPCost` (upstream `Processors::PayLPCost`; `EFFECT_LPCOST_CHANGE`/`REPLACE` are not ported).
     PayLpCost { player: Player, cost: u32 },
+    /// `Duel.DiscardHand` after the candidates were stored in `select_cards`.
+    DiscardHand { player: Player, min: u16, max: u16, reason: u32 },
     Adjust,
     SelectBattleCmd { player: Player },
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
@@ -496,6 +498,7 @@ impl<H: Host> Duel<H> {
             Unit::BattleCommand { phase_to_change_to } => self.battle_command(phase_to_change_to, step),
             Unit::Destroy { targets, reason_effect, reason, reason_player } => self.destroy_unit(targets, *reason_effect, *reason, *reason_player, step),
             Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),
+            Unit::DiscardHand { player, min, max, reason } => self.discard_hand(*player, *min, *max, *reason, step),
             Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, *cost, step),
             Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player } => self.lp_change(*player, *amount, *recover, *reason, *reason_effect, *reason_player, step),
             Unit::Adjust => self.adjust_unit(step),
@@ -832,6 +835,30 @@ impl<H: Host> Duel<H> {
             }
             _ => {
                 self.set_returns_i32(amount as i32);
+                Flow::Done
+            }
+        }
+    }
+
+    /// Upstream: `field::process(Processors::DiscardHand&)`.
+    fn discard_hand(&mut self, player: Player, min: u16, max: u16, reason: u32, step: u16) -> Flow {
+        match step {
+            0 => {
+                let description = if reason & c::REASON_DISCARD as u32 != 0 { 501 } else { 504 };
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(description);
+                });
+                self.proc.emplace(Unit::SelectCard { player, cancelable: false, min: min as u8, max: max as u8 });
+                Flow::Next
+            }
+            _ => {
+                if self.return_cards.list.is_empty() {
+                    self.set_returns_i32(0);
+                } else {
+                    let cards = self.return_cards.list.clone();
+                    let (effect, rp) = (self.core.reason_effect, crate::types::Player::from_id(self.core.reason_player));
+                    self.send_to_cards(cards, effect, reason, rp, None, c::LOCATION_GRAVE as u16 as u8, 0, c::POS_FACEUP as u32, false);
+                }
                 Flow::Done
             }
         }

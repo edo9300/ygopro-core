@@ -493,6 +493,12 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn discard_hand(&mut self, player: u8, cards: Vec<CardId>, min: u16, max: u16, reason: u32) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.core.select_cards = cards;
+        self.proc.emplace(crate::processor::Unit::DiscardHand { player: p, min, max, reason });
+    }
+
     fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>) {
         let (effect, rp) = (self.core.reason_effect, reason_player.unwrap_or(self.core.reason_player));
         if let Some(p) = crate::types::Player::from_id(player) {

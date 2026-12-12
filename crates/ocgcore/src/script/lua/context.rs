@@ -293,6 +293,7 @@ pub trait DuelAccess {
     fn is_able_to_enter_bp(&mut self) -> bool;
     /// Queues `Duel.Damage` / `Duel.Recover`.
     fn pay_lp_cost(&mut self, player: u8, cost: u32);
+    fn discard_hand(&mut self, player: u8, cards: Vec<crate::ids::CardId>, min: u16, max: u16, reason: u32);
     fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>);
     /// `field::special_summon` (queued).
     #[allow(clippy::too_many_arguments)]

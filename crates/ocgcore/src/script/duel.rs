@@ -182,6 +182,58 @@ fn is_chain_disablable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     chain_native(cx, |d, n| d.is_chain_disablable(n))
 }
 
+/// `Duel.DiscardHand(player, f, min, max, reason[, exception, ...])`.
+fn discard_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    cx.check_action_permission()?;
+    cx.check_count(5)?;
+    if !cx.is_nil(2) && !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "Function"));
+    }
+    let has_filter = !cx.is_nil(2);
+    let (ex_card, ex_group, extra) = if cx.arg_count() >= 6 {
+        let (c, g) = match cx.object(6) {
+            Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+            Some(ObjRef::Live(ObjKind::Card, id)) => (Some(crate::ids::CardId(id)), Vec::new()),
+            Some(ObjRef::Live(ObjKind::Group, id)) => (None, duel(cx)?.group_cards(crate::ids::GroupId(id))),
+            _ if cx.is_nil(6) => (None, Vec::new()),
+            _ => return Err(cx.param_error_for(6, "Card")),
+        };
+        (c, g, cx.arg_count() - 6)
+    } else {
+        (None, Vec::new(), 0)
+    };
+    let player = u8::from_lua(cx, 1)?;
+    let (min, max) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
+    let reason = u32::from_lua(cx, 5)?;
+    let mut found = Vec::new();
+    for c in duel(cx)?.matching_candidates(player, crate::types::constants::LOCATION_HAND as u16, 0) {
+        if Some(c) == ex_card || ex_group.contains(&c) {
+            continue;
+        }
+        if has_filter {
+            let h = duel(cx)?.card_handle(c);
+            match cx.check_matching(2, &h, 7, extra) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(lines) => {
+                    for m in lines {
+                        duel(cx)?.log_from_script(&m);
+                    }
+                    continue;
+                }
+            }
+        }
+        found.push(c);
+    }
+    if found.is_empty() {
+        cx.push_integer(0);
+        return Ok(Flow::Return);
+    }
+    duel(cx)?.discard_hand(player, found, min, max, reason);
+    Ok(Flow::YieldThen(draw_done))
+}
+
 /// `Duel.PayLPCost(player, cost)`.
 fn pay_lp_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1537,6 +1589,7 @@ pub fn register(state: &mut State) {
             ("GetPlayerEffect", get_player_effect),
             ("Damage", damage),
             ("PayLPCost", pay_lp_cost),
+            ("DiscardHand", discard_hand),
             ("Recover", recover),
             ("IsAbleToEnterBP", is_able_to_enter_bp),
             ("GetActivityCount", get_activity_count),

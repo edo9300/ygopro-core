@@ -1425,6 +1425,30 @@ end",
 }
 
 #[test]
+fn discard_hand_selects_and_discards() {
+    let second = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 };
+    run(&Scenario {
+        name: "discard hand",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local n = Duel.DiscardHand(tp, function(c, a) Debug.Message('filter', a) return true end, 1, 1, REASON_EFFECT+REASON_DISCARD, nil, 'x')
+    Debug.Message('discarded', n, Duel.GetFieldGroupCount(tp, LOCATION_HAND, 0), Duel.GetFieldGroupCount(tp, LOCATION_GRAVE, 0))
+    local m = Duel.DiscardHand(tp, Card.IsCode, 1, 1, REASON_EFFECT, nil, 99)
+    Debug.Message('none', m)
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, HAND_MONSTER, second],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x0f],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn pay_lp_cost_pays_and_refuses() {
     run(&Scenario {
         name: "pay lp cost",

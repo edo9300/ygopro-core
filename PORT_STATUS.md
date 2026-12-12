@@ -563,3 +563,6 @@ explicit not-supported error. Oracle scenario `able_to_cost_checks_gate_an_activ
 
 `Card:IsAbleToDeck` and `Card:IsAbleToExtra` (leave-confirmed, Extra Deck monster, pendulum checks; any `EFFECT_CANNOT_TO_DECK` effect raises an explicit
 not-supported error). Oracle scenario `able_to_deck_and_extra_gate_an_activation` matches. Card is now 94/265.
+
+`Duel.DiscardHand` (`Unit::DiscardHand`: HINT_SELECTMSG 501/504, `SelectCard`, then send to the Graveyard with the current reason player; the filter, exception and extra
+arguments follow `filter_matching_card`). Oracle scenario `discard_hand_selects_and_discards` (filter with extra argument, nothing matching) matches. Duel is now 99/242.
