@@ -2522,6 +2522,47 @@ fn procedure_summon_group_native(cx: &mut Cx<'_>, summon_type: u32) -> Result<Fl
     Ok(Flow::Yield)
 }
 
+/// A card or group argument as a group (a card becomes a one-card group), or `None` for nil/none.
+pub(super) fn optional_group_id(cx: &mut Cx<'_>, idx: i32) -> Result<Option<crate::ids::GroupId>, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    match cx.object(idx) {
+        Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(ObjKind::Group, id)) => Ok(Some(crate::ids::GroupId(id))),
+        Some(ObjRef::Live(ObjKind::Card, id)) => {
+            let g = duel(cx)?.new_group(vec![crate::ids::CardId(id)]);
+            let handle = cx.register_object(ObjKind::Group, g.0, true);
+            duel(cx)?.set_group_handle(g, handle);
+            Ok(Some(g))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// `Duel.SelectFusionMaterial(player, card, materials[, forced, chkf])`: the materials the chosen fusion effect picks.
+fn select_fusion_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let card = crate::ids::CardId::from_lua(cx, 2)?;
+    let materials = crate::ids::GroupId::from_lua(cx, 3)?;
+    let forced = optional_group_id(cx, 4)?;
+    let chkf = cx.int_or::<u64>(5, 2);
+    duel(cx)?.queue_select_fusion(p, card, Some(materials), forced, chkf);
+    Ok(Flow::YieldThen(select_fusion_done))
+}
+
+fn select_fusion_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let cards = duel(cx)?.current_fusion_materials();
+    let id = duel(cx)?.new_group(cards);
+    let handle = cx.register_object(crate::script::lua::ObjKind::Group, id.0, true);
+    duel(cx)?.set_group_handle(id, handle.clone());
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
 /// `Duel.GetFusionMaterial(player)`.
 fn get_fusion_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -3794,6 +3835,7 @@ pub fn register(state: &mut State) {
             ("ProcedureSummon", procedure_summon),
             ("PendulumSummon", pendulum_summon),
             ("GetFusionMaterial", get_fusion_material),
+            ("SelectFusionMaterial", select_fusion_material),
             ("SetFusionMaterial", set_fusion_material),
             ("GetChainMaterial", get_chain_material),
             ("IsPlayerCanPendulumSummon", is_player_can_pendulum_summon),

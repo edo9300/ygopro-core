@@ -93,6 +93,8 @@ pub(crate) enum Unit {
     SortCard { player: Player, is_chain: bool },
     /// `Processors::SortChain`: orders `core.tpchain` / `core.ntpchain` through a `SortCard` prompt.
     SortChain { player: Player },
+    /// `Processors::SelectFusion` (`Duel.SelectFusionMaterial`).
+    SelectFusion { player: Player, fusion_materials: Option<crate::ids::GroupId>, chkf: u64, forced_materials: Option<crate::ids::GroupId>, card: CardId },
     /// `Processors::RefreshRelay`: a relay duelist who was replaced hands over to the next one.
     RefreshRelay,
     /// `Duel.AnnounceRace` / `AnnounceAttribute` (`bool` selects the attribute form).
@@ -339,6 +341,8 @@ pub(crate) enum ProcParam {
     Group(Option<crate::ids::GroupId>),
     Int(i64),
     Bool(bool),
+    /// `None` is pushed as nil.
+    Effect(Option<crate::ids::EffectId>),
 }
 
 /// The parts of `processor` the supported units read. Upstream: `field::core`.
@@ -677,6 +681,7 @@ impl<H: Host> Duel<H> {
             Unit::SelectOption { player } => self.select_option(*player, step),
             Unit::SortCard { player, is_chain } => self.sort_card(*player, *is_chain, step),
             Unit::SortChain { player } => self.sort_chain(*player, step),
+            Unit::SelectFusion { player, fusion_materials, chkf, forced_materials, card } => self.select_fusion(*player, *fusion_materials, *chkf, *forced_materials, *card, step),
             Unit::RefreshRelay => {
                 if step < 2 && self.field.players[usize::from(step as u8)].recharge {
                     self.next_player(step as u8);

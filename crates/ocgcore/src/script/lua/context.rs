@@ -314,6 +314,16 @@ pub trait DuelAccess {
     fn discard_hand(&mut self, player: u8, cards: Vec<crate::ids::CardId>, min: u16, max: u16, reason: u32);
     fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>, is_step: bool);
     fn rd_complete(&mut self);
+    /// `card::fusion_check`.
+    fn card_fusion_check(&mut self, card: crate::ids::CardId, fusion: Option<crate::ids::GroupId>, forced: Option<crate::ids::GroupId>, chkf: u64) -> bool;
+    /// `card::check_fusion_substitute`.
+    fn card_check_fusion_substitute(&mut self, card: crate::ids::CardId, fcard: crate::ids::CardId) -> bool;
+    /// `card::is_fusion_summonable_card`.
+    fn card_is_fusion_summonable_card(&mut self, card: crate::ids::CardId, summon_type: u32) -> bool;
+    /// Queues `Processors::SelectFusion`.
+    fn queue_select_fusion(&mut self, player: u8, card: crate::ids::CardId, fusion: Option<crate::ids::GroupId>, forced: Option<crate::ids::GroupId>, chkf: u64);
+    /// The materials the chosen fusion effect stored (`core.fusion_materials`).
+    fn current_fusion_materials(&self) -> Vec<crate::ids::CardId>;
     /// The effects `Duel.MajesticCopy` copies from a card: its initial effects that are not plain single-card flag effects.
     fn majestic_source_effects(&mut self, card: crate::ids::CardId) -> Vec<crate::ids::EffectId>;
     /// Prepares a clone for `Duel.MajesticCopy` and registers it on `card`.

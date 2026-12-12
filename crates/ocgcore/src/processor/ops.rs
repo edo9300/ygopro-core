@@ -969,6 +969,68 @@ impl<H: Host> Duel<H> {
         self.field.players[p].recharge = false;
     }
 
+    /// Upstream: `card::fusion_check` (`first_only`) and `card::fusion_filter_valid`: the `EFFECT_FUSION_MATERIAL` effects of
+    /// the card whose condition accepts the materials.
+    pub(crate) fn card_fusion_effects(&mut self, card: CardId, fusion: Option<crate::ids::GroupId>, forced: Option<crate::ids::GroupId>, chkf: u64, first_only: bool) -> Vec<crate::ids::EffectId> {
+        use crate::effects::CArg;
+        let list: Vec<crate::ids::EffectId> = self.cards[card.0 as usize].effects.single.0.iter().filter(|&&(code, _)| u64::from(code) == c::EFFECT_FUSION_MATERIAL).map(|&(_, e)| e).collect();
+        let mut out = Vec::new();
+        for e in list {
+            let d = &self.effects[e.0 as usize];
+            if d.condition == 0 || u64::from(d.code) != c::EFFECT_FUSION_MATERIAL {
+                continue;
+            }
+            let cond = d.condition;
+            let (oreason, op) = (self.core.reason_effect, self.core.reason_player);
+            self.core.reason_effect = Some(e);
+            self.core.reason_player = self.effect_handler_player(e);
+            let args = [CArg::Effect(Some(e)), CArg::Group(fusion), CArg::Group(forced), CArg::Int(chkf as i64), CArg::Effect(oreason)];
+            let ok = self.check_condition_args(cond, &args);
+            self.core.reason_effect = oreason;
+            self.core.reason_player = op;
+            if ok {
+                out.push(e);
+                if first_only {
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    /// Upstream: `field::process(Processors::SelectFusion&)`.
+    pub(super) fn select_fusion(&mut self, player: Player, fusion: Option<crate::ids::GroupId>, chkf: u64, forced: Option<crate::ids::GroupId>, card: CardId, step: u16) -> Flow {
+        match step {
+            0 => {
+                let eset = self.card_fusion_effects(card, fusion, forced, chkf, false);
+                self.core.select_effects.clear();
+                self.core.select_options.clear();
+                if eset.is_empty() {
+                    return Flow::Done;
+                }
+                for e in eset {
+                    self.core.select_effects.push(e);
+                    self.core.select_options.push(self.effects[e.0 as usize].description);
+                }
+                if self.core.select_options.len() == 1 {
+                    self.set_returns_i32(0);
+                } else {
+                    self.proc.emplace(Unit::SelectOption { player });
+                }
+                Flow::Next
+            }
+            1 => {
+                self.core.fusion_materials.clear();
+                let chosen = self.core.select_effects[self.returns_i32() as usize];
+                self.events.sub_solving_event.push(crate::chain::TEvent { event_cards: fusion, reason_effect: Some(chosen), reason_player: player.id(), ..Default::default() });
+                self.core.proc_params = vec![super::ProcParam::Group(forced), super::ProcParam::Int(chkf as i64), super::ProcParam::Effect(self.core.reason_effect)];
+                self.proc.emplace(Unit::ExecuteOperation { effect: chosen, player: player.id() });
+                Flow::Next
+            }
+            _ => Flow::Done,
+        }
+    }
+
     /// Upstream: `field::process(Processors::SortChain&)`.
     pub(super) fn sort_chain(&mut self, player: Player, step: u16) -> Flow {
         let is_turn_player = player == self.infos.turn_player;

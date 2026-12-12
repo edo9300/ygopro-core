@@ -2194,6 +2194,36 @@ fn is_special_summonable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:IsFusionSummonableCard([sumtype])`.
+fn is_fusion_summonable_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let sumtype = Option::<u32>::from_lua(cx, 2)?.unwrap_or(0);
+    let ok = duel_of(cx)?.card_is_fusion_summonable_card(card, sumtype);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Card:CheckFusionSubstitute(fusion_card)`.
+fn check_fusion_substitute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let card = CardId::from_lua(cx, 1)?;
+    let fcard = CardId::from_lua(cx, 2)?;
+    let ok = duel_of(cx)?.card_check_fusion_substitute(card, fcard);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Card:CheckFusionMaterial([materials, forced, chkf])`.
+fn check_fusion_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let materials = super::duel::optional_group_id(cx, 2)?;
+    let forced = super::duel::optional_group_id(cx, 3)?;
+    let chkf = cx.int_or::<u64>(4, 2);
+    let ok = duel_of(cx)?.card_fusion_check(card, materials, forced, chkf);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
 /// `Card:ReverseInDeck()`.
 fn reverse_in_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -2467,6 +2497,9 @@ pub fn register(state: &mut State) {
             ("SetUniqueOnField", set_unique_on_field),
             ("ReverseInDeck", reverse_in_deck),
             ("IsSpecialSummonable", is_special_summonable),
+            ("IsFusionSummonableCard", is_fusion_summonable_card),
+            ("CheckFusionSubstitute", check_fusion_substitute),
+            ("CheckFusionMaterial", check_fusion_material),
             ("IsSynchroSummonable", is_synchro_summonable),
             ("IsXyzSummonable", is_xyz_summonable),
             ("IsLinkSummonable", is_link_summonable),

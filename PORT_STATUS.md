@@ -1281,3 +1281,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Oracle scenario `majestic_copy_gives_a_card_the_initial_effects_of_another`: the copied ignition effect activates from the
   copy with owner = the copy; both cores agree.
 - Still unported: `SelectFusionMaterial`, `Debug.ReloadField*`, `CardToStringWrapper`, plan phases 9-10.
+
+## Slice 15: fusion material selection
+
+- Processor: `SelectFusion` unit (`select_fusion`, `card_fusion_effects`): collects the card's `EFFECT_FUSION_MATERIAL` effects whose condition passes, asks `SelectOption` when several, then runs the chosen operation with `Duel.SetFusionMaterial` results.
+- Natives: `Card.CheckFusionMaterial`, `Card.CheckFusionSubstitute`, `Card.IsFusionSummonableCard`, `Duel.SelectFusionMaterial`.
+- Oracle scenario `fusion_material_checks_and_selection_follow_the_effect_condition` (360 workspace tests pass).
+- Still open: `Debug.ReloadFieldBegin/End`, `Debug.CardToStringWrapper`, plan phases 9-10, `EFFECT_FLIPSUMMON_COST`, `ntpchain` fill, player-level `EFFECT_SPSUMMON_COST` operations.

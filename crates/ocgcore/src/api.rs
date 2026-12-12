@@ -1793,6 +1793,40 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.card_add_effect(card, effect).map(|_| ())
     }
 
+    fn card_fusion_check(&mut self, card: CardId, fusion: Option<crate::ids::GroupId>, forced: Option<crate::ids::GroupId>, chkf: u64) -> bool {
+        !self.card_fusion_effects(card, fusion, forced, chkf, true).is_empty()
+    }
+
+    fn card_check_fusion_substitute(&mut self, card: CardId, fcard: CardId) -> bool {
+        let effects = self.card_filter_effect(card, crate::types::constants::EFFECT_FUSION_SUBSTITUTE as u32, false);
+        effects.into_iter().any(|e| self.effects[e.0 as usize].value == 0 || self.effect_get_value(e, Some(fcard), &[]) != 0)
+    }
+
+    fn card_is_fusion_summonable_card(&mut self, card: CardId, summon_type: u32) -> bool {
+        use crate::effects::CArg;
+        use crate::types::constants as c;
+        if u64::from(self.cards[card.0 as usize].data.card_type) & c::TYPE_FUSION == 0 {
+            return false;
+        }
+        let summon_type = summon_type | 0x4300_0000;
+        for e in self.card_filter_effect(card, c::EFFECT_SPSUMMON_CONDITION as u32, false) {
+            let args = [CArg::Effect(self.core.reason_effect), CArg::Int(i64::from(self.core.reason_player)), CArg::Int(i64::from(summon_type)), CArg::Int(0), CArg::Int(0)];
+            if !self.effect_check_value_condition(e, &args) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn queue_select_fusion(&mut self, player: u8, card: CardId, fusion: Option<crate::ids::GroupId>, forced: Option<crate::ids::GroupId>, chkf: u64) {
+        let p = crate::types::Player::from_id(player).expect("a checked player");
+        self.proc.emplace(crate::processor::Unit::SelectFusion { player: p, fusion_materials: fusion, chkf, forced_materials: forced, card });
+    }
+
+    fn current_fusion_materials(&self) -> Vec<CardId> {
+        self.core.fusion_materials.clone()
+    }
+
     fn rd_complete(&mut self) {
         for unit in std::mem::take(&mut self.core.recover_damage_reserve) {
             self.proc.emplace_at(unit, 1);

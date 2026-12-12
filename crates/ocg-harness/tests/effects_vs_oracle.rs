@@ -5641,6 +5641,37 @@ end",
 }
 
 #[test]
+fn fusion_material_checks_and_selection_follow_the_effect_condition() {
+    run(&Scenario {
+        name: "fusion material",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_MZONE, 0)
+    local a = g:GetFirst()
+    local b = g:GetNext()
+    local e1 = Effect.CreateEffect(a)
+    e1:SetType(EFFECT_TYPE_SINGLE) e1:SetCode(EFFECT_FUSION_MATERIAL)
+    e1:SetCondition(function(e, gg, gc, chkf) Debug.Message('cond', gg and gg:GetCount() or -1, chkf) return gg ~= nil and gg:GetCount() >= 1 end)
+    e1:SetOperation(function(e, tp, eg, ep, ev, re, r, rp, gc, chkf) Debug.Message('op', chkf) Duel.SetFusionMaterial(eg) end)
+    a:RegisterEffect(e1)
+    Debug.Message('summonable', a:IsFusionSummonableCard(), b:IsFusionSummonableCard())
+    Debug.Message('check', a:CheckFusionMaterial(g, nil, PLAYER_NONE), a:CheckFusionMaterial(Group.CreateGroup(), nil, PLAYER_NONE))
+    Debug.Message('substitute', b:CheckFusionSubstitute(a))
+    local m = Duel.SelectFusionMaterial(0, a, g, nil, PLAYER_NONE)
+    Debug.Message('selected', m:GetCount())
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",
