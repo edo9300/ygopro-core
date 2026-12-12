@@ -1671,6 +1671,51 @@ fn get_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:CheckRemoveOverlayCard(player, count, reason)`.
+fn check_remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(4)?;
+    let id = CardId::from_lua(cx, 1)?;
+    let player = u8::from_lua(cx, 2)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let count = u16::from_lua(cx, 3)?;
+    let _reason = u32::from_lua(cx, 4)?;
+    let d = duel_of(cx)?;
+    let ok = if d.overlay_cards(player, false, false, Some(vec![id])).len() >= usize::from(count) {
+        true
+    } else if d.start_remove_overlay_would_be_replaced() {
+        return Err(ScriptError::new("EFFECT_OVERLAY_REMOVE_REPLACE is not ported yet"));
+    } else {
+        false
+    };
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Card:RemoveOverlayCard(player, min, max, reason)`.
+fn remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(5)?;
+    let id = CardId::from_lua(cx, 1)?;
+    let player = u8::from_lua(cx, 2)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let (min, max) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
+    let reason = u32::from_lua(cx, 5)?;
+    if !duel_of(cx)?.start_remove_overlay(reason, Some(vec![id]), player, false, false, min, max) {
+        return Err(ScriptError::new("EFFECT_OVERLAY_REMOVE_REPLACE is not ported yet"));
+    }
+    Ok(Flow::YieldThen(remove_overlay_done))
+}
+
+fn remove_overlay_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let n = duel_of(cx)?.returns_i32();
+    cx.push_integer(i64::from(n));
+    Ok(Flow::Return)
+}
+
 /// `Card:GetOverlayCount()`.
 fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1842,6 +1887,8 @@ pub fn register(state: &mut State) {
             ("IsSummonLocation", is_summon_location),
             ("IsCanTurnSet", is_can_turn_set),
             ("GetOverlayCount", get_overlay_count),
+            ("CheckRemoveOverlayCard", check_remove_overlay_card),
+            ("RemoveOverlayCard", remove_overlay_card),
             ("GetEquipTarget", nil_getter),
             ("GetEquipGroup", empty_group_getter),
             ("GetCardTarget", get_card_target),

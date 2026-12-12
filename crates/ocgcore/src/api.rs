@@ -1174,19 +1174,19 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn overlay_cards(&self, player: u8, own: bool, oppo: bool, group: Option<Vec<CardId>>) -> Vec<CardId> {
-        use crate::types::constants as c;
-        let busy = (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) as u32;
-        let holders: Vec<CardId> = match group {
-            Some(g) => g,
-            None => (0..2usize)
-                .filter(|&i| (i == usize::from(player) && own) || (i == 1 - usize::from(player) && oppo))
-                .flat_map(|i| self.field.players[i].mzone.iter().flatten().copied().collect::<Vec<_>>())
-                .collect(),
-        };
-        let mut out: Vec<CardId> = holders.into_iter().filter(|h| self.cards[h.0 as usize].status & busy == 0).flat_map(|h| self.cards[h.0 as usize].xyz_materials.clone()).collect();
-        out.sort_unstable();
-        out.dedup();
-        out
+        self.overlay_cards_of(player, own, oppo, group)
+    }
+
+    fn start_remove_overlay_would_be_replaced(&self) -> bool {
+        !self.field.effects.continuous.range(crate::types::constants::EFFECT_OVERLAY_REMOVE_REPLACE as u32).is_empty()
+    }
+
+    fn start_remove_overlay(&mut self, reason: u32, group: Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16) -> bool {
+        if !self.field.effects.continuous.range(crate::types::constants::EFFECT_OVERLAY_REMOVE_REPLACE as u32).is_empty() {
+            return false; // EFFECT_OVERLAY_REMOVE_REPLACE is not ported
+        }
+        self.proc.emplace(crate::processor::Unit::RemoveOverlay { reason, group, rplayer, own, oppo, min, max });
+        true
     }
 
     fn card_set_card_target(&mut self, card: CardId, target: CardId) {
@@ -3187,6 +3187,23 @@ impl<H: Host> Duel<H> {
             field::SZONE => pf.szone.get(seq).copied().flatten(),
             _ => pf.list(location)?.get(seq).copied(),
         }
+    }
+
+    /// Upstream: `field::get_overlay_group`.
+    pub(crate) fn overlay_cards_of(&self, player: u8, own: bool, oppo: bool, group: Option<Vec<CardId>>) -> Vec<CardId> {
+        use crate::types::constants as c;
+        let busy = (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) as u32;
+        let holders: Vec<CardId> = match group {
+            Some(g) => g,
+            None => (0..2usize)
+                .filter(|&i| (i == usize::from(player) && own) || (i == 1 - usize::from(player) && oppo))
+                .flat_map(|i| self.field.players[i].mzone.iter().flatten().copied().collect::<Vec<_>>())
+                .collect(),
+        };
+        let mut out: Vec<CardId> = holders.into_iter().filter(|h| self.cards[h.0 as usize].status & busy == 0).flat_map(|h| self.cards[h.0 as usize].xyz_materials.clone()).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 
     /// Query one card. Upstream: `OCG_DuelQuery`. Returns `None` when there is no such card

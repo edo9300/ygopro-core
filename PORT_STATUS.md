@@ -838,3 +838,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Overlay materials report `LOCATION_OVERLAY` locations and are detached when sent elsewhere; field queries report overlay counts and card queries list material codes.
 - Oracle scenario `overlay_attaches_and_detaches_materials` matches frames, logs and queries.
 - Not modelled: `Duel/Card.CheckRemoveOverlayCard/RemoveOverlayCard`, EVENT_DETACH_MATERIAL, xmaterial effects, `OCG_DuelQuery` with an overlay location (needs an overlay_seq argument), detach on destroy/release paths other than SendTo.
+
+## Slice: RemoveOverlayCard / CheckRemoveOverlayCard
+
+- `Duel.CheckRemoveOverlayCard`, `Duel.RemoveOverlayCard`, `Card.CheckRemoveOverlayCard`, `Card.RemoveOverlayCard` and the `RemoveOverlay` unit (select materials, send to grave with the caller's reason) are ported.
+- Oracle scenario `remove_overlay_cards_sends_selected_materials_to_grave` matches.
+- Not modelled: `EFFECT_OVERLAY_REMOVE_REPLACE`; when such a continuous effect exists the natives raise a "not ported yet" script error rather than guessing.

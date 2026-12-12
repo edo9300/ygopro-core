@@ -1084,6 +1084,52 @@ fn overlay_args(cx: &mut Cx<'_>) -> Result<Option<Vec<crate::ids::CardId>>, Scri
     Ok(Some(duel(cx)?.overlay_cards(player, own, oppo, group)))
 }
 
+/// Whether `player` can remove `count` overlay materials (`field::is_player_can_remove_overlay_card`).
+fn can_remove_overlay(cx: &mut Cx<'_>, player: u8, own: bool, oppo: bool, group: Option<Vec<crate::ids::CardId>>, count: u16) -> Result<bool, ScriptError> {
+    let d = duel(cx)?;
+    if d.overlay_cards(player, own, oppo, group).len() >= usize::from(count) {
+        return Ok(true);
+    }
+    if d.start_remove_overlay_would_be_replaced() {
+        return Err(ScriptError::new("EFFECT_OVERLAY_REMOVE_REPLACE is not ported yet"));
+    }
+    Ok(false)
+}
+
+/// `Duel.CheckRemoveOverlayCard(player, self, oppo, count, reason[, group])`.
+fn check_remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(5)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let (own, oppo) = (u8::from_lua(cx, 2)? != 0, u8::from_lua(cx, 3)? != 0);
+    let count = u16::from_lua(cx, 4)?;
+    let _reason = u32::from_lua(cx, 5)?;
+    let group = optional_group_cards(cx, 6)?;
+    let ok = can_remove_overlay(cx, player, own, oppo, group, count)?;
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Duel.RemoveOverlayCard(player, self, oppo, min, max, reason[, group])`.
+fn remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(6)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let (own, oppo) = (u8::from_lua(cx, 2)? != 0, u8::from_lua(cx, 3)? != 0);
+    let (min, max) = (u16::from_lua(cx, 4)?, u16::from_lua(cx, 5)?);
+    let reason = u32::from_lua(cx, 6)?;
+    let group = optional_group_cards(cx, 7)?;
+    if !duel(cx)?.start_remove_overlay(reason, group, player, own, oppo, min, max) {
+        return Err(ScriptError::new("EFFECT_OVERLAY_REMOVE_REPLACE is not ported yet"));
+    }
+    Ok(Flow::YieldThen(draw_done))
+}
+
 /// `Duel.GetOverlayCount(player, self, oppo[, group])`.
 fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let Some(cards) = overlay_args(cx)? else { return Ok(Flow::Return) };
@@ -3321,6 +3367,8 @@ pub fn register(state: &mut State) {
             ("MoveToField", move_to_field),
             ("Overlay", overlay),
             ("GetOverlayCount", get_overlay_count),
+            ("CheckRemoveOverlayCard", check_remove_overlay_card),
+            ("RemoveOverlayCard", remove_overlay_card),
             ("GetOverlayGroup", get_overlay_group),
             ("RaiseEvent", raise_event),
             ("RaiseSingleEvent", raise_single_event),

@@ -97,6 +97,7 @@ pub(crate) enum Unit {
     /// `Duel.AnnounceCard` over the opcode list in `core.select_options`.
     AnnounceCard { player: Player },
     /// `Duel.Overlay`: attaches `materials` to `target`.
+    RemoveOverlay { reason: u32, group: Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16 },
     XyzOverlay { target: CardId, materials: Vec<CardId>, send_materials_to_grave: bool },
     /// One pick of a select-or-unselect prompt over `core.select_cards` and `core.unselect_cards`.
     SelectUnselectCard { player: Player, cancelable: bool, min: u16, max: u16, finishable: bool },
@@ -571,6 +572,7 @@ impl<H: Host> Duel<H> {
             Unit::AnnounceMask { player, count, available, attribute } => self.announce_mask(*player, *count, *available, *attribute, step),
             Unit::AnnounceNumber { player } => self.announce_number(*player, step),
             Unit::AnnounceCard { player } => self.announce_card(*player, step),
+            Unit::RemoveOverlay { reason, group, rplayer, own, oppo, min, max } => self.remove_overlay(*reason, group, *rplayer, *own, *oppo, *min, *max, step),
             Unit::XyzOverlay { target, materials, send_materials_to_grave } => self.xyz_overlay(*target, materials, *send_materials_to_grave, step),
             Unit::SelectUnselectCard { player, cancelable, min, max, finishable } => self.select_unselect_card(*player, *cancelable, *min, *max, *finishable, step),
             Unit::SelectRelease { player, cancelable, min, max, check_field, to_check, toplayer, zone, must } => self.select_release(*player, *cancelable, *min, *max, *check_field, *to_check, *toplayer, *zone, must, step),

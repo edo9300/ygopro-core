@@ -337,6 +337,38 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::process(Processors::XyzOverlay&)`. Equips on the materials and the
     /// deck-top message for `GLOBALFLAG_DECK_REVERSE_CHECK` are not modelled.
+    /// Upstream: `field::process(Processors::RemoveOverlay&)` (no `EFFECT_OVERLAY_REMOVE_REPLACE`
+    /// effects: the caller refuses to start the unit when one exists).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn remove_overlay(&mut self, reason: u32, group: &Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16, step: u16) -> Flow {
+        match step {
+            0 => {
+                self.set_returns_i32(0);
+                if self.overlay_cards_of(rplayer, own, oppo, group.clone()).len() >= usize::from(min) {
+                    Flow::Next
+                } else {
+                    Flow::Done
+                }
+            }
+            1 => Flow::Next,
+            2 => {
+                self.core.select_cards = self.overlay_cards_of(rplayer, own, oppo, group.clone());
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(rplayer).u64(519);
+                });
+                self.proc.emplace(Unit::SelectCard { player: Player::from_id(rplayer).expect("player"), cancelable: false, min: u8::try_from(min).unwrap_or(u8::MAX), max: u8::try_from(max).unwrap_or(u8::MAX) });
+                Flow::Next
+            }
+            3 => {
+                let cards = self.return_cards.list.clone();
+                let effect = self.core.reason_effect;
+                self.send_to_grave_by(cards, effect, reason, Player::from_id(rplayer), None);
+                Flow::Next
+            }
+            _ => Flow::Done,
+        }
+    }
+
     pub(super) fn xyz_overlay(&mut self, target: CardId, materials: &[CardId], send_to_grave: bool, step: u16) -> Flow {
         match step {
             0 => {

@@ -567,6 +567,8 @@ pub trait DuelAccess {
     fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: crate::ids::CardId, cards: Vec<crate::ids::CardId>);
     fn start_select_unselect(&mut self, player: u8, cancelable: bool, min: u16, max: u16, finishable: bool, select: Vec<crate::ids::CardId>, unselect: Vec<crate::ids::CardId>);
     fn start_overlay(&mut self, target: crate::ids::CardId, materials: Vec<crate::ids::CardId>, send_materials_to_grave: bool);
+    fn start_remove_overlay(&mut self, reason: u32, group: Option<Vec<crate::ids::CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16) -> bool;
+    fn start_remove_overlay_would_be_replaced(&self) -> bool;
     fn card_overlay_cards(&self, card: crate::ids::CardId) -> Vec<crate::ids::CardId>;
     fn card_overlay_target(&self, card: crate::ids::CardId) -> Option<crate::ids::CardId>;
     fn overlay_cards(&self, player: u8, own: bool, oppo: bool, group: Option<Vec<crate::ids::CardId>>) -> Vec<crate::ids::CardId>;

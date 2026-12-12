@@ -1952,6 +1952,35 @@ end",
 }
 
 #[test]
+fn remove_overlay_cards_sends_selected_materials_to_grave() {
+    let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
+    run(&Scenario {
+        name: "remove_overlay",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local all = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local a = all:GetFirst()
+    local b = all:GetNext()
+    local c = all:GetNext()
+    Duel.Overlay(a, Group.FromCards(b, c))
+    Debug.Message('r1', a:CheckRemoveOverlayCard(tp, 2, REASON_COST), a:CheckRemoveOverlayCard(tp, 3, REASON_COST), Duel.CheckRemoveOverlayCard(tp, 1, 0, 2, REASON_COST), Duel.CheckRemoveOverlayCard(tp, 0, 1, 1, REASON_COST))
+    Debug.Message('r2', a:RemoveOverlayCard(tp, 5, 6, REASON_COST))
+    Debug.Message('r3', a:RemoveOverlayCard(tp, 1, 1, REASON_COST), a:GetOverlayCount(), Duel.GetFieldGroupCount(tp, LOCATION_GRAVE, 0))
+    Debug.Message('r4', Duel.RemoveOverlayCard(tp, 1, 0, 1, 1, REASON_EFFECT), a:GetOverlayCount(), Duel.GetFieldGroupCount(tp, LOCATION_GRAVE, 0))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, m(0), m(1), m(2)],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn confirm_extratop_and_disable_selfdestroy_check() {
     let ex = |code, seq| Card { team: 0, code, location: 0x40, sequence: seq, position: 0x8 };
     run(&Scenario {
