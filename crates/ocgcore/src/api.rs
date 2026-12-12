@@ -2923,6 +2923,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         if let Some(v) = patch.link_marker { d.link_marker = v; }
     }
 
+    fn check_activate_effect(&mut self, card: CardId, neglect_con: bool, neglect_cost: bool, copy_info: bool, apply_copy: bool) -> Option<(crate::ids::EffectId, crate::chain::TEvent)> {
+        use crate::types::constants as c;
+        let effects: Vec<crate::ids::EffectId> = self.cards[card.0 as usize].effects.field.0.iter().map(|&(_, e)| e).filter(|e| u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0).collect();
+        let player = self.core.reason_player;
+        for e in effects {
+            if let Some(ev) = self.check_event_c(e, player, neglect_con, neglect_cost, copy_info && apply_copy) {
+                return Some((e, ev));
+            }
+        }
+        None
+    }
+
     fn debug_pre_summon(&mut self, card: CardId, summon_type: u32, location: u8, sequence: u32) {
         let k = &mut self.cards[card.0 as usize];
         k.summon_type = summon_type;

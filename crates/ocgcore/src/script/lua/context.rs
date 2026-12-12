@@ -384,6 +384,9 @@ pub trait DuelAccess {
     fn recreate_card_data(&mut self, card: crate::ids::CardId, code: u32) -> bool;
     /// Overwrites printed data fields (`None` keeps the field).
     fn overwrite_card_data(&mut self, card: crate::ids::CardId, patch: CardDataPatch);
+    /// `Card.CheckActivateEffect`: the first of the card's activation effects whose event is available and that is
+    /// ready to activate, with that event. `apply_copy` is `copy_info && no_action == 0`.
+    fn check_activate_effect(&mut self, card: crate::ids::CardId, neglect_con: bool, neglect_cost: bool, copy_info: bool, apply_copy: bool) -> Option<(crate::ids::EffectId, crate::chain::TEvent)>;
     fn debug_pre_summon(&mut self, card: crate::ids::CardId, summon_type: u32, location: u8, sequence: u32);
     fn debug_pre_add_counter(&mut self, card: crate::ids::CardId, countertype: u16, count: u16);
     fn debug_string_message(&mut self, message: u8, text: &[u8]);

@@ -1066,3 +1066,7 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `Card.ReplaceEffect` (removes the card's initial and copy-inherit effects, re-runs `c<code>.initial_effect`, marks the card `STATUS_EFFECT_REPLACED`) and the restore step in `card_remove_effect`: removing the replacement's initial effect re-runs the card's own `initial_effect` (skipped for Normal non-Pendulum monsters). `Card.Recreate` overwrites printed data (alias, setcodes, type, level, attribute, race, ATK/DEF, scales, link marker) and optionally replaces effects.
 - Same limitation as `CopyEffect`: the script class of `code` must already be loaded.
 - Oracle scenarios `replace_effect_swaps_initial_effects_and_restores_them_on_reset` and `recreate_replaces_the_printed_card_data`. Workspace result below.
+
+## Slice: Card.CheckActivateEffect
+
+- `field::check_event_c` (free-chain activation, then point and instant events) and `Card.CheckActivateEffect(neglect_con, neglect_cost, copy_info)`, returning the effect and, for event effects with `copy_info`, the event information (stored into the top chain link when actions are allowed). Oracle scenario `check_activate_effect_reports_the_ready_activation`.

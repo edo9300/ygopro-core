@@ -925,6 +925,44 @@ fn copy_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:CheckActivateEffect(neglect_con, neglect_cost, copy_info)`: the activation effect (and, for an event
+/// effect with `copy_info`, its event information) that is ready now.
+fn check_activate_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(4)?;
+    let neglect_con = bool::from_lua(cx, 2)?;
+    let neglect_cost = bool::from_lua(cx, 3)?;
+    let copy_info = bool::from_lua(cx, 4)?;
+    let apply = cx.check_action_permission().is_ok();
+    let Some((e, ev)) = duel_of(cx)?.check_activate_effect(card, neglect_con, neglect_cost, copy_info, apply) else {
+        return Ok(Flow::Return);
+    };
+    let h = duel_of(cx)?.effect_handle(e);
+    cx.push_object(&h);
+    if !copy_info || u64::from(ev.event_code) == c::EVENT_FREE_CHAIN {
+        return Ok(Flow::Return);
+    }
+    match ev.event_cards {
+        Some(g) => {
+            let h = duel_of(cx)?.group_handle(g);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
+    cx.push_integer(i64::from(ev.event_player));
+    cx.push_integer(i64::from(ev.event_value));
+    match ev.reason_effect {
+        Some(r) => {
+            let h = duel_of(cx)?.effect_handle(r);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
+    cx.push_integer(i64::from(ev.reason));
+    cx.push_integer(i64::from(ev.reason_player));
+    Ok(Flow::Return)
+}
+
 /// `Card:ReplaceEffect(code, reset[, count = 0])`: like `CopyEffect`, but first removes the card's own effects.
 fn replace_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -2325,6 +2363,7 @@ pub fn register(state: &mut State) {
             ("RegisterEffect", register_effect),
             ("CopyEffect", copy_effect),
             ("ReplaceEffect", replace_effect),
+            ("CheckActivateEffect", check_activate_effect),
             ("Recreate", recreate),
             ("RegisterFlagEffect", register_flag_effect),
             ("GetFlagEffect", get_flag_effect),

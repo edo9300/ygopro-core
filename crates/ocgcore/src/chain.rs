@@ -795,6 +795,29 @@ impl<H: Host> Duel<H> {
         true
     }
 
+    /// Upstream: `field::check_event_c`. `copy_info` stores the matching event in the top chain link.
+    pub(crate) fn check_event_c(&mut self, e: EffectId, player: u8, neglect_con: bool, neglect_cost: bool, copy_info: bool) -> Option<TEvent> {
+        let code = self.effects[e.0 as usize].code;
+        if u64::from(code) == c::EVENT_FREE_CHAIN {
+            let nil = self.core.nil_event.clone();
+            let ready = self.effect_is_activate_ready(e, player, &nil, neglect_con, neglect_cost, false);
+            // the caller tells a free-chain activation from an event one by the code
+            return ready.then(|| TEvent { event_code: code, ..nil });
+        }
+        let candidates: Vec<TEvent> = self.events.point_event.iter().chain(self.events.instant_event.iter()).filter(|ev| ev.event_code == code).cloned().collect();
+        for ev in candidates {
+            if self.effect_is_activate_ready(e, player, &ev, neglect_con, neglect_cost, false) {
+                if copy_info {
+                    if let Some(last) = self.core.current_chain.last_mut() {
+                        last.evt = ev.clone();
+                    }
+                }
+                return Some(ev);
+            }
+        }
+        None
+    }
+
     /// Upstream: `effect::is_activateable`, for the effect kinds [`Duel::effect_is_supported`]
     /// admits (no `EFFECT_TYPE_ACTIVATE` branch, no unique/chain-limit checks).
     pub(crate) fn effect_is_activateable(&mut self, e: EffectId, player: u8, evt: &TEvent, neglect: [bool; 5]) -> bool {

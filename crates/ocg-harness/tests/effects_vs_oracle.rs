@@ -5006,6 +5006,36 @@ end",
 }
 
 #[test]
+fn check_activate_effect_reports_the_ready_activation() {
+    run(&Scenario {
+        name: "check activate effect",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetCondition(function(e, tp) return Duel.GetTurnCount() > 5 end)
+  e1:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(0, LOCATION_HAND, 0):GetFirst()
+    local a = tc:CheckActivateEffect(false, false, false)
+    local b = tc:CheckActivateEffect(true, false, false)
+    local d, g, ep, ev, re, r, rp = tc:CheckActivateEffect(true, true, true)
+    Debug.Message('check', a == nil, b ~= nil, d ~= nil, g == nil, ep, ev, re == nil, r, rp)
+    Debug.Message('same', b == tc:GetActivateEffect(), tc:GetActivateEffect() == nil)
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {
