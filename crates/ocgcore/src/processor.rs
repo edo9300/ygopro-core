@@ -2100,8 +2100,8 @@ impl<H: Host> Duel<H> {
     }
 
     /// Tributes needed for an ordinary Summon/Set: `(min, max)`. Upstream: `card::get_summon_tribute_count`.
-    fn tribute_count(&self, id: CardId) -> (u32, u32) {
-        match self.cards[id.0 as usize].level() {
+    fn tribute_count(&mut self, id: CardId) -> (u32, u32) {
+        match self.card_get_level(id) {
             0..=4 => (0, 0),
             5..=6 => (1, 1),
             _ => (2, 2),

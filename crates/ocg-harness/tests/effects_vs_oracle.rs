@@ -6788,3 +6788,20 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn a_level_effect_changes_the_tributes_an_ordinary_summon_needs() {
+    run(&Scenario {
+        name: "level changes tributes",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_SINGLE) e:SetCode(EFFECT_UPDATE_LEVEL) e:SetValue(3)
+  c:RegisterEffect(e)
+  Debug.Message('level', c:GetLevel(), c:GetOriginalLevel(), c:IsLevelAbove(7))
+end",
+        cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }, MZONE1],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
