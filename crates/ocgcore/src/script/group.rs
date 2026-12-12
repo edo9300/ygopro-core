@@ -211,6 +211,25 @@ fn get_class_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Group:GetClass(f, ...)`: the distinct values the filter returns, ascending, as a table.
+fn get_class(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let values: std::collections::BTreeSet<i64> = operation_values(cx, g)?.into_iter().map(|(_, v)| v).collect();
+    let pairs: Vec<(i64, i64)> = values.into_iter().enumerate().map(|(i, v)| (i as i64 + 1, v)).collect();
+    cx.push_integer_map(&pairs);
+    Ok(Flow::Return)
+}
+
+/// `Group:GetBinClassCount(f, ...)`: the population count of the OR of the filter's values.
+fn get_bin_class_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let bits = operation_values(cx, g)?.into_iter().fold(0u64, |acc, (_, v)| acc | v as u64);
+    cx.push_integer(i64::from(bits.count_ones()));
+    Ok(Flow::Return)
+}
+
 /// The continuation of `Group:Select` and `Group:FilterSelect` (`push_return_cards`).
 fn select_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (canceled, list) = duel(cx)?.return_cards();
@@ -618,6 +637,8 @@ pub fn register(state: &mut State) {
             ("Filter", filter),
             ("FilterCount", filter_count),
             ("GetClassCount", get_class_count),
+            ("GetClass", get_class),
+            ("GetBinClassCount", get_bin_class_count),
             ("Select", select),
             ("FilterSelect", filter_select),
             ("RandomSelect", random_select),

@@ -693,3 +693,8 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 
 - `Effect.IsActivated`, `GetActivateLocation`, `GetActivateSequence`; `Duel.CheckTiming`, `Duel.GetEnvironment` (an available `EFFECT_CHANGE_ENVIRONMENT` effect raises "not ported yet"). Oracle scenario `timing_environment_and_activation_position_getters` matches, with the getters read in a condition and inside the resolving operation.
 - Duel is now 129/242; the port is still unfinished. `Duel.GetDrawCount` is not done because the Rust duel has no per-player draw count yet.
+
+## Group.GetClass / GetBinClassCount
+
+- `Group:GetClass(f, ...)` (ascending table of distinct values) and `Group:GetBinClassCount(f, ...)` (popcount of the ORed values), built on the existing operation-value helper. Oracle scenario `group_class_and_bin_class_count` matches (extra arguments, empty groups).
+- Group is now 41/51 natives declared-vs-registered by my count; the port is still unfinished.

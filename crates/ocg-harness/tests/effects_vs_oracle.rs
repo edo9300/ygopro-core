@@ -1757,6 +1757,33 @@ end",
 }
 
 #[test]
+fn group_class_and_bin_class_count() {
+    run(&Scenario {
+        name: "group class",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND + LOCATION_MZONE, 0)
+    local t = g:GetClass(Card.GetCode)
+    Debug.Message('cls', #t, t[1], t[2], t[3])
+    local t2 = g:GetClass(function(c, m) return c:GetCode() % m end, 7)
+    Debug.Message('cls2', #t2, t2[1], t2[2])
+    Debug.Message('bin', g:GetBinClassCount(Card.GetAttribute), g:GetBinClassCount(Card.GetCode), g:GetBinClassCount(function(c, a) return a end, 0x30))
+    Debug.Message('empty', #Group.CreateGroup():GetClass(Card.GetCode), Group.CreateGroup():GetBinClassCount(Card.GetCode))
+    return true
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0, HAND_MONSTER, SPELL_HAND],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",
