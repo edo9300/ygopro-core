@@ -1653,6 +1653,279 @@ impl<H: Host> Duel<H> {
         }
     }
 
+    fn player_affected(&mut self, player: u8, code: u64) -> Option<crate::ids::EffectId> {
+        self.filter_player_effect(player, code).first().copied()
+    }
+
+    /// Upstream: `field::calculate_battle_damage`: fills `core.battle_damage` and returns which of
+    /// the attacker and the target are destroyed by the battle. `EFFECT_BATTLE_DAMAGE_TO_EFFECT`
+    /// (the damage becomes effect damage) is not ported and refuses loudly.
+    fn calculate_battle_damage(&mut self) -> [bool; 2] {
+        use crate::ids::EffectId;
+        let attacker = self.core.attacker.expect("attacking");
+        let target = self.core.attack_target;
+        let pa = self.cards[attacker.0 as usize].controller.expect("on the field").id();
+        let (aa, ad) = (self.atk(attacker), self.def(attacker));
+        let mut a = aa;
+        let mut damp = 0usize;
+        let mut reason_card: Option<CardId> = None;
+        let mut bd = [false; 2];
+        let mut pierce = false;
+        let mut dmg = [0u32; 2];
+        if self.cards[attacker.0 as usize].position & c::POS_FACEUP_DEFENSE as u32 != 0 {
+            if let Some(e) = self.card_is_affected_by_effect(attacker, c::EFFECT_DEFENSE_ATTACK as u32) {
+                if self.effect_get_value(e, Some(attacker), &[]) != 0 {
+                    a = ad;
+                }
+            }
+        }
+        if let Some(e) = self.card_is_affected_by_effect(attacker, c::EFFECT_CHANGE_BATTLE_STAT as u32) {
+            a = self.effect_get_value(e, Some(attacker), &[]) as u32;
+        }
+        let pa_us = usize::from(pa);
+        if let Some(t) = target {
+            let (da, dd) = (self.atk(t), self.def(t));
+            let pd = self.cards[t.0 as usize].controller.expect("on the field").id();
+            let d = if let Some(e) = self.card_is_affected_by_effect(t, c::EFFECT_CHANGE_BATTLE_STAT as u32) {
+                self.effect_get_value(e, Some(t), &[]) as u32
+            } else if self.cards[t.0 as usize].position & (c::POS_FACEUP_ATTACK | c::POS_FACEDOWN_ATTACK) as u32 != 0 {
+                da
+            } else {
+                dd
+            };
+            let attack_position = self.cards[t.0 as usize].position & (c::POS_FACEUP_ATTACK | c::POS_FACEDOWN_ATTACK) as u32 != 0;
+            if attack_position {
+                if a > d {
+                    damp = usize::from(pd);
+                    dmg[damp] = a - d;
+                    reason_card = Some(attacker);
+                    bd[1] = true;
+                } else if a < d {
+                    damp = pa_us;
+                    dmg[damp] = d - a;
+                    reason_card = Some(t);
+                    bd[0] = true;
+                } else if a != 0 || self.field.is_flag(c::DUEL_0_ATK_DESTROYED) {
+                    bd = [true; 2];
+                }
+            } else if a > d {
+                let pierces = self.card_filter_effect(attacker, c::EFFECT_PIERCE as u32, true);
+                if !pierces.is_empty() {
+                    pierce = true;
+                    let mut dp = [false; 2];
+                    for &e in &pierces {
+                        dp[1 - usize::from(self.effect_handler_player(e).min(1))] = true;
+                    }
+                    for i in 0..2 {
+                        if dp[i] {
+                            dmg[i] = a - d;
+                        }
+                    }
+                    let mut double_damage = false;
+                    for &e in &pierces {
+                        if self.effect_get_value(e, None, &[]) == c::DOUBLE_DAMAGE as i64 {
+                            double_damage = true;
+                        }
+                    }
+                    if double_damage {
+                        for i in 0..2 {
+                            if dp[i] {
+                                dmg[i] = dmg[i].wrapping_mul(2);
+                            }
+                        }
+                    }
+                    let mut both = dp[0] && dp[1];
+                    if !both {
+                        damp = if dp[0] { 0 } else { 1 };
+                        if self.card_is_affected_by_effect(attacker, c::EFFECT_BOTH_BATTLE_DAMAGE as u32).is_some() || self.card_is_affected_by_effect(t, c::EFFECT_BOTH_BATTLE_DAMAGE as u32).is_some() {
+                            dmg[1 - damp] = dmg[damp];
+                            both = true;
+                        }
+                    }
+                    let pd_us = usize::from(pd);
+                    let mut reflect: [Option<EffectId>; 2] = [None, None];
+                    reflect[pd_us] = self.card_is_affected_by_effect_for(t, c::EFFECT_REFLECT_BATTLE_DAMAGE as u32, attacker);
+                    if reflect[pd_us].is_none() {
+                        reflect[pd_us] = self.player_affected(pd, c::EFFECT_REFLECT_BATTLE_DAMAGE);
+                    }
+                    reflect[1 - pd_us] = self.card_is_affected_by_effect_for(attacker, c::EFFECT_REFLECT_BATTLE_DAMAGE as u32, t);
+                    if reflect[1 - pd_us].is_none() {
+                        reflect[1 - pd_us] = self.player_affected(1 - pd, c::EFFECT_REFLECT_BATTLE_DAMAGE);
+                    }
+                    let mut also = [false; 2];
+                    if !both && (self.card_is_affected_by_effect(t, c::EFFECT_ALSO_BATTLE_DAMAGE as u32).is_some() || self.player_affected(pd, c::EFFECT_ALSO_BATTLE_DAMAGE).is_some()) {
+                        also[pd_us] = true;
+                    }
+                    if !both && (self.card_is_affected_by_effect(attacker, c::EFFECT_ALSO_BATTLE_DAMAGE as u32).is_some() || self.player_affected(1 - pd, c::EFFECT_ALSO_BATTLE_DAMAGE).is_some()) {
+                        also[1 - pd_us] = true;
+                    }
+                    self.apply_reflect_also(both, damp, pa, reflect, also, &mut dmg);
+                    let mut changes = self.card_filter_effect(attacker, c::EFFECT_CHANGE_BATTLE_DAMAGE as u32, false);
+                    changes.extend(self.card_filter_effect(t, c::EFFECT_CHANGE_BATTLE_DAMAGE as u32, false));
+                    changes.extend(self.filter_player_effect(pa, c::EFFECT_CHANGE_BATTLE_DAMAGE));
+                    changes.extend(self.filter_player_effect(1 - pa, c::EFFECT_CHANGE_BATTLE_DAMAGE));
+                    self.apply_damage_changes(changes, attacker, &mut dmg);
+                    if self.card_is_affected_by_effect(attacker, c::EFFECT_NO_BATTLE_DAMAGE as u32).is_some()
+                        || self.card_is_affected_by_effect_for(t, c::EFFECT_AVOID_BATTLE_DAMAGE as u32, attacker).is_some()
+                        || self.player_affected(pd, c::EFFECT_AVOID_BATTLE_DAMAGE).is_some()
+                    {
+                        dmg[pd_us] = 0;
+                    }
+                    if self.card_is_affected_by_effect(t, c::EFFECT_NO_BATTLE_DAMAGE as u32).is_some()
+                        || self.card_is_affected_by_effect_for(attacker, c::EFFECT_AVOID_BATTLE_DAMAGE as u32, t).is_some()
+                        || self.player_affected(1 - pd, c::EFFECT_AVOID_BATTLE_DAMAGE).is_some()
+                    {
+                        dmg[1 - pd_us] = 0;
+                    }
+                    reason_card = Some(attacker);
+                }
+                bd[1] = true;
+            } else if a < d {
+                damp = pa_us;
+                dmg[damp] = d - a;
+                reason_card = Some(t);
+            }
+        } else if a != 0 {
+            damp = 1 - pa_us;
+            dmg[damp] = a;
+            reason_card = Some(attacker);
+        }
+        if let (Some(rc), false) = (reason_card, pierce) {
+            assert!(self.card_is_affected_by_effect(rc, c::EFFECT_BATTLE_DAMAGE_TO_EFFECT as u32).is_none(), "EFFECT_BATTLE_DAMAGE_TO_EFFECT is not ported yet");
+            let dam_card = if rc == attacker { target } else { Some(attacker) };
+            let mut both = false;
+            if self.card_is_affected_by_effect(rc, c::EFFECT_BOTH_BATTLE_DAMAGE as u32).is_some()
+                || dam_card.is_some_and(|d| self.card_is_affected_by_effect(d, c::EFFECT_BOTH_BATTLE_DAMAGE as u32).is_some())
+            {
+                dmg[1 - damp] = dmg[damp];
+                both = true;
+            }
+            let mut reflect: [Option<EffectId>; 2] = [None, None];
+            if let Some(d) = dam_card {
+                reflect[damp] = self.card_is_affected_by_effect_for(d, c::EFFECT_REFLECT_BATTLE_DAMAGE as u32, rc);
+            }
+            if reflect[damp].is_none() {
+                reflect[damp] = self.player_affected(damp as u8, c::EFFECT_REFLECT_BATTLE_DAMAGE);
+            }
+            reflect[1 - damp] = match dam_card {
+                Some(d) => self.card_is_affected_by_effect_for(rc, c::EFFECT_REFLECT_BATTLE_DAMAGE as u32, d),
+                None => None,
+            };
+            if reflect[1 - damp].is_none() {
+                reflect[1 - damp] = self.player_affected((1 - damp) as u8, c::EFFECT_REFLECT_BATTLE_DAMAGE);
+            }
+            let mut also = [false; 2];
+            if !both && (dam_card.is_some_and(|d| self.card_is_affected_by_effect(d, c::EFFECT_ALSO_BATTLE_DAMAGE as u32).is_some()) || self.player_affected(damp as u8, c::EFFECT_ALSO_BATTLE_DAMAGE).is_some()) {
+                also[damp] = true;
+            }
+            if !both && (self.card_is_affected_by_effect(rc, c::EFFECT_ALSO_BATTLE_DAMAGE as u32).is_some() || self.player_affected((1 - damp) as u8, c::EFFECT_ALSO_BATTLE_DAMAGE).is_some()) {
+                also[1 - damp] = true;
+            }
+            self.apply_reflect_also(both, damp, pa, reflect, also, &mut dmg);
+            let mut changes = self.card_filter_effect(rc, c::EFFECT_CHANGE_BATTLE_DAMAGE as u32, false);
+            if let Some(d) = dam_card {
+                changes.extend(self.card_filter_effect(d, c::EFFECT_CHANGE_BATTLE_DAMAGE as u32, false));
+            }
+            changes.extend(self.filter_player_effect(damp as u8, c::EFFECT_CHANGE_BATTLE_DAMAGE));
+            changes.extend(self.filter_player_effect((1 - damp) as u8, c::EFFECT_CHANGE_BATTLE_DAMAGE));
+            self.apply_damage_changes(changes, rc, &mut dmg);
+            if self.card_is_affected_by_effect(rc, c::EFFECT_NO_BATTLE_DAMAGE as u32).is_some()
+                || dam_card.is_some_and(|d| self.card_is_affected_by_effect_for(d, c::EFFECT_AVOID_BATTLE_DAMAGE as u32, rc).is_some())
+                || self.player_affected(damp as u8, c::EFFECT_AVOID_BATTLE_DAMAGE).is_some()
+            {
+                dmg[damp] = 0;
+            }
+            if dam_card.is_some_and(|d| self.card_is_affected_by_effect(d, c::EFFECT_NO_BATTLE_DAMAGE as u32).is_some())
+                || dam_card.is_some_and(|d| self.card_is_affected_by_effect_for(rc, c::EFFECT_AVOID_BATTLE_DAMAGE as u32, d).is_some())
+                || self.player_affected((1 - damp) as u8, c::EFFECT_AVOID_BATTLE_DAMAGE).is_some()
+            {
+                dmg[1 - damp] = 0;
+            }
+        }
+        self.core.battle_damage = dmg;
+        bd
+    }
+
+    /// The reflect / also / both rearrangement of `calculate_battle_damage` (`pa` is the turn player).
+    fn apply_reflect_also(&self, both: bool, damp: usize, pa: u8, reflect: [Option<crate::ids::EffectId>; 2], also: [bool; 2], dmg: &mut [u32; 2]) {
+        let pa = usize::from(pa);
+        if both {
+            // the turn player's effect applies first
+            let hp = |e: Option<crate::ids::EffectId>| e.map(|e| usize::from(self.effect_handler_player(e)));
+            if hp(reflect[pa]) == Some(pa) {
+                dmg[1 - pa] += dmg[pa];
+                dmg[pa] = 0;
+            } else if hp(reflect[1 - pa]) == Some(pa) {
+                dmg[pa] += dmg[1 - pa];
+                dmg[1 - pa] = 0;
+            } else if hp(reflect[pa]) == Some(1 - pa) {
+                dmg[1 - pa] += dmg[pa];
+                dmg[pa] = 0;
+            } else if hp(reflect[1 - pa]) == Some(1 - pa) {
+                dmg[pa] += dmg[1 - pa];
+                dmg[1 - pa] = 0;
+            }
+        } else if reflect[damp].is_some() {
+            if !also[1 - damp] {
+                dmg[1 - damp] += dmg[damp];
+                dmg[damp] = 0;
+            } else {
+                dmg[1 - damp] += dmg[damp];
+                dmg[damp] = dmg[1 - damp];
+            }
+        } else if also[damp] {
+            if reflect[1 - damp].is_none() {
+                dmg[1 - damp] += dmg[damp];
+            } else {
+                dmg[1 - damp] += dmg[damp];
+                dmg[damp] += dmg[1 - damp];
+                dmg[1 - damp] = 0;
+            }
+        }
+    }
+
+    /// The `EFFECT_CHANGE_BATTLE_DAMAGE` loop (`reason_card` is the card the value functions see).
+    fn apply_damage_changes(&mut self, mut changes: Vec<crate::ids::EffectId>, reason_card: CardId, dmg: &mut [u32; 2]) {
+        use crate::effects::CArg;
+        changes.sort_by_key(|e| self.effects[e.0 as usize].id);
+        for p in 0..2u8 {
+            let (mut double_dam, mut half_dam, mut dam_value) = (false, false, -1i64);
+            for &e in &changes {
+                let val = if self.effects[e.0 as usize].flag[0] & crate::effect_logic::flag::PLAYER_TARGET == 0 {
+                    self.effect_get_value_args(e, &[CArg::Int(i64::from(p)), CArg::Card(reason_card)])
+                } else if self.effect_is_target_player(e, p) {
+                    self.effect_get_value_args(e, &[CArg::Card(reason_card)])
+                } else {
+                    -1
+                };
+                if val == c::DOUBLE_DAMAGE as i64 {
+                    double_dam = true;
+                } else if val == c::HALF_DAMAGE as i64 {
+                    half_dam = true;
+                } else if val > 0 {
+                    dam_value = val;
+                } else if val == 0 {
+                    dam_value = 0;
+                    break;
+                }
+            }
+            if double_dam && half_dam {
+                double_dam = false;
+                half_dam = false;
+            }
+            let i = usize::from(p);
+            if double_dam {
+                dmg[i] = dmg[i].wrapping_mul(2);
+            }
+            if half_dam {
+                dmg[i] /= 2;
+            }
+            if dam_value >= 0 && dmg[i] > 0 {
+                dmg[i] = dam_value as u32;
+            }
+        }
+    }
+
     /// Upstream: `field::calculate_battle_damage` and `BattleCommand` step 26, effect-free:
     /// sets `core.battle_damage`, the `BATTLE_RESULT` statuses and announces `MSG_BATTLE`.
     fn damage_calculation(&mut self, announce: bool) {
@@ -1661,40 +1934,17 @@ impl<H: Host> Duel<H> {
         let pa = self.cards[attacker.0 as usize].controller.expect("on the field");
         let (aa, ad) = (self.atk(attacker), self.def(attacker));
         let (mut da, mut dd) = (0, 0);
-        let mut damage = [0u32; 2];
-        let mut destroyed = [false; 2];
-        let a = aa; // the attacker is face-up in attack position
+        let mut destroyed = self.calculate_battle_damage();
         if let Some(t) = target {
             da = self.atk(t);
             dd = self.def(t);
-            let tcard = &self.cards[t.0 as usize];
-            let pd = tcard.controller.expect("on the field");
-            let attack_position = tcard.position & (c::POS_FACEUP_ATTACK | c::POS_FACEDOWN_ATTACK) as u32 != 0;
-            let d = if attack_position { da } else { dd };
-            let (ia, id) = (usize::from(pa.id()), usize::from(pd.id()));
-            if attack_position {
-                if a > d {
-                    damage[id] = a - d;
-                    destroyed[1] = true;
-                } else if a < d {
-                    damage[ia] = d - a;
-                    destroyed[0] = true;
-                } else if a != 0 || self.field.is_flag(c::DUEL_0_ATK_DESTROYED) {
-                    destroyed = [true; 2];
-                }
-            } else if a > d {
-                destroyed[1] = true;
-            } else if a < d {
-                damage[ia] = d - a;
-            }
+            let pd = self.cards[t.0 as usize].controller.expect("on the field");
             if pa != pd && announce {
                 self.cards[attacker.0 as usize].status |= c::STATUS_OPPO_BATTLE as u32;
                 self.cards[t.0 as usize].status |= c::STATUS_OPPO_BATTLE as u32;
             }
-        } else if a != 0 {
-            damage[usize::from(pa.opponent().id())] = a;
         }
-        self.core.battle_damage = damage;
+        let damage = self.core.battle_damage;
         if !announce {
             // the step-24 preview only fills `battle_damage`; the statuses and MSG_BATTLE come at step 26
             return;

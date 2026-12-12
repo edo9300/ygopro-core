@@ -4370,6 +4370,63 @@ end",
     });
 }
 
+fn battle_damage_variant(name: &'static str, setup: &str, opp_position: u32) {
+    battle_damage_variant_ex(name, setup, opp_position, false, &[0x0b, 0x5b]);
+}
+
+fn battle_damage_variant_ex(name: &'static str, setup: &str, opp_position: u32, direct: bool, expect: &'static [u8]) {
+    let script: &'static str = Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e0:SetCode(EVENT_DAMAGE)
+  e0:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('damage', ep, ev, r) end)
+  Duel.RegisterEffect(e0, 0)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    local mine = Duel.GetFieldCard(0, LOCATION_MZONE, 0)
+    local second = Duel.GetFieldCard(1, LOCATION_MZONE, 1)
+    local function add(card, code, value)
+      local ef = Effect.CreateEffect(card)
+      ef:SetType(EFFECT_TYPE_SINGLE) ef:SetCode(code)
+      if value ~= nil then ef:SetValue(value) end
+      card:RegisterEffect(ef)
+      return ef
+    end
+    {setup}
+  end)
+  Duel.RegisterEffect(e1, 0)
+end"
+        )
+        .into_boxed_str(),
+    );
+    let (cards, responses): (&[Card], Vec<Vec<u8>>) = if direct {
+        (&[MZONE0], vec![resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)])
+    } else {
+        let cards: &'static [Card] = Box::leak(vec![MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: opp_position }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: opp_position }].into_boxed_slice());
+        (cards, vec![resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)])
+    };
+    run(&Scenario { name, script, cards, responses: &responses, expect, activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn battle_damage_modifiers_agree_with_the_oracle() {
+    // pierce through a defense position monster, plain and doubled
+    battle_damage_variant("pierce", "add(mine, EFFECT_PIERCE)", 0x4);
+    battle_damage_variant("pierce double", "add(mine, EFFECT_PIERCE, DOUBLE_DAMAGE)", 0x4);
+    // direct attacks: the damage modifiers on the attacker and on the players
+    let d = |name: &'static str, setup: &str| battle_damage_variant_ex(name, setup, 0x1, true, &[0x0b, 0x5b]);
+    d("half damage", "add(mine, EFFECT_CHANGE_BATTLE_DAMAGE, function(e, p, c) return HALF_DAMAGE end)");
+    d("set damage", "add(mine, EFFECT_CHANGE_BATTLE_DAMAGE, function(e, p, c) Debug.Message('chg', p, c:GetCode()) return 300 end)");
+    d("both", "add(mine, EFFECT_BOTH_BATTLE_DAMAGE)");
+    d("battle stat", "add(mine, EFFECT_CHANGE_BATTLE_STAT, 5000)");
+    d("reflect", "add(mine, EFFECT_REFLECT_BATTLE_DAMAGE, 1)");
+    d("also", "add(mine, EFFECT_ALSO_BATTLE_DAMAGE, 1)");
+    battle_damage_variant_ex("no damage", "add(mine, EFFECT_NO_BATTLE_DAMAGE)", 0x1, true, &[0x0b]);
+    battle_damage_variant_ex("avoid player", "local pe = Effect.CreateEffect(mine) pe:SetType(EFFECT_TYPE_FIELD) pe:SetCode(EFFECT_AVOID_BATTLE_DAMAGE) pe:SetProperty(EFFECT_FLAG_PLAYER_TARGET) pe:SetTargetRange(0, 1) pe:SetValue(1) Duel.RegisterEffect(pe, 0)", 0x1, true, &[0x0b]);
+}
+
 #[test]
 fn attack_bookkeeping_getters_after_a_direct_attack() {
     run(&Scenario {
