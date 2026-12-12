@@ -243,6 +243,45 @@ impl<H: Host> Duel<H> {
         (4, v)
     }
 
+    /// Upstream: `Duel.ChangeAttackTarget`.
+    pub(crate) fn change_attack_target(&mut self, target: Option<CardId>, ignore: bool) -> bool {
+        let Some(attacker) = self.core.attacker else { return false };
+        if !crate::script::lua::DuelAccess::card_is_capable_attack(self, attacker) || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 {
+            return false;
+        }
+        let (_, cv) = self.get_attack_target(attacker, self.core.chain_attack, false);
+        assert!(self.card_is_affected_by_effect(attacker, c::EFFECT_CANNOT_DIRECT_ATTACK as u32).is_none(), "EFFECT_CANNOT_DIRECT_ATTACK is not ported yet");
+        let ok = target.is_some_and(|t| cv.contains(&t)) || ignore || target.is_none();
+        if !ok {
+            return false;
+        }
+        self.core.attack_target = target;
+        self.core.attack_rollback = false;
+        let turnp = self.infos.turn_player;
+        self.core.opp_mzone = self.field.players[usize::from(turnp.opponent().id())].mzone.iter().flatten().map(|&id| self.cards[id.0 as usize].fieldid_r).collect();
+        // upstream queues the message first and fills in the target's location after the events; no
+        // admitted effect can move a card in between
+        {
+            let (cards, a) = (&self.cards, attacker);
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_ATTACK as u8);
+                cards[a.0 as usize].write_info_location(w);
+                write_location_or_none(w, cards, target);
+            });
+        }
+        match target {
+            Some(t) => {
+                let event_player = if self.cards[t.0 as usize].controller != Some(turnp) { turnp.id() } else { turnp.opponent().id() };
+                self.raise_single_event(t, None, c::EVENT_BE_BATTLE_TARGET as u32, None, c::REASON_REPLACE as u32, 0, event_player, 0);
+                self.raise_event(Some(t), c::EVENT_BE_BATTLE_TARGET as u32, None, c::REASON_REPLACE as u32, 0, event_player, 0);
+                self.process_single_event();
+                self.process_instant_event();
+            }
+            None => self.core.attack_player = true,
+        }
+        true
+    }
+
     /// Upstream: `field::confirm_attack_target`.
     fn confirm_attack_target(&mut self) -> bool {
         let Some(attacker) = self.core.attacker else { return false };

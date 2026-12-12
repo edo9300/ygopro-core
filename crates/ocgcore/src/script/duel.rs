@@ -3276,6 +3276,16 @@ fn return_to_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(equip_done))
 }
 
+/// `Duel.ChangeAttackTarget(target[, ignore])`.
+fn change_attack_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let target = if cx.is_nil(1) { None } else { Some(crate::ids::CardId::from_lua(cx, 1)?) };
+    let ignore = Option::<bool>::from_lua(cx, 2)?.unwrap_or(false);
+    let done = duel(cx)?.change_attack_target(target, ignore);
+    cx.push_boolean(done);
+    Ok(Flow::Return)
+}
+
 /// `Duel.NegateSummon(card_or_group)`: Normal Summons only.
 fn negate_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -3577,6 +3587,7 @@ pub fn register(state: &mut State) {
             ("SkipPhase", skip_phase),
             ("SwapControl", swap_control),
             ("NegateSummon", negate_summon),
+            ("ChangeAttackTarget", change_attack_target),
             ("ReturnToField", return_to_field),
             ("RockPaperScissors", rock_paper_scissors),
             ("EquipComplete", equip_complete),

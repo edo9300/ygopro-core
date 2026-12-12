@@ -949,3 +949,7 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Battle command steps 0-13 and 19 now follow upstream: selectable attackers use `get_attack_target`, the direct-attack yes/no prompt, the failed-announce and cancelled-selection paths, `MSG_ATTACK` target bookkeeping, the replay question (step 11/12) when the opponent's monster set changed, the replay restart (step 3/4), `announced_cards`, `attack_controler` / `pre_field` updates. `Adjust` step 14 (attack cancel) is complete (field-id, control and rollback conditions).
 - Not ported: attack costs (`EFFECT_ATTACK_COST`, asserts), `EFFECT_MUST_ATTACK`, `EFFECT_ATTACK_ALL`/extra attacks, forced attacks, `Duel.ChangeAttackTarget` and friends (next).
 - Oracle scenario `attack_replays_when_the_defender_gets_a_new_monster` (opponent special-summons a monster on attack announce; replay prompt, new target selection, attack on the new monster) matches frames and logs. All workspace tests pass. Port unfinished.
+
+## Duel.ChangeAttackTarget
+
+- `Duel.ChangeAttackTarget(target[, ignore])` over `get_attack_target` (rollback cleared, `opp_mzone` refreshed, `MSG_ATTACK` re-emitted, `EVENT_BE_BATTLE_TARGET` with `REASON_REPLACE`, `attack_player` for a direct redirect). Oracle scenario `change_attack_target_redirects_the_attack` matches (valid redirect, invalid redirect refused). Workspace tests pass. `ChangeAttacker`, `ForceAttack`, `CalculateDamage`, `ChainAttack` still not ported. Port unfinished.

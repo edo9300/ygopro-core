@@ -2665,6 +2665,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         })
     }
 
+    fn change_attack_target(&mut self, target: Option<CardId>, ignore: bool) -> bool {
+        Duel::change_attack_target(self, target, ignore)
+    }
+
     fn negate_summon(&mut self, cards: Vec<CardId>) -> Result<(), String> {
         use crate::types::constants as c;
         let mut sumplayer = crate::chain::PLAYER_NONE;
