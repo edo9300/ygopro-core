@@ -124,6 +124,25 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
                     responses += 1;
                     continue;
                 }
+                if frame[0] == 0x8f {
+                    // MSG_ANNOUNCE_NUMBER: player, count, then the numbers; the answer is an index
+                    let count = u32::from(frame[2]).max(1);
+                    let resp = i32::try_from(pick.below(count)).unwrap().to_le_bytes().to_vec();
+                    oracle.set_response(&resp);
+                    rust.respond(&resp);
+                    responses += 1;
+                    continue;
+                }
+                if frame[0] == 0x1a {
+                    // MSG_SELECT_UNSELECT_CARD: finishable, cancelable, min, max, count of candidates
+                    let (finishable, cancelable) = (frame[2] != 0, frame[3] != 0);
+                    let count = u32::from_le_bytes([frame[12], frame[13], frame[14], frame[15]]);
+                    let resp = if (finishable || cancelable) && (count == 0 || pick.below(2) == 0) { (-1i32).to_le_bytes().to_vec() } else { i32::try_from(pick.below(count.max(1))).unwrap().to_le_bytes().to_vec() };
+                    oracle.set_response(&resp);
+                    rust.respond(&resp);
+                    responses += 1;
+                    continue;
+                }
                 let p = prompt::decode(frame).map_err(|_| "undecodable prompt")?;
                 if let Prompt::Other { id } = p {
                     return Err(format!("harness does not answer prompt {id:#x}"));
