@@ -953,3 +953,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 ## Duel.ChangeAttackTarget
 
 - `Duel.ChangeAttackTarget(target[, ignore])` over `get_attack_target` (rollback cleared, `opp_mzone` refreshed, `MSG_ATTACK` re-emitted, `EVENT_BE_BATTLE_TARGET` with `REASON_REPLACE`, `attack_player` for a direct redirect). Oracle scenario `change_attack_target_redirects_the_attack` matches (valid redirect, invalid redirect refused). Workspace tests pass. `ChangeAttacker`, `ForceAttack`, `CalculateDamage`, `ChainAttack` still not ported. Port unfinished.
+
+## Slice: ChangeAttacker, ChainAttack, CanChainAttack, EVENT_BATTLED
+
+- `Duel.ChangeAttacker`, `Duel.ChainAttack`, `Card.CanChainAttack` ported (`processor/battle.rs`); `is_capable_attack_announce` added (attack costs still refused loudly). The battle-command attacker filter now admits the chain attacker.
+- Battle step 31 now raises `EVENT_BATTLED` (single events plus the group event) as upstream does; it was previously only a hint. `EVENT_BATTLED` added to the continuous-event gate.
+- Oracle scenarios: `change_attacker_swaps_the_attacking_monster` (counts and attacker identity compared), `chain_attack_lets_the_attacker_attack_again` (matches the oracle, but `CanChainAttack` is false in that spot in both cores, so the success path of a real second attack is NOT exercised yet).
+- Still unported: `ForceAttack`, `CalculateDamage`, attack restriction effects, summon procedures, etc. The port is unfinished.

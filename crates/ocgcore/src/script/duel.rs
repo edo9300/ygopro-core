@@ -3286,6 +3286,26 @@ fn change_attack_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.ChangeAttacker(new_attacker[, ignore_count])`.
+fn change_attacker(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let card = crate::ids::CardId::from_lua(cx, 1)?;
+    let ignore = Option::<bool>::from_lua(cx, 2)?.unwrap_or(false);
+    if duel(cx)?.battle_cards().0.is_none() {
+        return Err(ScriptError::new("Duel.ChangeAttacker needs a battle in progress"));
+    }
+    duel(cx)?.change_attacker(card, ignore);
+    Ok(Flow::Return)
+}
+
+/// `Duel.ChainAttack([target])`.
+fn chain_attack(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let set = cx.arg_count() > 0;
+    let target = if set { Some(crate::ids::CardId::from_lua(cx, 1)?) } else { None };
+    duel(cx)?.start_chain_attack(target, set);
+    Ok(Flow::Return)
+}
+
 /// `Duel.NegateSummon(card_or_group)`: Normal Summons only.
 fn negate_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -3587,6 +3607,8 @@ pub fn register(state: &mut State) {
             ("SkipPhase", skip_phase),
             ("SwapControl", swap_control),
             ("NegateSummon", negate_summon),
+            ("ChangeAttacker", change_attacker),
+            ("ChainAttack", chain_attack),
             ("ChangeAttackTarget", change_attack_target),
             ("ReturnToField", return_to_field),
             ("RockPaperScissors", rock_paper_scissors),

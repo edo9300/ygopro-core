@@ -4375,6 +4375,57 @@ end",
 }
 
 #[test]
+fn change_attacker_swaps_the_attacking_monster() {
+    run(&Scenario {
+        name: "change attacker",
+        script: "local done = false
+function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_ATTACK_ANNOUNCE)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    if done then return end
+    done = true
+    local old = Duel.GetAttacker()
+    local other = Duel.GetFieldGroup(0, LOCATION_MZONE, 0):Filter(function(c) return c ~= old end, nil):GetFirst()
+    Debug.Message('before', old:GetSequence(), old:GetAttackAnnouncedCount(), other:GetAttackAnnouncedCount())
+    Duel.ChangeAttacker(other)
+    Duel.ChangeAttacker(other)
+    Debug.Message('after', Duel.GetAttacker():GetSequence(), old:GetAttackAnnouncedCount(), other:GetAttackAnnouncedCount())
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn chain_attack_lets_the_attacker_attack_again() {
+    run(&Scenario {
+        name: "chain attack",
+        script: "local done = false
+function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_BATTLED)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    if done then return end
+    done = true
+    local a = Duel.GetAttacker()
+    Debug.Message('can', a:CanChainAttack(), a:CanChainAttack(0), a:CanChainAttack(1, true))
+    Duel.ChainAttack()
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {

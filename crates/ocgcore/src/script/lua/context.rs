@@ -344,6 +344,9 @@ pub trait DuelAccess {
     /// restriction effect (`EFFECT_CANNOT_BE_*_MATERIAL` and friends) would have to be evaluated.
     fn card_can_be_material(&mut self, card: crate::ids::CardId, kind: u8, scard: Option<crate::ids::CardId>, player: u8, summon_type: u64, reason: u32) -> Option<bool>;
     fn change_attack_target(&mut self, target: Option<crate::ids::CardId>, ignore: bool) -> bool;
+    fn change_attacker(&mut self, new_attacker: crate::ids::CardId, ignore_count: bool);
+    fn start_chain_attack(&mut self, target: Option<crate::ids::CardId>, set_target: bool);
+    fn card_can_chain_attack(&mut self, card: crate::ids::CardId, ac: u8, monsters_only: bool) -> bool;
     fn negate_summon(&mut self, cards: Vec<crate::ids::CardId>) -> Result<(), String>;
     fn swap_control(&mut self, cards1: Vec<crate::ids::CardId>, cards2: Vec<crate::ids::CardId>, reset_phase: u16, reset_count: u8);
     fn get_control(&mut self, cards: Vec<crate::ids::CardId>, player: u8, reset_phase: u16, reset_count: u8, zone: u32, chose_player: Option<u8>);

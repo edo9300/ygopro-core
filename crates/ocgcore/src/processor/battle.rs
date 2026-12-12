@@ -243,6 +243,79 @@ impl<H: Host> Duel<H> {
         (4, v)
     }
 
+    /// Upstream: `card::is_capable_attack_announce` (attack costs are refused by the support gate).
+    pub(crate) fn card_is_capable_attack_announce(&mut self, card: CardId) -> bool {
+        if !crate::script::lua::DuelAccess::card_is_capable_attack(self, card) {
+            return false;
+        }
+        if self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_ATTACK_ANNOUNCE as u32).is_some() && self.card_is_affected_by_effect(card, c::EFFECT_UNSTOPPABLE_ATTACK as u32).is_none() {
+            return false;
+        }
+        assert!(self.filter_player_effect(self.infos.turn_player.id(), c::EFFECT_ATTACK_COST).is_empty() && self.card_filter_effect(card, c::EFFECT_ATTACK_COST as u32, false).is_empty(), "attack costs are not ported yet");
+        true
+    }
+
+    /// Upstream: `Duel.ChangeAttacker`.
+    pub(crate) fn change_attacker(&mut self, new_attacker: CardId, ignore_count: bool) {
+        let attacker = self.core.attacker.expect("ChangeAttacker needs an attacker");
+        if attacker == new_attacker {
+            return;
+        }
+        let target = self.core.attack_target.map(|t| (t, self.cards[t.0 as usize].fieldid_r));
+        let k = &mut self.cards[attacker.0 as usize];
+        k.announce_count += 1;
+        k.announced_cards.add(target);
+        self.core.attacker = Some(new_attacker);
+        let k = &mut self.cards[new_attacker.0 as usize];
+        k.attack_controler = k.controller;
+        self.core.pre_field[0] = self.cards[new_attacker.0 as usize].fieldid_r;
+        if !ignore_count {
+            let in_damage = self.infos.phase == c::PHASE_DAMAGE as u32;
+            let k = &mut self.cards[new_attacker.0 as usize];
+            k.attack_announce_count += 1;
+            if in_damage {
+                k.attacked_count += 1;
+                k.attacked_cards.add(target);
+            }
+        }
+    }
+
+    /// Upstream: `Duel.ChainAttack`.
+    pub(crate) fn start_chain_attack(&mut self, target: Option<CardId>, set_target: bool) {
+        let Some(attacker) = self.core.attacker else { return };
+        let re = self.core.reason_effect;
+        if !self.card_is_affected_by(attacker, re) {
+            return;
+        }
+        self.core.chain_attack = true;
+        self.core.chain_attacker_id = self.cards[attacker.0 as usize].fieldid;
+        if set_target {
+            self.core.chain_attack_target = target;
+        }
+    }
+
+    /// Upstream: `Card.CanChainAttack`.
+    pub(crate) fn card_can_chain_attack(&mut self, card: CardId, ac: u8, monsters_only: bool) -> bool {
+        if self.core.attacker != Some(card) {
+            return false;
+        }
+        let tp = self.infos.turn_player;
+        let k = &self.cards[card.0 as usize];
+        if k.status as u64 & c::STATUS_BATTLE_DESTROYED != 0 || k.controller != Some(tp) || k.fieldid_r != self.core.pre_field[0] {
+            return false;
+        }
+        if !self.card_is_capable_attack_announce(card) {
+            return false;
+        }
+        let k = &self.cards[card.0 as usize];
+        if (ac != 0 && k.announce_count >= u32::from(ac)) || (ac == 2 && self.card_is_affected_by_effect(card, c::EFFECT_EXTRA_ATTACK as u32).is_some()) {
+            return false;
+        }
+        let (_, cv) = self.get_attack_target(card, true, false);
+        self.core.select_cards = cv.clone();
+        !(cv.is_empty() && (monsters_only || !self.cards[card.0 as usize].direct_attackable))
+    }
+
     /// Upstream: `Duel.ChangeAttackTarget`.
     pub(crate) fn change_attack_target(&mut self, target: Option<CardId>, ignore: bool) -> bool {
         let Some(attacker) = self.core.attacker else { return false };
@@ -476,11 +549,13 @@ impl<H: Host> Duel<H> {
                 // face-up attack position monsters that have not announced an attack yet
                 let mut attackable = Vec::new();
                 for id in mzone {
-                    let card = &self.cards[id.0 as usize];
-                    if !(card.position == c::POS_FACEUP_ATTACK as u32 && card.announce_count == 0) {
+                    if !self.card_is_capable_attack_announce(id) {
                         continue;
                     }
                     let chain_attack = self.core.chain_attack && self.core.chain_attacker_id == self.cards[id.0 as usize].fieldid;
+                    if self.cards[id.0 as usize].announce_count > 0 && !chain_attack {
+                        continue;
+                    }
                     let (_, targets) = self.get_attack_target(id, chain_attack, false);
                     if targets.is_empty() && !self.cards[id.0 as usize].direct_attackable {
                         continue;
@@ -867,6 +942,16 @@ impl<H: Host> Duel<H> {
             }
             31 => {
                 // EVENT_BATTLED, then (step 32) the chain window after the damage calculation
+                let attacker = self.core.attacker.expect("attacking");
+                self.raise_single_event(attacker, None, c::EVENT_BATTLED as u32, None, 0, crate::chain::PLAYER_NONE, 0, 0);
+                let mut battled = vec![attacker];
+                if let Some(t) = self.core.attack_target {
+                    battled.push(t);
+                    self.raise_single_event(t, None, c::EVENT_BATTLED as u32, None, 0, crate::chain::PLAYER_NONE, 0, 1);
+                }
+                self.raise_event_cards(Some(battled), c::EVENT_BATTLED as u32, None, 0, crate::chain::PLAYER_NONE, 0, 0);
+                self.process_single_event();
+                self.process_instant_event();
                 self.hint_event(43);
                 self.core.hint_timing[0] |= timing::BATTLED;
                 self.core.hint_timing[1] |= timing::BATTLED;

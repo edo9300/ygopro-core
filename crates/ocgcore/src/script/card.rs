@@ -1228,6 +1228,16 @@ fn is_can_be_link_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     can_be_material(cx, 5)
 }
 
+/// `Card:CanChainAttack([ac = 2[, monsters_only = false]])`.
+fn can_chain_attack(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let ac = Option::<u8>::from_lua(cx, 2)?.unwrap_or(2);
+    let monsters_only = Option::<bool>::from_lua(cx, 3)?.unwrap_or(false);
+    let b = duel_of(cx)?.card_can_chain_attack(card, ac, monsters_only);
+    cx.push_boolean(b);
+    Ok(Flow::Return)
+}
+
 /// `Card:IsSSetable([ignore_field[, player]])`.
 fn is_ssetable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -2234,6 +2244,7 @@ pub fn register(state: &mut State) {
             ("AddCounter", add_counter),
             ("IsSSetable", is_ssetable),
             ("IsImmuneToEffect", is_immune_to_effect),
+            ("CanChainAttack", can_chain_attack),
             ("IsCanBeMaterial", is_can_be_material),
             ("IsCanBeFusionMaterial", is_can_be_fusion_material),
             ("IsCanBeSynchroMaterial", is_can_be_synchro_material),

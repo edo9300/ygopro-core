@@ -2669,6 +2669,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::change_attack_target(self, target, ignore)
     }
 
+    fn change_attacker(&mut self, new_attacker: CardId, ignore_count: bool) {
+        Duel::change_attacker(self, new_attacker, ignore_count);
+    }
+
+    fn start_chain_attack(&mut self, target: Option<CardId>, set_target: bool) {
+        Duel::start_chain_attack(self, target, set_target);
+    }
+
+    fn card_can_chain_attack(&mut self, card: CardId, ac: u8, monsters_only: bool) -> bool {
+        Duel::card_can_chain_attack(self, card, ac, monsters_only)
+    }
+
     fn negate_summon(&mut self, cards: Vec<CardId>) -> Result<(), String> {
         use crate::types::constants as c;
         let mut sumplayer = crate::chain::PLAYER_NONE;
