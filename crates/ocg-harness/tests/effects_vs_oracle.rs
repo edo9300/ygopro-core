@@ -1363,7 +1363,7 @@ fn phase_and_lp_cost_checks_gate_an_activation() {
   c:RegisterEffect(e)
 end",
         cards: &[MZONE0],
-        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a],
         activations: Some(1), draws: (0, 0),
     });
@@ -3974,7 +3974,7 @@ fn activity_counts_follow_summons() {
   c:RegisterEffect(e)
 end",
         cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }, Card { team: 0, code: 0, location: 0x02, sequence: 1, position: 0x8 }],
-        responses: &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
+        responses: &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
         expect: &[0x0b, 0x32],
         activations: None, draws: (0, 0),
     });
@@ -4047,7 +4047,7 @@ fn player_effect_queries_see_registered_flag_effects() {
   c:RegisterEffect(e2)
 end",
         cards: &[MZONE0],
-        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
         expect: &[0x0b, 0x46],
         activations: Some(1), draws: (0, 0),
     });
