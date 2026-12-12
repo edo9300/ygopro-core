@@ -1125,3 +1125,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Summon type constants (card.h): FUSION 0x43, RITUAL 0x45, SYNCHRO 0x46, XYZ 0x49, PENDULUM 0x4a, LINK 0x4c (high byte of `0x?X000000`).
 - Oracle scenario: `synchro_summon_native_passes_the_forced_materials_to_the_procedure` (a hand procedure with `SUMMON_TYPE_SYNCHRO`; real Extra Deck sources are not exercised because the corpus script card is not an Extra Deck monster).
 - Still missing: the group form (`Duel.PendulumSummon`, `ProcedureSummonGroup`, `EFFECT_SPSUMMON_PROC_G`, `SpSummonRuleGroup`), material/fusion natives, `Card.IsSynchroSummonable` and its siblings.
+
+## Card.IsSynchroSummonable / IsXyzSummonable / IsLinkSummonable / IsProcedureSummonable
+
+- `spsummonable_rule`: a card of another type returns nothing (nil); otherwise the forced materials are set around `card_is_special_summonable` and cleared again.
+- Oracle scenario: `is_procedure_summonable_checks_type_and_forced_materials`.

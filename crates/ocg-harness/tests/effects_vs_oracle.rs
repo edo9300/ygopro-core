@@ -5223,6 +5223,40 @@ end",
 }
 
 #[test]
+fn is_procedure_summonable_checks_type_and_forced_materials() {
+    run(&Scenario {
+        name: "is procedure summonable",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD)
+  e1:SetCode(EFFECT_SPSUMMON_PROC)
+  e1:SetProperty(EFFECT_FLAG_UNCOPYABLE+EFFECT_FLAG_CANNOT_DISABLE)
+  e1:SetRange(LOCATION_HAND)
+  e1:SetValue(SUMMON_TYPE_SYNCHRO)
+  e1:SetCondition(function(e, c, must, only, minc, maxc)
+    if c == nil then return true end
+    Debug.Message('cond', must ~= nil, only ~= nil, minc, maxc)
+    return minc ~= 9
+  end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(0, LOCATION_HAND, 0):GetFirst()
+    Debug.Message('r', tc:IsSynchroSummonable(nil), tc:IsXyzSummonable(nil), tc:IsLinkSummonable(nil))
+    Debug.Message('p', tc:IsProcedureSummonable(TYPE_MONSTER, SUMMON_TYPE_SYNCHRO), tc:IsProcedureSummonable(TYPE_MONSTER, SUMMON_TYPE_SYNCHRO, tc, nil, 3, 4))
+    Debug.Message('p2', tc:IsProcedureSummonable(TYPE_MONSTER, SUMMON_TYPE_SYNCHRO, nil, nil, 9, 9), tc:IsProcedureSummonable(TYPE_SPELL, SUMMON_TYPE_SYNCHRO), tc:IsProcedureSummonable(TYPE_MONSTER, SUMMON_TYPE_XYZ))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

@@ -2151,6 +2151,40 @@ fn add_monster_attribute_complete(_cx: &mut Cx<'_>) -> Result<Flow, ScriptError>
     Ok(Flow::Return)
 }
 
+/// `spsummonable_rule`: `Card:IsSynchroSummonable([must, materials, minc, maxc])` and siblings.
+fn is_procedure_summonable_native(cx: &mut Cx<'_>, card_type: u32, summon_type: u32, offset: i32) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let must = super::duel::optional_cards(cx, 2 + offset)?;
+    let only = super::duel::optional_cards(cx, 3 + offset)?;
+    let minc = cx.int_or::<u32>(4 + offset, 0) & 0xffff;
+    let maxc = cx.int_or::<u32>(5 + offset, 0) & 0xffff;
+    // a card of another type returns nothing (nil), as upstream
+    if let Some(ok) = duel_of(cx)?.card_is_procedure_summonable(card, card_type, summon_type, must, only, minc, maxc) {
+        cx.push_boolean(ok);
+    }
+    Ok(Flow::Return)
+}
+
+fn is_synchro_summonable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_procedure_summonable_native(cx, c::TYPE_SYNCHRO as u32, 0x4600_0000, 0)
+}
+
+fn is_xyz_summonable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_procedure_summonable_native(cx, c::TYPE_XYZ as u32, 0x4900_0000, 0)
+}
+
+fn is_link_summonable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_procedure_summonable_native(cx, c::TYPE_LINK as u32, 0x4c00_0000, 0)
+}
+
+/// `Card:IsProcedureSummonable(cardtype, sumtype[, must, materials, minc, maxc])`.
+fn is_procedure_summonable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(3)?;
+    let card_type = u32::from_lua(cx, 2)?;
+    let summon_type = u32::from_lua(cx, 3)?;
+    is_procedure_summonable_native(cx, card_type, summon_type, 2)
+}
+
 /// `Card:IsSpecialSummonable([sumtype])`.
 fn is_special_summonable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -2433,6 +2467,10 @@ pub fn register(state: &mut State) {
             ("SetUniqueOnField", set_unique_on_field),
             ("ReverseInDeck", reverse_in_deck),
             ("IsSpecialSummonable", is_special_summonable),
+            ("IsSynchroSummonable", is_synchro_summonable),
+            ("IsXyzSummonable", is_xyz_summonable),
+            ("IsLinkSummonable", is_link_summonable),
+            ("IsProcedureSummonable", is_procedure_summonable),
             ("AddMonsterAttribute", add_monster_attribute),
             ("AddMonsterAttributeComplete", add_monster_attribute_complete),
             ("CheckUniqueOnField", check_unique_on_field),

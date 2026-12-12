@@ -2446,7 +2446,7 @@ fn special_summon_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 
 /// The cards of a card-or-group argument at `idx` (nil or anything else: none).
-fn optional_cards(cx: &mut Cx<'_>, idx: i32) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
+pub(super) fn optional_cards(cx: &mut Cx<'_>, idx: i32) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
     use crate::script::lua::{ObjKind, ObjRef};
     match cx.object(idx) {
         Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
