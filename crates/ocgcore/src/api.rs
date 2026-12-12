@@ -852,6 +852,33 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(result)
     }
 
+    fn fusion_material_cards(&mut self, player: u8) -> Vec<CardId> {
+        use crate::types::constants as k;
+        let p = usize::from(player);
+        let extra = k::EFFECT_EXTRA_FUSION_MATERIAL as u32;
+        let mut out: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
+        for id in self.field.players[p].szone.iter().flatten().copied().collect::<Vec<_>>() {
+            if self.card_is_affected_by_effect(id, extra).is_some() {
+                out.push(id);
+            }
+        }
+        for id in self.field.players[p].hand.clone() {
+            if u64::from(self.cards[id.0 as usize].data.card_type) & k::TYPE_MONSTER != 0 || self.card_is_affected_by_effect(id, extra).is_some() {
+                out.push(id);
+            }
+        }
+        for id in self.field.players[p].grave.clone() {
+            if self.card_is_affected_by_effect(id, extra).is_some() {
+                out.push(id);
+            }
+        }
+        out
+    }
+
+    fn set_fusion_materials(&mut self, cards: Vec<CardId>) {
+        self.core.fusion_materials = cards;
+    }
+
     fn is_player_can_procedure_summon_group(&mut self, player: u8, summon_type: u32) -> bool {
         !self.procedure_group_candidates(player, summon_type, true).is_empty()
     }

@@ -474,6 +474,10 @@ pub trait DuelAccess {
     fn queue_procedure_summon_group(&mut self, player: u8, summon_type: u32);
     /// `Duel.IsPlayerCanProcedureSummonGroup`: some group procedure of the type can be used.
     fn is_player_can_procedure_summon_group(&mut self, player: u8, summon_type: u32) -> bool;
+    /// `field::get_fusion_material`: the cards a Fusion Summon may use as materials.
+    fn fusion_material_cards(&mut self, player: u8) -> Vec<crate::ids::CardId>;
+    /// `Duel.SetFusionMaterial`.
+    fn set_fusion_materials(&mut self, cards: Vec<crate::ids::CardId>);
     /// `Card:IsSpecialSummonable(sumtype)` for the current reason player.
     fn card_is_special_summonable_by_rule(&mut self, card: crate::ids::CardId, summon_type: u32) -> bool;
     /// `Card:AddMonsterAttribute`: registers the pre-monster and property effects.

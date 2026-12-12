@@ -5297,6 +5297,29 @@ end",
 }
 
 #[test]
+fn fusion_material_natives_collect_and_store_materials() {
+    run(&Scenario {
+        name: "fusion material",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFusionMaterial(0)
+    local g1 = Duel.GetFusionMaterial(1)
+    Debug.Message('fm', g:GetCount(), g1:GetCount(), Duel.GetFusionMaterial(2) == nil)
+    Duel.SetFusionMaterial(g)
+    Debug.Message('chain', Duel.GetChainMaterial(0) == nil, Duel.GetChainMaterial(1) == nil, Duel.GetChainMaterial(2) == nil)
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x8 }, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

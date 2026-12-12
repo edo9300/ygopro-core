@@ -2496,6 +2496,44 @@ fn procedure_summon_group_native(cx: &mut Cx<'_>, summon_type: u32) -> Result<Fl
     Ok(Flow::Yield)
 }
 
+/// `Duel.GetFusionMaterial(player)`.
+fn get_fusion_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let cards = duel(cx)?.fusion_material_cards(p);
+    let id = duel(cx)?.new_group(cards);
+    let handle = cx.register_object(crate::script::lua::ObjKind::Group, id.0, true);
+    duel(cx)?.set_group_handle(id, handle.clone());
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
+/// `Duel.SetFusionMaterial(group)`.
+fn set_fusion_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let g = crate::ids::GroupId::from_lua(cx, 1)?;
+    let cards = duel(cx)?.group_cards(g);
+    duel(cx)?.set_fusion_materials(cards);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetChainMaterial(player)`: the first `EFFECT_CHAIN_MATERIAL` effect of the player, or nothing.
+fn get_chain_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let effects = duel(cx)?.player_effects_with_code(p, crate::types::constants::EFFECT_CHAIN_MATERIAL as u32);
+    let Some(&first) = effects.first() else { return Ok(Flow::Return) };
+    let handle = duel(cx)?.effect_handle(first);
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
 /// `is_player_can_procedure_summon_group`.
 fn can_procedure_summon_group_native(cx: &mut Cx<'_>, summon_type: u32) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -3671,6 +3709,9 @@ pub fn register(state: &mut State) {
             ("LinkSummon", link_summon),
             ("ProcedureSummon", procedure_summon),
             ("PendulumSummon", pendulum_summon),
+            ("GetFusionMaterial", get_fusion_material),
+            ("SetFusionMaterial", set_fusion_material),
+            ("GetChainMaterial", get_chain_material),
             ("IsPlayerCanPendulumSummon", is_player_can_pendulum_summon),
             ("IsPlayerCanProcedureSummonGroup", is_player_can_procedure_summon_group),
             ("ProcedureSummonGroup", procedure_summon_group),

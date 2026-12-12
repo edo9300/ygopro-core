@@ -385,6 +385,8 @@ pub(crate) struct Core {
     /// Upstream: `core.forced_summon_minc`, `forced_summon_maxc`.
     pub(crate) forced_summon_minc: u32,
     pub(crate) forced_summon_maxc: u32,
+    /// Upstream: `core.fusion_materials` (`Duel.SetFusionMaterial`).
+    pub(crate) fusion_materials: Vec<CardId>,
     /// Upstream: `core.select_effects`.
     pub(crate) select_effects: Vec<crate::ids::EffectId>,
     /// Upstream: `core.spsummonable_cards`.

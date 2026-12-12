@@ -1139,3 +1139,13 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - The gate admits a field `EFFECT_SPSUMMON_PROC_G` on a card. Still refused/asserting: `EFFECT_SPSUMMON_COST`, oath count codes on a procedure.
 - Group order: a `Group` keeps insertion order here, upstream's `card_set` is ordered by card pointer/sort; scenarios with several cards in one summon may expose that.
 - Oracle scenario: `group_procedure_summons_a_group_of_cards` (one card).
+
+## Fusion material natives (slice)
+
+- `Duel.GetFusionMaterial`, `Duel.SetFusionMaterial`, `Duel.GetChainMaterial` ported
+  (`Core.fusion_materials`, `DuelAccess::fusion_material_cards` / `set_fusion_materials`).
+- Oracle scenario `fusion_material_natives_collect_and_store_materials`; both cores log identical output.
+- Correction to the group-procedure section: groups are sorted by CardId, which matches upstream's `card_set` order.
+- Still unported: `GetRitualMaterial`, `ReleaseRitualMaterial`, `SelectFusionMaterial`, `RDComplete`,
+  `SendtoExtraP`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`, tag/relay duels, plan phases 9-10.
+  The port is not complete.
