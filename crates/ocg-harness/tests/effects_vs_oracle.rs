@@ -4596,6 +4596,32 @@ end",
 }
 
 #[test]
+fn debug_helpers_set_summon_info_counters_and_messages() {
+    run(&Scenario {
+        name: "debug helpers",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local tc = e:GetHandler()
+    Debug.PreSummon(tc, SUMMON_TYPE_SPECIAL + 5, LOCATION_HAND, 2)
+    Debug.PreAddCounter(tc, 0x1, 3)
+    Debug.PreAddCounter(tc, 0x1002, 2)
+    Debug.ShowHint('a hint')
+    Debug.SetAIName('robot')
+    Debug.Message('info', tc:GetSummonType(), tc:GetSummonLocation(), tc:GetCounter(0x1), tc:GetCounter(0x2))
+    return false
+  end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(0), draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {

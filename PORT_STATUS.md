@@ -999,3 +999,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Card.assume` map read first by `get_code/type/attack/attribute/race`, after the early-outs by `get_defense/level/rank` (as upstream); `Core.assumes` is what `AssumeReset` clears. Link and link-marker getters do not exist in Rust yet, so ASSUME_LINK/LINKMARKER are stored but unread.
 - Oracle scenario: `assume_property_overrides_getters_until_reset`. The port is unfinished.
+
+## Slice: Debug library helpers
+
+- `Debug.SetPlayerInfo`, `PreSummon`, `PreAddCounter`, `SetAIName`, `ShowHint` ported (`script/debug.rs`). Not ported: `AddCard`, `PreEquip`, `PreSetTarget`, `ReloadFieldBegin/End`, `PrintStacktrace`, `CardToStringWrapper` (they build or rebuild the field and need the loader/xyz-material paths).
+- Oracle scenario: `debug_helpers_set_summon_info_counters_and_messages` (frames and logs compared). The port is unfinished.

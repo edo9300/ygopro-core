@@ -2712,6 +2712,41 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn debug_set_player_info(&mut self, player: u8, lp: u32, start_count: u32, draw_count: u32) {
+        let cfg = &mut self.players[usize::from(player)];
+        cfg.life_points = lp;
+        cfg.starting_draw = start_count;
+        cfg.draw_per_turn = draw_count;
+        self.field.players[usize::from(player)].lp = i32::try_from(lp).unwrap_or(i32::MAX);
+    }
+
+    fn debug_pre_summon(&mut self, card: CardId, summon_type: u32, location: u8, sequence: u32) {
+        let k = &mut self.cards[card.0 as usize];
+        k.summon_type = summon_type;
+        k.summon_location = location;
+        k.summon_sequence = sequence;
+    }
+
+    fn debug_pre_add_counter(&mut self, card: CardId, countertype: u16, count: u16) {
+        use crate::types::constants as c;
+        let need_enable: u16 = 0x2000;
+        let cttype = countertype & !need_enable;
+        let entry = self.cards[card.0 as usize].counters.entry(cttype).or_insert([0, 0]);
+        if countertype & 0x1000 != 0 && countertype & need_enable == 0 {
+            entry[0] += count;
+        } else {
+            entry[1] += count;
+        }
+    }
+
+    fn debug_string_message(&mut self, message: u8, text: &[u8]) {
+        let max = if u64::from(message) == crate::types::constants::MSG_AI_NAME { 100 } else { 1024 };
+        let text = &text[..text.len().min(max)];
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(message).u16(u16::try_from(text.len()).expect("at most 1024")).bytes(text).u8(0);
+        });
+    }
+
     fn negate_summon(&mut self, cards: Vec<CardId>) -> Result<(), String> {
         use crate::types::constants as c;
         let mut sumplayer = crate::chain::PLAYER_NONE;
