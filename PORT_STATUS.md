@@ -1497,3 +1497,8 @@ Slice 42c: scenario `field_battle_target_restrictions_change_the_attackable_targ
 - Still refused: equip-type effects with other codes (probe: 2, 1, 127, 208, 122, 150, 194...). Target-effect and Xyz-material lookup loops are still not modelled.
 
 Slice 49b: equip-type race/attribute/code changes and the equip forms of `EXTRA_ATTACK`, `EXTRA_ATTACK_MONSTER`, `ATTACK_ALL`, `DIRECT_ATTACK` admitted. Equip Spell probe: 183 agreeing runs (was 174), no divergence. The equip scenario now also registers an equip `CHANGE_RACE`; both cores report race 0 after the equip (as for the attack bonus, the bonus effects are not observably active in that setup), so those effects are shown to agree, not shown to take effect. Still refused for equips: codes 2 (DISABLE), 1 (IMMUNE_EFFECT), 208, 127/150 with conditions or function values, 196, 203.
+
+## Slice 50: EVENT_BATTLE_START
+- The damage step now raises the single (attacker, target) and group `EVENT_BATTLE_START` and processes them, as upstream step 20 does; admitted as a global continuous event and a single/field trigger. The 6-step battle flag (`DUEL_6_STEP_BATLLE_STEP`) now refuses loudly at this step.
+- Oracle scenario `battle_start_event_reaches_global_and_single_listeners` (both listeners fire in a direct attack, matching the oracle). Probe: 524290 246 and 131074 222 agree (up from 243, 219); no divergence in any mask; workspace tests green.
+- The existing simplified step 20 (always emits the event hint and point event) still ignores the non-6-step trigger-presence branch of upstream.

@@ -4350,6 +4350,27 @@ end",
 }
 
 #[test]
+fn battle_start_event_reaches_global_and_single_listeners() {
+    run(&Scenario {
+        name: "battle start event",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_BATTLE_START)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('bstart global', ep, ev, r, rp, eg and eg:GetCount(), Duel.GetCurrentPhase()) end)
+  Duel.RegisterEffect(e2, 0)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F) e1:SetCode(EVENT_BATTLE_START)
+  e1:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('bstart single', tp, ep, ev, rp) end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x5b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn attack_bookkeeping_getters_after_a_direct_attack() {
     run(&Scenario {
         name: "attack bookkeeping direct",

@@ -1380,6 +1380,16 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_DAMAGE_STEP_START as u8);
                 });
+                if let Some(a) = self.core.attacker {
+                    self.raise_single_event(a, None, c::EVENT_BATTLE_START as u32, None, 0, 0, 0, 0);
+                    if let Some(t) = self.core.attack_target {
+                        self.raise_single_event(t, None, c::EVENT_BATTLE_START as u32, None, 0, 0, 0, 1);
+                    }
+                }
+                self.raise_event(None, c::EVENT_BATTLE_START as u32, None, 0, 0, 0, 0);
+                self.process_single_event();
+                self.process_instant_event();
+                assert!(!self.field.is_flag(c::DUEL_6_STEP_BATLLE_STEP), "the 6-step battle step (DUEL_6_STEP_BATLLE_STEP) is not ported yet");
                 self.hint_event(40);
                 self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                 Flow::Next
