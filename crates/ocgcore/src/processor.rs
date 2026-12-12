@@ -1803,8 +1803,21 @@ impl<H: Host> Duel<H> {
                         to_count += 1;
                         self.core.spe_effect[usize::from(check_player.id())] += 1;
                     }
-                    // (the hint timing was set above) `activate` effects are Normal Spells and never chainable
+                    // (the hint timing was set above)
                     let free_event = self.core.nil_event.clone();
+                    let activates: Vec<crate::ids::EffectId> = self.field.effects.activate.range(c::EVENT_FREE_CHAIN as u32);
+                    for e in activates {
+                        self.effect_set_activate_location(e);
+                        if !self.effect_is_chainable(e, check_player.id()) || !self.effect_is_activateable(e, check_player.id(), &free_event, [false; 5]) {
+                            continue;
+                        }
+                        self.effects[e.0 as usize].id = self.field.next_field_id();
+                        self.core.select_chains.push(crate::chain::Chain::new(e));
+                        if self.check_hint_timing(e) {
+                            self.core.spe_effect[usize::from(check_player.id())] += 1;
+                        }
+                        free_chain_count += 1;
+                    }
                     let quick: Vec<crate::ids::EffectId> = self.field.effects.quick_o.range(c::EVENT_FREE_CHAIN as u32);
                     for e in quick {
                         self.effect_set_activate_location(e);

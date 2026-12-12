@@ -1038,8 +1038,14 @@ impl<H: Host> Duel<H> {
                     let fe = &self.field.effects;
                     assert!(fe.continuous.range(c::EVENT_FREE_CHAIN as u32).is_empty(), "free-chain continuous effects are not ported yet");
                 }
-                // `activate` effects are Normal Spells (speed 1): only quick effects are listed
                 let nil_event = self.core.nil_event.clone();
+                let activates: Vec<crate::ids::EffectId> = self.field.effects.activate.range(c::EVENT_FREE_CHAIN as u32);
+                for e in activates {
+                    self.effect_set_activate_location(e);
+                    if self.effect_is_activateable(e, tp.id(), &nil_event, [false; 5]) && self.effect_get_speed(e) > 1 {
+                        self.core.select_chains.push(crate::chain::Chain::new(e));
+                    }
+                }
                 let quick: Vec<crate::ids::EffectId> = self.field.effects.quick_o.range(c::EVENT_FREE_CHAIN as u32);
                 for e in quick {
                     self.effect_set_activate_location(e);

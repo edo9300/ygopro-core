@@ -25,6 +25,9 @@ fn env_num(name: &str, default: usize) -> usize {
 fn answer(r: &mut Responder, pick: &mut Responder, p: &Prompt) -> Vec<u8> {
     match *p {
         Prompt::Idle { activate, .. } if activate > 0 && pick.below(3) != 0 => prompt::command_response(5, pick.below(activate)),
+        Prompt::Idle { sset, .. } if sset > 0 && pick.below(2) == 0 => prompt::command_response(4, pick.below(sset)),
+        Prompt::Idle { spsummon, .. } if spsummon > 0 && pick.below(2) == 0 => prompt::command_response(1, pick.below(spsummon)),
+        Prompt::Idle { reposition, .. } if reposition > 0 && pick.below(4) == 0 => prompt::command_response(2, pick.below(reposition)),
         Prompt::Chain { forced, options, .. } if options > 0 && (forced || pick.below(2) == 0) => i32::try_from(pick.below(options)).unwrap().to_le_bytes().to_vec(),
         _ => r.answer(p),
     }
