@@ -1880,6 +1880,37 @@ end",
 }
 
 #[test]
+fn chain_event_operation_count_and_target_count() {
+    run(&Scenario {
+        name: "chain event and counts",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+    if chk == 0 then return Duel.GetTargetCount(nil, tp, LOCATION_MZONE, 0, nil) > 0 end
+    Debug.Message('tc', Duel.GetTargetCount(nil, tp, LOCATION_MZONE, 0, nil), Duel.GetTargetCount(nil, tp, LOCATION_MZONE, 0, e:GetHandler()))
+    Duel.SetOperationInfo(0, CATEGORY_DRAW, nil, 0, tp, 1)
+    Duel.SetOperationInfo(0, CATEGORY_DESTROY, nil, 0, tp, 1)
+  end)
+  e1:SetOperation(function(e, tp)
+    Debug.Message('oc', Duel.GetOperationCount(0), Duel.GetOperationCount(1), Duel.GetOperationCount(2))
+    Debug.Message('ce', select('#', Duel.GetChainEvent(1)), select('#', Duel.GetChainEvent(5)))
+    local a, b, c, d, f, g = Duel.GetChainEvent(1)
+    Debug.Message('ce1', a, b, c, d, f, g)
+    Duel.ClearTargetCard()
+    Duel.ClearTargetCard()
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE1],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

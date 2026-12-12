@@ -715,3 +715,7 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 - `Duel.AnnounceRace`, `AnnounceAttribute`, `AnnounceNumber` (stack or table), `AnnounceNumberRange` (also `AnnounceLevel`, an alias upstream), `AnnounceType`, `AnnounceCoin`. New units `AnnounceMask` (race/attribute) and `AnnounceNumber`; `AnnounceType` and `AnnounceCoin` ride on the existing `SelectOption` unit. Oracle scenario `announce_natives_prompt_and_report` matches frames and logs, including the swapped/excluded range, the empty range, count 0, and the invalid-race/attribute errors.
 - `Duel.AnnounceCard` (the card-declaration opcode machine) is still unported.
 - Duel is now 137/242; the port is still unfinished.
+
+## Chain-info natives
+
+`Duel.GetChainEvent`, `Duel.GetOperationCount`, `Duel.ClearTargetCard` and `Duel.GetTargetCount` are ported and covered by the `chain_event_operation_count_and_target_count` oracle scenario (frames and logs match). Duel natives are now 141/242. The port is still unfinished.

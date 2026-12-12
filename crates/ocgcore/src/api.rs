@@ -319,6 +319,22 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
+        self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
+    }
+
+    fn chain_operation_count(&self, chain_count: u32) -> Option<usize> {
+        self.chain_index(chain_count).map(|i| self.core.current_chain[i].opinfos.len())
+    }
+
+    fn clear_chain_target_cards(&mut self) {
+        if let Some(i) = self.chain_index(0) {
+            if let Some(g) = self.core.current_chain[i].target_cards {
+                self.groups[g.0 as usize].container.clear();
+            }
+        }
+    }
+
     fn start_announce_mask(&mut self, player: u8, count: u8, available: u64, attribute: bool) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.proc.emplace(crate::processor::Unit::AnnounceMask { player: p, count, available, attribute });

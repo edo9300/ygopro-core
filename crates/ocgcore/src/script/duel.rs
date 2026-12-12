@@ -1102,6 +1102,53 @@ fn move_to_field_done_pos(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.GetChainEvent(chain_count)`.
+fn get_chain_event(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let count = u8::from_lua(cx, 1)?;
+    let Some(ev) = duel(cx)?.chain_event(u32::from(count)) else { return Ok(Flow::Return) };
+    match ev.event_cards {
+        Some(g) => {
+            let h = duel(cx)?.group_handle(g);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
+    cx.push_integer(i64::from(ev.event_player));
+    cx.push_integer(i64::from(ev.event_value));
+    match ev.reason_effect {
+        Some(e) => {
+            let h = duel(cx)?.effect_handle(e);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
+    cx.push_integer(i64::from(ev.reason));
+    cx.push_integer(i64::from(ev.reason_player));
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetOperationCount(chain_count)`.
+fn get_operation_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let ct = u32::from_lua(cx, 1)?;
+    let Some(n) = duel(cx)?.chain_operation_count(ct) else { return Ok(Flow::Return) };
+    cx.push_integer(n as i64);
+    Ok(Flow::Return)
+}
+
+/// `Duel.ClearTargetCard()`.
+fn clear_target_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    duel(cx)?.clear_chain_target_cards();
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetTargetCount(f, player, location1, location2, exception, ...)`.
+fn get_target_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(5)?;
+    matching_query(cx, &MatchMode::Count, 5, true)
+}
+
 /// `Duel.CheckTiming(timing)`.
 fn check_timing(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -2229,6 +2276,10 @@ pub fn register(state: &mut State) {
             ("IsPlayerCanDraw", is_player_can_draw),
             ("IsEnvironment", is_environment),
             ("CheckTiming", check_timing),
+            ("GetChainEvent", get_chain_event),
+            ("GetOperationCount", get_operation_count),
+            ("ClearTargetCard", clear_target_card),
+            ("GetTargetCount", get_target_count),
             ("SelectPosition", select_position),
             ("AnnounceRace", announce_race),
             ("AnnounceAttribute", announce_attribute),
