@@ -3438,6 +3438,41 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         found.len() >= 2
     }
 
+    fn add_monster_attribute(&mut self, card: CardId, kind: u32, attribute: u32, race: u64, level: u32, attack: i32, defense: i32) -> Result<(), String> {
+        use crate::types::constants as c;
+        self.card_set_status(card, c::STATUS_NO_LEVEL as u32, false);
+        let resets = (c::RESET_TURN_SET | c::RESET_TOGRAVE | c::RESET_REMOVE | c::RESET_TEMP_REMOVE | c::RESET_TOHAND | c::RESET_TODECK | c::RESET_OVERLAY) as u32;
+        let add = |this: &mut Self, code: u64, value: i32, extra_reset: u32| -> Result<(), String> {
+            let mut e = crate::script::effect::EffectData::new(Some(card), crate::chain::PLAYER_NONE);
+            e.kind = c::EFFECT_TYPE_SINGLE as u16;
+            e.code = code as u32;
+            e.value = value;
+            e.flag[0] = 0x0400; // EFFECT_FLAG_CANNOT_DISABLE
+            e.reset_flag = extra_reset | c::RESET_EVENT as u32 | resets;
+            let id = crate::ids::EffectId(u32::try_from(this.effects.len()).expect("effect count fits u32"));
+            e.lua = this.lua_mut().register_object(crate::script::lua::ObjKind::Effect, id.0, false);
+            this.effects.push(e);
+            this.card_add_effect(card, id).map(|_| ())
+        };
+        add(self, c::EFFECT_PRE_MONSTER, kind as i32, c::RESET_CHAIN as u32)?;
+        if attribute != 0 {
+            add(self, c::EFFECT_ADD_ATTRIBUTE, attribute as i32, 0)?;
+        }
+        if race != 0 {
+            add(self, c::EFFECT_ADD_RACE, race as i32, 0)?;
+        }
+        if level != 0 {
+            add(self, c::EFFECT_CHANGE_LEVEL, level as i32, 0)?;
+        }
+        if attack != 0 {
+            add(self, c::EFFECT_SET_BASE_ATTACK, attack, 0)?;
+        }
+        if defense != 0 {
+            add(self, c::EFFECT_SET_BASE_DEFENSE, defense, 0)?;
+        }
+        Ok(())
+    }
+
     fn reverse_in_deck(&mut self, card: CardId) {
         use crate::types::constants as c;
         let k = &mut self.cards[card.0 as usize];
@@ -3903,6 +3938,21 @@ impl<H: Host> Duel<H> {
         out
     }
 
+    /// `card::get_attribute` and `card::get_race` for a query: the printed values with the plain
+    /// `EFFECT_ADD_*` values of `Card:AddMonsterAttribute` applied (the gate admits no other kind).
+    fn query_props(&self, id: CardId) -> (u32, u64) {
+        use crate::types::constants as c;
+        let k = &self.cards[id.0 as usize];
+        let pre_monster = !k.effects.single.range(c::EFFECT_PRE_MONSTER as u32).is_empty();
+        if !pre_monster {
+            return (k.attribute(), k.race());
+        }
+        let add = |code: u64, base: u64| {
+            k.effects.single.range(code as u32).into_iter().fold(base, |v, e| v | u64::from(self.effects[e.0 as usize].value as u32))
+        };
+        (add(c::EFFECT_ADD_ATTRIBUTE, u64::from(k.data.attribute)) as u32, add(c::EFFECT_ADD_RACE, k.data.race))
+    }
+
     /// `card::get_type` for a query: the unconditional, plain-valued type effects (`Duel.Equip`'s
     /// type change; the support gate admits no others) applied to the printed type.
     fn query_type(&self, id: CardId) -> u32 {
@@ -3941,7 +3991,7 @@ impl<H: Host> Duel<H> {
         let id = self.field_card(player, u8::try_from(location).ok()?, sequence)?;
         let mut w = Writer::new();
         let related = self.is_related_to_chains(id);
-        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
+        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), self.query_props(id), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
         Some(w.finish())
     }
 
@@ -3984,7 +4034,7 @@ impl<H: Host> Duel<H> {
         } else if let Ok(loc) = u8::try_from(location) {
             let pf = &self.field.players[usize::from(player.id())];
             let mut one = |slot: Option<CardId>| match slot {
-                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
+                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), self.query_props(id), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
                 None => {
                     body.i16(0);
                 }

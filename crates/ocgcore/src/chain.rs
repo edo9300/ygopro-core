@@ -1146,6 +1146,13 @@ impl<H: Host> Duel<H> {
         let attack_disabled = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_ATTACK_DISABLED && d.handler.is_some();
         // `EFFECT_SELF_DESTROY` on a card: read only by `adjust_self_destroy_set`.
         let self_destroy = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_SELF_DESTROY, c::EFFECT_SELF_TOGRAVE].contains(&u64::from(d.code)) && d.handler.is_some();
+        // The plain-value monster properties `Card:AddMonsterAttribute` adds: read only by `card_props`.
+        let monster_props = kind == c::EFFECT_TYPE_SINGLE
+            && [c::EFFECT_PRE_MONSTER, c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_ADD_RACE, c::EFFECT_CHANGE_LEVEL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE].contains(&u64::from(d.code))
+            && d.handler.is_some()
+            && d.condition == 0
+            && d.operation == 0
+            && d.flag[0] & 0x2 == 0;
         // The single effects `get_attack_target` and the battle command read.
         let battle_restriction = kind == c::EFFECT_TYPE_SINGLE
             && [
@@ -1155,7 +1162,7 @@ impl<H: Host> Duel<H> {
             ]
             .contains(&u64::from(d.code))
             && d.handler.is_some();
-        let shape = if battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        let shape = if monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so

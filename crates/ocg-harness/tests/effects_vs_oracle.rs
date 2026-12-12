@@ -5063,6 +5063,31 @@ end",
 }
 
 #[test]
+fn add_monster_attribute_registers_the_monster_properties() {
+    run(&Scenario {
+        name: "add monster attribute",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(0, LOCATION_HAND, 0):GetFirst()
+    Debug.Message('before', tc:GetType(), tc:GetAttribute(), tc:GetRace(), tc:GetLevel(), tc:GetAttack(), tc:GetDefense())
+    tc:AddMonsterAttribute(TYPE_NORMAL, ATTRIBUTE_DARK, RACE_WARRIOR, 4, 1800, 1000)
+    tc:AddMonsterAttributeComplete()
+    Debug.Message('after', tc:GetType(), tc:GetAttribute(), tc:GetRace(), tc:GetLevel(), tc:GetAttack(), tc:GetDefense())
+    tc:AddMonsterAttribute(TYPE_EFFECT)
+    Debug.Message('bare', tc:GetType(), tc:GetAttribute(), tc:GetLevel(), tc:GetAttack(), tc:IsHasEffect(EFFECT_PRE_MONSTER) ~= nil)
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

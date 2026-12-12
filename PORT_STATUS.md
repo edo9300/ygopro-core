@@ -1089,3 +1089,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `DuelAccess::reverse_in_deck`: a deck card becomes face-up defense; MSG_DECK_TOP is emitted when it is the top card. `GLOBALFLAG_DECK_REVERSE_CHECK` is not modelled (only EFFECT_REVERSE_DECK uses it, and registration refuses that).
 - Oracle scenario: `reverse_in_deck_turns_deck_cards_face_up` (also covers the no-op for a non-deck card).
+
+## Card.AddMonsterAttribute / AddMonsterAttributeComplete
+
+- `DuelAccess::add_monster_attribute` registers the PRE_MONSTER marker and the optional ADD_ATTRIBUTE, ADD_RACE, CHANGE_LEVEL, SET_BASE_ATTACK and SET_BASE_DEFENSE effects with upstream's reset flags. `AddMonsterAttributeComplete` is a no-op, as upstream.
+- The support gate admits those six single-effect codes when they are plain-valued (no condition/operation/function value).
+- Queries: attribute and race now include the ADD_* values when the card carries PRE_MONSTER (`query_props`). Query stats are otherwise still read from printed data (effect-aware level/attack/defense in queries is not ported; the gate keeps such effects out).
+- Oracle scenario: `add_monster_attribute_registers_the_monster_properties`.

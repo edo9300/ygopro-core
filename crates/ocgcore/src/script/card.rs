@@ -2132,6 +2132,25 @@ fn set_spsummon_once(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:AddMonsterAttribute(type[, attribute, race, level, atk, def])`.
+fn add_monster_attribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let card = CardId::from_lua(cx, 1)?;
+    let kind = u32::from_lua(cx, 2)?;
+    let attribute = Option::<u32>::from_lua(cx, 3)?.unwrap_or(0);
+    let race = Option::<u64>::from_lua(cx, 4)?.unwrap_or(0);
+    let level = Option::<u32>::from_lua(cx, 5)?.unwrap_or(0);
+    let attack = Option::<i32>::from_lua(cx, 6)?.unwrap_or(0);
+    let defense = Option::<i32>::from_lua(cx, 7)?.unwrap_or(0);
+    duel_of(cx)?.add_monster_attribute(card, kind, attribute, race, level, attack, defense).map_err(ScriptError::new)?;
+    Ok(Flow::Return)
+}
+
+/// `Card:AddMonsterAttributeComplete()`: a no-op upstream.
+fn add_monster_attribute_complete(_cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    Ok(Flow::Return)
+}
+
 /// `Card:ReverseInDeck()`.
 fn reverse_in_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -2404,6 +2423,8 @@ pub fn register(state: &mut State) {
             ("IsSummonCode", is_summon_code),
             ("SetUniqueOnField", set_unique_on_field),
             ("ReverseInDeck", reverse_in_deck),
+            ("AddMonsterAttribute", add_monster_attribute),
+            ("AddMonsterAttributeComplete", add_monster_attribute_complete),
             ("CheckUniqueOnField", check_unique_on_field),
             ("CheckRemoveOverlayCard", check_remove_overlay_card),
             ("RemoveOverlayCard", remove_overlay_card),

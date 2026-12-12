@@ -460,6 +460,8 @@ pub trait DuelAccess {
     fn set_unique_on_field(&mut self, card: crate::ids::CardId, pos: [u8; 2], code: u32, location: u32) -> Result<(), String>;
     /// `field::check_unique_onfield` as a boolean (`true` when a uniqueness effect is violated).
     fn check_unique_onfield(&mut self, card: crate::ids::CardId, controller: u8, location: u32, ignore: Option<crate::ids::CardId>) -> bool;
+    /// `Card:AddMonsterAttribute`: registers the pre-monster and property effects.
+    fn add_monster_attribute(&mut self, card: crate::ids::CardId, kind: u32, attribute: u32, race: u64, level: u32, attack: i32, defense: i32) -> Result<(), String>;
     /// `Card:ReverseInDeck`: turns a deck card face-up (MSG_DECK_TOP when it is on top).
     fn reverse_in_deck(&mut self, card: crate::ids::CardId);
     /// `Card:SetHint`: emits `MSG_CARD_HINT`.
