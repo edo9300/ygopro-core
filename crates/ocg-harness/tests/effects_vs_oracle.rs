@@ -2085,6 +2085,39 @@ end",
 }
 
 #[test]
+fn able_to_hand_deck_extra_as_cost() {
+    run(&Scenario {
+        name: "as cost",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetMatchingGroup(nil, tp, LOCATION_HAND + LOCATION_MZONE + LOCATION_DECK + LOCATION_EXTRA + LOCATION_GRAVE, 0, nil)
+    local tc = g:GetFirst()
+    while tc do
+      Debug.Message('c', tc:GetCode(), tc:GetLocation(), tc:IsAbleToHandAsCost(), tc:IsAbleToDeckAsCost(), tc:IsAbleToExtraAsCost(), tc:IsAbleToDeckOrExtraAsCost(), tc:IsAbleToHandAsCost(1), tc:IsAbleToDeckAsCost(0, e))
+      tc = g:GetNext()
+    end
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x10, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 98978921, location: 0x40, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 98978921, location: 0x04, sequence: 3, position: 0x1 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

@@ -286,6 +286,28 @@ fn is_able_to_cost(cx: &mut Cx<'_>, to: crate::script::lua::SendTo) -> Result<Fl
     }
     Ok(Flow::Return)
 }
+/// `Card:IsAbleToHandAsCost`, `IsAbleToDeckAsCost`, `IsAbleToExtraAsCost` and `IsAbleToDeckOrExtraAsCost`.
+fn is_able_to_zone_cost(cx: &mut Cx<'_>, kind: u8) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let player = <Option<u8>>::from_lua(cx, 2)?;
+    match duel_of(cx)?.card_able_to_cost_zone(id, kind, player) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("cost restriction and redirect effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+fn is_able_to_hand_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_able_to_zone_cost(cx, 0)
+}
+fn is_able_to_deck_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_able_to_zone_cost(cx, 1)
+}
+fn is_able_to_extra_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_able_to_zone_cost(cx, 2)
+}
+fn is_able_to_deck_or_extra_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_able_to_zone_cost(cx, 3)
+}
 fn is_able_to_grave_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     is_able_to_cost(cx, crate::script::lua::SendTo::Grave)
 }
@@ -1480,6 +1502,10 @@ pub fn register(state: &mut State) {
             ("IsAbleToHand", is_able_to_hand),
             ("IsAbleToGrave", is_able_to_grave),
             ("IsAbleToGraveAsCost", is_able_to_grave_as_cost),
+            ("IsAbleToHandAsCost", is_able_to_hand_as_cost),
+            ("IsAbleToDeckAsCost", is_able_to_deck_as_cost),
+            ("IsAbleToExtraAsCost", is_able_to_extra_as_cost),
+            ("IsAbleToDeckOrExtraAsCost", is_able_to_deck_or_extra_as_cost),
             ("IsAbleToDeck", is_able_to_deck),
             ("IsCanBeEffectTarget", is_can_be_effect_target),
             ("IsDestructable", is_destructable),

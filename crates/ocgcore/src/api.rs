@@ -521,6 +521,51 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         out
     }
 
+    fn card_able_to_cost_zone(&mut self, card: CardId, kind: u8, player: Option<u8>) -> Option<bool> {
+        use crate::types::constants as c;
+        let i = card.0 as usize;
+        let ed = self.field.extra_deck_types();
+        let extra_monster = self.cards[i].is_extra_deck_monster(ed);
+        // 0 = hand, 1 = deck, 2 = extra, 3 = deck or extra by card kind
+        let kind = if kind == 3 { if extra_monster { 2 } else { 1 } } else { kind };
+        let location = u64::from(self.cards[i].location);
+        let token = self.cards[i].data.card_type & c::TYPE_TOKEN as u32 != 0;
+        let (dest_loc, redirect) = match kind {
+            0 => (c::LOCATION_HAND, c::EFFECT_TO_HAND_REDIRECT),
+            1 => (c::LOCATION_DECK, c::EFFECT_TO_DECK_REDIRECT),
+            _ => (c::LOCATION_EXTRA, c::EFFECT_TO_DECK_REDIRECT),
+        };
+        if kind == 2 {
+            if !extra_monster || location == dest_loc {
+                return Some(false);
+            }
+        } else if token || extra_monster || location == dest_loc {
+            return Some(false);
+        }
+        if !self.card_filter_effect(card, c::EFFECT_CANNOT_USE_AS_COST as u32, false).is_empty() {
+            return None;
+        }
+        let sendable = if kind == 0 { self.card_able_to(card, crate::script::lua::SendTo::Hand, player, 1)? } else { self.card_able_to_deck(card, false)? };
+        if !sendable {
+            return Some(false);
+        }
+        let mut codes = vec![redirect];
+        if location & c::LOCATION_ONFIELD != 0 {
+            codes.push(c::EFFECT_LEAVE_FIELD_REDIRECT);
+        }
+        for code in codes {
+            if !self.card_filter_effect(card, code as u32, false).is_empty() {
+                return None;
+            }
+            for p in 0..2u8 {
+                if !self.filter_player_effect(p, code).is_empty() {
+                    return None;
+                }
+            }
+        }
+        Some(true)
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }

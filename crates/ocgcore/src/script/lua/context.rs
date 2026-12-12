@@ -472,6 +472,7 @@ pub trait DuelAccess {
     fn card_is_extra_link_state(&mut self, card: crate::ids::CardId) -> bool;
     fn field_linked_zone_lua(&mut self, player: u8, free: bool) -> u32;
     fn field_linked_cards_lua(&mut self, player: u8, location1: u8, location2: u8) -> Vec<crate::ids::CardId>;
+    fn card_able_to_cost_zone(&mut self, card: crate::ids::CardId, kind: u8, player: Option<u8>) -> Option<bool>;
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent>;
     fn chain_operation_count(&self, chain_count: u32) -> Option<usize>;
     fn clear_chain_target_cards(&mut self);
