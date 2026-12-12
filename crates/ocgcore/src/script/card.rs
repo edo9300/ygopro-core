@@ -1956,6 +1956,18 @@ fn set_hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:SetSPSummonOnce(code)`: ignored while the card is copying an effect.
+fn set_spsummon_once(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    if u64::from(card_of(cx, id)?.status) & c::STATUS_COPYING_EFFECT != 0 {
+        return Ok(Flow::Return);
+    }
+    let code = u32::from_lua(cx, 2)?;
+    duel_of(cx)?.set_spsummon_code(id, code);
+    Ok(Flow::Return)
+}
+
 /// `Card:SetUniqueOnField(self_pos, oppo_pos, code_or_function[, location])`.
 fn set_unique_on_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(4)?;
@@ -2192,6 +2204,7 @@ pub fn register(state: &mut State) {
             ("GetFlagEffectLabel", get_flag_effect_label),
             ("ResetEffect", reset_effect),
             ("ResetNegateEffect", reset_negate_effect),
+            ("SetSPSummonOnce", set_spsummon_once),
             ("IsHasEffect", is_has_effect),
             ("IsRelateToEffect", is_relate_to_effect),
             ("IsRelateToBattle", is_relate_to_battle),

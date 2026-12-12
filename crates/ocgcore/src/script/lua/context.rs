@@ -347,6 +347,7 @@ pub trait DuelAccess {
     fn change_attacker(&mut self, new_attacker: crate::ids::CardId, ignore_count: bool);
     fn start_chain_attack(&mut self, target: Option<crate::ids::CardId>, set_target: bool);
     fn card_can_chain_attack(&mut self, card: crate::ids::CardId, ac: u8, monsters_only: bool) -> bool;
+    fn set_spsummon_code(&mut self, card: crate::ids::CardId, code: u32);
     fn negate_summon(&mut self, cards: Vec<crate::ids::CardId>) -> Result<(), String>;
     fn swap_control(&mut self, cards1: Vec<crate::ids::CardId>, cards2: Vec<crate::ids::CardId>, reset_phase: u16, reset_count: u8);
     fn get_control(&mut self, cards: Vec<crate::ids::CardId>, player: u8, reset_phase: u16, reset_count: u8, zone: u32, chose_player: Option<u8>);

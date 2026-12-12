@@ -960,3 +960,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Battle step 31 now raises `EVENT_BATTLED` (single events plus the group event) as upstream does; it was previously only a hint. `EVENT_BATTLED` added to the continuous-event gate.
 - Oracle scenarios: `change_attacker_swaps_the_attacking_monster` (counts and attacker identity compared), `chain_attack_lets_the_attacker_attack_again` (matches the oracle, but `CanChainAttack` is false in that spot in both cores, so the success path of a real second attack is NOT exercised yet).
 - Still unported: `ForceAttack`, `CalculateDamage`, attack restriction effects, summon procedures, etc. The port is unfinished.
+
+## Slice: Card.SetSPSummonOnce
+
+- `Card.SetSPSummonOnce` sets `spsummon_code`; `Core.spsummon_once_map` is counted at the special-summon success point (normal flag) or the group step (`DUEL_SPSUMMON_ONCE_OLD_NEGATE`), checked in `is_player_can_spsummon`, and cleared at turn start.
+- Not ported: the `GLOBALFLAG_SPSUMMON_ONCE` consumers and `spsummon_once_map_rst` (only used by summon procedures, which are unported); the count in `SpecialSummonRule`.
+- Oracle scenario: `set_sp_summon_once_blocks_a_second_summon_with_the_same_code`. The port is unfinished.

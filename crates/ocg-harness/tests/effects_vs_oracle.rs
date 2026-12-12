@@ -4426,6 +4426,31 @@ end",
 }
 
 #[test]
+fn set_sp_summon_once_blocks_a_second_summon_with_the_same_code() {
+    run(&Scenario {
+        name: "spsummon once",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(Card.IsType, nil, TYPE_MONSTER)
+    local a, b = g:GetFirst(), g:GetNext()
+    a:SetSPSummonOnce(77) b:SetSPSummonOnce(77)
+    Debug.Message('before', a:IsCanBeSpecialSummoned(e, 0, tp, false, false), b:IsCanBeSpecialSummoned(e, 0, tp, false, false))
+    Debug.Message('ss', Duel.SpecialSummon(a, 0, tp, tp, false, false, POS_FACEUP_ATTACK))
+    Debug.Message('after', b:IsCanBeSpecialSummoned(e, 0, tp, false, false), Duel.SpecialSummon(b, 0, tp, tp, false, false, POS_FACEUP_ATTACK))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 }, Card { team: 0, code: 1, location: 0x02, sequence: 2, position: 0x8 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 0], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x3e, 0x3f],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {

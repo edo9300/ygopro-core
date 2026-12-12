@@ -331,6 +331,8 @@ pub(crate) struct Core {
     /// special summon, attack, battle phase. Cleared at the start of each turn.
     pub(crate) activity: [[u32; 6]; 2],
     pub(crate) extra_summon: [bool; 2],
+    /// Upstream: `core.spsummon_once_map`, keyed by `Card.SetSPSummonOnce` code.
+    pub(crate) spsummon_once_map: [std::collections::BTreeMap<u32, u32>; 2],
     pub(crate) to_bp: bool,
     pub(crate) to_ep: bool,
     /// Upstream: `core.hint_timing`.
@@ -695,6 +697,7 @@ impl<H: Host> Duel<H> {
                     counters.iter_mut().for_each(|(_, v)| v.amount = [0; 2]);
                 }
                 self.core.extra_summon = [false; 2];
+                self.core.spsummon_once_map = Default::default();
                 for p in 0..2 {
                     let pf = &self.field.players[p];
                     let on_field: Vec<CardId> = pf.mzone.iter().chain(pf.szone.iter()).flatten().copied().collect();

@@ -75,9 +75,23 @@ impl<H: Host> Duel<H> {
                 return false;
             }
         }
-        // `check_spsummon_once` needs `spsummon_code` (never set by an effect-free card) and
-        // `check_spsummon_counter` the count-limit effects
-        true
+        // `check_spsummon_once`; `check_spsummon_counter` needs the count-limit effects (not ported)
+        self.check_spsummon_once(card, playerid)
+    }
+
+    /// Upstream: `field::check_spsummon_once`.
+    pub(crate) fn check_spsummon_once(&self, card: CardId, player: u8) -> bool {
+        let code = self.cards[card.0 as usize].spsummon_code;
+        code == 0 || self.core.spsummon_once_map[usize::from(player)].get(&code).is_none_or(|&n| n == 0)
+    }
+
+    /// The `spsummon_once_map` increments shared by the old-negate and the normal count points of `SpSummon`.
+    fn count_spsummon_once(&mut self, cards: &[CardId]) {
+        let Some(sp) = cards.first().and_then(|&x| self.cards[x.0 as usize].summon_player) else { return };
+        let codes: std::collections::BTreeSet<u32> = cards.iter().map(|&x| self.cards[x.0 as usize].spsummon_code).filter(|&n| n != 0).collect();
+        for code in codes {
+            *self.core.spsummon_once_map[usize::from(sp.id())].entry(code).or_insert(0) += 1;
+        }
     }
 
     /// Upstream: `card::is_can_be_special_summoned`.
@@ -333,6 +347,9 @@ impl<H: Host> Duel<H> {
                 if ntp_seen {
                     self.core.activity[usize::from(tp.opponent().id())][super::ACT_SPSUMMON] += 1;
                 }
+                if self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE) {
+                    self.count_spsummon_once(&cards);
+                }
                 for &x in &cards {
                     let k = &mut self.cards[x.0 as usize];
                     k.status &= !(c::STATUS_SPSUMMON_STEP as u32);
@@ -349,6 +366,9 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_SPSUMMONED as u8);
                 });
                 let cards = self.groups[targets.0 as usize].container.clone();
+                if !self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE) {
+                    self.count_spsummon_once(&cards);
+                }
                 for &x in &cards {
                     if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                         let sp = self.cards[x.0 as usize].summon_player.expect("a summoned card has a summon player").id();

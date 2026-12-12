@@ -2681,6 +2681,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::card_can_chain_attack(self, card, ac, monsters_only)
     }
 
+    fn set_spsummon_code(&mut self, card: CardId, code: u32) {
+        self.cards[card.0 as usize].spsummon_code = code;
+    }
+
     fn negate_summon(&mut self, cards: Vec<CardId>) -> Result<(), String> {
         use crate::types::constants as c;
         let mut sumplayer = crate::chain::PLAYER_NONE;
