@@ -66,7 +66,8 @@ extern "C" fn card_reader(payload: *mut c_void, code: u32, out: *mut RawCardData
     unsafe {
         let ctx = &*(payload.cast::<Ctx<'_>>());
         let Some(row) = ctx.corpus.card(code) else {
-            *out = RawCardData { code, ..Default::default() };
+            // an unknown card: all zero (the code too), as the Rust host's `None`
+            *out = RawCardData::default();
             return;
         };
         let mut sc: Vec<u16> = row.setcodes.clone();

@@ -2989,7 +2989,9 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             assert!(loc & field::ONFIELD == 0, "Debug.AddCard: overlaying onto an occupied zone is not ported yet");
             return Ok(None);
         }
-        let data = self.host.card_data(code).unwrap_or(CardData { code, ..CardData::default() });
+        let mut data = self.host.card_data(code).unwrap_or_default();
+        // `duel::new_card` stamps the code even when the reader knows no such card
+        data.code = code;
         let script = crate::card::script_code(&data);
         let is_pendulum = u64::from(data.card_type) & c::TYPE_PENDULUM != 0;
         if loc == field::EXTRA && (position == 0 || !is_pendulum) {
@@ -3044,7 +3046,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn copy_effect(&mut self, card: CardId, code: u32, reset: u32, count: u8) -> Result<i32, String> {
         use crate::types::constants as c;
-        let data = self.host.card_data(code).unwrap_or(CardData { code, ..CardData::default() });
+        let data = self.host.card_data(code).unwrap_or_default();
         if u64::from(data.card_type) & c::TYPE_NORMAL != 0 {
             return Ok(-1);
         }
@@ -3090,7 +3092,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn replace_effect(&mut self, card: CardId, code: u32, reset: u32, count: u8, recreating: bool) -> Result<i32, String> {
         use crate::types::constants as c;
-        let data = self.host.card_data(code).unwrap_or(CardData { code, ..CardData::default() });
+        let data = self.host.card_data(code).unwrap_or_default();
         if u64::from(data.card_type) & c::TYPE_NORMAL != 0 {
             return Ok(-1);
         }
@@ -3152,7 +3154,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         if code == 0 {
             return false;
         }
-        self.cards[card.0 as usize].data = self.host.card_data(code).unwrap_or(CardData { code, ..CardData::default() });
+        self.cards[card.0 as usize].data = self.host.card_data(code).unwrap_or_default();
         true
     }
 

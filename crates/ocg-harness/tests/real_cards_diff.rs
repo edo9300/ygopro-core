@@ -83,7 +83,11 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
         if ob != rb {
             let at = ob.iter().zip(&rb).position(|(a, b)| a != b).unwrap_or(ob.len().min(rb.len()));
             let ids = |b: &[u8]| ocgcore::wire::frames(b).map(|f| f.iter().map(|x| x[0]).collect::<Vec<_>>()).unwrap_or_default();
-            return Err(format!("messages differ (call {call}, byte {at}); oracle frames {:02x?} rust frames {:02x?}{}", ids(&ob), ids(&rb), if std::env::var_os("DIFF_BYTES").is_some() { format!("\n oracle {ob:02x?}\n rust   {rb:02x?}") } else { String::new() }));
+            if let Some(path) = std::env::var_os("DIFF_LOG_FILE") {
+                let strip = |v: Vec<String>| v.into_iter().filter(|l| !l.contains("attempt to call an error function")).collect::<Vec<_>>();
+                let _ = std::fs::write(path, format!("oracle {:#?}\nrust {:#?}\n", strip(oracle.logs()), strip(log.borrow().clone())));
+            }
+            return Err(format!("messages differ (call {call}, byte {at}); oracle frames {:02x?} rust frames {:02x?}{}", ids(&ob), ids(&rb), if std::env::var_os("DIFF_BYTES").is_some() { format!("\n oracle {ob:02x?}\n rust   {rb:02x?}\n oracle logs {:?}\n rust logs {:?}", oracle.logs(), log.borrow()) } else { String::new() }));
         }
         if oracle.logs() != *log.borrow() {
             let (o, r) = (oracle.logs(), log.borrow().clone());

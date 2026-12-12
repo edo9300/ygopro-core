@@ -2758,6 +2758,48 @@ fn get_card_from_card_id(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     }
 }
 
+/// `Duel.GetCard<Attr>FromCode(code)`: one printed attribute of a card by code, nothing for an unknown code.
+fn card_attr_from_code(cx: &mut Cx<'_>, pick: fn(&crate::api::CardData) -> i64) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let code = u32::from_lua(cx, 1)?;
+    let data = duel(cx)?.card_data_of_code(code);
+    if data.code == 0 {
+        return Ok(Flow::Return);
+    }
+    cx.push_integer(pick(&data));
+    Ok(Flow::Return)
+}
+fn get_card_alias_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    card_attr_from_code(cx, |d| i64::from(d.alias))
+}
+fn get_card_type_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    card_attr_from_code(cx, |d| i64::from(d.card_type))
+}
+fn get_card_level_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    card_attr_from_code(cx, |d| i64::from(d.level))
+}
+fn get_card_attribute_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    card_attr_from_code(cx, |d| i64::from(d.attribute))
+}
+fn get_card_race_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    card_attr_from_code(cx, |d| d.race as i64)
+}
+fn get_card_attack_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    card_attr_from_code(cx, |d| i64::from(d.attack))
+}
+fn get_card_defense_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    card_attr_from_code(cx, |d| i64::from(d.defense))
+}
+fn get_card_rscale_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    card_attr_from_code(cx, |d| i64::from(d.right_scale))
+}
+fn get_card_lscale_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    card_attr_from_code(cx, |d| i64::from(d.left_scale))
+}
+fn get_card_link_marker_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    card_attr_from_code(cx, |d| i64::from(d.link_marker))
+}
+
 /// `Duel.GetCardSetcodeFromCode(code)`: the setcodes of a card by code, nothing for an unknown code.
 fn get_card_setcode_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -3864,6 +3906,16 @@ pub fn register(state: &mut State) {
             ("RemoveCounter", remove_field_counter),
             ("GetCardFromCardID", get_card_from_card_id),
             ("GetCardSetcodeFromCode", get_card_setcode_from_code),
+            ("GetCardAliasFromCode", get_card_alias_from_code),
+            ("GetCardTypeFromCode", get_card_type_from_code),
+            ("GetCardLevelFromCode", get_card_level_from_code),
+            ("GetCardAttributeFromCode", get_card_attribute_from_code),
+            ("GetCardRaceFromCode", get_card_race_from_code),
+            ("GetCardAttackFromCode", get_card_attack_from_code),
+            ("GetCardDefenseFromCode", get_card_defense_from_code),
+            ("GetCardRscaleFromCode", get_card_rscale_from_code),
+            ("GetCardLscaleFromCode", get_card_lscale_from_code),
+            ("GetCardLinkMarkerFromCode", get_card_link_marker_from_code),
             ("Summon", summon),
             ("SpecialSummonRule", special_summon_rule),
             ("SynchroSummon", synchro_summon),

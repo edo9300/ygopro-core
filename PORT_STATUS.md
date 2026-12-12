@@ -1414,3 +1414,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - Card 5650082 (Storming Mirror Force) diverged: two cards returned to the hand carry a `RESET_CHAIN` hint effect (description 225); at chain end the oracle removes them (`MSG_CARD_HINT` remove) in the reverse of the order they were added, because upstream's `effects.cheff` is an `unordered_set<effect*>` and libstdc++ iterates distinct buckets newest first. `reset_chain` now iterates `cheff` newest first.
 - This emulates the common case only; with bucket collisions the oracle's order depends on pointer values and cannot be reproduced exactly. Probe: Normal Trap 293 agree (1248895 is the only divergence), Quick-Play 282, Normal Spell 296. Port unfinished.
+
+## Slice 35: Duel.GetCard<Attr>FromCode; Chain Destruction divergence resolved
+
+- The long-open 1248895 divergence was a missing native: upstream generates `Duel.GetCardAlias/Type/Level/Attribute/Race/Attack/Defense/Rscale/Lscale/LinkMarkerFromCode` with an `INFO_FUNC_FROM_CODE` macro, which my earlier grep for the name could not find. All ten are ported; the Rust core raised a Lua error inside the activation check where the oracle ran the function. Scenario `card_attributes_by_code_agree_with_the_oracle` compares real cards (monster, pendulum, link, spell) and unknown codes.
+- Harness fix: the oracle's card reader stamped the requested code into the data of an unknown card; a real host leaves it zero, and upstream `Recreate`/`GetCard*FromCode` then see code 0. The oracle reader now returns all zeros for an unknown card; `Card:Recreate` with an unknown code now gives code 0 as upstream (`duel::new_card`-style stamping stays for `Debug.AddCard`).
+- Probe: Normal Trap 294 agree with no divergences, Quick-Play 282, Normal Spell 296. Port unfinished.

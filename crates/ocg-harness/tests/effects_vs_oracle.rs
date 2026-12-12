@@ -7105,3 +7105,26 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn card_attributes_by_code_agree_with_the_oracle() {
+    run(&Scenario {
+        name: "attributes from code",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local codes = {c:GetCode(), 46986414, 16178681, 89631139, 2857636, 55144522, 1, 0}
+    for _, code in ipairs(codes) do
+      Debug.Message('code', code, Duel.GetCardAliasFromCode(code), Duel.GetCardTypeFromCode(code), Duel.GetCardLevelFromCode(code), Duel.GetCardAttributeFromCode(code),
+        Duel.GetCardRaceFromCode(code), Duel.GetCardAttackFromCode(code), Duel.GetCardDefenseFromCode(code), Duel.GetCardRscaleFromCode(code), Duel.GetCardLscaleFromCode(code), Duel.GetCardLinkMarkerFromCode(code))
+    end
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
