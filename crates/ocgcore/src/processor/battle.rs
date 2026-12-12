@@ -263,6 +263,14 @@ impl<H: Host> Duel<H> {
 
     /// The win check shared by `Adjust` step 1 and `break_effect`.
     pub(crate) fn win_check(&mut self) {
+        self.win_check_inner(false);
+    }
+
+    /// `adjust`: the `Adjust` form, which is skipped while the turn is being force-ended and handles relay duels.
+    pub(crate) fn win_check_inner(&mut self, adjust: bool) {
+        if adjust && self.core.force_turn_end {
+            return;
+        }
         let (lp0, lp1) = (self.field.players[0].lp, self.field.players[1].lp);
         let [od0, od1] = self.core.overdraw;
         let nl_lp = [
@@ -294,6 +302,23 @@ impl<H: Host> Duel<H> {
             winp = if nl_deck[0] { 0 } else if nl_deck[1] { 1 } else { 2 };
             rea = 2;
         }
+        if adjust && self.field.is_flag(c::DUEL_RELAY) {
+            if winp == 2 {
+                let p1 = self.relay_check(0);
+                let p2 = self.relay_check(1);
+                if p1 && !p2 {
+                    winp = 0;
+                } else if !p1 && p2 {
+                    winp = 1;
+                } else if p1 && p2 {
+                    winp = 5;
+                    self.core.overdraw = [false; 2];
+                }
+            } else if winp < 2 && self.relay_check(1 - winp) {
+                winp = 5;
+                self.core.overdraw = [false; 2];
+            }
+        }
         if winp != 5 {
             emit(&mut self.out, |w| {
                 w.u8(c::MSG_WIN as u8).u8(winp).u8(rea);
@@ -319,7 +344,7 @@ impl<H: Host> Duel<H> {
             return Flow::Next;
         }
         if step == 1 {
-            self.win_check();
+            self.win_check_inner(true);
             self.control_adjust();
             return Flow::Next;
         }
@@ -910,7 +935,7 @@ impl<H: Host> Duel<H> {
                     return Flow::Done;
                 }
                 self.core.activity[tp.id() as usize][super::ACT_BATTLE_PHASE] += 1;
-                if !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).is_empty() {
+                if !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).is_empty() || self.core.force_turn_end {
                     emit(&mut self.out, |w| {
                         w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_BATTLE_START as u16);
                     });
@@ -1052,7 +1077,7 @@ impl<H: Host> Duel<H> {
                 self.core.attackable = attackable;
                 self.core.to_m2 = !self.field.is_flag(c::DUEL_NO_MAIN_PHASE_2);
                 self.core.to_ep = true;
-                if !must_attack.is_empty() || !self.filter_player_effect(tp.id(), c::EFFECT_CANNOT_M2).is_empty() {
+                if !must_attack.is_empty() || !self.filter_player_effect(tp.id(), c::EFFECT_CANNOT_M2).is_empty() || self.core.force_turn_end {
                     self.core.to_m2 = false;
                 }
                 if !must_attack.is_empty() {

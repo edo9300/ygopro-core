@@ -42,6 +42,10 @@ pub(crate) struct PlayerField {
     pub(crate) extra_lists_extra: Vec<Vec<CardId>>,
     pub(crate) extra_extra_p_count: Vec<u32>,
     pub(crate) tag_index: usize,
+    /// Upstream: `start_lp`, `exchanges`, `recharge` (relay duels).
+    pub(crate) start_lp: i32,
+    pub(crate) exchanges: usize,
+    pub(crate) recharge: bool,
 }
 
 impl PlayerField {
@@ -63,6 +67,9 @@ impl PlayerField {
             extra_lists_extra: Vec::new(),
             extra_extra_p_count: Vec::new(),
             tag_index: 0,
+            start_lp: i32::try_from(life_points).unwrap_or(i32::MAX),
+            exchanges: 0,
+            recharge: false,
         }
     }
 

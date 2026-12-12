@@ -2898,6 +2898,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         cfg.starting_draw = start_count;
         cfg.draw_per_turn = draw_count;
         self.field.players[usize::from(player)].lp = i32::try_from(lp).unwrap_or(i32::MAX);
+        self.field.players[usize::from(player)].start_lp = i32::try_from(lp).unwrap_or(i32::MAX);
     }
 
     fn debug_add_card(&mut self, code: u32, owner: u8, player: u8, location: u16, sequence: u16, position: u8, proc: bool) -> Result<Option<CardId>, String> {

@@ -887,13 +887,10 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
-    /// Upstream: `field::tag_swap`: the player's current team member swaps decks, hand and Extra Deck with the next one.
-    pub(crate) fn tag_swap(&mut self, player: u8) {
+    /// The exchange `tag_swap` and `next_player` share: the player's deck, hand and Extra Deck trade places with the
+    /// stored lists of duelist `idx`, field effects are cancelled and re-applied, and `MSG_TAG_SWAP` is sent.
+    fn exchange_duelist(&mut self, player: u8, idx: usize) {
         let p = usize::from(player);
-        if self.field.players[p].extra_lists_main.is_empty() {
-            return;
-        }
-        let idx = self.field.players[p].tag_index;
         for kind in 0..3 {
             let current: Vec<CardId> = match kind {
                 0 => self.field.players[p].main.clone(),
@@ -932,8 +929,44 @@ impl<H: Host> Duel<H> {
                 w.u32(code).u32(pos);
             }
         });
+    }
+
+    /// Upstream: `field::tag_swap`: the player's current team member swaps decks, hand and Extra Deck with the next one.
+    pub(crate) fn tag_swap(&mut self, player: u8) {
+        let p = usize::from(player);
+        if self.field.players[p].extra_lists_main.is_empty() {
+            return;
+        }
+        let idx = self.field.players[p].tag_index;
+        self.exchange_duelist(player, idx);
         let pf = &mut self.field.players[p];
         pf.tag_index = (pf.tag_index + 1) % pf.extra_lists_main.len();
+    }
+
+    /// Upstream: `field::relay_check`: whether a replacement duelist is left (and the turn must end now).
+    pub(crate) fn relay_check(&mut self, player: u8) -> bool {
+        let pf = &mut self.field.players[usize::from(player)];
+        if pf.exchanges >= pf.extra_lists_main.len() {
+            return false;
+        }
+        pf.exchanges += 1;
+        pf.recharge = true;
+        self.core.force_turn_end = true;
+        true
+    }
+
+    /// Upstream: `field::next_player`: the replacement duelist (`exchanges - 1`) takes over and starts with full life points.
+    pub(crate) fn next_player(&mut self, player: u8) {
+        let p = usize::from(player);
+        let idx = self.field.players[p].exchanges - 1;
+        self.exchange_duelist(player, idx);
+        let pf = &mut self.field.players[p];
+        pf.lp = pf.start_lp;
+        let start_lp = pf.start_lp as u32;
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_LPUPDATE as u8).u8(player).u32(start_lp);
+        });
+        self.field.players[p].recharge = false;
     }
 
     /// Upstream: `field::process(Processors::SortChain&)`.

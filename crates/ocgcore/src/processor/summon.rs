@@ -45,7 +45,7 @@ impl<H: Host> Duel<H> {
         let instant = std::mem::take(&mut self.events.instant_event);
         self.events.used_event.extend(instant);
         self.adjust_instant();
-        if !self.field.is_flag(c::DUEL_RELAY) {
+        if !self.field.is_flag(c::DUEL_RELAY) && !self.core.force_turn_end {
             self.win_check();
         }
     }

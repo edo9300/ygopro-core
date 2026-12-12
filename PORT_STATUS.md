@@ -1257,3 +1257,16 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Not ported: relay mode (`relay_check`, `next_player`, `DUEL_RELAY` turn handling), `tag_swap` with a reversed deck, the
   automatic turn-start swap is not exercised by a scenario.
 - Still unported: `SelectFusionMaterial`, `MajesticCopy`, `Debug.ReloadField*`, `CardToStringWrapper`, relay duels, plan phases 9-10.
+
+## Relay duels and force_turn_end (slice)
+
+- `DUEL_RELAY`: `relay_check`, `next_player` (the replacement duelist takes the deck, hand and Extra Deck, life points
+  reset to `start_lp`, `MSG_TAG_SWAP` + `MSG_LPUPDATE`), `Processors::RefreshRelay` at the start of each turn, the relay
+  branch of the `Adjust` win check, and `core.force_turn_end` (reset at turn start; it skips Draw, Standby, Battle and
+  Main phases and the Main Phase 2 prompt as upstream). `break_effect`'s win check is skipped while the turn is force-ended.
+  `Debug.SetPlayerInfo` also sets `start_lp`.
+- `tag_swap` and `next_player` share one exchange helper.
+- Oracle scenario `relay_duel_replaces_a_defeated_duelist_at_the_next_turn` matches frames and logs (the defeated
+  duelist is replaced at the next turn: deck 5 -> 2, life points back to 8000).
+- Not covered by a scenario: both players defeated in the same check, the `BattleCommand`/`BP_TWICE` forms of force_turn_end.
+- Still unported: `SelectFusionMaterial`, `MajesticCopy`, `Debug.ReloadField*`, `CardToStringWrapper`, plan phases 9-10.

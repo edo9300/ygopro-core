@@ -93,6 +93,8 @@ pub(crate) enum Unit {
     SortCard { player: Player, is_chain: bool },
     /// `Processors::SortChain`: orders `core.tpchain` / `core.ntpchain` through a `SortCard` prompt.
     SortChain { player: Player },
+    /// `Processors::RefreshRelay`: a relay duelist who was replaced hands over to the next one.
+    RefreshRelay,
     /// `Duel.AnnounceRace` / `AnnounceAttribute` (`bool` selects the attribute form).
     AnnounceMask { player: Player, count: u8, available: u64, attribute: bool },
     /// `Duel.AnnounceNumber` over `core.select_options`.
@@ -436,6 +438,8 @@ pub(crate) struct Core {
     /// Upstream: `BattleCommand::cards_destroyed_by_battle`.
     pub(crate) battle_destroyed: Vec<CardId>,
     pub(crate) skip_m2: bool,
+    /// Upstream: `core.force_turn_end` (relay duels: the turn ends when a duelist is replaced).
+    pub(crate) force_turn_end: bool,
     /// Upstream: `SummonRule::tributes` (one Summon or Set at a time without effects).
     pub(crate) tributes: Vec<CardId>,
     /// Upstream: `core.summon_cancelable`.
@@ -673,6 +677,12 @@ impl<H: Host> Duel<H> {
             Unit::SelectOption { player } => self.select_option(*player, step),
             Unit::SortCard { player, is_chain } => self.sort_card(*player, *is_chain, step),
             Unit::SortChain { player } => self.sort_chain(*player, step),
+            Unit::RefreshRelay => {
+                if step < 2 && self.field.players[usize::from(step as u8)].recharge {
+                    self.next_player(step as u8);
+                }
+                if step < 1 { Flow::Next } else { Flow::Done }
+            }
             Unit::AnnounceMask { player, count, available, attribute } => self.announce_mask(*player, *count, *available, *attribute, step),
             Unit::AnnounceNumber { player } => self.announce_number(*player, step),
             Unit::RockPaperScissors { repeat, hand0, asking } => self.rock_paper_scissors(*repeat, hand0, asking, step),
@@ -800,9 +810,11 @@ impl<H: Host> Duel<H> {
                         card.attack_all_target = true;
                     }
                 }
+                self.proc.emplace(Unit::RefreshRelay);
                 Flow::Next
             }
             1 => {
+                self.core.force_turn_end = false;
                 self.recharge_effects();
                 self.core.hand_adjusted = false;
                 self.infos.turn_id += 1;
@@ -824,7 +836,7 @@ impl<H: Host> Duel<H> {
             }
             2 => {
                 self.clear_pending_triggers();
-                if !self.filter_player_effect(turn_player.id(), c::EFFECT_SKIP_DP).is_empty() {
+                if !self.filter_player_effect(turn_player.id(), c::EFFECT_SKIP_DP).is_empty() || self.core.force_turn_end {
                     self.reset_phase(c::PHASE_DRAW as u32);
                     self.adjust_all();
                     return Flow::Jump(3);
@@ -863,7 +875,7 @@ impl<H: Host> Duel<H> {
                 self.infos.phase = c::PHASE_STANDBY as u32;
                 self.core.phase_action = false;
                 self.clear_pending_triggers();
-                if self.field.is_flag(c::DUEL_NO_STANDBY_PHASE) || !self.filter_player_effect(turn_player.id(), c::EFFECT_SKIP_SP).is_empty() {
+                if self.field.is_flag(c::DUEL_NO_STANDBY_PHASE) || !self.filter_player_effect(turn_player.id(), c::EFFECT_SKIP_SP).is_empty() || self.core.force_turn_end {
                     self.reset_phase(c::PHASE_STANDBY as u32);
                     self.adjust_all();
                     return Flow::Jump(6);
@@ -940,7 +952,7 @@ impl<H: Host> Duel<H> {
                     self.adjust_all();
                     return Flow::Jump(15);
                 }
-                self.core.skip_m2 = self.returns_i32() == 3;
+                self.core.skip_m2 = self.returns_i32() == 3 || self.core.force_turn_end;
                 self.infos.phase = c::PHASE_MAIN2 as u32;
                 self.core.phase_action = false;
                 self.raise_event(None, (c::EVENT_PHASE_START + c::PHASE_MAIN2) as u32, None, 0, 0, turn_player.id(), 0);
@@ -1371,7 +1383,8 @@ impl<H: Host> Duel<H> {
                 }
                 self.core.to_bp = !(!self.field.is_flag(c::DUEL_ATTACK_FIRST_TURN) && self.infos.turn_id == 1 && self.filter_player_effect(tp.id(), c::EFFECT_BP_FIRST_TURN).is_empty()
                     || self.infos.phase == c::PHASE_MAIN2 as u32
-                    || !self.filter_player_effect(tp.id(), c::EFFECT_CANNOT_BP).is_empty());
+                    || !self.filter_player_effect(tp.id(), c::EFFECT_CANNOT_BP).is_empty()
+                    || self.core.force_turn_end);
                 self.core.to_ep = true;
                 if self.infos.phase == c::PHASE_MAIN1 as u32 {
                     let mzone: Vec<CardId> = self.field.players[usize::from(tp.id())].mzone.iter().flatten().copied().collect();
@@ -1389,6 +1402,7 @@ impl<H: Host> Duel<H> {
                 let phase = self.infos.phase;
                 if (phase == c::PHASE_MAIN1 as u32 && !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_M1).is_empty())
                     || (phase == c::PHASE_MAIN2 as u32 && !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_M2).is_empty())
+                    || self.core.force_turn_end
                 {
                     if self.core.to_bp && self.core.to_ep {
                         self.core.select_options = vec![80, 81];
@@ -1706,7 +1720,7 @@ impl<H: Host> Duel<H> {
                     c::PHASE_END => Some(c::EFFECT_SKIP_EP),
                     _ => None,
                 };
-                if skip_code.is_some_and(|code| !self.filter_player_effect(self.infos.turn_player.id(), code).is_empty()) {
+                if skip_code.is_some_and(|code| self.core.force_turn_end || !self.filter_player_effect(self.infos.turn_player.id(), code).is_empty()) {
                     return Flow::Jump(24);
                 }
                 self.core.nil_event.event_code = c::EVENT_PHASE as u32 + phase;

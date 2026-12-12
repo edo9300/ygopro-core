@@ -5587,6 +5587,33 @@ end",
 }
 
 #[test]
+fn relay_duel_replaces_a_defeated_duelist_at_the_next_turn() {
+    run_full(&Scenario {
+        name: "relay",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    if Duel.GetTurnCount() ~= 1 then return end
+    Debug.Message('before', Duel.GetLP(0), Duel.GetFieldGroupCount(0, LOCATION_DECK, 0))
+    Duel.SetLP(0, 0)
+  end)
+  Duel.RegisterEffect(e2, 0)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_PHASE_START+PHASE_DRAW)
+  e3:SetOperation(function(e, tp)
+    Debug.Message('draw phase', Duel.GetTurnCount(), Duel.GetLP(0), Duel.GetFieldGroupCount(0, LOCATION_DECK, 0))
+  end)
+  Duel.RegisterEffect(e3, 0)
+end",
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x0100_0001, sequence: 0, position: 0x8 }, Card { team: 0, code: 1, location: 0x0100_0001, sequence: 1, position: 0x8 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(7), resp(-1), resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    }, false, None, 0x100_0000 | 0x80);
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",
