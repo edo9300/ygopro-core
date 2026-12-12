@@ -2879,6 +2879,35 @@ end",
 }
 
 #[test]
+fn select_disable_field_and_field_zone() {
+    run(&Scenario {
+        name: "select zones",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local z1 = Duel.SelectDisableField(tp, 1, LOCATION_MZONE, 0, 0)
+    Debug.Message('z1', z1)
+    local z2 = Duel.SelectFieldZone(tp, 1, LOCATION_MZONE, LOCATION_MZONE, 0)
+    Debug.Message('z2', z2)
+    local z3 = Duel.SelectDisableField(tp, 2, LOCATION_MZONE, LOCATION_SZONE, 0, true)
+    Debug.Message('z3', z3)
+    Debug.Message('z4', Duel.SelectDisableField(tp, 0, LOCATION_MZONE, 0, 0), Duel.SelectFieldZone(tp, 1, 0, 0, 0xffffffff))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 1], vec![1, 0x04, 2], vec![0, 0x04, 2, 1, 0x08, 0], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x18],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

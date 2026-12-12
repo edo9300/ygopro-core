@@ -869,6 +869,100 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::RemoveCounter { card: None, rplayer: player, own, opponent, countertype: kind, count, reason });
     }
 
+    fn start_select_disable_field(&mut self, player: u8, count: u8, location1: u16, location2: u16, filter: Option<u32>, all_field: bool) -> bool {
+        use crate::types::constants as k;
+        assert!(!self.field.is_flag(k::DUEL_PZONE), "the pendulum zones are not ported yet");
+        let pzone_flags = if self.field.is_flag(k::DUEL_SEPARATE_PZONE) { 0 } else { 0xC000_C000 };
+        let emz = self.field.is_flag(k::DUEL_EMZONE);
+        let mut base: u32 = 0xe0e0_e0e0;
+        if all_field {
+            base = if emz { 0x0080_0080 } else { 0x00E0_00E0 };
+            base |= pzone_flags;
+        }
+        let filter = base | filter.unwrap_or(base);
+        let (mzone, szone) = (k::LOCATION_MZONE as u8, k::LOCATION_SZONE as u8);
+        let mut flag: u32 = 0xffff_ffff;
+        let mut total = 0i32;
+        for (round, who) in [(0usize, usize::from(player)), (1, 1 - usize::from(player))] {
+            let loc = if round == 0 { location1 } else { location2 };
+            let shift = if round == 0 { 0 } else { 16 };
+            let pl = crate::types::Player::from_id(who as u8).expect("player id");
+            if u64::from(loc) & k::LOCATION_MZONE != 0 {
+                let (ct, mut plist) = self.useable_count_other(None, who as u8, mzone, 2, 0, 0xff);
+                let mut ct = ct;
+                if all_field {
+                    plist &= !0x60;
+                    for seq in [5u32, 6] {
+                        if self.field.is_location_useable(pl, mzone, seq) { ct += 1 } else { plist |= 1 << seq }
+                    }
+                }
+                total += ct;
+                flag = (flag & !(0xff << shift)) | (plist << shift);
+            }
+            if u64::from(loc) & k::LOCATION_SZONE != 0 {
+                let (ct, mut plist) = self.useable_count_other(None, who as u8, szone, 2, 0, 0xff);
+                let mut ct = ct;
+                if all_field {
+                    plist &= !0xe0;
+                    for seq in [5u32, 6, 7] {
+                        if self.field.is_location_useable(pl, szone, seq) { ct += 1 } else { plist |= 1 << seq }
+                    }
+                }
+                total += ct;
+                flag = (flag & !(0xff << (8 + shift))) | (plist << (8 + shift));
+            }
+        }
+        flag |= filter | if all_field { 0x0080_0080 } else { 0xe0e0_e0e0 };
+        let count = i32::from(count).min(total);
+        if count <= 0 {
+            return false;
+        }
+        let Some(p) = crate::types::Player::from_id(player) else { return false };
+        self.proc.emplace(crate::processor::Unit::SelectPlace { player: p, flag, count: count as u8, disable_field: true });
+        true
+    }
+
+    fn start_select_field_zone(&mut self, player: u8, count: u8, location1: u16, location2: u16, filter: Option<u32>) -> bool {
+        use crate::types::constants as k;
+        assert!(!self.field.is_flag(k::DUEL_PZONE), "the pendulum zones are not ported yet");
+        let mut filter = filter.unwrap_or(0xe0e0_e0e0);
+        filter |= if self.field.is_flag(k::DUEL_EMZONE) { 0x0080_0080 } else { 0x00E0_00E0 };
+        filter |= if self.field.is_flag(k::DUEL_SEPARATE_PZONE) { 0 } else { 0xC000_C000 };
+        let mut flag: u32 = 0xffff_ffff;
+        if u64::from(location1) & k::LOCATION_MZONE != 0 {
+            flag &= 0xffff_ff00;
+        }
+        if u64::from(location1) & k::LOCATION_SZONE != 0 {
+            flag &= 0xffff_00ff;
+        }
+        if u64::from(location2) & k::LOCATION_MZONE != 0 {
+            flag &= 0xff00_ffff;
+        }
+        if u64::from(location2) & k::LOCATION_SZONE != 0 {
+            flag &= 0x00ff_ffff;
+        }
+        flag |= filter;
+        if flag == 0xffff_ffff {
+            return false;
+        }
+        let Some(p) = crate::types::Player::from_id(player) else { return false };
+        self.proc.emplace(crate::processor::Unit::SelectPlace { player: p, flag, count, disable_field: true });
+        true
+    }
+
+    fn place_selection_mask(&self, player: u8, count: u8) -> u32 {
+        let mut mask = 0u32;
+        let mut at = 0usize;
+        for _ in 0..count {
+            let byte = |i: usize| i32::from(self.returns.get(i).copied().unwrap_or(0) as i8);
+            let (p, l, s) = (byte(at), byte(at + 1), byte(at + 2));
+            let shift = s + if p == i32::from(player) { 0 } else { 16 } + if l == crate::types::constants::LOCATION_MZONE as i32 { 0 } else { 8 };
+            mask |= 1u32.wrapping_shl(shift as u32);
+            at += 3;
+        }
+        mask
+    }
+
     fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
         Duel::card_synchro_level(self, card, scard)
     }

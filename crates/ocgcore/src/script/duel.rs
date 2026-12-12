@@ -2008,6 +2008,49 @@ fn yes_no_done_returns(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+fn place_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let p = u8::from_lua(cx, 1)?;
+    let count = u8::from_lua(cx, 2)?;
+    let mask = duel(cx)?.place_selection_mask(p, count);
+    cx.push_integer(i64::from(mask));
+    Ok(Flow::Return)
+}
+
+/// `Duel.SelectDisableField(player, count, location1, location2, filter[, all_field])`.
+fn select_disable_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(5)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let count = u8::from_lua(cx, 2)?;
+    let (l1, l2) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
+    let all_field = cx.arg_count() >= 6 && !cx.is_nil(6) && bool::from_lua(cx, 6)?;
+    let filter = if cx.arg_count() >= 5 && !cx.is_nil(5) { Some(u32::from_lua(cx, 5)?) } else { None };
+    if !duel(cx)?.start_select_disable_field(p, count, l1, l2, filter, all_field) {
+        return Ok(Flow::Return);
+    }
+    Ok(Flow::YieldThen(place_done))
+}
+
+/// `Duel.SelectFieldZone(player, count, location1, location2[, filter])`.
+fn select_field_zone(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(4)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let count = u8::from_lua(cx, 2)?;
+    let (l1, l2) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
+    let filter = if cx.arg_count() >= 5 && !cx.is_nil(5) { Some(u32::from_lua(cx, 5)?) } else { None };
+    if !duel(cx)?.start_select_field_zone(p, count, l1, l2, filter) {
+        return Ok(Flow::Return);
+    }
+    Ok(Flow::YieldThen(place_done))
+}
+
 /// `Duel.Draw(player, count, reason)`: queues the draw, yields, and returns how many were drawn.
 fn draw(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -2843,6 +2886,8 @@ pub fn register(state: &mut State) {
             ("GetDrawCount", get_draw_count),
             ("IsSummonCancelable", is_summon_cancelable),
             ("GetCounter", get_field_counter),
+            ("SelectDisableField", select_disable_field),
+            ("SelectFieldZone", select_field_zone),
             ("IsCanAddCounter", is_can_add_counter),
             ("IsCanRemoveCounter", is_can_remove_counter),
             ("RemoveCounter", remove_field_counter),

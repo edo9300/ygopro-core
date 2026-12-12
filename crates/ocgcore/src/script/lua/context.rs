@@ -532,6 +532,13 @@ pub trait DuelAccess {
     fn player_can_remove_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16) -> Option<bool>;
     /// `Duel.RemoveCounter`.
     fn start_remove_field_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16, reason: u32);
+    /// `Duel.SelectDisableField` (`all_field` is its sixth argument): queues the zone prompt, or returns
+    /// false when no zone is selectable.
+    fn start_select_disable_field(&mut self, player: u8, count: u8, location1: u16, location2: u16, filter: Option<u32>, all_field: bool) -> bool;
+    /// `Duel.SelectFieldZone`: false when nothing could be chosen.
+    fn start_select_field_zone(&mut self, player: u8, count: u8, location1: u16, location2: u16, filter: Option<u32>) -> bool;
+    /// The zone mask a finished `SelectDisableField` / `SelectFieldZone` prompt returned.
+    fn place_selection_mask(&self, player: u8, count: u8) -> u32;
     fn card_synchro_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_ritual_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_check_xyz_level(&mut self, card: crate::ids::CardId, xyz: Option<crate::ids::CardId>, lv: u32) -> bool;
