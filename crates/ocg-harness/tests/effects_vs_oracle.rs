@@ -1915,6 +1915,38 @@ end",
 }
 
 #[test]
+fn select_tribute_with_a_full_field() {
+    let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
+    let bewd = Card { team: 0, code: 89631139, location: 0x02, sequence: 1, position: 0x1 };
+    run(&Scenario {
+        name: "tribute full field",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local t = Duel.GetFirstMatchingCard(function(c) return c:IsCode(89631139) end, tp, LOCATION_HAND, 0, nil)
+    Debug.Message('chk', Duel.CheckTribute(t, 2))
+    local g = Duel.SelectTribute(tp, t, 2, 2)
+    Debug.Message('g', g:GetCount())
+    local g2 = Duel.SelectTribute(tp, t, 1, 2, nil, tp, 0x1f, true)
+    Debug.Message('g2', g2 == nil)
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, bewd, m(0), m(1), m(2), m(3), m(4)],
+        responses: &[
+            resp(5), vec![0, 0x08, 0], resp(-1), resp(-1),
+            vec![1, 0, 0, 0, 0, 0, 0, 0],
+            vec![1, 0, 0, 0, 1, 0, 0, 0],
+            resp(-1),
+        ],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_release_group_must_free_a_zone() {
     let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
     let bewd = Card { team: 0, code: 89631139, location: 0x02, sequence: 1, position: 0x1 };

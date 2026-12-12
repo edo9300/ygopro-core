@@ -1149,7 +1149,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: CardId, cards: Vec<CardId>) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.core.release_cards = cards;
-        self.proc.emplace(crate::processor::Unit::SelectTribute { player: p, cancelable, min: min as u8, max: max as u8, zone, target: Some(target), toplayer, from_release_cards: true });
+        self.proc.emplace(crate::processor::Unit::SelectTribute { player: p, cancelable, min: min as u8, max: max as u8, zone, target: Some(target), toplayer, from_release_cards: true, must: Vec::new() });
     }
 
     fn start_select_unselect(&mut self, player: u8, cancelable: bool, min: u16, max: u16, finishable: bool, select: Vec<CardId>, unselect: Vec<CardId>) {

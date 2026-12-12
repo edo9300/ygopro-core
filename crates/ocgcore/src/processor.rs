@@ -135,7 +135,7 @@ pub(crate) enum Unit {
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
     /// `Processors::SelectSum` over `core.select_cards` with the values in `core.sum_params`.
     SelectSum { player: Player, acc: u32, min: i32, max: i32 },
-    SelectTribute { player: Player, cancelable: bool, min: u8, max: u8, zone: u32, target: Option<CardId>, toplayer: u8, from_release_cards: bool },
+    SelectTribute { player: Player, cancelable: bool, min: u8, max: u8, zone: u32, target: Option<CardId>, toplayer: u8, from_release_cards: bool, must: Vec<CardId> },
     SelectTributeP { player: Player, cancelable: bool, min: u8, max: u8 },
     DiscardDeck { player: Player, count: u16, reason: u32 },
     GetControl { reason_effect: Option<crate::ids::EffectId>, chose_player: u8, targets: Vec<CardId>, player: Player, reset_phase: u16, reset_count: u8, zone: u32, destroy_set: Vec<CardId>, index: usize },
@@ -591,7 +591,7 @@ impl<H: Host> Duel<H> {
             Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player } => self.lp_change(*player, *amount, *recover, *reason, *reason_effect, *reason_player, step),
             Unit::Adjust => self.adjust_unit(step),
             Unit::SelectBattleCmd { player } => self.select_battle_cmd(*player, step),
-            Unit::SelectTribute { player, cancelable, min, max, zone, target, toplayer, from_release_cards } => self.select_tribute(*player, *cancelable, *min, *max, *zone, *target, *toplayer, *from_release_cards, step),
+            Unit::SelectTribute { player, cancelable, min, max, zone, target, toplayer, from_release_cards, must } => self.select_tribute(*player, *cancelable, *min, *max, *zone, *target, *toplayer, *from_release_cards, must, step),
             Unit::SelectTributeP { player, cancelable, min, max } => self.select_tribute_p(*player, *cancelable, min, max, step),
             Unit::DiscardDeck { player, count, reason } => self.discard_deck_unit(*player, *count, *reason, step),
             Unit::GetControl { reason_effect, chose_player, targets, player, reset_phase, reset_count, zone, destroy_set, index } => {

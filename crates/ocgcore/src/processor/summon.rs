@@ -70,7 +70,7 @@ impl<H: Host> Duel<H> {
         assert!(!(min == 0 && ct > 0 && fcount > 0), "optional tributes need SelectYesNo, not ported yet");
         let min = (min as i32).max(-fcount + 1);
         let cancelable = self.core.summon_cancelable;
-        self.proc.emplace(Unit::SelectTribute { player, cancelable, min: min as u8, max: max as u8, zone, target: None, toplayer: player.id(), from_release_cards: false });
+        self.proc.emplace(Unit::SelectTribute { player, cancelable, min: min as u8, max: max as u8, zone, target: None, toplayer: player.id(), from_release_cards: false, must: Vec::new() });
     }
 
     /// Upstream: `field::process(Processors::SummonRule&)`.

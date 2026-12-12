@@ -875,32 +875,110 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `field::process(Processors::SelectTribute&)` with only the summoner's own
-    /// monsters as tributes (`core.release_cards`) and a free zone for the Summon.
+    /// Upstream: `field::process(Processors::SelectTribute&)` with empty extra-release lists
+    /// (every tribute counts once). The Summon rule (`from_release_cards` false) only reaches the
+    /// first step with a free zone.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn select_tribute(&mut self, player: Player, cancelable: bool, min: u8, max: u8, zone: u32, target: Option<CardId>, toplayer: u8, from_release_cards: bool, step: u16) -> Flow {
-        assert!(step == 0, "tribute selection with a full field needs SelectUnselectCard, not ported yet");
-        let zone = if from_release_cards {
-            let zone = zone & 0x1f & self.forced_zones(target, toplayer, MZONE, player.id(), crate::zones::LOCATION_REASON_TOFIELD);
-            let (ct, _) = self.tofield_count(target, toplayer, MZONE, player.id(), crate::zones::LOCATION_REASON_TOFIELD, zone);
-            assert!(ct > 0, "tribute selection with a full field needs SelectUnselectCard, not ported yet");
-            zone
-        } else {
-            let zone = zone & 0x1f;
-            assert!(self.useable_count(player, MZONE, zone).count > 0, "tribute selection with a full field needs SelectUnselectCard, not ported yet");
-            zone
+    pub(super) fn select_tribute(&mut self, player: Player, cancelable: bool, min: u8, max: u8, zone: u32, target: Option<CardId>, toplayer: u8, from_release_cards: bool, must: &mut Vec<CardId>, step: u16) -> Flow {
+        let reason = crate::zones::LOCATION_REASON_TOFIELD;
+        let hint = |this: &mut Self| {
+            emit(&mut this.out, |w| {
+                w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(500);
+            });
         };
-        let _ = zone;
-        emit(&mut self.out, |w| {
-            w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(500);
-        });
-        self.core.select_cards = if from_release_cards {
-            self.core.release_cards.clone()
-        } else {
-            self.field.players[usize::from(player.id())].mzone.iter().flatten().copied().collect()
-        };
-        self.proc.emplace(Unit::SelectTributeP { player, cancelable, min, max });
-        Flow::Done
+        if !from_release_cards {
+            assert!(step == 0, "tribute selection with a full field needs SelectUnselectCard, not ported yet");
+            assert!(self.useable_count(player, MZONE, zone & 0x1f).count > 0, "tribute selection with a full field needs SelectUnselectCard, not ported yet");
+            hint(self);
+            self.core.select_cards = self.field.players[usize::from(player.id())].mzone.iter().flatten().copied().collect();
+            self.proc.emplace(Unit::SelectTributeP { player, cancelable, min, max });
+            return Flow::Done;
+        }
+        let (omin, omax) = (u32::from(min), u32::from(max));
+        match step {
+            0 => {
+                self.core.operated_set.clear();
+                let zone = zone & 0x1f & self.forced_zones(target, toplayer, MZONE, player.id(), reason);
+                let (ct, _) = self.tofield_count(target, toplayer, MZONE, player.id(), reason, zone);
+                if ct > 0 {
+                    hint(self);
+                    self.core.select_cards = self.core.release_cards.clone();
+                    self.proc.emplace(Unit::SelectTributeP { player, cancelable, min, max });
+                    return Flow::Done;
+                }
+                Flow::Next
+            }
+            1 => {
+                let zone = zone & 0x1f & self.forced_zones(target, toplayer, MZONE, player.id(), reason);
+                let (ct, _) = self.tofield_count(target, toplayer, MZONE, player.id(), reason, zone);
+                let mut mustset = Vec::new();
+                for &id in &self.core.release_cards {
+                    let k = &self.cards[id.0 as usize];
+                    if u64::from(k.location) == c::LOCATION_MZONE && k.controller.is_some_and(|q| q.id() == toplayer) && (zone >> k.sequence) & 1 != 0 && ct <= 0 {
+                        mustset.push(id);
+                    }
+                }
+                let rmax = self.core.release_cards.len() as u32;
+                hint(self);
+                if omin > rmax {
+                    if rmax > 0 {
+                        self.core.select_cards = self.core.release_cards.clone();
+                    }
+                    self.proc.emplace(Unit::SelectTributeP { player, cancelable, min, max });
+                    return Flow::Done;
+                }
+                let force = !mustset.is_empty();
+                self.core.unselect_cards.clear();
+                self.core.select_cards = if (omax == 1 || omax <= 1) && force { mustset.clone() } else { self.core.release_cards.clone() };
+                self.proc.emplace(Unit::SelectUnselectCard { player, cancelable, min: u16::from(min), max: u16::from(max), finishable: false });
+                *must = mustset;
+                Flow::Jump(2)
+            }
+            2 => {
+                let operated = self.core.operated_set.clone();
+                let rmin = operated.len() as u32;
+                let rmax = rmin;
+                let (mut nmin, mut nmax) = (omin, omax);
+                nmin = if rmax > nmin { 0 } else { nmin - rmax };
+                nmax = if rmin > nmax { 0 } else { nmax - rmin };
+                let mut force = !must.is_empty();
+                if must.iter().any(|id| operated.contains(id)) {
+                    force = false;
+                }
+                let pending = |ids: &[CardId]| -> Vec<CardId> { ids.iter().copied().filter(|id| !operated.contains(id)).collect() };
+                self.core.select_cards = if nmax <= 1 && force { must.clone() } else { pending(&self.core.release_cards) };
+                self.core.unselect_cards = operated;
+                let canc = rmin == 0 && cancelable;
+                let finishable = nmin == 0 && !force;
+                hint(self);
+                self.proc.emplace(Unit::SelectUnselectCard { player, cancelable: canc, min: u16::from(min), max: u16::from(max), finishable });
+                Flow::Next
+            }
+            _ => {
+                if self.return_cards.canceled && self.core.operated_set.is_empty() {
+                    return Flow::Done;
+                }
+                if !self.return_cards.canceled {
+                    let pick = self.return_cards.list[0];
+                    if let Some(at) = self.core.operated_set.iter().position(|&x| x == pick) {
+                        self.core.operated_set.remove(at);
+                    } else {
+                        self.core.operated_set.push(pick);
+                        self.core.operated_set.sort_unstable();
+                    }
+                }
+                let rmin = self.core.operated_set.len() as u32;
+                let rmax = rmin;
+                let nmin = if rmax > omin { 0 } else { omin - rmax };
+                let nmax = if rmin > omax { 0 } else { omax - rmin };
+                if (self.return_cards.canceled && nmin == 0) || nmax == 0 {
+                    self.return_cards = ReturnCards::default();
+                    self.return_cards.list = self.core.operated_set.clone();
+                    return Flow::Done;
+                }
+                Flow::Jump(1)
+            }
+        }
     }
 
     /// Upstream: `field::process(Processors::SelectTributeP&)`; every tribute counts once.

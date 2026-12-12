@@ -816,3 +816,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - New `Unit::SelectUnselectCard` (`MSG_SELECT_UNSELECT_CARD`, retry rules, cancel/finish) and `Group:SelectUnselect`. `Unit::SelectRelease` now carries `check_field`/`to_check`/`toplayer`/`zone` and the `must_choose_one` flow (steps 2-3 with select/unselect), so `Duel.SelectReleaseGroup` that must free a monster zone works; the "not ported" error for it is gone. Oracle scenarios for both match frames and logs.
 - Still unported: the `SelectTribute` full-field path (steps 1-3 of `Processors::SelectTribute`) and extra-release effects. The port is unfinished.
+
+## Slice: Duel.SelectTribute with a full field
+
+- `Processors::SelectTribute` steps 1-3 (must-free-a-zone flow over `SelectUnselectCard`) ported for the Lua `Duel.SelectTribute` path; the old "not ported" error is gone. Oracle scenario (five own monsters, level-8 target, cancel) matches frames and logs. The Summon rule still uses its own simplified first step.
+- Extra-release and double/triple-tribute effects remain unported. The port is unfinished.

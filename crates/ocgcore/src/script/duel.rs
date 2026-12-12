@@ -789,9 +789,6 @@ fn select_tribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let Some(cards) = duel(cx)?.summon_release_list_lua(target, mg, ex) else {
         return Err(ScriptError::new("tribute and release restriction effects are not ported yet"));
     };
-    if duel(cx)?.tribute_room(target, player, toplayer, zone) <= 0 {
-        return Err(ScriptError::new("tribute selection with a full field is not ported yet"));
-    }
     duel(cx)?.start_select_tribute(player, cancelable, min, max, toplayer, zone, target, cards);
     Ok(Flow::YieldThen(select_matching_card_done))
 }
