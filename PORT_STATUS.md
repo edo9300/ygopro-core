@@ -865,3 +865,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Card.SetHint(type, value)` emits `MSG_CARD_HINT` (ignored for `type >= CHINT_DESC_ADD`); oracle scenario `card_set_hint_emits_card_hint` matches.
 - `Card.ReverseInDeck` and `Card.SetSPSummonOnce` stay unported: both set global flags (`GLOBALFLAG_DECK_REVERSE_CHECK`, `GLOBALFLAG_SPSUMMON_ONCE`) whose consumers are still gated.
+
+## Slice: Card.IsSummonCode, Card.GetUnionCount
+
+- `Card.IsSummonCode(scard, sumtype, player, code...)` is ported for cards without conditional (operation-bearing) `EFFECT_ADD_CODE/REMOVE_CODE/CHANGE_CODE` effects; with one it raises a "not ported yet" error. `Card.GetUnionCount` returns `0, 0` because equip relations are never created (`Duel.Equip` is unported). Oracle scenario `is_summon_code_matches_card_names` matches.
+- `Card.CheckEquipTarget/CheckUnionTarget` remain unported: they need `is_affected_by_effect(code, target)` with `EFFECT_EQUIP_LIMIT`/`EFFECT_UNION_LIMIT`.

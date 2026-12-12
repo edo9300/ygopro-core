@@ -1265,6 +1265,14 @@ fn empty_group_getter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:GetUnionCount()`: equip relations are never created yet, so both counts are zero.
+fn get_union_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let _ = CardId::from_lua(cx, 1)?;
+    cx.push_integer(0);
+    cx.push_integer(0);
+    Ok(Flow::Return)
+}
+
 fn nil_getter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let _ = CardId::from_lua(cx, 1)?;
     cx.push_nil();
@@ -1725,6 +1733,32 @@ fn is_direct_attacked(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:IsSummonCode(scard, sumtype, player, code...)`. Code effects with an operation
+/// (conditional on the summon) are not ported.
+fn is_summon_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(5)?;
+    let _scard = Option::<CardId>::from_lua(cx, 2)?;
+    let _sumtype = u64::from_lua(cx, 3)?;
+    let _player = Option::<u8>::from_lua(cx, 4)?;
+    if duel_of(cx)?.card_has_conditional_code_effect(id) {
+        return Err(ScriptError::new("conditional EFFECT_ADD_CODE/REMOVE_CODE/CHANGE_CODE effects are not ported yet"));
+    }
+    let code1 = duel_of(cx)?.card_get_code(id);
+    let code2 = duel_of(cx)?.card_get_another_code(id);
+    let mut found = false;
+    cx.for_each_table_or_stack(5, |cx| {
+        if found || cx.is_nil(-1) {
+            return Ok(());
+        }
+        let t = u32::from_lua(cx, -1)?;
+        found = code1 == t || (code2 != 0 && code2 == t);
+        Ok(())
+    })?;
+    cx.push_boolean(found);
+    Ok(Flow::Return)
+}
+
 /// `Card:SetHint(type, value)`.
 fn set_hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
@@ -1987,12 +2021,14 @@ pub fn register(state: &mut State) {
             ("GetAttackAnnouncedCount", get_attack_announced_count),
             ("IsDirectAttacked", is_direct_attacked),
             ("SetHint", set_hint),
+            ("IsSummonCode", is_summon_code),
             ("SetUniqueOnField", set_unique_on_field),
             ("CheckUniqueOnField", check_unique_on_field),
             ("CheckRemoveOverlayCard", check_remove_overlay_card),
             ("RemoveOverlayCard", remove_overlay_card),
             ("GetEquipTarget", nil_getter),
             ("GetEquipGroup", empty_group_getter),
+            ("GetUnionCount", get_union_count),
             ("GetCardTarget", get_card_target),
             ("GetFirstCardTarget", get_first_card_target),
             ("GetCardTargetCount", get_card_target_count),

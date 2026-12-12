@@ -2933,6 +2933,13 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.emit_card_hint(card, hint, value);
     }
 
+    fn card_has_conditional_code_effect(&mut self, card: CardId) -> bool {
+        use crate::types::constants as c;
+        [c::EFFECT_ADD_CODE, c::EFFECT_REMOVE_CODE, c::EFFECT_CHANGE_CODE]
+            .into_iter()
+            .any(|code| self.card_filter_effect(card, u32::try_from(code).expect("fits"), false).into_iter().any(|e| self.effects[e.0 as usize].operation != 0))
+    }
+
     fn battle_cards(&self) -> (Option<CardId>, Option<CardId>) {
         (self.core.attacker, self.core.attack_target)
     }
