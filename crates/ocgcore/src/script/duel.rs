@@ -500,6 +500,37 @@ fn get_activity_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.GetStartingHand(player)`.
+fn get_starting_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let n = duel(cx)?.starting_hand(p);
+    cx.push_integer(i64::from(n));
+    Ok(Flow::Return)
+}
+
+fn optional_card_arg(cx: &mut Cx<'_>) -> Result<Option<crate::ids::CardId>, ScriptError> {
+    if cx.arg_count() > 0 { Ok(Some(crate::ids::CardId::from_lua(cx, 1)?)) } else { Ok(None) }
+}
+
+/// `Duel.CheckSummonedCount([card])`.
+fn check_summoned_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = optional_card_arg(cx)?;
+    let ok = duel(cx)?.check_summoned_count(card);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Duel.IncreaseSummonedCount([card])`.
+fn increase_summoned_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = optional_card_arg(cx)?;
+    duel(cx)?.increase_summoned_count(card).map_err(|m| ScriptError::new(&m))?;
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsAbleToEnterBP()`.
 fn is_able_to_enter_bp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let ok = duel(cx)?.is_able_to_enter_bp();
@@ -2321,6 +2352,9 @@ pub fn register(state: &mut State) {
             ("CheckTiming", check_timing),
             ("GetChainEvent", get_chain_event),
             ("CheckChainUniqueness", check_chain_uniqueness),
+            ("GetStartingHand", get_starting_hand),
+            ("CheckSummonedCount", check_summoned_count),
+            ("IncreaseSummonedCount", increase_summoned_count),
             ("SetCoinResult", set_coin_result),
             ("SetDiceResult", set_dice_result),
             ("GetOperationCount", get_operation_count),

@@ -330,6 +330,34 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             .collect()
     }
 
+    fn starting_hand(&self, player: u8) -> u32 {
+        self.players[usize::from(player)].starting_draw
+    }
+
+    fn check_summoned_count(&mut self, card: Option<CardId>) -> bool {
+        let p = usize::from(self.core.reason_player);
+        if let Some(c) = card {
+            if self.card_is_affected_by_effect(c, crate::types::constants::EFFECT_EXTRA_SUMMON_COUNT as u32).is_some() {
+                return true;
+            }
+        }
+        let limit = if self.field.is_flag(crate::types::constants::DUEL_UNLIMITED_SUMMONS) { i32::MAX as u32 - 100 } else { 1 };
+        self.core.summon_count.get(p).is_some_and(|&n| n < limit)
+    }
+
+    fn increase_summoned_count(&mut self, card: Option<CardId>) -> Result<(), String> {
+        if let Some(c) = card {
+            if self.card_is_affected_by_effect(c, crate::types::constants::EFFECT_EXTRA_SUMMON_COUNT as u32).is_some() {
+                return Err("an EFFECT_EXTRA_SUMMON_COUNT value is not ported yet".into());
+            }
+        }
+        let p = usize::from(self.core.reason_player);
+        if let Some(n) = self.core.summon_count.get_mut(p) {
+            *n += 1;
+        }
+        Ok(())
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }
