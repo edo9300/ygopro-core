@@ -1956,6 +1956,37 @@ fn set_hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:Setcode([setcode | {setcodes}])`: replaces the printed set codes, or returns them.
+fn setcode(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    if cx.arg_count() > 1 {
+        let mut sets = Vec::new();
+        cx.for_each_table_or_stack(2, |cx| {
+            sets.push(u16::from_lua(cx, -1)?);
+            Ok(())
+        })?;
+        duel_of(cx)?.set_card_setcodes(id, sets);
+        return Ok(Flow::Return);
+    }
+    for s in ordered_setcodes(card_of(cx, id)?.data.setcodes.clone()) {
+        cx.push_integer(i64::from(s));
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:Cover([cover])`.
+fn cover(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    if cx.arg_count() > 1 {
+        let v = u32::from_lua(cx, 2)?;
+        duel_of(cx)?.set_card_cover(id, v);
+        return Ok(Flow::Return);
+    }
+    let v = card_of(cx, id)?.cover;
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
+
 /// `Card:SetSPSummonOnce(code)`: ignored while the card is copying an effect.
 fn set_spsummon_once(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -2205,6 +2236,8 @@ pub fn register(state: &mut State) {
             ("ResetEffect", reset_effect),
             ("ResetNegateEffect", reset_negate_effect),
             ("SetSPSummonOnce", set_spsummon_once),
+            ("Setcode", setcode),
+            ("Cover", cover),
             ("IsHasEffect", is_has_effect),
             ("IsRelateToEffect", is_relate_to_effect),
             ("IsRelateToBattle", is_relate_to_battle),

@@ -966,3 +966,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `Card.SetSPSummonOnce` sets `spsummon_code`; `Core.spsummon_once_map` is counted at the special-summon success point (normal flag) or the group step (`DUEL_SPSUMMON_ONCE_OLD_NEGATE`), checked in `is_player_can_spsummon`, and cleared at turn start.
 - Not ported: the `GLOBALFLAG_SPSUMMON_ONCE` consumers and `spsummon_once_map_rst` (only used by summon procedures, which are unported); the count in `SpecialSummonRule`.
 - Oracle scenario: `set_sp_summon_once_blocks_a_second_summon_with_the_same_code`. The port is unfinished.
+
+## Slice: Card.Setcode, Card.Cover
+
+- Getter and setter forms ported; set codes are stored sorted and de-duplicated like upstream's `std::set`.
+- Oracle scenario: `setcode_and_cover_read_and_write_printed_values`. The port is unfinished (see the earlier lists of remaining work).

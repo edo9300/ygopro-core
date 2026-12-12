@@ -2685,6 +2685,16 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.cards[card.0 as usize].spsummon_code = code;
     }
 
+    fn set_card_setcodes(&mut self, card: CardId, mut setcodes: Vec<u16>) {
+        setcodes.sort_unstable();
+        setcodes.dedup();
+        self.cards[card.0 as usize].data.setcodes = setcodes;
+    }
+
+    fn set_card_cover(&mut self, card: CardId, cover: u32) {
+        self.cards[card.0 as usize].cover = cover;
+    }
+
     fn negate_summon(&mut self, cards: Vec<CardId>) -> Result<(), String> {
         use crate::types::constants as c;
         let mut sumplayer = crate::chain::PLAYER_NONE;

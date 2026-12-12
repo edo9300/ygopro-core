@@ -4451,6 +4451,34 @@ end",
 }
 
 #[test]
+fn setcode_and_cover_read_and_write_printed_values() {
+    run(&Scenario {
+        name: "setcode cover",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local tc = e:GetHandler()
+    Debug.Message('sc0', select('#', tc:Setcode()))
+    tc:Setcode({0x8, 0x3008, 0x8, 0x1})
+    Debug.Message('sc1', tc:Setcode())
+    tc:Setcode(0x77)
+    Debug.Message('sc2', tc:Setcode(), tc:IsOriginalSetCard(0x77))
+    Debug.Message('cv0', tc:Cover())
+    tc:Cover(1234)
+    Debug.Message('cv1', tc:Cover())
+    return false
+  end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(0), draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {
