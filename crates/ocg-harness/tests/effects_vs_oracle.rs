@@ -2804,6 +2804,43 @@ end",
 }
 
 #[test]
+fn field_counters_draw_count_and_card_lookup_natives() {
+    run(&Scenario {
+        name: "misc duel natives",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldCard(tp, LOCATION_MZONE, 0)
+    local b = Duel.GetFieldCard(1 - tp, LOCATION_MZONE, 0)
+    a:EnableCounterPermit(0x1234)
+    b:EnableCounterPermit(0x1234)
+    a:AddCounter(0x1234, 2)
+    b:AddCounter(0x1234, 3)
+    Debug.Message('counters', Duel.GetCounter(tp, 1, 0, 0x1234), Duel.GetCounter(tp, 0, 1, 0x1234), Duel.GetCounter(tp, 1, 1, 0x1234), Duel.GetCounter(tp, 0, 0, 0x1234), Duel.GetCounter(1 - tp, 1, 0, 0x1234), Duel.GetCounter(2, 1, 1, 0x1234))
+    Debug.Message('draw', Duel.GetDrawCount(tp), Duel.GetDrawCount(1 - tp), Duel.GetDrawCount(2))
+    Debug.Message('cancel', Duel.IsSummonCancelable())
+    Duel.EnableGlobalFlag(1)
+    local id = a:GetCardID()
+    Debug.Message('ids', Duel.GetCardFromCardID(id) == a, Duel.GetCardFromCardID(id + 1) == b, Duel.GetCardFromCardID(99999) == nil, select('#', Duel.GetCardFromCardID(99999)))
+    Debug.Message('sets', Duel.GetCardSetcodeFromCode(a:GetCode()))
+    Debug.Message('sets2', select('#', Duel.GetCardSetcodeFromCode(0)), Duel.GetCardSetcodeFromCode(98978921))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

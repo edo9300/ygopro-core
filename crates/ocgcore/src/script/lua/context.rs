@@ -519,6 +519,14 @@ pub trait DuelAccess {
     fn queue_summon(&mut self, player: u8, card: crate::ids::CardId, ignore_count: bool, set: bool);
     /// `core.effect_damage_step != 0`.
     fn in_effect_damage_step(&self) -> bool;
+    /// `Duel.GetDrawCount`: the draw-per-turn value, raised by `EFFECT_DRAW_COUNT` effects (0 stops it).
+    fn draw_count(&mut self, player: u8) -> i32;
+    /// `core.summon_cancelable`.
+    fn summon_cancelable(&self) -> bool;
+    /// `Duel.GetCounter`: the counters of one type over the monster and spell/trap zones.
+    fn field_counter(&self, player: u8, own: bool, opponent: bool, kind: u16) -> u32;
+    /// The card whose creation order number (`Card:GetCardID`) is `id`.
+    fn card_by_card_id(&self, id: u32) -> Option<crate::ids::CardId>;
     fn card_synchro_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_ritual_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_check_xyz_level(&mut self, card: crate::ids::CardId, xyz: Option<crate::ids::CardId>, lv: u32) -> bool;

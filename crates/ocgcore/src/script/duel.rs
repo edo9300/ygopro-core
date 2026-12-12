@@ -1877,6 +1877,74 @@ fn mset(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     summon_native(cx, true)
 }
 
+/// `Duel.EnableGlobalFlag(flag)`: upstream does nothing.
+fn enable_global_flag(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetDrawCount(player)`.
+fn get_draw_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let n = duel(cx)?.draw_count(p);
+    cx.push_integer(i64::from(n));
+    Ok(Flow::Return)
+}
+
+/// `Duel.IsSummonCancelable()`.
+fn is_summon_cancelable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let b = duel(cx)?.summon_cancelable();
+    cx.push_boolean(b);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetCounter(player, own, opponent, countertype)`.
+fn get_field_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(4)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let own = u8::from_lua(cx, 2)? != 0;
+    let opponent = u8::from_lua(cx, 3)? != 0;
+    let kind = u16::from_lua(cx, 4)?;
+    let n = duel(cx)?.field_counter(p, own, opponent, kind);
+    cx.push_integer(i64::from(n));
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetCardFromCardID(id)`: nothing when no card has that id.
+fn get_card_from_card_id(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let id = u32::from_lua(cx, 1)?;
+    match duel(cx)?.card_by_card_id(id) {
+        Some(c) => {
+            let h = duel(cx)?.card_handle(c);
+            cx.push_object(&h);
+            Ok(Flow::Return)
+        }
+        None => Ok(Flow::Return),
+    }
+}
+
+/// `Duel.GetCardSetcodeFromCode(code)`: the setcodes of a card by code, nothing for an unknown code.
+fn get_card_setcode_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let code = u32::from_lua(cx, 1)?;
+    let data = duel(cx)?.card_data_of_code(code);
+    if data.code == 0 {
+        return Ok(Flow::Return);
+    }
+    for s in data.setcodes {
+        cx.push_integer(i64::from(s));
+    }
+    Ok(Flow::Return)
+}
+
 /// `Duel.Draw(player, count, reason)`: queues the draw, yields, and returns how many were drawn.
 fn draw(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -2708,6 +2776,12 @@ pub fn register(state: &mut State) {
             ("SSet", sset),
             ("GetMZoneCount", get_mzone_count),
             ("GetLocationCountFromEx", get_location_count_fromex),
+            ("EnableGlobalFlag", enable_global_flag),
+            ("GetDrawCount", get_draw_count),
+            ("IsSummonCancelable", is_summon_cancelable),
+            ("GetCounter", get_field_counter),
+            ("GetCardFromCardID", get_card_from_card_id),
+            ("GetCardSetcodeFromCode", get_card_setcode_from_code),
             ("Summon", summon),
             ("MSet", mset),
             ("GetUsableMZoneCount", get_usable_mzone_count),

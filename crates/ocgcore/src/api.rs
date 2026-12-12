@@ -818,6 +818,41 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         false // the damage step is not modelled
     }
 
+    fn draw_count(&mut self, player: u8) -> i32 {
+        let mut count = self.players[usize::from(player)].draw_per_turn as i32;
+        for e in self.filter_player_effect(player, crate::types::constants::EFFECT_DRAW_COUNT) {
+            let v = self.effect_get_value(e, None, &[]) as i32;
+            if v == 0 {
+                return 0;
+            }
+            count = count.max(v);
+        }
+        count
+    }
+
+    fn summon_cancelable(&self) -> bool {
+        self.core.summon_cancelable
+    }
+
+    fn field_counter(&self, player: u8, own: bool, opponent: bool, kind: u16) -> u32 {
+        let mut total = 0;
+        for (i, wanted) in [(usize::from(player), own), (1 - usize::from(player), opponent)] {
+            if !wanted {
+                continue;
+            }
+            let pf = &self.field.players[i];
+            for id in pf.mzone.iter().chain(pf.szone.iter()).flatten() {
+                total += self.card_counter(*id, kind);
+            }
+        }
+        total
+    }
+
+    fn card_by_card_id(&self, id: u32) -> Option<CardId> {
+        let idx = id.checked_sub(2)? as usize;
+        (idx < self.cards.len() && self.core.temp_card != Some(CardId(idx as u32))).then_some(CardId(idx as u32))
+    }
+
     fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
         Duel::card_synchro_level(self, card, scard)
     }
