@@ -2019,7 +2019,13 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             24 => I::Int(i64::from(st.attack)),
             25 => I::Int(i64::from(st.defense)),
             26 => I::Int(i64::from(ch.triggering_status)),
-            27..=33 => I::Unsupported,
+            27 => I::Int(i64::from(ch.triggering_summon.1)),
+            28 => I::Int(i64::from(ch.triggering_summon.0)),
+            29 => I::Bool(ch.triggering_summon.2),
+            30 => I::Setcodes(st.setcodes.clone()),
+            31 => I::Int(i64::from(st.link)),
+            32 => I::Int(i64::from(st.lscale)),
+            33 => I::Int(i64::from(st.rscale)),
             _ => I::Invalid,
         }
     }
@@ -4552,7 +4558,9 @@ mod tests {
         assert!(d.effects[1].value != 0 && d.effects[1].flag[0] & 2 != 0);
         assert!(!d.load_script("=t3", b"e:SetCondition(nil)"));
         assert!(!d.load_script("=t4", b"e:SetValue()"));
-        assert!(!d.load_script("=t5", b"e:SetValue(2^40)"));
+        // a number outside 32 bits becomes a constant function, as upstream stores it
+        assert!(d.load_script("=t5", b"e:SetValue(2^40)"));
+        assert!(d.effects[0].flag[0] & 2 != 0);
         // (the first line is the missing `initial_effect` of this unscripted effect-typed card)
         let got: Vec<_> = log.borrow().iter().filter(|m| m.starts_with('t')).cloned().collect();
         assert_eq!(got[0], "t3:1: Parameter 2 should be \"Function\" but is \"nil\".");

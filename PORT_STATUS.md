@@ -1311,3 +1311,11 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Oracle scenario `summon_context_getters_group_operators_and_lenient_defaults_match`.
 - Still open: the per-shape processor gate (each `(type, code)` the probe lists), prompts 0x8c-0x8f and 0x19/0x1a in the harness
   responder, `IsSummonable` procedures with min tributes or zone masks, level-changing `RegisterEffect`.
+
+## Slice 17: chain-info flags, Lua refs, 64-bit SetValue
+
+- `Duel.GetChainInfo` flags 27–33 (summon location/type, proc complete, setcodes, link, scales) and lenient exception argument in the matching queries.
+- `IsDeleted`, `GetLuaRef`, `FromLuaRef` (`script/refs.rs`) for cards, effects and groups.
+- `Effect.SetValue` with a number outside 32 bits becomes a constant function, as upstream stores it.
+- Removed the stale `EFFECT_UPDATE_LEVEL` registration refusal (`level_or_rank` already handles it).
+- 362 tests pass. Probe still shows a few select-chain content diffs and gate shapes (codes 85, 270, destroy-replace). The port is not finished.

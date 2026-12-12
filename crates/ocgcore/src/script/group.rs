@@ -923,6 +923,7 @@ fn add_operator(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// Registers the `Group` table (the functions ported so far).
 pub fn register(state: &mut State) {
+    state.register_library("Group", &super::refs::GROUP);
     state.register_library(
         "Group",
         &[

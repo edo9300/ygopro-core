@@ -221,6 +221,20 @@ impl Cx<'_> {
         }
     }
 
+    /// A registry reference to a function that returns `value` (upstream's `SetValue` stores a 64-bit
+    /// number this way). 0 when the stack cannot grow.
+    pub fn constant_function_ref(&mut self, value: i64) -> i32 {
+        if !self.reserve_slots(2) {
+            return 0;
+        }
+        // SAFETY: valid state; two slots reserved; `luaL_ref` pops the closure.
+        unsafe {
+            ffi::lua_pushinteger(self.l, value);
+            ffi::lua_pushcclosure(self.l, constant_closure, 1);
+            ffi::luaL_ref(self.l, ffi::LUA_REGISTRYINDEX)
+        }
+    }
+
     /// A new registry reference to the same value; 0 stays 0. Upstream: `clone_lua_ref`.
     pub fn clone_ref(&mut self, reference: i32) -> i32 {
         if reference == 0 || !self.reserve_slots(1) {
@@ -418,6 +432,12 @@ unsafe extern "C-unwind" fn continuation(l: *mut ffi::lua_State, _status: c_int,
     let f = unsafe { std::mem::transmute::<usize, NativeFn>(ctx.cast_unsigned()) };
     // SAFETY: Lua calls continuations as part of a running C function call.
     unsafe { run(l, f) }
+}
+
+unsafe extern "C-unwind" fn constant_closure(l: *mut ffi::lua_State) -> c_int {
+    // SAFETY: upvalue 1 is the integer `constant_function_ref` stored.
+    unsafe { ffi::lua_pushvalue(l, ffi::upvalueindex(1)) };
+    1
 }
 
 pub(super) unsafe extern "C-unwind" fn trampoline(l: *mut ffi::lua_State) -> c_int {

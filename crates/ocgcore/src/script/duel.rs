@@ -2896,7 +2896,8 @@ fn matching_query(cx: &mut Cx<'_>, mode: &MatchMode, exception: i32, is_target: 
             Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
             Some(ObjRef::Live(ObjKind::Card, id)) => (Some(crate::ids::CardId(id)), Vec::new()),
             Some(ObjRef::Live(ObjKind::Group, id)) => (None, duel(cx)?.group_cards(crate::ids::GroupId(id))),
-            _ => return Err(cx.param_error_for(exception, "Card")),
+            // `lua_get<card*>` then `lua_get<group*>` without `forced`: another type means no exception
+            _ => (None, Vec::new()),
         }
     };
     let player = u8::from_lua(cx, 2)?;
@@ -3157,6 +3158,11 @@ fn get_chain_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
                     duel(cx)?.set_group_handle(g, h.clone());
                 }
                 cx.push_object(&h);
+            }
+            ChainInfo::Bool(b) => cx.push_boolean(b),
+            ChainInfo::Setcodes(codes) => {
+                let pairs: Vec<(i64, i64)> = codes.into_iter().enumerate().map(|(i, code)| (i64::try_from(i + 1).unwrap_or(0), i64::from(code))).collect();
+                cx.push_integer_map(&pairs);
             }
             ChainInfo::Effect(None) | ChainInfo::Group(None) => cx.push_nil(),
             ChainInfo::Unsupported => {

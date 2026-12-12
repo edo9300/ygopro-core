@@ -501,10 +501,11 @@ fn set_value(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         (i32::from(cx.boolean(2)?), false)
     } else {
         let v = i64::from_lua(cx, 2)?;
-        let Ok(v) = i32::try_from(v) else {
-            return Err(ScriptError::new("values outside the 32-bit range are not supported yet"));
-        };
-        (v, false)
+        match i32::try_from(v) {
+            Ok(v) => (v, false),
+            // a number outside 32 bits becomes a function value that returns it
+            Err(_) => (cx.constant_function_ref(v), true),
+        }
     };
     let e = effect(cx, id)?;
     e.value = value;
@@ -753,6 +754,7 @@ fn is_has_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// Registers the `Effect` table (the functions ported so far).
 pub fn register(state: &mut State) {
+    state.register_library("Effect", &super::refs::EFFECT);
     state.register_library(
         "Effect",
         &[

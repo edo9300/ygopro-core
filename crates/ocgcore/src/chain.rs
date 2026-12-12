@@ -145,6 +145,10 @@ pub(crate) struct TriggeringState {
     pub(crate) race: u64,
     pub(crate) attack: i32,
     pub(crate) defense: i32,
+    pub(crate) link: u32,
+    pub(crate) lscale: u32,
+    pub(crate) rscale: u32,
+    pub(crate) setcodes: Vec<u16>,
 }
 
 /// An effect on (or about to be put on) the chain. Upstream: `struct chain`.
@@ -162,6 +166,8 @@ pub(crate) struct Chain {
     pub(crate) triggering_location: u16,
     pub(crate) triggering_sequence: u32,
     pub(crate) triggering_status: u32,
+    /// `triggering_summon_type` (`summon.type & 0xff00ffff`), `triggering_summon_location`, `triggering_summon_proc_complete`.
+    pub(crate) triggering_summon: (u32, u8, bool),
     pub(crate) replace_op: i32,
     /// `arg.backed_up_operation` of `SolveChain`: the operation a replacement displaced.
     pub(crate) backed_up_operation: i32,
@@ -194,6 +200,7 @@ impl Chain {
             triggering_location: 0,
             triggering_sequence: 0,
             triggering_status: 0,
+            triggering_summon: (0, 0, false),
             replace_op: 0,
             backed_up_operation: 0,
             target_param: 0,
@@ -642,6 +649,15 @@ impl<H: Host> Duel<H> {
             race: self.card_get_race(card),
             attack: self.card_get_attack(card),
             defense: self.card_get_defense(card),
+            link: self.cards[card.0 as usize].link(),
+            lscale: self.cards[card.0 as usize].left_scale(),
+            rscale: self.cards[card.0 as usize].right_scale(),
+            setcodes: {
+                let mut s = self.card_get_set_card(card);
+                s.sort_unstable();
+                s.dedup();
+                s
+            },
         };
         let k = &self.cards[card.0 as usize];
         ch.triggering_controler = k.controller.map_or(PLAYER_NONE, |p| p.id());
@@ -664,6 +680,7 @@ impl<H: Host> Duel<H> {
         ch.triggering_sequence = k.sequence;
         ch.triggering_position = k.position;
         ch.triggering_status = k.status;
+        ch.triggering_summon = (k.summon_type & 0xff00_ffff, k.summon_location, k.status & c::STATUS_PROC_COMPLETE as u32 != 0);
     }
 
     // ---- Lua calls ----

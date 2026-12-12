@@ -52,6 +52,7 @@ impl GroupData {
 }
 pub mod effect;
 pub mod card;
+mod refs;
 
 /// `__unported("Table.Name")`: a script called an upstream function that is not ported.
 fn unported(cx: &mut lua::Cx<'_>) -> Result<lua::Flow, lua::ScriptError> {

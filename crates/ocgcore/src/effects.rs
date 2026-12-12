@@ -158,9 +158,6 @@ impl<H: Host> Duel<H> {
                     self.card_remove_effect(card_id, e)?;
                 }
             }
-            if code64 == c::EFFECT_UPDATE_LEVEL {
-                return unsupported("a level-changing effect");
-            }
         }
         let field_type = kind & ty(c::EFFECT_TYPE_FIELD) != 0;
         let target = if single {

@@ -2495,6 +2495,7 @@ fn is_relate_to_chain(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// Registers the `Card` table (the functions ported so far).
 pub fn register(state: &mut State) {
+    state.register_library("Card", &super::refs::CARD);
     state.register_library(
         "Card",
         &[

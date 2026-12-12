@@ -207,7 +207,7 @@ pub enum Stat {
 }
 
 /// One value `Duel.GetChainInfo` reports.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum ChainInfo {
     /// An integer.
     Int(i64),
@@ -215,6 +215,10 @@ pub enum ChainInfo {
     Effect(Option<crate::ids::EffectId>),
     /// A group, or nil.
     Group(Option<crate::ids::GroupId>),
+    /// A boolean.
+    Bool(bool),
+    /// A table of setcodes.
+    Setcodes(Vec<u16>),
     /// A flag whose value is not tracked yet (the call is recorded as unported).
     Unsupported,
     /// A flag that is not a `CHAININFO_*` value.
