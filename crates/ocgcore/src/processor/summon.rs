@@ -311,6 +311,12 @@ impl<H: Host> Duel<H> {
                 if card.location != MZONE || card.position & c::POS_FACEDOWN as u32 == 0 {
                     return Flow::Done;
                 }
+                for e in self.card_filter_effect(target, c::EFFECT_FLIPSUMMON_COST as u32, false) {
+                    if self.effects[e.0 as usize].operation != 0 {
+                        self.events.sub_solving_event.push(crate::chain::TEvent::default());
+                        self.proc.emplace(Unit::ExecuteOperation { effect: e, player: player.id() });
+                    }
+                }
                 Flow::Next
             }
             1 => {

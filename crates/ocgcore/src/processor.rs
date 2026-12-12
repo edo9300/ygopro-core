@@ -2150,7 +2150,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `card::is_can_be_flip_summoned` without effects.
-    fn is_can_be_flip_summoned(&self, id: CardId) -> bool {
+    fn is_can_be_flip_summoned(&mut self, id: CardId) -> bool {
         let card = &self.cards[id.0 as usize];
         let s = card.status as u64;
         if s & c::STATUS_FORM_CHANGED != 0 {
@@ -2160,7 +2160,14 @@ impl<H: Host> Duel<H> {
         if summoned_turn && (card.summon_player == card.controller || !self.field.is_flag(c::DUEL_CAN_REPOS_IF_NON_SUMPLAYER)) {
             return false;
         }
-        card.location == MZONE && card.position & c::POS_FACEDOWN as u32 != 0
+        if !(card.location == MZONE && card.position & c::POS_FACEDOWN as u32 != 0) {
+            return false;
+        }
+        // `check_cost_condition(EFFECT_FLIPSUMMON_COST, playerid)`
+        match card.controller {
+            Some(p) => self.check_cost_condition(id, c::EFFECT_FLIPSUMMON_COST as u32, p.id()),
+            None => true,
+        }
     }
 
     /// Upstream: `card::is_setable_mzone(playerid, FALSE, nullptr, 0)` without effects.

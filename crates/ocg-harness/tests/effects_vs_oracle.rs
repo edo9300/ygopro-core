@@ -5672,6 +5672,34 @@ end",
 }
 
 #[test]
+fn flip_summon_cost_effect_gates_and_runs_at_the_flip_summon() {
+    run(&Scenario {
+        name: "flipsummon cost",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local a = Duel.GetFieldGroup(0, LOCATION_MZONE, 0):GetFirst()
+    local e1 = Effect.CreateEffect(a)
+    e1:SetType(EFFECT_TYPE_SINGLE) e1:SetCode(EFFECT_FLIPSUMMON_COST)
+    e1:SetCost(function(e, c, p) Debug.Message('cost check', p, Duel.CheckLPCost(p, 500)) return Duel.CheckLPCost(p, 500) end)
+    e1:SetOperation(function(e, tp) Debug.Message('cost op', tp) Duel.PayLPCost(tp, 500) end)
+    a:RegisterEffect(e1)
+  end)
+  Duel.RegisterEffect(e2, 0)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_FLIP_SUMMON_SUCCESS)
+  e3:SetOperation(function(e, tp) Debug.Message('flipped', Duel.GetLP(0)) end)
+  Duel.RegisterEffect(e3, 0)
+end",
+        cards: &[Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x8 }],
+        responses: &[resp(2), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

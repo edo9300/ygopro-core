@@ -1288,3 +1288,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Natives: `Card.CheckFusionMaterial`, `Card.CheckFusionSubstitute`, `Card.IsFusionSummonableCard`, `Duel.SelectFusionMaterial`.
 - Oracle scenario `fusion_material_checks_and_selection_follow_the_effect_condition` (360 workspace tests pass).
 - Still open: `Debug.ReloadFieldBegin/End`, `Debug.CardToStringWrapper`, plan phases 9-10, `EFFECT_FLIPSUMMON_COST`, `ntpchain` fill, player-level `EFFECT_SPSUMMON_COST` operations.
+
+## Slice 16: EFFECT_FLIPSUMMON_COST
+
+- `is_can_be_flip_summoned` now checks `check_cost_condition(EFFECT_FLIPSUMMON_COST)`; flip summon step 0 runs the cost effects' operations; gate shape added in `chain.rs`.
+- Oracle scenario `flip_summon_cost_effect_gates_and_runs_at_the_flip_summon` (361 workspace tests pass).
+- Not ported: `check_unique_onfield` in flip summon step 0, `save_lp_cost`/`restore_lp_cost`.

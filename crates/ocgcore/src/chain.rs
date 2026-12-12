@@ -1155,6 +1155,8 @@ impl<H: Host> Duel<H> {
         let self_destroy = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_SELF_DESTROY, c::EFFECT_SELF_TOGRAVE].contains(&u64::from(d.code)) && d.handler.is_some();
         // `EFFECT_SPSUMMON_COST` on a card: read by the summon units and `check_spsummon_cost_condition`.
         let spsummon_cost = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_SPSUMMON_COST && d.handler.is_some();
+        // `EFFECT_FLIPSUMMON_COST` on a card: read by `is_can_be_flip_summoned` and the flip summon unit.
+        let flipsummon_cost = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_FLIPSUMMON_COST && d.handler.is_some();
         // `EFFECT_FUSION_MATERIAL` on a card: only its condition is read (`fusion_check`, `fusion_filter_valid`), and the operation by `SelectFusion`.
         let fusion_material = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_FUSION_MATERIAL && d.handler.is_some();
         // A special summon procedure on a card (`EFFECT_SPSUMMON_PROC`, not the group form): read by `card_filter_spsummon_procedure`.
@@ -1175,7 +1177,7 @@ impl<H: Host> Duel<H> {
             ]
             .contains(&u64::from(d.code))
             && d.handler.is_some();
-        let shape = if fusion_material || spsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        let shape = if fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
