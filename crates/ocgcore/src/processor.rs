@@ -167,6 +167,8 @@ pub(crate) enum Unit {
     SolveChain { skip_trigger: bool, skip_freechain: bool, skip_new: bool },
     ExecuteCost { effect: crate::ids::EffectId, player: u8 },
     ExecuteOperation { effect: crate::ids::EffectId, player: u8 },
+    /// `Duel.Activate`.
+    ActivateEffect { effect: crate::ids::EffectId },
     ExecuteTarget { effect: crate::ids::EffectId, player: u8 },
     SolveContinuous { reason_effect: Option<crate::ids::EffectId>, reason_player: u8 },
 }
@@ -597,6 +599,7 @@ impl<H: Host> Duel<H> {
             Unit::SolveChain { skip_trigger, skip_freechain, skip_new } => self.solve_chain(*skip_trigger, *skip_freechain, *skip_new, step),
             Unit::ExecuteCost { effect, player } => self.execute_cost(*effect, *player, step),
             Unit::ExecuteOperation { effect, player } => self.execute_operation(*effect, *player, step),
+            Unit::ActivateEffect { effect } => self.activate_effect_unit(*effect, step),
             Unit::ExecuteTarget { effect, player } => self.execute_target(*effect, *player, step),
             Unit::SolveContinuous { reason_effect, reason_player } => self.solve_continuous(reason_effect, reason_player, step),
             Unit::Turn { turn_player } => self.turn(turn_player, step),
@@ -1479,6 +1482,43 @@ impl<H: Host> Duel<H> {
                 Flow::Jump(10)
             }
             _ => unreachable!("IdleCommand step {step} needs effects or summons"),
+        }
+    }
+
+    /// Upstream: `field::process(Processors::ActivateEffect&)`.
+    fn activate_effect_unit(&mut self, e: crate::ids::EffectId, step: u16) -> Flow {
+        match step {
+            0 => {
+                let handler = self.effects[e.0 as usize].handler.expect("an activated effect has a handler");
+                let player = self.cards[handler.0 as usize].controller.expect("on the field or in hand").id();
+                self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
+                let nil_event = self.core.nil_event.clone();
+                if !self.effect_is_activateable(e, player, &nil_event, [false; 5]) {
+                    return Flow::Done;
+                }
+                let mut newchain = crate::chain::Chain::new(e);
+                newchain.flag = 0;
+                newchain.chain_id = u16::try_from(self.field.next_field_id() & 0xffff).expect("masked");
+                newchain.evt = crate::chain::TEvent { event_code: self.effects[e.0 as usize].code, event_player: crate::chain::PLAYER_NONE, reason_player: crate::chain::PLAYER_NONE, ..Default::default() };
+                self.chain_set_triggering_state(&mut newchain, handler);
+                newchain.triggering_player = player;
+                self.core.new_chains.push(newchain);
+                self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
+                self.effect_dec_count(e, player);
+                self.proc.emplace(Unit::AddChain);
+                self.proc.emplace(Unit::QuickEffect { skip_freechain: false, priority_player: Player::from_id(player).expect("a player").opponent(), is_opponent: false });
+                self.core.priorities = [false; 2];
+                Flow::Next
+            }
+            _ => {
+                self.clear_chain_limit();
+                let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
+                for h in chained {
+                    self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
+                }
+                self.proc.emplace(Unit::SolveChain { skip_trigger: false, skip_freechain: false, skip_new: false });
+                Flow::Done
+            }
         }
     }
 

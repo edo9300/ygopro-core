@@ -2785,6 +2785,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.card_add_card_target(card, target);
     }
 
+    fn activate_effect(&mut self, effect: crate::ids::EffectId) {
+        self.proc.emplace(crate::processor::Unit::ActivateEffect { effect });
+    }
+
     fn debug_pre_summon(&mut self, card: CardId, summon_type: u32, location: u8, sequence: u32) {
         let k = &mut self.cards[card.0 as usize];
         k.summon_type = summon_type;

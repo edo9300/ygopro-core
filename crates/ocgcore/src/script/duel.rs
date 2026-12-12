@@ -199,6 +199,15 @@ fn chain_limit_native(cx: &mut Cx<'_>, till_chain_end: bool) -> Result<Flow, Scr
     Ok(Flow::Return)
 }
 
+/// `Duel.Activate(effect)`.
+fn activate(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let effect = crate::ids::EffectId::from_lua(cx, 1)?;
+    duel(cx)?.activate_effect(effect);
+    Ok(Flow::Return)
+}
+
 fn set_chain_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     chain_limit_native(cx, false)
 }
@@ -3469,6 +3478,7 @@ pub fn register(state: &mut State) {
             ("IsChainNegatable", is_chain_negatable),
             ("IsChainDisablable", is_chain_disablable),
             ("ChangeChainOperation", change_chain_operation),
+            ("Activate", activate),
             ("SetChainLimit", set_chain_limit),
             ("IsChainSolving", is_chain_solving),
             ("Release", release),

@@ -1047,3 +1047,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Debug.PreEquip` (location/position checks, equip link and target links without a message) and `Debug.PreSetTarget` (`add_card_target`, which sends `MSG_CARD_TARGET`). Oracle scenario `debug_pre_equip_and_pre_set_target_link_cards`.
 - Debug natives still missing: CardToStringWrapper, PrintStacktrace, ReloadFieldBegin/End.
+
+## Slice: Duel.Activate
+
+- New `Unit::ActivateEffect` (upstream `Processors::ActivateEffect`): checks `is_activateable` with a free-chain event, builds the chain link, raises `AddChain` and the opponent's `QuickEffect` window, then clears chain limits and solves the chain. `Duel.Activate` enqueues it.
+- Oracle scenario `duel_activate_chains_an_effect_from_a_script` (a phase-start continuous effect activates a hand Spell; place prompt, chain and resolution frames all match).
+- Duel natives still missing now exclude `Activate` (see the previous list for the rest).
