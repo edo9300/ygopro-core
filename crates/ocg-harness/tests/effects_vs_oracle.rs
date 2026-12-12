@@ -4119,6 +4119,29 @@ end",
 }
 
 #[test]
+fn negate_attack_cancels_a_direct_attack() {
+    run(&Scenario {
+        name: "negate attack",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_ATTACK_ANNOUNCE)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    Debug.Message('neg', Duel.NegateAttack(), Duel.NegateAttack())
+  end)
+  Duel.RegisterEffect(e2, 0)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_ATTACK_DISABLED)
+  e3:SetOperation(function() Debug.Message('disabled') end)
+  Duel.RegisterEffect(e3, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), resp(-1), resp(-1), resp(2), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {

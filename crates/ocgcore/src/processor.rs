@@ -99,6 +99,7 @@ pub(crate) enum Unit {
     AnnounceCard { player: Player },
     /// `Duel.Overlay`: attaches `materials` to `target`.
     RemoveOverlay { reason: u32, group: Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16 },
+    AttackDisable,
     Equip { equip_player: u8, equip_card: CardId, target: CardId, faceup: bool, is_step: bool },
     XyzOverlay { target: CardId, materials: Vec<CardId>, send_materials_to_grave: bool },
     /// One pick of a select-or-unselect prompt over `core.select_cards` and `core.unselect_cards`.
@@ -582,6 +583,7 @@ impl<H: Host> Duel<H> {
             Unit::AnnounceNumber { player } => self.announce_number(*player, step),
             Unit::AnnounceCard { player } => self.announce_card(*player, step),
             Unit::RemoveOverlay { reason, group, rplayer, own, oppo, min, max } => self.remove_overlay(*reason, group, *rplayer, *own, *oppo, *min, *max, step),
+            Unit::AttackDisable => self.attack_disable(step),
             Unit::Equip { equip_player, equip_card, target, faceup, is_step } => self.equip(*equip_player, *equip_card, *target, *faceup, *is_step, step),
             Unit::XyzOverlay { target, materials, send_materials_to_grave } => self.xyz_overlay(*target, materials, *send_materials_to_grave, step),
             Unit::SelectUnselectCard { player, cancelable, min, max, finishable } => self.select_unselect_card(*player, *cancelable, *min, *max, *finishable, step),

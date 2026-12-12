@@ -337,6 +337,46 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::process(Processors::XyzOverlay&)`. Equips on the materials and the
     /// deck-top message for `GLOBALFLAG_DECK_REVERSE_CHECK` are not modelled.
+    /// Upstream: `field::process(Processors::AttackDisable&)`.
+    pub(super) fn attack_disable(&mut self, step: u16) -> Flow {
+        match step {
+            0 => {
+                let re = self.core.reason_effect;
+                let ok = self.core.attacker.is_some_and(|a| {
+                    let k = &self.cards[a.0 as usize];
+                    k.fieldid_r == self.core.pre_field[0] && k.location == MZONE
+                });
+                let attacker = self.core.attacker;
+                let ok = ok
+                    && attacker.is_some_and(|a| {
+                        crate::script::lua::DuelAccess::card_is_capable_attack(self, a)
+                            && self.card_is_affected_by(a, re)
+                            && self.card_is_affected_by_effect(a, c::EFFECT_UNSTOPPABLE_ATTACK as u32).is_none()
+                    });
+                if !ok {
+                    self.set_returns_i32(0);
+                    return Flow::Done;
+                }
+                let a = attacker.expect("checked");
+                let mut fx = crate::script::effect::EffectData::new(Some(a), self.core.reason_player);
+                fx.kind = c::EFFECT_TYPE_SINGLE as u16;
+                fx.code = c::EFFECT_ATTACK_DISABLED as u32;
+                self.effects.push(fx);
+                let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
+                self.card_add_effect(a, id).expect("the attack-disabled marker is always registrable");
+                self.cards[a.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
+                let rp = self.core.reason_player;
+                self.raise_event(Some(a), c::EVENT_ATTACK_DISABLED as u32, re, 0, rp, crate::chain::PLAYER_NONE, 0);
+                self.process_instant_event();
+                Flow::Next
+            }
+            _ => {
+                self.set_returns_i32(1);
+                Flow::Done
+            }
+        }
+    }
+
     /// Upstream: `field::process(Processors::Equip&)`. Cards that are already equipped and are
     /// re-equipped, and equips that later leave play, rely on the unequip paths asserted elsewhere.
     pub(super) fn equip(&mut self, equip_player: u8, equip_card: CardId, target: CardId, faceup: bool, is_step: bool, step: u16) -> Flow {

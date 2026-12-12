@@ -3004,6 +3004,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         (u, o)
     }
 
+    fn start_attack_disable(&mut self) {
+        self.proc.emplace(crate::processor::Unit::AttackDisable);
+    }
+
     fn battle_cards(&self) -> (Option<CardId>, Option<CardId>) {
         (self.core.attacker, self.core.attack_target)
     }

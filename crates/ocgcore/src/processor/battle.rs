@@ -461,28 +461,61 @@ impl<H: Host> Duel<H> {
                     cards[attacker.0 as usize].write_info_location(w);
                     write_location_or_none(w, cards, target);
                 });
+                if let Some(t) = self.core.attack_target {
+                    self.raise_single_event(t, None, c::EVENT_BE_BATTLE_TARGET as u32, None, 0, 0, tp.opponent().id(), 0);
+                    self.raise_event(Some(t), c::EVENT_BE_BATTLE_TARGET as u32, None, 0, 0, tp.opponent().id(), 0);
+                }
+                self.raise_single_event(attacker, None, c::EVENT_ATTACK_ANNOUNCE as u32, None, 0, 0, tp.id(), 0);
+                self.raise_event(Some(attacker), c::EVENT_ATTACK_ANNOUNCE as u32, None, 0, 0, tp.id(), 0);
+                self.core.pre_field[0] = self.cards[attacker.0 as usize].fieldid_r;
+                self.process_single_event();
+                self.process_instant_event();
                 self.core.hint_timing[ti] = timing::ATTACK;
                 self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                 Flow::Next
             }
             9 => {
+                let attacker = self.core.attacker.expect("attacking");
+                if !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).is_empty() || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 {
+                    return Flow::Jump(9);
+                }
                 self.hint_event(24);
                 self.core.hint_timing = [timing::BATTLE_PHASE; 2];
                 self.proc.subunits.push(Frame { unit: Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false }, step: 30 });
                 Flow::Next
             }
             10 => {
+                if self.returns_i32() != 0 {
+                    return Flow::Jump(8);
+                }
                 self.adjust_all();
                 Flow::Next
             }
             11 => {
                 let attacker = self.core.attacker.expect("attacking");
-                assert!(
-                    self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED == 0,
-                    "a canceled attack needs effects"
-                );
+                if self.card_is_affected_by_effect(attacker, c::EFFECT_ATTACK_DISABLED as u32).is_some() {
+                    self.card_reset(attacker, c::EFFECT_ATTACK_DISABLED as u32, c::RESET_CODE as u32);
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_ATTACK_DISABLED as u8);
+                    });
+                    self.cards[attacker.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
+                }
+                if !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).is_empty() || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 {
+                    return Flow::Jump(12);
+                }
+                // `core.attack_rollback` is only set by the opponent-field attack-cancel check, which is not ported
                 self.cards[attacker.0 as usize].announce_count += 1;
                 Flow::Jump(18)
+            }
+            13 => {
+                let attacker = self.core.attacker.expect("attacking");
+                let k = &self.cards[attacker.0 as usize];
+                if k.fieldid_r == self.core.pre_field[0] && (!self.field.is_flag(c::DUEL_STORE_ATTACK_REPLAYS) || k.status as u64 & c::STATUS_ATTACK_CANCELED != 0) {
+                    self.cards[attacker.0 as usize].announce_count += 1;
+                }
+                self.reset_phase(c::PHASE_DAMAGE as u32);
+                self.adjust_all();
+                Flow::Restart
             }
             19 => {
                 self.infos.phase = c::PHASE_DAMAGE as u32;

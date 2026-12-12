@@ -32,7 +32,10 @@ const SINGLE_TRIGGER_EVENTS: [u64; 11] = [
     c::EVENT_DESTROYED, c::EVENT_REMOVE, c::EVENT_TO_HAND, c::EVENT_TO_DECK, c::EVENT_CONTROL_CHANGED,
 ];
 
-const CONTINUOUS_EVENTS: [u64; 15] = [
+const CONTINUOUS_EVENTS: [u64; 18] = [
+    c::EVENT_ATTACK_ANNOUNCE,
+    c::EVENT_BE_BATTLE_TARGET,
+    c::EVENT_ATTACK_DISABLED,
     c::EVENT_STARTUP,
     c::EVENT_CHAINING,
     c::EVENT_CHAIN_ACTIVATING,
@@ -1111,7 +1114,9 @@ impl<H: Host> Duel<H> {
         let equip_limit = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_EQUIP_LIMIT, c::EFFECT_UNION_LIMIT].contains(&u64::from(d.code)) && d.handler.is_some();
         // The type-changing single effect `Duel.Equip` gives a non-equip card: read by `card_get_type`.
         let equip_type = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_ADD_TYPE, c::EFFECT_CHANGE_TYPE].contains(&u64::from(d.code)) && d.handler.is_some() && d.condition == 0 && d.operation == 0 && d.flag[0] & 0x400 != 0 && d.flag[0] & 0x2 == 0;
-        let shape = if equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        // The marker `Duel.NegateAttack` adds to the attacker: read by the battle command, which resets it.
+        let attack_disabled = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_ATTACK_DISABLED && d.handler.is_some();
+        let shape = if attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so

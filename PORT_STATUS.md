@@ -887,3 +887,11 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - The unequip/lost-target logic is ported in `SendTo` step 10 (equip links, plus the holder's Xyz materials going to the Graveyard), `MoveToField` (after the move), `ChangePos` (face-down) and `XyzOverlay`; the earlier assertions are gone. Oracle scenarios `equipped_card_sent_away_unequips`, `equipped_monster_destroyed_destroys_its_equips` and `equipped_monster_set_face_down_destroys_its_equips` match (frames, logs, queries).
 - Still not modelled: the `GetControl` equip handling, `EFFECT_TYPE_EQUIP` effects, equip spells activated through a chain (the support gate admits only Normal Spells), and the disable-check-list bookkeeping.
+
+## Duel.NegateAttack and attack-announce events
+
+- `Unit::AttackDisable` (upstream `Processors::AttackDisable`) and the `Duel.NegateAttack` native.
+- Battle command steps 8-13 now raise `EVENT_BE_BATTLE_TARGET` / `EVENT_ATTACK_ANNOUNCE`, record `pre_field[0]`, honour a cancelled attack (the `EFFECT_ATTACK_DISABLED` marker is consumed, `MSG_ATTACK_DISABLED` emitted) and restart the battle command.
+- Gate: the marker effect shape, plus the three events added to the continuous-event list.
+- Oracle scenario `negate_attack_cancels_a_direct_attack` matches frames and logs.
+- Still not ported: `core.attack_rollback` / opponent-field attack cancel, `chain_attack`, `ChangeAttackTarget`, `ChangeAttacker`, `ForceAttack`, `CalculateDamage`, `ChainAttack`. The port is unfinished.

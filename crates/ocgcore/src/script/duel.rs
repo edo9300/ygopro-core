@@ -1207,6 +1207,12 @@ fn equip_complete(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(if duel(cx)?.equip_complete() { Flow::Yield } else { Flow::Return })
 }
 
+/// `Duel.NegateAttack()`.
+fn negate_attack(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    duel(cx)?.start_attack_disable();
+    Ok(Flow::YieldThen(equip_done))
+}
+
 /// `Duel.GetBattledCount(player)`.
 fn get_battled_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -3458,6 +3464,7 @@ pub fn register(state: &mut State) {
             ("GetOverlayCount", get_overlay_count),
             ("GetBattledCount", get_battled_count),
             ("Equip", equip),
+            ("NegateAttack", negate_attack),
             ("EquipComplete", equip_complete),
             ("AttackCostPaid", attack_cost_paid),
             ("IsAttackCostPaid", is_attack_cost_paid),
