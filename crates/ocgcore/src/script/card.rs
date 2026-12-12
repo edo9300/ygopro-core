@@ -582,6 +582,62 @@ fn clear_effect_relation(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:SetMaterial(card or group or nil)`.
+fn set_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let materials = match cx.object(2) {
+        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(ObjKind::Card, c)) => vec![CardId(c)],
+        Some(ObjRef::Live(ObjKind::Group, g)) => duel_of(cx)?.group_cards(crate::ids::GroupId(g)),
+        _ if cx.is_nil(2) => Vec::new(),
+        _ => return Err(cx.param_error_for(2, "Card or Group")),
+    };
+    duel_of(cx)?.card_set_material(id, materials);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetMaterial()`.
+fn get_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let cards = card_of(cx, id)?.material_cards.clone();
+    push_cards_group(cx, cards)?;
+    Ok(Flow::Return)
+}
+
+/// `Card:GetMaterialCount()`.
+fn get_material_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let n = card_of(cx, id)?.material_cards.len();
+    cx.push_integer(n as i64);
+    Ok(Flow::Return)
+}
+
+/// `Card:IsGeminiState()`.
+fn is_gemini_state(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let b = duel_of(cx)?.card_is_gemini_state(id);
+    cx.push_boolean(b);
+    Ok(Flow::Return)
+}
+
+/// `Card:EnableGeminiState()`.
+fn enable_gemini_state(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    duel_of(cx)?.card_enable_gemini_state(id);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetActivateEffect()`.
+fn get_activate_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    for h in &duel_of(cx)?.card_activate_effects(id) {
+        cx.push_object(h);
+    }
+    Ok(Flow::Return)
+}
+
 /// `Card:GetOriginalSetCard()`.
 fn get_original_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1855,6 +1911,12 @@ pub fn register(state: &mut State) {
             ("IsPreviousLocation", is_previous_location),
             ("GetPreviousLocation", get_previous_location),
             ("GetFieldID", get_field_id),
+            ("SetMaterial", set_material),
+            ("GetMaterial", get_material),
+            ("GetMaterialCount", get_material_count),
+            ("IsGeminiState", is_gemini_state),
+            ("EnableGeminiState", enable_gemini_state),
+            ("GetActivateEffect", get_activate_effect),
             ("CreateRelation", create_relation),
             ("ReleaseRelation", release_relation),
             ("IsRelateToCard", is_relate_to_card),

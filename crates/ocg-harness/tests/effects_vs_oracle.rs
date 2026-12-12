@@ -2673,6 +2673,47 @@ end",
 }
 
 #[test]
+fn materials_gemini_state_and_activate_effect() {
+    run(&Scenario {
+        name: "materials",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldCard(tp, LOCATION_MZONE, 0)
+    local b = Duel.GetFieldCard(tp, LOCATION_MZONE, 1)
+    local d = Duel.GetFieldCard(tp, LOCATION_MZONE, 2)
+    local h = e:GetHandler()
+    Debug.Message('mat0', a:GetMaterialCount(), a:GetMaterial():GetCount(), b:GetReasonCard() == nil)
+    a:SetMaterial(Group.FromCards(d, b))
+    Debug.Message('mat1', a:GetMaterialCount(), a:GetMaterial():GetFirst():GetSequence(), b:GetReasonCard() == a, d:GetReasonCard() == a)
+    a:SetMaterial(b)
+    Debug.Message('mat2', a:GetMaterialCount())
+    a:SetMaterial(nil)
+    Debug.Message('mat3', a:GetMaterialCount())
+    Debug.Message('gem', a:IsGeminiState(), b:IsGeminiState())
+    a:EnableGeminiState()
+    Debug.Message('gem2', a:IsGeminiState(), b:IsGeminiState())
+    local n = 0
+    for _, ef in ipairs({h:GetActivateEffect()}) do n = n + 1 end
+    Debug.Message('act', n, select('#', a:GetActivateEffect()), e:GetHandler():GetActivateEffect() == e)
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 2, position: 0x1 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0xa0],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

@@ -736,6 +736,45 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.cards[card.0 as usize].relate_effect.clear();
     }
 
+    fn card_set_material(&mut self, card: CardId, mut materials: Vec<CardId>) {
+        materials.sort_unstable();
+        materials.dedup();
+        for &m in &materials {
+            self.cards[m.0 as usize].reason_card = Some(card);
+        }
+        self.cards[card.0 as usize].material_cards = materials;
+        for e in self.card_filter_effect(card, crate::types::constants::EFFECT_MATERIAL_CHECK as u32, true) {
+            self.effect_get_value(e, Some(card), &[]);
+        }
+    }
+
+    fn card_enable_gemini_state(&mut self, card: CardId) {
+        let mut e = crate::script::effect::EffectData::new(Some(card), crate::chain::PLAYER_NONE);
+        e.kind = u16::try_from(crate::types::constants::EFFECT_TYPE_SINGLE).expect("fits");
+        e.code = u32::try_from(crate::types::constants::EFFECT_GEMINI_STATUS).expect("fits");
+        e.flag[0] = 0x0000_0400 | 0x0400_0000; // CANNOT_DISABLE | CLIENT_HINT
+        e.description = 64;
+        e.reset_flag = u32::try_from(crate::types::constants::RESET_EVENT).expect("fits") + 0x1fe_0000;
+        self.effects.push(e);
+        let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
+        self.card_add_effect(card, id).expect("a gemini effect is always registrable");
+    }
+
+    fn card_activate_effects(&self, card: CardId) -> Vec<crate::script::lua::ObjHandle> {
+        self.cards[card.0 as usize]
+            .effects
+            .field
+            .0
+            .iter()
+            .filter(|&&(_, e)| u64::from(self.effects[e.0 as usize].kind) & crate::types::constants::EFFECT_TYPE_ACTIVATE != 0)
+            .map(|&(_, e)| self.effects[e.0 as usize].lua.clone())
+            .collect()
+    }
+
+    fn card_is_gemini_state(&mut self, card: CardId) -> bool {
+        self.card_is_affected_by_effect(card, crate::types::constants::EFFECT_GEMINI_STATUS as u32).is_some()
+    }
+
     fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
         Duel::card_synchro_level(self, card, scard)
     }

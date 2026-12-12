@@ -84,7 +84,10 @@ impl<H: Host> Duel<H> {
                 self.returns = 0i32.to_le_bytes().to_vec(); // the only option: the ordinary Summon
                 Flow::Next
             }
-            1 => Flow::Next,
+            1 => {
+                self.cards[target.0 as usize].material_cards.clear();
+                Flow::Next
+            }
             2 => {
                 self.core.tributes.clear();
                 let (min, max) = self.tribute_count(target);
@@ -212,7 +215,10 @@ impl<H: Host> Duel<H> {
                 self.returns = 0i32.to_le_bytes().to_vec();
                 Flow::Next
             }
-            1 => Flow::Next,
+            1 => {
+                self.cards[target.0 as usize].material_cards.clear();
+                Flow::Next
+            }
             2 => {
                 self.core.tributes.clear();
                 let (min, max) = self.tribute_count(target);

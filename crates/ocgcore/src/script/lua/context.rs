@@ -501,6 +501,14 @@ pub trait DuelAccess {
     fn card_create_effect_relation(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId);
     fn card_release_effect_relation(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId);
     fn card_clear_effect_relation(&mut self, card: crate::ids::CardId);
+    /// `Card:SetMaterial`: stores the materials (sorted), points their reason card at `card` and
+    /// runs the `EFFECT_MATERIAL_CHECK` effects.
+    fn card_set_material(&mut self, card: crate::ids::CardId, materials: Vec<crate::ids::CardId>);
+    /// `Card:EnableGeminiState`.
+    fn card_enable_gemini_state(&mut self, card: crate::ids::CardId);
+    /// `Card:GetActivateEffect`: the card's `EFFECT_TYPE_ACTIVATE` effects.
+    fn card_activate_effects(&self, card: crate::ids::CardId) -> Vec<super::ObjHandle>;
+    fn card_is_gemini_state(&mut self, card: crate::ids::CardId) -> bool;
     fn card_synchro_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_ritual_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_check_xyz_level(&mut self, card: crate::ids::CardId, xyz: Option<crate::ids::CardId>, lv: u32) -> bool;
