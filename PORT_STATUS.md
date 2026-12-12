@@ -1614,3 +1614,7 @@ Ported `core.flip_delayed` with `new_fchain_b` / `new_ochain_b`: flip triggers r
 ## Slice 67: end-of-Battle-Phase trigger
 
 `EVENT_PHASE | PHASE_BATTLE` (the end of the Battle Phase, raised by `BattleCommand` step 41) is accepted as a phase trigger. Probe (`DIFF_LIMIT=400`): Effect Monster 816 -> 831 agreeing, Normal Spell 1153 -> 1155, Quick-Play 1101 -> 1106, Continuous Spell 953 -> 960. Card 21501961 (Quick-Play) differs again inside the 400-card run in the hand-shuffle hint order (agrees alone): that is the pointer-hash order of upstream's `unordered_map` that Rust approximates newest-first (see slice 62), so it can flip with unrelated state. Probe-verified only; workspace tests pass.
+
+## Slice 68: single summon locks and ranged battle restrictions
+
+Single `EFFECT_CANNOT_SUMMON` / `EFFECT_CANNOT_FLIP_SUMMON` (both read through `card_is_affected_by_effect`) and the single battle-restriction effects with `EFFECT_FLAG_SINGLE_RANGE` (`EFFECT_CANNOT_BE_BATTLE_TARGET` etc.) are accepted. Probe (`DIFF_LIMIT=400`): Effect Monster 831 -> 840 agreeing and no frame differences remain there; Quick-Play 1106 -> 1107; Equip Spell 704 -> 707. Probe-verified only; workspace tests pass.
