@@ -2196,6 +2196,9 @@ fn release_group_and_count() {
       return table.concat(t, ',')
     end
     Debug.Message('g', codes(Duel.GetReleaseGroup(tp)), codes(Duel.GetReleaseGroup(tp, true)), codes(Duel.GetReleaseGroup(tp, true, true)), codes(Duel.GetReleaseGroup(tp, false, true, REASON_EFFECT)))
+    local hm = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    local mg = Duel.GetFieldGroup(tp, LOCATION_MZONE, LOCATION_MZONE)
+    Debug.Message('tr', codes(Duel.GetTributeGroup(hm)), Duel.GetTributeCount(hm), Duel.GetTributeCount(hm, nil, true), Duel.GetTributeCount(hm, mg), Duel.GetTributeCount(hm, mg, true), Duel.GetTributeCount(hm, Group.CreateGroup()))
     Debug.Message('n', Duel.GetReleaseGroupCount(tp), Duel.GetReleaseGroupCount(tp, true), Duel.GetReleaseGroupCount(tp, true, true), Duel.GetReleaseGroupCount(1 - tp, true, false), Duel.GetReleaseGroupCount(2), Duel.GetReleaseGroup(2))
   end)
   c:RegisterEffect(e1)

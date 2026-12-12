@@ -711,6 +711,35 @@ fn get_release_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.GetTributeGroup(card)`.
+fn get_tribute_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let target = crate::ids::CardId::from_lua(cx, 1)?;
+    let Some(cards) = duel(cx)?.summon_release_list_lua(target, None, false) else {
+        return Err(ScriptError::new("tribute and release restriction effects are not ported yet"));
+    };
+    push_new_group(cx, cards)?;
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetTributeCount(card[, group, ex])`.
+fn get_tribute_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let target = crate::ids::CardId::from_lua(cx, 1)?;
+    let mg = if cx.arg_count() >= 2 && !cx.is_nil(2) {
+        let g = crate::ids::GroupId::from_lua(cx, 2)?;
+        Some(duel(cx)?.group_cards(g))
+    } else {
+        None
+    };
+    let ex = cx.arg_count() >= 3 && !cx.is_nil(3) && bool::from_lua(cx, 3)?;
+    let Some(cards) = duel(cx)?.summon_release_list_lua(target, mg, ex) else {
+        return Err(ScriptError::new("tribute and release restriction effects are not ported yet"));
+    };
+    cx.push_integer(cards.len() as i64);
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsAbleToEnterBP()`.
 fn is_able_to_enter_bp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let ok = duel(cx)?.is_able_to_enter_bp();
@@ -2533,6 +2562,8 @@ pub fn register(state: &mut State) {
             ("GetChainEvent", get_chain_event),
             ("CheckChainUniqueness", check_chain_uniqueness),
             ("GetReleaseGroup", get_release_group),
+            ("GetTributeGroup", get_tribute_group),
+            ("GetTributeCount", get_tribute_count),
             ("GetReleaseGroupCount", get_release_group_count),
             ("GetLinkedGroup", get_linked_group),
             ("GetLinkedGroupCount", get_linked_group_count),

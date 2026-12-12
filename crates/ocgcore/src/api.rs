@@ -629,6 +629,41 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(out)
     }
 
+    fn summon_release_list_lua(&mut self, target: CardId, mg: Option<Vec<CardId>>, ex: bool) -> Option<Vec<CardId>> {
+        use crate::types::constants as c;
+        let p = self.cards[target.0 as usize].controller.map_or(0, |p| usize::from(p.id()));
+        for code in [c::EFFECT_ADD_EXTRA_TRIBUTE, c::EFFECT_TRIBUTE_LIMIT] {
+            if !self.card_filter_effect(target, code as u32, false).is_empty() {
+                return None;
+            }
+        }
+        let mut out = Vec::new();
+        let mut cands: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
+        if ex {
+            cands.extend(self.field.players[1 - p].mzone.iter().flatten().copied());
+        }
+        for id in cands {
+            let k = &self.cards[id.0 as usize];
+            let loc = u64::from(k.location);
+            if u64::from(k.status) & c::STATUS_SUMMONING != 0 || loc & (c::LOCATION_GRAVE | c::LOCATION_REMOVED) != 0 {
+                continue;
+            }
+            if !self.filter_player_effect(p as u8, c::EFFECT_CANNOT_RELEASE).is_empty() {
+                return None;
+            }
+            for code in [c::EFFECT_UNRELEASABLE_SUM, c::EFFECT_TRIPLE_TRIBUTE, c::EFFECT_DOUBLE_TRIBUTE, c::EFFECT_EXTRA_RELEASE, c::EFFECT_EXTRA_RELEASE_SUM] {
+                if self.card_is_affected_by_effect(id, code as u32).is_some() {
+                    return None;
+                }
+            }
+            if mg.as_ref().is_some_and(|m| !m.contains(&id)) {
+                continue;
+            }
+            out.push(id);
+        }
+        Some(out)
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }
