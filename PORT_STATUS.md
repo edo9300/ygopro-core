@@ -741,3 +741,5 @@ Card `IsAbleToHandAsCost`, `IsAbleToDeckAsCost`, `IsAbleToExtraAsCost` and `IsAb
 Card `IsReleasable` and `IsReleasableByEffect` are ported (scenario `is_releasable_and_releasable_by_effect`); release-restriction effects raise "not ported yet". The port is still unfinished.
 
 Card `GetTributeRequirement` is ported (scenario `get_tribute_requirement_by_level`); `EFFECT_DECREASE_TRIBUTE` effects raise "not ported yet". The port is still unfinished.
+
+`Duel.GetReleaseGroup` and `Duel.GetReleaseGroupCount` are ported without the filter-function form of `get_release_list` (scenario `release_group_and_count`); release-restriction and `EFFECT_EXTRA_RELEASE*` effects raise "not ported yet". Duel natives are now 160/242. The port is still unfinished.

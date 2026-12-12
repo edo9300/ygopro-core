@@ -2181,6 +2181,42 @@ end",
 }
 
 #[test]
+fn release_group_and_count() {
+    run(&Scenario {
+        name: "release group",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local function codes(g)
+      local t = {}
+      local tc = g:GetFirst()
+      while tc do t[#t + 1] = tc:GetLocation() * 100 + tc:GetControler() * 10 + tc:GetSequence() tc = g:GetNext() end
+      return table.concat(t, ',')
+    end
+    Debug.Message('g', codes(Duel.GetReleaseGroup(tp)), codes(Duel.GetReleaseGroup(tp, true)), codes(Duel.GetReleaseGroup(tp, true, true)), codes(Duel.GetReleaseGroup(tp, false, true, REASON_EFFECT)))
+    Debug.Message('n', Duel.GetReleaseGroupCount(tp), Duel.GetReleaseGroupCount(tp, true), Duel.GetReleaseGroupCount(tp, true, true), Duel.GetReleaseGroupCount(1 - tp, true, false), Duel.GetReleaseGroupCount(2), Duel.GetReleaseGroup(2))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 2, position: 0x4 },
+            Card { team: 0, code: 1, location: 0x10, sequence: 0, position: 0x1 },
+            Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 },
+            Card { team: 1, code: 1, location: 0x04, sequence: 3, position: 0x8 },
+            Card { team: 1, code: 1, location: 0x02, sequence: 0, position: 0x8 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

@@ -680,6 +680,37 @@ fn get_free_linked_zone(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     linked_zone_native(cx, true)
 }
 
+fn release_list_native(cx: &mut Cx<'_>) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(None);
+    }
+    let flag = |cx: &mut Cx<'_>, i: i32| -> Result<bool, ScriptError> {
+        if cx.arg_count() >= i && !cx.is_nil(i) { bool::from_lua(cx, i) } else { Ok(false) }
+    };
+    let (hand, oppo) = (flag(cx, 2)?, flag(cx, 3)?);
+    match duel(cx)?.release_list_lua(player, hand, oppo) {
+        Some(v) => Ok(Some(v)),
+        None => Err(ScriptError::new("release restriction and extra-release effects are not ported yet")),
+    }
+}
+
+/// `Duel.GetReleaseGroup(player[, hand, oppo, reason])`.
+fn get_release_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let Some(cards) = release_list_native(cx)? else { return Ok(Flow::Return) };
+    push_new_group(cx, cards)?;
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetReleaseGroupCount(player[, hand, oppo, reason])`.
+fn get_release_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let Some(cards) = release_list_native(cx)? else { return Ok(Flow::Return) };
+    let n = cards.len();
+    cx.push_integer(n as i64);
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsAbleToEnterBP()`.
 fn is_able_to_enter_bp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let ok = duel(cx)?.is_able_to_enter_bp();
@@ -2501,6 +2532,8 @@ pub fn register(state: &mut State) {
             ("CheckTiming", check_timing),
             ("GetChainEvent", get_chain_event),
             ("CheckChainUniqueness", check_chain_uniqueness),
+            ("GetReleaseGroup", get_release_group),
+            ("GetReleaseGroupCount", get_release_group_count),
             ("GetLinkedGroup", get_linked_group),
             ("GetLinkedGroupCount", get_linked_group_count),
             ("GetLinkedZone", get_linked_zone),

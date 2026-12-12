@@ -602,6 +602,33 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some((n, n))
     }
 
+    fn release_list_lua(&mut self, player: u8, use_hand: bool, use_oppo: bool) -> Option<Vec<CardId>> {
+        use crate::types::constants as c;
+        let p = usize::from(player);
+        let mut out = Vec::new();
+        let mut mine: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
+        if use_hand {
+            mine.extend(self.field.players[p].hand.iter().copied());
+        }
+        for id in mine {
+            if self.card_releasable_lua(id, player, false)? {
+                out.push(id);
+            }
+        }
+        let theirs: Vec<CardId> = self.field.players[1 - p].mzone.iter().flatten().copied().collect();
+        for id in theirs {
+            if !self.card_releasable_lua(id, player, false)? {
+                continue;
+            }
+            if use_oppo {
+                out.push(id);
+            } else if self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_RELEASE as u32).is_some() || self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_RELEASE_NONSUM as u32).is_some() {
+                return None;
+            }
+        }
+        Some(out)
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }
