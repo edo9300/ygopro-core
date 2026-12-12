@@ -1159,3 +1159,12 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
   non-Pendulum monster; the success path for a Pendulum card is not exercised by a scenario yet.
 - Still unported: `GetRitualMaterial`, `ReleaseRitualMaterial`, `SelectFusionMaterial`, `RDComplete`,
   `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`, tag/relay duels, plan phases 9-10.
+
+## Step-form Damage/Recover and Duel.RDComplete (slice)
+
+- `Duel.Damage` / `Duel.Recover` with `is_step = true` now push the unit (at step 1) to
+  `Core.recover_damage_reserve`; `Duel.RDComplete` moves the reserve onto the sub-unit stack in order.
+- Oracle scenario `rd_complete_runs_the_reserved_step_damage_and_recover`: LP unchanged before, changed after; both cores agree.
+- Reverse/reflect/change-damage effects and `EFFECT_CANNOT_LOSE_LP` still assert (unchanged).
+- Still unported: `GetRitualMaterial`, `ReleaseRitualMaterial`, `SelectFusionMaterial`,
+  `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`, tag/relay duels, plan phases 9-10.

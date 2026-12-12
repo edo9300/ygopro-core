@@ -1661,10 +1661,16 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::DiscardHand { player: p, min, max, reason });
     }
 
-    fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>) {
+    fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>, is_step: bool) {
         let (effect, rp) = (self.core.reason_effect, reason_player.unwrap_or(self.core.reason_player));
         if let Some(p) = crate::types::Player::from_id(player) {
-            self.proc.emplace(crate::processor::Unit::LpChange { player: p, amount, recover, reason, reason_effect: effect, reason_player: rp });
+            self.proc.emplace(crate::processor::Unit::LpChange { player: p, amount, recover, reason, reason_effect: effect, reason_player: rp, is_step });
+        }
+    }
+
+    fn rd_complete(&mut self) {
+        for unit in std::mem::take(&mut self.core.recover_damage_reserve) {
+            self.proc.emplace_at(unit, 1);
         }
     }
 

@@ -5341,6 +5341,29 @@ end",
 }
 
 #[test]
+fn rd_complete_runs_the_reserved_step_damage_and_recover() {
+    run(&Scenario {
+        name: "rd complete",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local a = Duel.Damage(0, 300, REASON_EFFECT, true)
+    local b = Duel.Recover(1, 500, REASON_EFFECT, true)
+    Debug.Message('before', a, b, Duel.GetLP(0), Duel.GetLP(1))
+    Duel.RDComplete()
+    Debug.Message('after', Duel.GetLP(0), Duel.GetLP(1))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x8 }],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

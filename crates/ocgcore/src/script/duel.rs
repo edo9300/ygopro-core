@@ -1017,12 +1017,15 @@ fn lp_change_native(cx: &mut Cx<'_>, recover: bool) -> Result<Flow, ScriptError>
     let amount = if amount > 0 { amount as u32 } else { 0 };
     let reason = u32::from_lua(cx, 3)?;
     let is_step = <Option<bool>>::from_lua(cx, 4)?.unwrap_or(false);
-    if is_step {
-        return Err(ScriptError::new("the step form of Duel.Damage/Duel.Recover is not ported yet"));
-    }
     let rp = <Option<u8>>::from_lua(cx, 5)?.filter(|&r| r <= 2);
-    duel(cx)?.lp_change(p, amount, recover, reason, rp);
+    duel(cx)?.lp_change(p, amount, recover, reason, rp, is_step);
     Ok(Flow::YieldThen(draw_done))
+}
+
+/// `Duel.RDComplete()`: runs the reserved step-form damage and recover units.
+fn rd_complete(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    duel(cx)?.rd_complete();
+    Ok(Flow::Yield)
 }
 
 /// `Duel.Damage(player, amount, reason[, is_step[, reason_player]])`.
@@ -3861,6 +3864,7 @@ pub fn register(state: &mut State) {
             ("SendtoHand", sendto_hand),
             ("SendtoDeck", sendto_deck),
             ("SendtoExtraP", sendto_extra_p),
+            ("RDComplete", rd_complete),
             ("Remove", remove),
             ("BreakEffect", break_effect),
             ("ConfirmCards", confirm_cards),

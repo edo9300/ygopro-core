@@ -136,7 +136,7 @@ pub(crate) enum Unit {
     Destroy { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8 },
     Damage { player: Player, amount: u32 },
     /// `Duel.Damage` / `Duel.Recover` (upstream `Processors::Damage` / `Recover`, not the battle path).
-    LpChange { player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8 },
+    LpChange { player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, is_step: bool },
     /// `Duel.PayLPCost` (upstream `Processors::PayLPCost`; `EFFECT_LPCOST_CHANGE`/`REPLACE` are not ported).
     PayLpCost { player: Player, cost: u32 },
     /// `Duel.DiscardHand` after the candidates were stored in `select_cards`.
@@ -391,6 +391,8 @@ pub(crate) struct Core {
     pub(crate) select_effects: Vec<crate::ids::EffectId>,
     /// Upstream: `core.spsummonable_cards`.
     pub(crate) spsummonable: Vec<CardId>,
+    /// Upstream: `processor::recover_damage_reserve`: step-form damage/recover units awaiting `Duel.RDComplete`.
+    pub(crate) recover_damage_reserve: Vec<Unit>,
     /// Upstream: `core.coin_results` / `core.dice_results`.
     pub(crate) coin_results: Vec<bool>,
     pub(crate) dice_results: Vec<u8>,
@@ -697,7 +699,7 @@ impl<H: Host> Duel<H> {
             Unit::RemoveCounter { card, rplayer, own, opponent, countertype, count, reason } => self.remove_counter_unit(*card, *rplayer, (*own, *opponent), *countertype, *count, *reason, step),
             Unit::SelectCounter { player, countertype, count, own, opponent } => self.select_counter(*player, *countertype, *count, (*own, *opponent), step),
             Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, *cost, step),
-            Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player } => self.lp_change(*player, *amount, *recover, *reason, *reason_effect, *reason_player, step),
+            Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player, is_step } => self.lp_change(*player, *amount, *recover, *reason, *reason_effect, *reason_player, *is_step, step),
             Unit::Adjust => self.adjust_unit(step),
             Unit::SelfDestroy => self.self_destroy_unit(step),
             Unit::SelfToGrave => self.self_to_grave_unit(step),
@@ -1022,7 +1024,7 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::process(Processors::Damage&)` / `Recover&` for `Duel.Damage` and
     /// `Duel.Recover` (not the step form; reverse/reflect/change effects are not ported).
     #[allow(clippy::too_many_arguments)]
-    fn lp_change(&mut self, player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, step: u16) -> Flow {
+    fn lp_change(&mut self, player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, is_step: bool, step: u16) -> Flow {
         let p = usize::from(player.id());
         match step {
             0 => {
@@ -1037,6 +1039,11 @@ impl<H: Host> Duel<H> {
                 };
                 for &code in codes {
                     assert!(self.filter_player_effect(player.id(), code).is_empty(), "damage/recover modifying effects are not ported yet");
+                }
+                if is_step {
+                    // `core.recover_damage_reserve.push_back(arg)` with `arg.step = 1`; `Duel.RDComplete` runs it
+                    self.core.recover_damage_reserve.push(Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player, is_step });
+                    return Flow::Done;
                 }
                 Flow::Next
             }

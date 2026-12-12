@@ -312,7 +312,8 @@ pub trait DuelAccess {
     /// Queues `Duel.Damage` / `Duel.Recover`.
     fn pay_lp_cost(&mut self, player: u8, cost: u32);
     fn discard_hand(&mut self, player: u8, cards: Vec<crate::ids::CardId>, min: u16, max: u16, reason: u32);
-    fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>);
+    fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>, is_step: bool);
+    fn rd_complete(&mut self);
     /// `field::special_summon` (queued).
     #[allow(clippy::too_many_arguments)]
     fn special_summon(&mut self, cards: Vec<crate::ids::CardId>, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32);
