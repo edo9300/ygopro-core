@@ -2010,6 +2010,41 @@ end",
 }
 
 #[test]
+fn card_reason_setters_summon_type_and_exact_type() {
+    run(&Scenario {
+        name: "reason setters",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local hm = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    local c = e:GetHandler()
+    Debug.Message('r0', hm:GetReason(), hm:GetReasonPlayer(), hm:GetReasonCard() == nil, hm:GetReasonEffect() == nil)
+    hm:SetReason(REASON_EFFECT)
+    hm:SetReason(REASON_COST, true)
+    hm:SetReason(REASON_BATTLE, false)
+    hm:SetReason(REASON_RELEASE, nil)
+    Debug.Message('r1', hm:GetReason())
+    hm:SetReasonPlayer(1)
+    hm:SetReasonCard(c)
+    hm:SetReasonEffect(e)
+    Debug.Message('r2', hm:GetReason(), hm:GetReasonPlayer(), hm:GetReasonCard() == c, hm:GetReasonEffect() == e)
+    hm:SetReasonPlayer(0)
+    Debug.Message('r3', hm:GetReasonPlayer())
+    Debug.Message('st', hm:IsSummonType(0), hm:IsSummonType(SUMMON_TYPE_NORMAL), hm:IsSummonType(SUMMON_TYPE_NORMAL, 0), hm:IsSummonType({SUMMON_TYPE_SPECIAL, 0}), pcall(hm.IsSummonType, hm))
+    Debug.Message('et', hm:IsExactType(TYPE_MONSTER), hm:IsExactType(TYPE_MONSTER + TYPE_NORMAL), hm:IsExactType(TYPE_MONSTER + TYPE_EFFECT + TYPE_SPELL), c:IsExactType(TYPE_SPELL), hm:IsExactType(0))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, HAND_MONSTER],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

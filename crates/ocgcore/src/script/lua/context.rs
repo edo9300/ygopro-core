@@ -368,6 +368,10 @@ pub trait DuelAccess {
     fn card_can_change_position_by_effect(&self, card: crate::ids::CardId) -> bool;
     fn card_discardable(&mut self, card: crate::ids::CardId, reason: u32, player: Option<u8>) -> Option<bool>;
     fn card_summon_is_location(&self, card: crate::ids::CardId, loc: u16) -> bool;
+    fn card_set_reason(&mut self, card: crate::ids::CardId, reason: u32, add: bool);
+    fn card_set_reason_card(&mut self, card: crate::ids::CardId, reason_card: crate::ids::CardId);
+    fn card_set_reason_effect(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId);
+    fn card_set_reason_player(&mut self, card: crate::ids::CardId, player: u8) -> bool;
     fn card_reason_card(&self, card: crate::ids::CardId) -> Option<crate::ids::CardId>;
     fn set_leave_confirmed(&mut self, card: crate::ids::CardId, cancel: bool);
     fn effect_active_type(&mut self, effect: crate::ids::EffectId) -> u32;

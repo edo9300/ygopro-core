@@ -1693,6 +1693,32 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         probe.is_location(loc)
     }
 
+    fn card_set_reason(&mut self, card: CardId, reason: u32, add: bool) {
+        let k = &mut self.cards[card.0 as usize];
+        if add {
+            k.reason |= reason;
+        } else {
+            k.reason = reason;
+        }
+    }
+
+    fn card_set_reason_card(&mut self, card: CardId, reason_card: CardId) {
+        self.cards[card.0 as usize].reason_card = Some(reason_card);
+    }
+
+    fn card_set_reason_effect(&mut self, card: CardId, effect: crate::ids::EffectId) {
+        self.cards[card.0 as usize].reason_effect = Some(effect);
+    }
+
+    fn card_set_reason_player(&mut self, card: CardId, player: u8) -> bool {
+        match player {
+            0 => self.cards[card.0 as usize].reason_player = Some(Player::One),
+            1 => self.cards[card.0 as usize].reason_player = Some(Player::Two),
+            _ => return false,
+        }
+        true
+    }
+
     fn card_reason_card(&self, card: CardId) -> Option<CardId> {
         self.cards[card.0 as usize].reason_card
     }

@@ -941,6 +941,75 @@ fn is_has_card_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:SetReason(reason[, add])`.
+fn set_reason(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let reason = u32::from_lua(cx, 2)?;
+    let add = cx.arg_count() >= 3 && !cx.is_nil(3) && bool::from_lua(cx, 3)?;
+    duel_of(cx)?.card_set_reason(id, reason, add);
+    Ok(Flow::Return)
+}
+
+/// `Card:SetReasonCard(card)`.
+fn set_reason_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let rc = CardId::from_lua(cx, 2)?;
+    duel_of(cx)?.card_set_reason_card(id, rc);
+    Ok(Flow::Return)
+}
+
+/// `Card:SetReasonEffect(effect)`.
+fn set_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let e = crate::ids::EffectId::from_lua(cx, 2)?;
+    duel_of(cx)?.card_set_reason_effect(id, e);
+    Ok(Flow::Return)
+}
+
+/// `Card:SetReasonPlayer(player)`; `PLAYER_NONE`/`PLAYER_ALL` are not representable yet.
+fn set_reason_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let p = u8::from_lua(cx, 2)?;
+    if p <= 3 && !duel_of(cx)?.card_set_reason_player(id, p) {
+        return Err(ScriptError::new("a reason player of PLAYER_NONE or PLAYER_ALL is not ported yet"));
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:IsSummonType(...)`.
+fn is_summon_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let info = duel_of(cx)?.card_summon_info(id).0;
+    let mut found = false;
+    cx.for_each_table_or_stack(2, |cx| {
+        if !found && !cx.is_nil(-1) {
+            let t = u32::from_lua(cx, -1)?;
+            found = info & t == t;
+        }
+        Ok(())
+    })?;
+    cx.push_boolean(found);
+    Ok(Flow::Return)
+}
+
+/// `Card:IsExactType(mask)`; the summon-context arguments are refused.
+fn is_exact_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    if cx.arg_count() > 2 {
+        return Err(ScriptError::new("summon-context arguments are not supported yet"));
+    }
+    let mask = u32::from_lua(cx, 2)?;
+    let v = duel_of(cx)?.card_get_type(id);
+    cx.push_boolean(v & mask == mask);
+    Ok(Flow::Return)
+}
+
 /// `Card:GetReasonEffect()`.
 fn get_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1166,6 +1235,12 @@ pub fn register(state: &mut State) {
             ("GetReason", get_reason),
             ("GetReasonPlayer", get_reason_player),
             ("GetReasonEffect", get_reason_effect),
+            ("SetReason", set_reason),
+            ("SetReasonCard", set_reason_card),
+            ("SetReasonEffect", set_reason_effect),
+            ("SetReasonPlayer", set_reason_player),
+            ("IsSummonType", is_summon_type),
+            ("IsExactType", is_exact_type),
             ("GetLeftScale", get_left_scale),
             ("GetRightScale", get_right_scale),
             ("GetTextAttack", get_text_attack),
