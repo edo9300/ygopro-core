@@ -273,6 +273,57 @@ fn create_token(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.IsPlayerCanSpecialSummonMonster(player, code[, setcodes[, type[, atk[, def[, level[, race[, attribute[, pos[, toplayer[, sumtype]]]]]]]]]])`.
+fn is_player_can_special_summon_monster(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        cx.push_boolean(false);
+        return Ok(Flow::Return);
+    }
+    let code = u32::from_lua(cx, 2)?;
+    let mut data = duel(cx)?.card_data_of_code(code);
+    data.code = code;
+    data.alias = 0;
+    if !cx.is_nil(3) && cx.arg_count() >= 3 {
+        let mut setcodes: Vec<u16> = Vec::new();
+        if cx.is_table(3) {
+            cx.for_each_table_or_stack(3, |cx| {
+                setcodes.push(u16::from_lua(cx, -1)?);
+                Ok(())
+            })?;
+        } else {
+            // `lua_iterate_table_or_stack(L, 3, 3)`: only argument 3
+            setcodes.push(u16::from_lua(cx, 3)?);
+        }
+        data.setcodes = setcodes;
+    }
+    if !cx.is_nil(4) && cx.arg_count() >= 4 {
+        data.card_type = u32::from_lua(cx, 4)?;
+    }
+    if !cx.is_nil(5) && cx.arg_count() >= 5 {
+        data.attack = i32::from_lua(cx, 5)?;
+    }
+    if !cx.is_nil(6) && cx.arg_count() >= 6 {
+        data.defense = i32::from_lua(cx, 6)?;
+    }
+    if !cx.is_nil(7) && cx.arg_count() >= 7 {
+        data.level = u32::from_lua(cx, 7)?;
+    }
+    if !cx.is_nil(8) && cx.arg_count() >= 8 {
+        data.race = u64::from_lua(cx, 8)?;
+    }
+    if !cx.is_nil(9) && cx.arg_count() >= 9 {
+        data.attribute = u32::from_lua(cx, 9)?;
+    }
+    let pos: u8 = cx.int_or(10, crate::types::constants::POS_FACEUP as u8);
+    let toplayer: u8 = cx.int_or(11, player);
+    let sumtype: u32 = cx.int_or(12, 0);
+    let ok = duel(cx)?.player_can_spsummon_monster(player, toplayer, pos, sumtype, data);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
 /// `Duel.PayLPCost(player, cost)`.
 fn pay_lp_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1713,6 +1764,7 @@ pub fn register(state: &mut State) {
             ("GetPlayerEffect", get_player_effect),
             ("Damage", damage),
             ("PayLPCost", pay_lp_cost),
+            ("IsPlayerCanSpecialSummonMonster", is_player_can_special_summon_monster),
             ("CreateToken", create_token),
             ("SSet", sset),
             ("GetMZoneCount", get_mzone_count),

@@ -599,3 +599,7 @@ empty group) matches frame for frame. Duel is now 104/242.
 `Duel.CreateToken` (`duel::new_card`: card data from the host, owner and controller set, no location, the Lua object registered and the script's `initial_effect` run when the
 code is non-zero, nested inside the running native). A missing forced `initial_effect` now logs the stack trace first as `ret_fail` does (empty outside a running native).
 Oracle scenario `create_token_makes_an_unplaced_card` matches frames and logs. Not ported: the shared `infos.card_id` counter (`cardid`), and the token's later summon. Duel is now 105/242.
+
+`Duel.IsPlayerCanSpecialSummonMonster` (card data from the host overridden by setcodes/type/ATK/DEF/level/race/attribute, checked through `is_player_can_spsummon` against the
+temporary card, which is the same lazily created code-0 card `Effect.GlobalEffect` uses). Oracle scenario `player_can_special_summon_monster_checks` (link/face-down position
+narrowing, `pos` 0, other player, bad player, token type) matches. Duel is now 106/242.

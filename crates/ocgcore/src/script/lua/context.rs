@@ -345,6 +345,8 @@ pub trait DuelAccess {
     fn card_setable_szone(&mut self, card: crate::ids::CardId, player: u8, ignore_fd: bool) -> Option<bool>;
     fn spell_set_group(&mut self, setplayer: u8, toplayer: u8, cards: Vec<crate::ids::CardId>, confirm: bool);
     fn create_token_card(&mut self, player: u8, code: u32) -> crate::ids::CardId;
+    fn player_can_spsummon_monster(&mut self, player: u8, toplayer: u8, pos: u8, sumtype: u32, data: crate::api::CardData) -> bool;
+    fn card_data_of_code(&mut self, code: u32) -> crate::api::CardData;
     fn card_relate_to_battle(&self, card: crate::ids::CardId) -> bool;
     fn battle_cards(&self) -> (Option<crate::ids::CardId>, Option<crate::ids::CardId>);
     /// The controller of a card, if it is on the field or in a zone.

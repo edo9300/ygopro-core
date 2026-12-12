@@ -1664,6 +1664,32 @@ end",
 }
 
 #[test]
+fn player_can_special_summon_monster_checks() {
+    run(&Scenario {
+        name: "can spsummon monster",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    Debug.Message('a', Duel.IsPlayerCanSpecialSummonMonster(tp, 1), Duel.IsPlayerCanSpecialSummonMonster(1 - tp, 1), Duel.IsPlayerCanSpecialSummonMonster(5, 1))
+    Debug.Message('b', Duel.IsPlayerCanSpecialSummonMonster(tp, 99, {0x123, 0x45}, TYPE_MONSTER+TYPE_NORMAL, 1000, 500, 4, RACE_WARRIOR, ATTRIBUTE_LIGHT))
+    Debug.Message('c', Duel.IsPlayerCanSpecialSummonMonster(tp, 99, 0x123, TYPE_MONSTER+TYPE_LINK, 1000, 0, 2, RACE_WARRIOR, ATTRIBUTE_LIGHT, POS_FACEDOWN_DEFENSE))
+    Debug.Message('d', Duel.IsPlayerCanSpecialSummonMonster(tp, 99, nil, TYPE_MONSTER+TYPE_LINK, nil, nil, nil, nil, nil, POS_FACEUP_ATTACK, 1 - tp, SUMMON_TYPE_LINK))
+    Debug.Message('e', Duel.IsPlayerCanSpecialSummonMonster(tp, 99, nil, nil, nil, nil, nil, nil, nil, 0))
+    Debug.Message('f', Duel.IsPlayerCanSpecialSummonMonster(tp, 99, nil, TYPE_MONSTER+TYPE_TOKEN))
+    return true
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn pay_lp_cost_pays_and_refuses() {
     run(&Scenario {
         name: "pay lp cost",

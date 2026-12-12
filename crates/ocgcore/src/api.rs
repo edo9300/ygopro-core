@@ -1157,6 +1157,31 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         id
     }
 
+    /// `field::is_player_can_spsummon_monster`: the checks of `is_player_can_spsummon` against a
+    /// monster described by `data` (upstream's `temp_card`).
+    fn player_can_spsummon_monster(&mut self, player: u8, toplayer: u8, pos: u8, sumtype: u32, data: CardData) -> bool {
+        let temp = match self.core.temp_card {
+            Some(t) => t,
+            None => {
+                let id = CardId(u32::try_from(self.cards.len()).expect("card count fits u32"));
+                let mut card = Card::new(CardData::default(), crate::types::Player::One);
+                card.lua = self.lua_mut().register_object(crate::script::lua::ObjKind::Card, id.0, false);
+                self.cards.push(card);
+                self.core.temp_card = Some(id);
+                id
+            }
+        };
+        self.cards[temp.0 as usize].data = data;
+        let effect = self.core.reason_effect;
+        let r = self.is_player_can_spsummon(effect, sumtype, u32::from(pos), player, toplayer, temp);
+        self.cards[temp.0 as usize].data = CardData::default();
+        r
+    }
+
+    fn card_data_of_code(&mut self, code: u32) -> CardData {
+        if code == 0 { CardData::default() } else { self.host.card_data(code).unwrap_or_default() }
+    }
+
     fn card_relate_to_battle(&self, card: CardId) -> bool {
         let id = self.cards[card.0 as usize].fieldid_r;
         id == self.core.pre_field[0] || id == self.core.pre_field[1]
