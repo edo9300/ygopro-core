@@ -1302,6 +1302,8 @@ impl<H: Host> Duel<H> {
             ]
             .contains(&u64::from(d.code))
             && d.handler.is_some();
+        // `SINGLE_RANGE` is modelled by `effect_is_available` (range, enabled and face-up checks); admitted for the property-style shapes
+        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (monster_props || stat_effect || (destroy_effect && d.operation == 0 && d.condition == 0));
         let shape = if battle_damage_effect || pre_monster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
@@ -1346,7 +1348,8 @@ impl<H: Host> Duel<H> {
         let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
         let shape = if global { global_continuous || global_aura } else { shape };
         shape
-            && d.flag[0] & (eflag::LIMIT_ZONE | eflag::EVENT_PLAYER | eflag::SINGLE_RANGE) == 0
+            && d.flag[0] & (eflag::LIMIT_ZONE | eflag::EVENT_PLAYER) == 0
+            && (d.flag[0] & eflag::SINGLE_RANGE == 0 || single_range_ok)
             && self.reset_is_supported(d.reset_flag)
     }
 

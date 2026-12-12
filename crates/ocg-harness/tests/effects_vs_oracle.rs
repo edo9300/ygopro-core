@@ -7418,6 +7418,38 @@ end",
 }
 
 #[test]
+fn single_range_property_effects_follow_the_range() {
+    run(&Scenario {
+        name: "single range",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(0, LOCATION_MZONE, 0):GetFirst()
+    local ea = Effect.CreateEffect(tc)
+    ea:SetType(EFFECT_TYPE_SINGLE) ea:SetProperty(EFFECT_FLAG_SINGLE_RANGE) ea:SetRange(LOCATION_MZONE)
+    ea:SetCode(EFFECT_UPDATE_ATTACK) ea:SetValue(500)
+    tc:RegisterEffect(ea)
+    local eb = Effect.CreateEffect(tc)
+    eb:SetType(EFFECT_TYPE_SINGLE) eb:SetProperty(EFFECT_FLAG_SINGLE_RANGE) eb:SetRange(LOCATION_SZONE)
+    eb:SetCode(EFFECT_UPDATE_DEFENSE) eb:SetValue(700)
+    tc:RegisterEffect(eb)
+    local ec = Effect.CreateEffect(tc)
+    ec:SetType(EFFECT_TYPE_SINGLE) ec:SetProperty(EFFECT_FLAG_SINGLE_RANGE) ec:SetRange(LOCATION_MZONE)
+    ec:SetCode(EFFECT_CHANGE_RACE) ec:SetValue(RACE_PYRO)
+    tc:RegisterEffect(ec)
+    Debug.Message('stats', tc:GetAttack(), tc:GetDefense(), tc:GetRace())
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn cannot_change_position_agrees_with_the_oracle() {
     run(&Scenario {
         name: "cannot change position",
