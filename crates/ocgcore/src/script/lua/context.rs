@@ -480,6 +480,8 @@ pub trait DuelAccess {
     fn summon_release_list_lua(&mut self, target: crate::ids::CardId, mg: Option<Vec<crate::ids::CardId>>, ex: bool) -> Option<Vec<crate::ids::CardId>>;
     fn lua_readjust(&mut self) -> Result<(), String>;
     fn lua_adjust_instantly(&mut self);
+    fn card_is_not_tuner(&mut self, card: crate::ids::CardId) -> Option<bool>;
+    fn card_original_code_rule(&mut self, card: crate::ids::CardId) -> Option<(u32, u32)>;
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent>;
     fn chain_operation_count(&self, chain_count: u32) -> Option<usize>;
     fn clear_chain_target_cards(&mut self);

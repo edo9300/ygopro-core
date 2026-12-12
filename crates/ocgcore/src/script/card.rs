@@ -1265,6 +1265,49 @@ fn is_extra_linked(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:IsNotTuner(card, player)`.
+fn is_not_tuner(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let _scard = CardId::from_lua(cx, 2)?;
+    let _player = u8::from_lua(cx, 3)?;
+    match duel_of(cx)?.card_is_not_tuner(id) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("EFFECT_NONTUNER effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:GetOriginalCodeRule()`.
+fn get_original_code_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let Some((code, _)) = duel_of(cx)?.card_original_code_rule(id) else {
+        return Err(ScriptError::new("EFFECT_ADD_CODE effects are not ported yet"));
+    };
+    cx.push_integer(i64::from(code));
+    Ok(Flow::Return)
+}
+
+/// `Card:IsOriginalCodeRule(...)`.
+fn is_original_code_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let Some((code1, code2)) = duel_of(cx)?.card_original_code_rule(id) else {
+        return Err(ScriptError::new("EFFECT_ADD_CODE effects are not ported yet"));
+    };
+    let mut found = false;
+    cx.for_each_table_or_stack(2, |cx| {
+        if found || cx.is_nil(-1) {
+            return Ok(());
+        }
+        let t = u32::from_lua(cx, -1)?;
+        found = code1 == t || (code2 != 0 && code2 == t);
+        Ok(())
+    })?;
+    cx.push_boolean(found);
+    Ok(Flow::Return)
+}
+
 /// `Card:GetReasonEffect()`.
 fn get_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1491,6 +1534,9 @@ pub fn register(state: &mut State) {
             ("GetReasonPlayer", get_reason_player),
             ("GetReasonEffect", get_reason_effect),
             ("SetReason", set_reason),
+            ("IsNotTuner", is_not_tuner),
+            ("GetOriginalCodeRule", get_original_code_rule),
+            ("IsOriginalCodeRule", is_original_code_rule),
             ("GetColumnGroup", get_column_group),
             ("GetColumnGroupCount", get_column_group_count),
             ("GetColumnZone", get_column_zone),

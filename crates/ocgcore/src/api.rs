@@ -679,6 +679,27 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.adjust_instant();
     }
 
+    fn card_is_not_tuner(&mut self, card: CardId) -> Option<bool> {
+        use crate::types::constants as c;
+        if u64::from(self.card_get_type(card)) & c::TYPE_TUNER == 0 {
+            return Some(true);
+        }
+        if !self.card_filter_effect(card, c::EFFECT_NONTUNER as u32, false).is_empty() {
+            return None;
+        }
+        Some(false)
+    }
+
+    /// `(code, alias_or_0)` of the original code rule; `None` while `EFFECT_ADD_CODE` effects exist.
+    fn card_original_code_rule(&mut self, card: CardId) -> Option<(u32, u32)> {
+        use crate::types::constants as c;
+        if !self.card_filter_effect(card, c::EFFECT_ADD_CODE as u32, false).is_empty() {
+            return None;
+        }
+        let d = &self.cards[card.0 as usize].data;
+        Some(if d.alias != 0 { (d.alias, 0) } else { (d.code, 0) })
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }
