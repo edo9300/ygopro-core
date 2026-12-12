@@ -1894,6 +1894,7 @@ fn chain_event_operation_count_and_target_count() {
     Duel.SetOperationInfo(0, CATEGORY_DESTROY, nil, 0, tp, 1)
   end)
   e1:SetOperation(function(e, tp)
+    Debug.Message('cu', Duel.CheckChainUniqueness())
     Debug.Message('oc', Duel.GetOperationCount(0), Duel.GetOperationCount(1), Duel.GetOperationCount(2))
     Debug.Message('ce', select('#', Duel.GetChainEvent(1)), select('#', Duel.GetChainEvent(5)))
     local a, b, c, d, f, g = Duel.GetChainEvent(1)

@@ -1128,6 +1128,15 @@ fn get_chain_event(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.CheckChainUniqueness()`.
+fn check_chain_uniqueness(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let codes = duel(cx)?.chain_handler_codes();
+    let mut seen = std::collections::HashSet::new();
+    let unique = codes.iter().all(|c| seen.insert(*c));
+    cx.push_boolean(unique);
+    Ok(Flow::Return)
+}
+
 /// `Duel.GetOperationCount(chain_count)`.
 fn get_operation_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -2277,6 +2286,7 @@ pub fn register(state: &mut State) {
             ("IsEnvironment", is_environment),
             ("CheckTiming", check_timing),
             ("GetChainEvent", get_chain_event),
+            ("CheckChainUniqueness", check_chain_uniqueness),
             ("GetOperationCount", get_operation_count),
             ("ClearTargetCard", clear_target_card),
             ("GetTargetCount", get_target_count),

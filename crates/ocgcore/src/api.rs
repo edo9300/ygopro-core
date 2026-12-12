@@ -319,6 +319,17 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn chain_handler_codes(&mut self) -> Vec<u32> {
+        let effects: Vec<_> = self.core.current_chain.iter().map(|c| c.triggering_effect).collect();
+        effects
+            .into_iter()
+            .map(|e| match self.effects[e.0 as usize].handler {
+                Some(h) => Duel::card_get_code(self, h),
+                None => 0,
+            })
+            .collect()
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }

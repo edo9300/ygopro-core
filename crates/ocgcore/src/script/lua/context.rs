@@ -443,6 +443,7 @@ pub trait DuelAccess {
     fn draw_cards(&mut self, player: u8, count: u32, reason: u32);
     /// `Duel.IsPlayerCanDraw`: no `EFFECT_CANNOT_DRAW` applies and the deck holds `count` cards.
     fn player_can_discard_deck(&mut self, player: u8, count: u32, as_cost: bool) -> Option<bool>;
+    fn chain_handler_codes(&mut self) -> Vec<u32>;
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent>;
     fn chain_operation_count(&self, chain_count: u32) -> Option<usize>;
     fn clear_chain_target_cards(&mut self);
