@@ -404,3 +404,24 @@ fn typed_advance_carries_the_oracle_messages() {
         assert_eq!(asked, Player::One, "seed {seed}");
     }
 }
+
+/// The scale run of phase 9: `OCG_DUELS` (default 200) duels with seeds from `OCG_FIRST_SEED`, each a
+/// whole multi-turn game with summons and sets compared frame by frame. `cargo test --release -- --ignored
+/// scale` with `OCG_DUELS=1000000` is the million-duel run.
+#[test]
+#[ignore = "long: set OCG_DUELS to scale it up"]
+fn scale_whole_duels_match_the_oracle() {
+    let Some((lib, corpus)) = setup() else { return };
+    let codes = script_free(&corpus);
+    let n: u64 = std::env::var("OCG_DUELS").ok().and_then(|v| v.parse().ok()).unwrap_or(200);
+    let first: u64 = std::env::var("OCG_FIRST_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(10_000);
+    for seed in first..first + n {
+        let flags = match seed % 4 {
+            0 => NO_HAND_LIMIT,
+            1 => NO_HAND_LIMIT | 0x200,
+            2 => NO_HAND_LIMIT | 0x10_0000_0000,
+            _ => 0,
+        };
+        check(&lib, &corpus, &codes, seed, flags, 5, 2, 10, true);
+    }
+}

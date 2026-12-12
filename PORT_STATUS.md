@@ -1606,3 +1606,7 @@ Ported `core.flip_delayed` with `new_fchain_b` / `new_ochain_b`: flip triggers r
 - Steps 21, 23 and 25 of the attack unit honour `STATUS_ATTACK_CANCELED` as upstream does (jump to step 33; step 25 also resets `PHASE_DAMAGE_CAL`). `Duel.CalculateDamage` from a `BATTLE_CONFIRM` trigger now follows the oracle (card 8687195).
 - `EVENT_BATTLE_CONFIRM`, `EVENT_DAMAGE` and `EVENT_RECOVER` are accepted as trigger events (32 in `SINGLE_TRIGGER_EVENTS`).
 - Effect-monster probe (`DIFF_LIMIT=400`): 789 -> 816 agreeing and no frame differences remain there (5244497 now agrees too). Other masks unchanged. Cards that register a `RESET_PHASE | PHASE_DAMAGE` flag effect (e.g. 2851070) still stop at the reset gate, as designed. Probe-verified only; workspace tests pass.
+
+## Phase 9: scale run harness
+
+`opening_vs_oracle::scale_whole_duels_match_the_oracle` (ignored) compares whole multi-turn duels with summons, sets and attacks frame by frame against the oracle. `OCG_DUELS` (default 200) and `OCG_FIRST_SEED` choose the range; flags rotate through no-hand-limit, face-up-defense summons and the default. Measured: 5,000 duels (seeds 20000-24999) in 178 s in release mode (~28 duels/s) all agree, so the planned one million duels is about 10 hours of one core and has NOT been run. The vanilla (script-free) decks do not exercise real card effects; that coverage comes from the `real_cards_diff` probe.
