@@ -855,3 +855,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Duel.AttackCostPaid`, `IsAttackCostPaid`, `IsDamageCalculated`, `GetBattleDamage`, `ChangeBattleDamage` are ported with `core.attack_cost_paid` and `core.damage_calculated` (set where upstream sets them in the battle command). Oracle scenario `battle_damage_and_flag_natives_during_a_direct_attack` matches.
 - Not modelled: the "cancel the attack cost" branch of the attack announcement (needs effect-bearing battle), `NegateAttack`, `ChangeAttacker/ChangeAttackTarget`, `ForceAttack`, `CalculateDamage`, `ChainAttack`.
+
+## Slice: unique-on-field (data, check and gate)
+
+- `Card.SetUniqueOnField` (code form) stores `unique_pos/unique_code/unique_location` and registers the `EFFECT_UNIQUE_CHECK` marker; `Card.CheckUniqueOnField` runs the full `field::check_unique_onfield` card-vs-field check. Oracle scenario `check_unique_on_field_counts_matching_cards` matches.
+- Deliberately not ported: the function form of `SetUniqueOnField` (script error), `core.unique_cards`, `adjust_self_destroy_set`/`SelfDestroyUnique`, and the `check_unique_onfield` call sites in summon/move/set paths. A unique card that would enter the field (or is already on it) is refused with an error from `card_apply_field_effect`/`set_unique_on_field`, so the gap fails loudly instead of diverging silently.

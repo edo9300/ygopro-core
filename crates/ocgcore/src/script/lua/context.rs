@@ -393,6 +393,11 @@ pub trait DuelAccess {
     fn battle_flags(&self) -> (u8, bool, [u32; 2]);
     fn set_attack_cost_paid(&mut self, paid: u8);
     fn set_battle_damage(&mut self, player: u8, amount: u32);
+    /// `Card:SetUniqueOnField` with a code: stores the uniqueness data and registers the
+    /// `EFFECT_UNIQUE_CHECK` marker. Errors when the card is already on the matching location.
+    fn set_unique_on_field(&mut self, card: crate::ids::CardId, pos: [u8; 2], code: u32, location: u32) -> Result<(), String>;
+    /// `field::check_unique_onfield` as a boolean (`true` when a uniqueness effect is violated).
+    fn check_unique_onfield(&mut self, card: crate::ids::CardId, controller: u8, location: u32, ignore: Option<crate::ids::CardId>) -> bool;
     fn battle_cards(&self) -> (Option<crate::ids::CardId>, Option<crate::ids::CardId>);
     /// The controller of a card, if it is on the field or in a zone.
     fn card_controller(&self, card: crate::ids::CardId) -> u8;

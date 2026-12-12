@@ -2866,6 +2866,69 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.core.battle_damage[usize::from(player)] = amount;
     }
 
+    fn set_unique_on_field(&mut self, card: CardId, pos: [u8; 2], code: u32, location: u32) -> Result<(), String> {
+        use crate::types::constants as c;
+        {
+            let k = &mut self.cards[card.0 as usize];
+            k.unique_pos = pos;
+            k.unique_code = code;
+            k.unique_location = location;
+        }
+        let mut e = crate::script::effect::EffectData::new(Some(card), crate::chain::PLAYER_NONE);
+        e.kind = u16::try_from(c::EFFECT_TYPE_SINGLE).expect("fits");
+        e.code = u32::try_from(c::EFFECT_UNIQUE_CHECK).expect("fits");
+        e.flag[0] = 0x2000; // EFFECT_FLAG_COPY_INHERIT
+        self.effects.push(e);
+        let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
+        self.card_add_effect(card, id)?;
+        if u32::from(self.cards[card.0 as usize].location) & location != 0 {
+            return Err("SetUniqueOnField on a card already on the field is not supported yet".to_owned());
+        }
+        Ok(())
+    }
+
+    fn check_unique_onfield(&mut self, card: CardId, controller: u8, location: u32, ignore: Option<CardId>) -> bool {
+        use crate::types::constants as c;
+        // `core.unique_cards` is always empty here: such cards cannot enter the field yet
+        let (ucode, uloc, upos) = {
+            let k = &self.cards[card.0 as usize];
+            (k.unique_code, k.unique_location, k.unique_pos)
+        };
+        let blocked = (c::STATUS_DISABLED | c::STATUS_FORBIDDEN) as u32;
+        if ucode == 0 || uloc & location == 0 || self.cards[card.0 as usize].status & blocked != 0 {
+            return false;
+        }
+        let mut found: Vec<CardId> = Vec::new();
+        for p in 0..2u8 {
+            if upos[usize::from(p)] == 0 {
+                continue;
+            }
+            let pf = &self.field.players[usize::from(controller ^ p)];
+            let mut cands: Vec<CardId> = Vec::new();
+            if uloc & c::LOCATION_MZONE as u32 != 0 {
+                cands.extend(pf.mzone.iter().flatten().copied().filter(|&x| self.cards[x.0 as usize].status & c::STATUS_SPSUMMON_STEP as u32 == 0));
+            }
+            if uloc & c::LOCATION_SZONE as u32 != 0 {
+                cands.extend(pf.szone.iter().flatten().copied());
+            }
+            for x in cands {
+                if Some(x) != ignore && self.cards[x.0 as usize].position & c::POS_FACEUP as u32 != 0 {
+                    let (c1, c2) = (self.card_get_code(x), self.card_get_another_code(x));
+                    if c1 == ucode || (c2 != 0 && c2 == ucode) {
+                        found.push(x);
+                    }
+                }
+            }
+        }
+        let (c1, c2) = (self.card_get_code(card), self.card_get_another_code(card));
+        if c1 == ucode || (c2 != 0 && c2 == ucode) {
+            found.push(card);
+        }
+        found.sort_unstable();
+        found.dedup();
+        found.len() >= 2
+    }
+
     fn battle_cards(&self) -> (Option<CardId>, Option<CardId>) {
         (self.core.attacker, self.core.attack_target)
     }

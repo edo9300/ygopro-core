@@ -1105,7 +1105,9 @@ impl<H: Host> Duel<H> {
         let counter_effect = kind == c::EFFECT_TYPE_SINGLE && matches!(u64::from(d.code) & 0xf_0000, c::EFFECT_COUNTER_PERMIT | c::EFFECT_COUNTER_LIMIT) && d.handler.is_some();
         // The level overrides for a summon: read only by `get_synchro_level`, `get_ritual_level` and `check_xyz_level`.
         let level_effect = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_SYNCHRO_LEVEL, c::EFFECT_RITUAL_LEVEL, c::EFFECT_XYZ_LEVEL, c::EFFECT_GEMINI_STATUS].contains(&u64::from(d.code)) && d.handler.is_some();
-        let shape = if level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        // The `EFFECT_UNIQUE_CHECK` marker `Card:SetUniqueOnField` adds: only its removal reads it, and that is refused.
+        let unique_marker = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_UNIQUE_CHECK && d.handler.is_some();
+        let shape = if unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so

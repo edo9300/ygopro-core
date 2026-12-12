@@ -1981,6 +1981,33 @@ end",
 }
 
 #[test]
+fn check_unique_on_field_counts_matching_cards() {
+    let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
+    run(&Scenario {
+        name: "unique check",
+        script: "function s.initial_effect(c)
+  c:SetUniqueOnField(1, 0, 425934, LOCATION_MZONE)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('u1', c:CheckUniqueOnField(tp), c:CheckUniqueOnField(tp, LOCATION_MZONE), c:CheckUniqueOnField(tp, LOCATION_SZONE), c:CheckUniqueOnField(1 - tp, LOCATION_MZONE))
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    Debug.Message('u2', c:CheckUniqueOnField(tp, LOCATION_MZONE, g:GetFirst()))
+    local f = g:GetFirst()
+    Debug.Message('u3', f:GetCode(), c:GetCode(), f:GetLocation(), f:IsFaceup())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, m(0), m(1)],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn confirm_extratop_and_disable_selfdestroy_check() {
     let ex = |code, seq| Card { team: 0, code, location: 0x40, sequence: seq, position: 0x8 };
     run(&Scenario {

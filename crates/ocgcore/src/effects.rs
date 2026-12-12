@@ -122,7 +122,7 @@ impl<H: Host> Duel<H> {
         if u64::from(card.status) & c::STATUS_COPYING_EFFECT != 0 {
             return unsupported("an effect while copying effects");
         }
-        if flag & FLAG_COPY_INHERIT != 0 {
+        if flag & FLAG_COPY_INHERIT != 0 && u64::from(code) != c::EFFECT_UNIQUE_CHECK {
             return unsupported("a copy-inheriting effect");
         }
         let code64 = u64::from(code);
@@ -719,6 +719,12 @@ impl<H: Host> Duel<H> {
     pub(crate) fn card_apply_field_effect(&mut self, card_id: CardId) -> Result<(), String> {
         if self.cards[card_id.0 as usize].controller.is_none() {
             return Ok(());
+        }
+        {
+            let k = &self.cards[card_id.0 as usize];
+            if k.unique_code != 0 && u32::from(k.location) & k.unique_location != 0 {
+                return Err("a SetUniqueOnField card entering the field is not supported yet (adjust_self_destroy_set)".to_owned());
+            }
         }
         let list = self.cards[card_id.0 as usize].effects.field.0.clone();
         for (_, effect) in list {

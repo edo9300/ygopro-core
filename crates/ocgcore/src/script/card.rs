@@ -1725,6 +1725,32 @@ fn is_direct_attacked(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:SetUniqueOnField(self_pos, oppo_pos, code_or_function[, location])`.
+fn set_unique_on_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(4)?;
+    let card = CardId::from_lua(cx, 1)?;
+    let pos = [u8::from_lua(cx, 2)?, u8::from_lua(cx, 3)?];
+    if cx.is_function(4) {
+        return Err(ScriptError::new("SetUniqueOnField with a function is not ported yet"));
+    }
+    let code = u32::from_lua(cx, 4)?;
+    let location = Option::<u8>::from_lua(cx, 5)?.unwrap_or(0x0c) & 0x0c;
+    duel_of(cx)?.set_unique_on_field(card, pos, code, u32::from(location)).map_err(ScriptError::new)?;
+    Ok(Flow::Return)
+}
+
+/// `Card:CheckUniqueOnField(player[, location[, ignore]])`.
+fn check_unique_on_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let card = CardId::from_lua(cx, 1)?;
+    let player = u8::from_lua(cx, 2)?;
+    let location = Option::<u8>::from_lua(cx, 3)?.unwrap_or(0x0c) & 0x0c;
+    let ignore = Option::<CardId>::from_lua(cx, 4)?;
+    let violated = duel_of(cx)?.check_unique_onfield(card, player, u32::from(location), ignore);
+    cx.push_boolean(!violated);
+    Ok(Flow::Return)
+}
+
 /// `Card:CheckRemoveOverlayCard(player, count, reason)`.
 fn check_remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(4)?;
@@ -1948,6 +1974,8 @@ pub fn register(state: &mut State) {
             ("GetBattledGroupCount", get_battled_group_count),
             ("GetAttackAnnouncedCount", get_attack_announced_count),
             ("IsDirectAttacked", is_direct_attacked),
+            ("SetUniqueOnField", set_unique_on_field),
+            ("CheckUniqueOnField", check_unique_on_field),
             ("CheckRemoveOverlayCard", check_remove_overlay_card),
             ("RemoveOverlayCard", remove_overlay_card),
             ("GetEquipTarget", nil_getter),
