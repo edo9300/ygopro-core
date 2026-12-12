@@ -254,6 +254,41 @@ impl<H: Host> Duel<H> {
         None
     }
 
+    /// Upstream: `card::get_card_effect(code)` (`code` 0 means every code): the card's single and
+    /// field effects, then the field's aura effects that apply to it. The equip, target and
+    /// Xyz-material sources are not modelled.
+    pub(crate) fn card_get_card_effect(&mut self, card: CardId, code: u32) -> Vec<EffectId> {
+        let mut out = Vec::new();
+        let singles: Vec<EffectId> = self.cards[card.0 as usize].effects.single.0.iter().filter(|(k, _)| code == 0 || *k == code).map(|&(_, e)| e).collect();
+        for e in singles {
+            if self.effect_is_available(e) && (!self.eflag(e, flag::SINGLE_RANGE) || self.card_is_affected_by(card, Some(e))) {
+                out.push(e);
+            }
+        }
+        let fields: Vec<EffectId> = self.cards[card.0 as usize].effects.field.0.iter().filter(|(k, _)| code == 0 || *k == code).map(|&(_, e)| e).collect();
+        for e in fields {
+            if self.card_is_affected_by(card, Some(e)) {
+                out.push(e);
+            }
+        }
+        let auras: Vec<EffectId> = self.field.effects.aura.0.iter().filter(|(k, _)| code == 0 || *k == code).map(|&(_, e)| e).collect();
+        for e in auras {
+            if !self.eflag(e, flag::PLAYER_TARGET) && self.effect_is_target(e, card) && self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) {
+                out.push(e);
+            }
+        }
+        out
+    }
+
+    /// Upstream: `card::get_own_effects`: every effect registered on the card, by id.
+    pub(crate) fn card_get_own_effects(&self, card: CardId) -> Vec<EffectId> {
+        let ce = &self.cards[card.0 as usize].effects;
+        let mut out: Vec<EffectId> = [&ce.single, &ce.field, &ce.equip, &ce.target, &ce.xmaterial].iter().flat_map(|c| c.0.iter().map(|&(_, e)| e)).collect();
+        out.sort_by_key(|e| self.effects[e.0 as usize].id);
+        out.dedup();
+        out
+    }
+
     /// Upstream: `card::filter_effect(code, eset, sort)` over the single effects and the field's
     /// aura effects.
     pub(crate) fn card_filter_effect(&mut self, card: CardId, code: u32, sort: bool) -> Vec<EffectId> {

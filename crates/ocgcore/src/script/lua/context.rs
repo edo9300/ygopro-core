@@ -488,6 +488,11 @@ pub trait DuelAccess {
     /// `Card:SetTurnCounter`: stores the counter and emits `MSG_CARD_HINT` (`CHINT_TURN`).
     fn card_set_turn_counter(&mut self, card: crate::ids::CardId, count: u16);
     fn card_get_pre_set_card(&mut self, card: crate::ids::CardId) -> Vec<u16>;
+    /// `Card:GetCardEffect(code)`, `Card:GetOwnEffects()` and `Card:GetEffectCount(code)`.
+    fn card_get_card_effect(&mut self, card: crate::ids::CardId, code: u32) -> Vec<super::ObjHandle>;
+    fn card_get_own_effects(&self, card: crate::ids::CardId) -> Vec<super::ObjHandle>;
+    fn card_effect_count(&mut self, card: crate::ids::CardId, code: u32) -> usize;
+    fn card_set_status(&mut self, card: crate::ids::CardId, status: u32, enable: bool);
     fn card_synchro_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_ritual_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_check_xyz_level(&mut self, card: crate::ids::CardId, xyz: Option<crate::ids::CardId>, lv: u32) -> bool;

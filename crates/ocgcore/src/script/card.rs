@@ -481,6 +481,53 @@ getter!(get_previous_race_on_field, |k| i64::try_from(k.prev_state.race).unwrap_
 getter!(get_previous_attack_on_field, |k| i64::from(k.prev_state.attack));
 getter!(get_previous_defense_on_field, |k| i64::from(k.prev_state.defense));
 
+/// `Card:SetStatus(status, enable)`: ignored while the card is copying an effect.
+fn set_status(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    if u64::from(card_of(cx, id)?.status) & c::STATUS_COPYING_EFFECT != 0 {
+        return Ok(Flow::Return);
+    }
+    let status = u32::from_lua(cx, 2)?;
+    let enable = bool::from_lua(cx, 3)?;
+    duel_of(cx)?.card_set_status(id, status, enable);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetCardEffect([code])`: the effects, or nil when there are none.
+fn get_card_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let code: u32 = cx.int_or(2, 0);
+    let handles = duel_of(cx)?.card_get_card_effect(id, code);
+    if handles.is_empty() {
+        cx.push_nil();
+        return Ok(Flow::Return);
+    }
+    for h in &handles {
+        cx.push_object(h);
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:GetOwnEffects()`.
+fn get_own_effects(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    for h in &duel_of(cx)?.card_get_own_effects(id) {
+        cx.push_object(h);
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:GetEffectCount(code)`.
+fn get_effect_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let code = u32::from_lua(cx, 2)?;
+    let n = duel_of(cx)?.card_effect_count(id, code);
+    cx.push_integer(n as i64);
+    Ok(Flow::Return)
+}
+
 /// `Card:GetOriginalSetCard()`.
 fn get_original_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1754,6 +1801,10 @@ pub fn register(state: &mut State) {
             ("IsPreviousLocation", is_previous_location),
             ("GetPreviousLocation", get_previous_location),
             ("GetFieldID", get_field_id),
+            ("SetStatus", set_status),
+            ("GetCardEffect", get_card_effect),
+            ("GetOwnEffects", get_own_effects),
+            ("GetEffectCount", get_effect_count),
             ("GetPreviousSetCard", get_previous_set_card),
             ("IsPreviousSetCard", is_previous_set_card),
             ("GetPreviousCodeOnField", get_previous_code_on_field),

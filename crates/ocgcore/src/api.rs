@@ -689,6 +689,27 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::card_get_pre_set_card(self, card)
     }
 
+    fn card_get_card_effect(&mut self, card: CardId, code: u32) -> Vec<crate::script::lua::ObjHandle> {
+        Duel::card_get_card_effect(self, card, code).into_iter().map(|e| self.effects[e.0 as usize].lua.clone()).collect()
+    }
+
+    fn card_get_own_effects(&self, card: CardId) -> Vec<crate::script::lua::ObjHandle> {
+        Duel::card_get_own_effects(self, card).into_iter().map(|e| self.effects[e.0 as usize].lua.clone()).collect()
+    }
+
+    fn card_effect_count(&mut self, card: CardId, code: u32) -> usize {
+        self.card_filter_effect(card, code, true).len()
+    }
+
+    fn card_set_status(&mut self, card: CardId, status: u32, enable: bool) {
+        let k = &mut self.cards[card.0 as usize];
+        if enable {
+            k.status |= status;
+        } else {
+            k.status &= !status;
+        }
+    }
+
     fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
         Duel::card_synchro_level(self, card, scard)
     }

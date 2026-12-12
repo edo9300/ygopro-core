@@ -2579,6 +2579,55 @@ end",
 }
 
 #[test]
+fn card_effect_queries_and_set_status() {
+    run(&Scenario {
+        name: "card effects",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldCard(tp, LOCATION_MZONE, 0)
+    local function reg(code, label)
+      local ef = Effect.CreateEffect(e:GetHandler())
+      ef:SetType(EFFECT_TYPE_SINGLE)
+      ef:SetCode(code)
+      ef:SetValue(0x10)
+      ef:SetLabel(label)
+      a:RegisterEffect(ef)
+    end
+    Debug.Message('none', a:GetCardEffect(EFFECT_ADD_SETCODE), a:GetEffectCount(EFFECT_ADD_SETCODE))
+    reg(EFFECT_ADD_SETCODE, 1)
+    reg(EFFECT_SYNCHRO_LEVEL, 2)
+    reg(EFFECT_ADD_SETCODE, 3)
+    local function labels(...)
+      local out = {}
+      for _, ef in ipairs({...}) do out[#out + 1] = ef:GetLabel() end
+      return table.concat(out, ',')
+    end
+    Debug.Message('code', labels(a:GetCardEffect(EFFECT_ADD_SETCODE)))
+    Debug.Message('all', labels(a:GetCardEffect()))
+    Debug.Message('own', labels(a:GetOwnEffects()), select('#', e:GetHandler():GetOwnEffects()))
+    Debug.Message('count', a:GetEffectCount(EFFECT_ADD_SETCODE), a:GetEffectCount(EFFECT_SYNCHRO_LEVEL), a:GetEffectCount(EFFECT_CHANGE_CODE))
+    Debug.Message('status', a:IsStatus(STATUS_DISABLED))
+    a:SetStatus(STATUS_DISABLED, true)
+    Debug.Message('status2', a:IsStatus(STATUS_DISABLED), a:IsDisabled())
+    a:SetStatus(STATUS_DISABLED, false)
+    Debug.Message('status3', a:IsStatus(STATUS_DISABLED))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",
