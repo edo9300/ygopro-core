@@ -2124,6 +2124,96 @@ end",
 }
 
 #[test]
+fn equipped_card_sent_away_unequips() {
+    let hand = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x1 };
+    run(&Scenario {
+        name: "equipped_card_sent_away_unequips",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local ec = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    local e0 = Effect.CreateEffect(ec)
+    e0:SetType(EFFECT_TYPE_SINGLE)
+    e0:SetCode(EFFECT_EQUIP_LIMIT)
+    e0:SetValue(1)
+    ec:RegisterEffect(e0)
+    Debug.Message('eq', Duel.Equip(tp, ec, tc))
+    Debug.Message('s', Duel.SendtoGrave(ec, REASON_EFFECT))
+    Debug.Message('after', tc:GetEquipCount(), ec:GetEquipTarget() == nil, ec:GetPreviousEquipTarget() == tc, tc:GetLocation(), ec:GetLocation())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE0, hand],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x08, 1], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x5d],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn equipped_monster_destroyed_destroys_its_equips() {
+    let hand = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x1 };
+    run(&Scenario {
+        name: "equipped_monster_destroyed_destroys_its_equips",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local ec = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    local e0 = Effect.CreateEffect(ec)
+    e0:SetType(EFFECT_TYPE_SINGLE)
+    e0:SetCode(EFFECT_EQUIP_LIMIT)
+    e0:SetValue(1)
+    ec:RegisterEffect(e0)
+    Debug.Message('eq', Duel.Equip(tp, ec, tc))
+    Debug.Message('d', Duel.Destroy(tc, REASON_EFFECT))
+    Debug.Message('after', tc:GetEquipCount(), ec:GetEquipTarget() == nil, ec:GetPreviousEquipTarget() == tc, tc:GetLocation(), ec:GetLocation())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE0, hand],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x08, 1], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x5d],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn equipped_monster_set_face_down_destroys_its_equips() {
+    let hand = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x1 };
+    run(&Scenario {
+        name: "equipped_monster_set_face_down_destroys_its_equips",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local ec = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    local e0 = Effect.CreateEffect(ec)
+    e0:SetType(EFFECT_TYPE_SINGLE)
+    e0:SetCode(EFFECT_EQUIP_LIMIT)
+    e0:SetValue(1)
+    ec:RegisterEffect(e0)
+    Debug.Message('eq', Duel.Equip(tp, ec, tc))
+    Debug.Message('p', Duel.ChangePosition(tc, POS_FACEDOWN_DEFENSE))
+    Debug.Message('after', tc:GetEquipCount(), ec:GetEquipTarget() == nil, ec:GetPreviousEquipTarget() == tc, tc:GetLocation(), ec:GetLocation())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE0, hand],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x08, 1], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x5d],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn confirm_extratop_and_disable_selfdestroy_check() {
     let ex = |code, seq| Card { team: 0, code, location: 0x40, sequence: seq, position: 0x8 };
     run(&Scenario {

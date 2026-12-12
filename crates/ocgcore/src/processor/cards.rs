@@ -644,8 +644,17 @@ impl<H: Host> Duel<H> {
             10 => {
                 let (mut tohand, mut todeck, mut tograve, mut remove) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
                 let (mut discard, mut released, mut destroyed) = (Vec::new(), Vec::new(), Vec::new());
+                let (mut equipings, mut overlays) = (Vec::new(), Vec::new());
                 for &id in targets.iter() {
-                    self.assert_no_equip_links(id, "SendTo");
+                    if self.cards[id.0 as usize].equiping_target.is_some() {
+                        self.card_unequip(id);
+                    }
+                    for equipc in self.cards[id.0 as usize].equiping_cards.clone() {
+                        self.card_unequip(equipc);
+                        if self.cards[equipc.0 as usize].location == crate::field::SZONE {
+                            equipings.push(equipc);
+                        }
+                    }
                     self.card_clear_card_target(id);
                     let card = &self.cards[id.0 as usize];
                     let nloc = card.location;
@@ -691,6 +700,7 @@ impl<H: Host> Duel<H> {
                         destroyed.push(id);
                         self.raise_single_event(id, None, c::EVENT_DESTROYED as u32, e, r, p, 0, 0);
                     }
+                    overlays.extend(self.cards[id.0 as usize].xyz_materials.clone());
                     self.raise_single_event(id, None, c::EVENT_MOVE as u32, e, r, p, 0, 0);
                 }
                 for (list, code) in [(tohand, c::EVENT_TO_HAND), (todeck, c::EVENT_TO_DECK), (tograve, c::EVENT_TO_GRAVE), (remove, c::EVENT_REMOVE), (discard, c::EVENT_DISCARD), (released, c::EVENT_RELEASE), (destroyed, c::EVENT_DESTROYED)] {
@@ -701,6 +711,16 @@ impl<H: Host> Duel<H> {
                 self.raise_event_cards(Some(targets.clone()), c::EVENT_MOVE as u32, reason_effect, reason, rp, 0, 0);
                 self.process_single_event();
                 self.process_instant_event();
+                if !equipings.is_empty() {
+                    equipings.sort_unstable();
+                    equipings.dedup();
+                    self.destroy_cards(equipings, None, (c::REASON_RULE | c::REASON_LOST_TARGET) as u32, crate::chain::PLAYER_NONE, 0);
+                }
+                if !overlays.is_empty() {
+                    overlays.sort_unstable();
+                    overlays.dedup();
+                    self.send_to_grave(overlays, (c::REASON_RULE | c::REASON_LOST_TARGET) as u32, None, None);
+                }
                 self.adjust_instant();
                 Flow::Next
             }

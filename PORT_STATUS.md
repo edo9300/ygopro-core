@@ -882,3 +882,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Queries now report `QUERY_EQUIP_CARD` and the equip-adjusted card type (only unconditional plain-valued type effects with `CANNOT_DISABLE`, which the support gate now admits). The Adjust equip check (destroy an equip whose target fails `EFFECT_EQUIP_LIMIT`) and the equip-spell `STATUS_LEAVE_CONFIRMED` rule at chain solve are ported.
 - Oracle scenario `equip_links_a_hand_card_to_a_monster` matches (frames, logs, queries).
 - Not ported (asserted, so they fail loudly): the unequip and lost-target destroy paths when an equipped card or its target leaves, is turned face-down, or becomes Xyz material (`SendTo`, `MoveToField`, `ChangePos`, `XyzOverlay`). Equip-type effects (`EFFECT_TYPE_EQUIP`) are still refused by the support gate, and `Duel.Equip` for TYPE_EQUIP spells activated through a chain is untested because Normal-Spell-only activation is all the gate admits.
+
+## Slice: equip leave paths (unequip and lost-target destroy)
+
+- The unequip/lost-target logic is ported in `SendTo` step 10 (equip links, plus the holder's Xyz materials going to the Graveyard), `MoveToField` (after the move), `ChangePos` (face-down) and `XyzOverlay`; the earlier assertions are gone. Oracle scenarios `equipped_card_sent_away_unequips`, `equipped_monster_destroyed_destroys_its_equips` and `equipped_monster_set_face_down_destroys_its_equips` match (frames, logs, queries).
+- Still not modelled: the `GetControl` equip handling, `EFFECT_TYPE_EQUIP` effects, equip spells activated through a chain (the support gate admits only Normal Spells), and the disable-check-list bookkeeping.

@@ -435,13 +435,6 @@ impl<H: Host> Duel<H> {
         k.equiping_target = None;
     }
 
-    /// A card that is equipped or carries equips cannot leave its zone yet: the unequip and
-    /// lost-target destroy paths of `SendTo`, `MoveToField`, `ChangePos` and `XyzOverlay` are not ported.
-    pub(crate) fn assert_no_equip_links(&self, card: CardId, site: &str) {
-        let k = &self.cards[card.0 as usize];
-        assert!(k.equiping_target.is_none() && k.equiping_cards.is_empty(), "equip relations at {site} are not ported yet");
-    }
-
     /// `MSG_CARD_HINT` for a card.
     pub(crate) fn emit_card_hint(&mut self, card_id: CardId, hint: u8, value: u64) {
         let card = &self.cards[card_id.0 as usize];

@@ -525,11 +525,18 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 let mut from_grave = Vec::new();
+                let mut des: Vec<CardId> = Vec::new();
                 let (re, rp) = (self.core.reason_effect, self.core.reason_player);
                 for id in cv {
-                    self.assert_no_equip_links(id, "XyzOverlay");
                     self.cards[id.0 as usize].reason = (c::REASON_XYZ | c::REASON_MATERIAL) as u32;
                     self.card_reset(id, (c::RESET_LEAVE | c::RESET_OVERLAY) as u32, c::RESET_EVENT as u32);
+                    if self.cards[id.0 as usize].equiping_target.is_some() {
+                        self.card_unequip(id);
+                    }
+                    for e in self.cards[id.0 as usize].equiping_cards.clone() {
+                        des.push(e);
+                        self.card_unequip(e);
+                    }
                     self.card_clear_card_target(id);
                     let before = self.cards[id.0 as usize].clone();
                     if let Some(holder) = before.overlay_target {
@@ -555,7 +562,13 @@ impl<H: Host> Duel<H> {
                     self.process_single_event();
                     self.process_instant_event();
                 }
-                self.adjust_instant();
+                if des.is_empty() {
+                    self.adjust_instant();
+                } else {
+                    des.sort_unstable();
+                    des.dedup();
+                    self.destroy_cards(des, None, (c::REASON_LOST_TARGET | c::REASON_RULE) as u32, crate::chain::PLAYER_NONE, 0);
+                }
                 if u64::from(self.cards[target.0 as usize].location) & c::LOCATION_ONFIELD != 0 {
                     self.adjust_all();
                 }
@@ -1100,10 +1113,6 @@ impl<H: Host> Duel<H> {
                         resetflag |= c::RESET_MSCHANGE;
                     }
                     self.card_reset(target, resetflag as u32, c::RESET_EVENT as u32);
-                    {
-                        let k = &self.cards[target.0 as usize];
-                        assert!(k.equiping_target.is_none() && (k.equiping_cards.is_empty() || u64::from(location) == c::LOCATION_MZONE), "equip relations at MoveToField are not ported yet");
-                    }
                     self.card_clear_card_target(target);
                 }
                 if u64::from(self.cards[target.0 as usize].location) & c::LOCATION_ONFIELD == 0 {
@@ -1142,6 +1151,22 @@ impl<H: Host> Duel<H> {
                     card.write_info_location(w);
                     w.u32(card.reason);
                 });
+                if self.cards[target.0 as usize].location != MZONE {
+                    let equips = self.cards[target.0 as usize].equiping_cards.clone();
+                    if !equips.is_empty() {
+                        self.destroy_cards(equips.clone(), None, (c::REASON_LOST_TARGET | c::REASON_RULE) as u32, crate::chain::PLAYER_NONE, 0);
+                        for e in equips {
+                            self.card_unequip(e);
+                        }
+                    }
+                    let mats = self.cards[target.0 as usize].xyz_materials.clone();
+                    if !mats.is_empty() {
+                        self.send_to_grave(mats, (c::REASON_LOST_TARGET | c::REASON_RULE) as u32, None, None);
+                    }
+                }
+                if u64::from(self.cards[target.0 as usize].previous.location) == c::LOCATION_SZONE && self.cards[target.0 as usize].equiping_target.is_some() {
+                    self.card_unequip(target);
+                }
                 if enable {
                     self.card_enable_field_effect(target, true);
                 }

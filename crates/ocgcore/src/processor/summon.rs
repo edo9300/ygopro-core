@@ -389,9 +389,6 @@ impl<H: Host> Duel<H> {
                         reason_effect.is_none() || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POS_E as u32).is_none(),
                         "EFFECT_CANNOT_CHANGE_POS_E is not ported yet"
                     );
-                    if faceup_to_down {
-                        self.assert_no_equip_links(id, "ChangePos");
-                    }
                     assert!(!(faceup_to_down && t & c::TYPE_TRAPMONSTER != 0), "turning trap monsters face-down is not ported yet");
                     kept.push((id, param));
                 }
@@ -403,7 +400,7 @@ impl<H: Host> Duel<H> {
             4 => {
                 let mut cv: Vec<(CardId, u32)> = targets.clone();
                 cv.sort_by(|a, b| self.card_operation_less(a.0, b.0));
-                let (mut flips, mut changed) = (Vec::new(), Vec::new());
+                let (mut flips, mut changed, mut equipings) = (Vec::new(), Vec::new(), Vec::new());
                 for (id, param) in cv {
                     let (opos, mut npos, flag) = (self.cards[id.0 as usize].position, param & 0xff, param >> 16);
                     if u64::from(self.cards[id.0 as usize].data.card_type) & c::TYPE_TOKEN != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
@@ -455,6 +452,15 @@ impl<H: Host> Duel<H> {
                         self.card_enable_field_effect(id, false);
                         self.cards[id.0 as usize].previous.location = 0;
                     }
+                    if npos & c::POS_FACEDOWN as u32 != 0 {
+                        for e in self.cards[id.0 as usize].equiping_cards.clone() {
+                            equipings.push(e);
+                            self.card_unequip(e);
+                        }
+                        if self.cards[id.0 as usize].equiping_target.is_some() {
+                            self.card_unequip(id);
+                        }
+                    }
                 }
                 self.adjust_instant();
                 self.process_single_event();
@@ -465,6 +471,11 @@ impl<H: Host> Duel<H> {
                     self.raise_event_cards(Some(changed), c::EVENT_CHANGE_POS as u32, reason_effect, 0, reason_player, 0, 0);
                 }
                 self.process_instant_event();
+                if !equipings.is_empty() {
+                    equipings.sort_unstable();
+                    equipings.dedup();
+                    self.destroy_cards(equipings, None, (c::REASON_LOST_TARGET | c::REASON_RULE) as u32, crate::chain::PLAYER_NONE, 0);
+                }
                 Flow::Next
             }
             _ => {
