@@ -2877,6 +2877,29 @@ fn confirm_decktop(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(confirm_decktop_done))
 }
 
+fn confirm_extratop_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    deck_end(cx, true, true)
+}
+
+/// `Duel.ConfirmExtratop(player, count)`.
+fn confirm_extratop(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let count = u32::from_lua(cx, 2)?;
+    duel(cx)?.confirm_extratop(player, count);
+    Ok(Flow::YieldThen(confirm_extratop_done))
+}
+
+/// `Duel.DisableSelfDestroyCheck(disable)`.
+fn disable_selfdes_check(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let disable = Option::<bool>::from_lua(cx, 1)?.unwrap_or(true);
+    duel(cx)?.set_selfdes_disabled(disable);
+    Ok(Flow::Return)
+}
+
 /// `Duel.GetRandomNumber(max)` or `Duel.GetRandomNumber(min, max)`.
 fn get_random_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -3152,6 +3175,8 @@ pub fn register(state: &mut State) {
             ("HintSelection", hint_selection),
             ("DisableShuffleCheck", disable_shuffle_check),
             ("ConfirmDecktop", confirm_decktop),
+            ("ConfirmExtratop", confirm_extratop),
+            ("DisableSelfDestroyCheck", disable_selfdes_check),
             ("SetPossibleOperationInfo", set_possible_operation_info),
             ("GetPossibleOperationInfo", get_possible_operation_info),
             ("GetRandomNumber", get_random_number),

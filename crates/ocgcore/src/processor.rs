@@ -405,6 +405,8 @@ pub(crate) struct Core {
     /// Upstream: `core.check_level` and the shuffle checks.
     pub(crate) check_level: i32,
     pub(crate) shuffle_check_disabled: bool,
+    /// Upstream: `core.selfdes_disabled`; only stored (the self-destroy adjustment is not ported).
+    pub(crate) selfdes_disabled: bool,
     pub(crate) shuffle_check_was_disabled: Vec<bool>,
     /// Upstream: `field::nil_event`, a persistent event the idle and phase code mutate.
     pub(crate) nil_event: crate::chain::TEvent,

@@ -826,3 +826,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Card.SetCardTarget`/`CancelCardTarget` and the real `GetCardTarget`, `GetFirstCardTarget`, `GetCardTargetCount`, `IsHasCardTarget`, `GetOwnerTarget`, `GetOwnerTargetCount`. `Card` gains `target_cards`/`target_owner`; `MSG_CARD_TARGET`/`MSG_CANCEL_TARGET` emitted; `QUERY_TARGET_CARD` now encodes the real list; `clear_card_target` runs where upstream calls it (leaving the field in SendTo steps 4 and 10, `MoveToField`, turning face-down), including removing owner-related single effects. Oracle scenario matches frames and logs.
 - Equip relations (`Duel.Equip`, `EquipComplete`, unequip on leave, `GetEquip*`) are still unported, as are the xyz-material call site of `clear_card_target` and target-effect disable bookkeeping. The port is unfinished.
+
+## Slice: Duel.ConfirmExtratop / Duel.DisableSelfDestroyCheck
+
+- `Duel.ConfirmExtratop` (`MSG_CONFIRM_EXTRATOP`, returns the top extra-deck group; pendulum extra count is zero) and `Duel.DisableSelfDestroyCheck` (stores `core.selfdes_disabled`; defaults to true when called without an argument, as upstream's `lua_get<bool, true>` does). Oracle scenario matches.
+- Equip (`Duel.Equip`) was investigated and deferred: it needs `EFFECT_EQUIP_LIMIT` support in the effect gate, the equip-check adjustment and `TYPE_EQUIP` activation handling. The port is unfinished.

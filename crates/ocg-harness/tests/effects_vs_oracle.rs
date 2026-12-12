@@ -1915,6 +1915,33 @@ end",
 }
 
 #[test]
+fn confirm_extratop_and_disable_selfdestroy_check() {
+    let ex = |code, seq| Card { team: 0, code, location: 0x40, sequence: seq, position: 0x8 };
+    run(&Scenario {
+        name: "confirm extratop",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.ConfirmExtratop(tp, 2)
+    Debug.Message('g', g:GetCount(), g:GetFirst():GetSequence())
+    Debug.Message('big', Duel.ConfirmExtratop(tp, 9):GetCount())
+    Debug.Message('none', Duel.ConfirmExtratop(2, 1))
+    Duel.DisableSelfDestroyCheck(true)
+    Duel.DisableSelfDestroyCheck(false)
+    Debug.Message('bad', pcall(Duel.DisableSelfDestroyCheck))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, ex(98978921, 0), ex(98978921, 1), ex(98978921, 2)],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x2a],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn set_and_cancel_card_target_relations() {
     let m3 = Card { team: 0, code: 1, location: 0x04, sequence: 3, position: 0x1 };
     run(&Scenario {

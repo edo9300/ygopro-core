@@ -2470,6 +2470,26 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         revealed
     }
 
+    fn confirm_extratop(&mut self, player: u8, count: u32) {
+        use crate::types::constants as c;
+        let pf = &self.field.players[usize::from(player)];
+        let skip = pf.extra_p_count as usize;
+        let avail = pf.extra.len().saturating_sub(skip);
+        let count = (count as usize).min(avail);
+        let top: Vec<CardId> = pf.extra.iter().rev().skip(skip).take(count).copied().collect();
+        let infos: Vec<_> = top.iter().map(|id| self.cards[id.0 as usize].clone()).collect();
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(c::MSG_CONFIRM_EXTRATOP as u8).u8(player).u32(infos.len() as u32);
+            for k in &infos {
+                w.u32(k.data.code).u8(k.controller.map_or(2, crate::types::Player::id)).u8(k.location).u32(k.sequence);
+            }
+        });
+    }
+
+    fn set_selfdes_disabled(&mut self, disabled: bool) {
+        self.core.selfdes_disabled = disabled;
+    }
+
     fn discard_deck(&mut self, player: u8, count: u16, reason: u32) {
         let player = crate::types::Player::from_id(player).expect("a deck owner is 0 or 1");
         self.proc.emplace(crate::processor::Unit::DiscardDeck { player, count, reason });

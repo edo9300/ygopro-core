@@ -332,6 +332,8 @@ pub trait DuelAccess {
     /// `MSG_CARD_SELECTED` or `MSG_BECOME_TARGET` for `Duel.HintSelection`.
     fn hint_selection(&mut self, cards: &[crate::ids::CardId], selection: bool);
     /// `Duel.ConfirmDecktop`: emits the message and returns the revealed cards (the top `count`).
+    fn confirm_extratop(&mut self, player: u8, count: u32);
+    fn set_selfdes_disabled(&mut self, disabled: bool);
     fn confirm_decktop(&mut self, player: u8, count: u32) -> Vec<crate::ids::CardId>;
     fn discard_deck(&mut self, player: u8, count: u16, reason: u32);
     fn shuffle(&mut self, player: u8, location: u8);
