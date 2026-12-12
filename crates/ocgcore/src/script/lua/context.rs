@@ -477,6 +477,10 @@ pub trait DuelAccess {
     fn is_player_can_procedure_summon_group(&mut self, player: u8, summon_type: u32) -> bool;
     /// `field::get_fusion_material`: the cards a Fusion Summon may use as materials.
     fn fusion_material_cards(&mut self, player: u8) -> Vec<crate::ids::CardId>;
+    /// `field::get_ritual_material`; `None` when a release or removal restriction effect is in play.
+    fn ritual_material_cards(&mut self, player: u8, check_level: bool) -> Option<Vec<crate::ids::CardId>>;
+    /// `field::ritual_release`.
+    fn ritual_release(&mut self, cards: Vec<crate::ids::CardId>, release_deck: bool);
     /// `Duel.SetFusionMaterial`.
     fn set_fusion_materials(&mut self, cards: Vec<crate::ids::CardId>);
     /// `Card:IsSpecialSummonable(sumtype)` for the current reason player.

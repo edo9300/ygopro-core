@@ -875,6 +875,85 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         out
     }
 
+    fn ritual_material_cards(&mut self, player: u8, check_level: bool) -> Option<Vec<CardId>> {
+        use crate::script::lua::SendTo;
+        use crate::types::constants as k;
+        let p = usize::from(player);
+        let extra = k::EFFECT_EXTRA_RITUAL_MATERIAL as u32;
+        let reason_effect = self.core.reason_effect;
+        let mut out: Vec<CardId> = Vec::new();
+        let mine: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
+        for id in mine {
+            if (!check_level || self.card_get_level(id) > 0) && self.card_is_affected_by(id, reason_effect) && self.card_releasable_lua(id, player, true)? {
+                out.push(id);
+            }
+        }
+        let theirs: Vec<CardId> = self.field.players[1 - p].mzone.iter().flatten().copied().collect();
+        for id in theirs {
+            let faceup = u64::from(self.cards[id.0 as usize].position) & k::POS_FACEUP != 0;
+            if faceup
+                && (!check_level || self.card_get_level(id) > 0)
+                && self.card_is_affected_by(id, reason_effect)
+                && self.card_releasable_lua(id, player, true)?
+                && self.card_is_affected_by_effect(id, k::EFFECT_EXTRA_RELEASE as u32).is_some()
+            {
+                out.push(id);
+            }
+        }
+        for id in self.field.players[p].hand.clone() {
+            if u64::from(self.cards[id.0 as usize].data.card_type) & k::TYPE_MONSTER != 0 && self.card_releasable_lua(id, player, false)? {
+                out.push(id);
+            }
+        }
+        for id in self.field.players[p].grave.clone() {
+            if u64::from(self.cards[id.0 as usize].data.card_type) & k::TYPE_MONSTER != 0
+                && self.card_is_affected_by_effect(id, extra).is_some()
+                && self.card_able_to(id, SendTo::Remove, Some(player), k::POS_FACEUP as u32)?
+            {
+                out.push(id);
+            }
+        }
+        for list in [self.field.players[p].main.clone(), self.field.players[p].extra.clone()] {
+            for id in list {
+                if self.card_is_affected_by_effect(id, extra).is_some() && (!check_level || self.card_get_level(id) > 0) {
+                    out.push(id);
+                }
+            }
+        }
+        for id in self.field.players[p].mzone.iter().flatten().copied().collect::<Vec<_>>() {
+            for m in self.cards[id.0 as usize].xyz_materials.clone() {
+                if self.card_is_affected_by_effect(m, extra).is_some() {
+                    out.push(m);
+                }
+            }
+        }
+        Some(out)
+    }
+
+    fn ritual_release(&mut self, cards: Vec<CardId>, release_deck: bool) {
+        use crate::types::constants as k;
+        let (mut rel, mut rem, mut tograve) = (Vec::new(), Vec::new(), Vec::new());
+        let mut to_grave_types = k::LOCATION_OVERLAY | k::LOCATION_EXTRA;
+        if !release_deck {
+            to_grave_types |= k::LOCATION_DECK;
+        }
+        for id in cards {
+            let loc = u64::from(self.cards[id.0 as usize].location);
+            if loc == k::LOCATION_GRAVE {
+                rem.push(id);
+            } else if loc & to_grave_types != 0 {
+                tograve.push(id);
+            } else {
+                rel.push(id);
+            }
+        }
+        let reason = (k::REASON_RITUAL | k::REASON_EFFECT | k::REASON_MATERIAL) as u32;
+        let (effect, rp) = (self.core.reason_effect, crate::types::Player::from_id(self.core.reason_player));
+        self.send_to_cards(tograve, effect, reason, rp, None, k::LOCATION_GRAVE as u8, 0, k::POS_FACEUP as u32, false);
+        self.release(rel, effect, reason, rp);
+        self.send_to_cards(rem, effect, reason, rp, None, k::LOCATION_REMOVED as u8, 0, k::POS_FACEUP as u32, false);
+    }
+
     fn set_fusion_materials(&mut self, cards: Vec<CardId>) {
         self.core.fusion_materials = cards;
     }

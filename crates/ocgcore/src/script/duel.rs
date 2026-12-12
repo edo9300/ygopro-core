@@ -2514,6 +2514,34 @@ fn get_fusion_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.GetRitualMaterial(player[, check_level = true])`.
+fn get_ritual_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let check_level = Option::<bool>::from_lua(cx, 2)?.unwrap_or(true);
+    let Some(cards) = duel(cx)?.ritual_material_cards(p, check_level) else {
+        return Err(ScriptError::new("release and removal restriction effects are not ported yet"));
+    };
+    let id = duel(cx)?.new_group(cards);
+    let handle = cx.register_object(crate::script::lua::ObjKind::Group, id.0, true);
+    duel(cx)?.set_group_handle(id, handle.clone());
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
+/// `Duel.ReleaseRitualMaterial(group[, release_deck])`.
+fn release_ritual_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let cards = card_or_group(cx, 1)?;
+    let release_deck = Option::<bool>::from_lua(cx, 2)?.unwrap_or(false);
+    duel(cx)?.ritual_release(cards, release_deck);
+    Ok(Flow::Yield)
+}
+
 /// `Duel.SetFusionMaterial(group)`.
 fn set_fusion_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -3865,6 +3893,8 @@ pub fn register(state: &mut State) {
             ("SendtoDeck", sendto_deck),
             ("SendtoExtraP", sendto_extra_p),
             ("RDComplete", rd_complete),
+            ("GetRitualMaterial", get_ritual_material),
+            ("ReleaseRitualMaterial", release_ritual_material),
             ("Remove", remove),
             ("BreakEffect", break_effect),
             ("ConfirmCards", confirm_cards),

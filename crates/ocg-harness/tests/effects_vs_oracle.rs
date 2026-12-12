@@ -5364,6 +5364,30 @@ end",
 }
 
 #[test]
+fn ritual_material_natives_collect_and_release_materials() {
+    run(&Scenario {
+        name: "ritual material",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetRitualMaterial(0)
+    local g2 = Duel.GetRitualMaterial(0, false)
+    local g3 = Duel.GetRitualMaterial(1, false)
+    Debug.Message('rm', g:GetCount(), g2:GetCount(), g3:GetCount(), Duel.GetRitualMaterial(2) == nil)
+    Duel.ReleaseRitualMaterial(g2)
+    Debug.Message('rel', Duel.GetFieldGroupCount(0, LOCATION_MZONE, 0), Duel.GetFieldGroupCount(0, LOCATION_HAND, 0), Duel.GetFieldGroupCount(0, LOCATION_GRAVE, 0))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x8 }, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

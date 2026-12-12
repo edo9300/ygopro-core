@@ -1168,3 +1168,13 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Reverse/reflect/change-damage effects and `EFFECT_CANNOT_LOSE_LP` still assert (unchanged).
 - Still unported: `GetRitualMaterial`, `ReleaseRitualMaterial`, `SelectFusionMaterial`,
   `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`, tag/relay duels, plan phases 9-10.
+
+## Ritual material natives (slice)
+
+- `Duel.GetRitualMaterial` (`field::get_ritual_material`) and `Duel.ReleaseRitualMaterial`
+  (`field::ritual_release`: grave -> banish, extra/overlay/deck -> grave, rest released) ported.
+  Release/removal restriction effects make `GetRitualMaterial` raise a script error (not ported).
+- Oracle scenario `ritual_material_natives_collect_and_release_materials`; both cores agree on the groups and on the zone counts after releasing.
+- Extra-material effects (`EFFECT_EXTRA_RITUAL_MATERIAL` on grave/deck/extra/overlay cards) are implemented but not exercised by a scenario.
+- Still unported: `SelectFusionMaterial`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`
+  (needs a full duel `clear()`), `CardToStringWrapper`, tag/relay duels, plan phases 9-10.
