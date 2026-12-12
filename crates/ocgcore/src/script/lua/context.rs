@@ -450,6 +450,13 @@ pub trait DuelAccess {
     fn check_summoned_count(&mut self, card: Option<crate::ids::CardId>) -> bool;
     fn increase_summoned_count(&mut self, card: Option<crate::ids::CardId>) -> Result<(), String>;
     fn duel_win(&mut self, player: u8, reason: u32);
+    fn player_can_action(&mut self, player: u8, code: u64) -> bool;
+    fn player_can_summon_card(&mut self, sumtype: u32, player: u8, card: crate::ids::CardId, toplayer: u8, set: bool) -> bool;
+    fn player_can_flip_summon_card(&mut self, player: u8, card: crate::ids::CardId) -> bool;
+    fn player_can_spsummon_any(&mut self, player: u8) -> bool;
+    fn player_can_spsummon_count(&mut self, player: u8, count: u32) -> bool;
+    fn player_can_spsummon_card(&mut self, player: u8, sumtype: u32, sumpos: u32, toplayer: u8, card: crate::ids::CardId) -> bool;
+    fn extra_summon_available(&self, player: u8) -> bool;
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent>;
     fn chain_operation_count(&self, chain_count: u32) -> Option<usize>;
     fn clear_chain_target_cards(&mut self);

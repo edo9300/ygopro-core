@@ -1968,6 +1968,48 @@ end",
 }
 
 #[test]
+fn player_can_summon_family_with_and_without_restrictions() {
+    run(&Scenario {
+        name: "player can summon",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local hm = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    local function report(tag)
+      Debug.Message(tag, Duel.IsPlayerCanSummon(tp), Duel.IsPlayerCanSummon(tp, 0, hm), Duel.CanPlayerSetMonster(tp), Duel.CanPlayerSetMonster(tp, 0, hm),
+        Duel.IsPlayerCanFlipSummon(tp), Duel.IsPlayerCanFlipSummon(tp, hm), Duel.IsPlayerCanSpecialSummon(tp),
+        Duel.IsPlayerCanSpecialSummon(tp, 0, POS_FACEUP, tp, hm), Duel.IsPlayerCanSpecialSummonCount(tp, 2),
+        Duel.IsPlayerCanAdditionalSummon(tp), Duel.IsPlayerCanSummon(2), Duel.IsPlayerCanSpecialSummon(2))
+    end
+    report('a')
+    for _, code in ipairs({EFFECT_CANNOT_SUMMON, EFFECT_CANNOT_MSET, EFFECT_CANNOT_FLIP_SUMMON, EFFECT_CANNOT_SPECIAL_SUMMON}) do
+      local r = Effect.GlobalEffect()
+      r:SetType(EFFECT_TYPE_FIELD)
+      r:SetCode(code)
+      r:SetTargetRange(1, 0)
+      r:SetTarget(function(e, c) return c:IsCode(1) end)
+      Duel.RegisterEffect(r, tp)
+    end
+    report('b')
+    local r = Effect.GlobalEffect()
+    r:SetType(EFFECT_TYPE_FIELD)
+    r:SetCode(EFFECT_CANNOT_SUMMON)
+    r:SetTargetRange(1, 0)
+    Duel.RegisterEffect(r, tp)
+    report('c')
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, HAND_MONSTER],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

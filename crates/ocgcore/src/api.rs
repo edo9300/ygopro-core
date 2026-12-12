@@ -386,6 +386,92 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn player_can_action(&mut self, player: u8, code: u64) -> bool {
+        self.filter_player_effect(player, code).iter().all(|e| self.effects[e.0 as usize].target != 0)
+    }
+
+    fn player_can_summon_card(&mut self, sumtype: u32, player: u8, card: CardId, toplayer: u8, set: bool) -> bool {
+        use crate::effects::CArg;
+        let sumtype = sumtype | 0x1000_0000;
+        let code = if set { c::EFFECT_CANNOT_MSET } else { c::EFFECT_CANNOT_SUMMON };
+        let faceup = c::POS_FACEUP as i64;
+        for e in self.filter_player_effect(player, code) {
+            let target = self.effects[e.0 as usize].target;
+            if target == 0 {
+                return false;
+            }
+            let args = if set {
+                [CArg::Effect(Some(e)), CArg::Card(card), CArg::Int(i64::from(player)), CArg::Int(i64::from(sumtype)), CArg::Int(i64::from(toplayer)), CArg::Int(c::POS_FACEDOWN as i64)]
+            } else {
+                [CArg::Effect(Some(e)), CArg::Card(card), CArg::Int(i64::from(player)), CArg::Int(i64::from(sumtype)), CArg::Int(faceup), CArg::Int(i64::from(toplayer))]
+            };
+            if self.check_condition_args(target, &args) {
+                return false;
+            }
+        }
+        if set {
+            return true;
+        }
+        let mut sumpos = c::POS_FACEUP_ATTACK as u32;
+        if self.field.is_flag(c::DUEL_NORMAL_SUMMON_FACEUP_DEF)
+            || !self.filter_player_effect(player, c::EFFECT_NORMAL_SUMMON_FACEUP_DEFENSE).is_empty()
+            || !self.filter_player_effect(player, c::EFFECT_DEVINE_LIGHT).is_empty()
+        {
+            sumpos = c::POS_FACEUP as u32;
+        }
+        for e in self.filter_player_effect(player, c::EFFECT_FORCE_NORMAL_SUMMON_POSITION) {
+            let target = self.effects[e.0 as usize].target;
+            if target != 0 {
+                let args = [CArg::Effect(Some(e)), CArg::Card(card), CArg::Int(i64::from(player)), CArg::Int(i64::from(sumtype)), CArg::Int(i64::from(sumpos)), CArg::Int(i64::from(toplayer))];
+                if !self.check_condition_args(target, &args) {
+                    continue;
+                }
+            }
+            sumpos &= self.effect_get_value(e, None, &[]) as u32;
+            if sumpos == 0 {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn player_can_flip_summon_card(&mut self, player: u8, card: CardId) -> bool {
+        use crate::effects::CArg;
+        for e in self.filter_player_effect(player, c::EFFECT_CANNOT_FLIP_SUMMON) {
+            let target = self.effects[e.0 as usize].target;
+            if target == 0 {
+                return false;
+            }
+            let args = [CArg::Effect(Some(e)), CArg::Card(card), CArg::Int(i64::from(player))];
+            if self.check_condition_args(target, &args) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn player_can_spsummon_any(&mut self, player: u8) -> bool {
+        if !self.player_can_action(player, c::EFFECT_CANNOT_SPECIAL_SUMMON) {
+            return false;
+        }
+        self.player_can_spsummon_count(player, 1)
+    }
+
+    fn player_can_spsummon_count(&mut self, player: u8, _count: u32) -> bool {
+        assert!(self.filter_player_effect(player, c::EFFECT_LEFT_SPSUMMON_COUNT).is_empty(), "EFFECT_LEFT_SPSUMMON_COUNT is not ported yet");
+        // `check_spsummon_counter` needs the count-limit effects, which are not ported
+        true
+    }
+
+    fn player_can_spsummon_card(&mut self, player: u8, sumtype: u32, sumpos: u32, toplayer: u8, card: CardId) -> bool {
+        let effect = self.core.reason_effect;
+        self.is_player_can_spsummon(effect, sumtype, sumpos, player, toplayer, card)
+    }
+
+    fn extra_summon_available(&self, player: u8) -> bool {
+        !self.core.extra_summon[usize::from(player)]
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }

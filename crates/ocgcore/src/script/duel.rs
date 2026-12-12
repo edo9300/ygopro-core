@@ -542,6 +542,95 @@ fn win(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.IsPlayerCanSummon(player[, sumtype, card])` and `Duel.CanPlayerSetMonster(...)`.
+fn player_can_summon_native(cx: &mut Cx<'_>, set: bool) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        cx.push_boolean(false);
+        return Ok(Flow::Return);
+    }
+    let ok = if cx.arg_count() == 1 {
+        let code = if set { crate::types::constants::EFFECT_CANNOT_MSET } else { crate::types::constants::EFFECT_CANNOT_SUMMON };
+        duel(cx)?.player_can_action(player, code)
+    } else {
+        cx.check_count(3)?;
+        let card = crate::ids::CardId::from_lua(cx, 3)?;
+        let sumtype = u32::from_lua(cx, 2)?;
+        duel(cx)?.player_can_summon_card(sumtype, player, card, player, set)
+    };
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+fn is_player_can_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    player_can_summon_native(cx, false)
+}
+
+fn can_player_set_monster(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    player_can_summon_native(cx, true)
+}
+
+/// `Duel.IsPlayerCanFlipSummon(player[, card])`.
+fn is_player_can_flip_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        cx.push_boolean(false);
+        return Ok(Flow::Return);
+    }
+    let ok = if cx.arg_count() == 1 {
+        duel(cx)?.player_can_action(player, crate::types::constants::EFFECT_CANNOT_FLIP_SUMMON)
+    } else {
+        cx.check_count(2)?;
+        let card = crate::ids::CardId::from_lua(cx, 2)?;
+        duel(cx)?.player_can_flip_summon_card(player, card)
+    };
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Duel.IsPlayerCanSpecialSummon(player[, sumtype, sumpos, toplayer, card])`.
+fn is_player_can_special_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        cx.push_boolean(false);
+        return Ok(Flow::Return);
+    }
+    let ok = if cx.arg_count() == 1 {
+        duel(cx)?.player_can_spsummon_any(player)
+    } else {
+        cx.check_count(5)?;
+        let card = crate::ids::CardId::from_lua(cx, 5)?;
+        let sumtype = u32::from_lua(cx, 2)?;
+        let sumpos = u8::from_lua(cx, 3)?;
+        let toplayer = u8::from_lua(cx, 4)?;
+        duel(cx)?.player_can_spsummon_card(player, sumtype, u32::from(sumpos), toplayer, card)
+    };
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Duel.IsPlayerCanSpecialSummonCount(player, count)`.
+fn is_player_can_special_summon_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    let count = u32::from_lua(cx, 2)?;
+    let ok = player <= 1 && duel(cx)?.player_can_spsummon_count(player, count);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Duel.IsPlayerCanAdditionalSummon(player)`.
+fn is_player_can_additional_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    let ok = player <= 1 && duel(cx)?.extra_summon_available(player);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsAbleToEnterBP()`.
 fn is_able_to_enter_bp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let ok = duel(cx)?.is_able_to_enter_bp();
@@ -2363,6 +2452,12 @@ pub fn register(state: &mut State) {
             ("CheckTiming", check_timing),
             ("GetChainEvent", get_chain_event),
             ("CheckChainUniqueness", check_chain_uniqueness),
+            ("IsPlayerCanSummon", is_player_can_summon),
+            ("CanPlayerSetMonster", can_player_set_monster),
+            ("IsPlayerCanFlipSummon", is_player_can_flip_summon),
+            ("IsPlayerCanSpecialSummon", is_player_can_special_summon),
+            ("IsPlayerCanSpecialSummonCount", is_player_can_special_summon_count),
+            ("IsPlayerCanAdditionalSummon", is_player_can_additional_summon),
             ("Win", win),
             ("GetStartingHand", get_starting_hand),
             ("CheckSummonedCount", check_summoned_count),
