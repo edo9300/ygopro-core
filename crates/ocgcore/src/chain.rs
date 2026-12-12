@@ -1026,10 +1026,10 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let phase = u64::from(self.infos.phase);
-        if (!(1132..=1149).contains(&code) && phase == c::PHASE_DAMAGE && flags & eflag::DAMAGE_STEP == 0)
-            || (!(1134..=1136).contains(&code) && phase == c::PHASE_DAMAGE_CAL && flags & eflag::DAMAGE_CAL == 0)
+        if (!(1132..=1149).contains(&code) && phase == c::PHASE_DAMAGE && flags & eflag::DAMAGE_STEP == 0 && !self.get_cteffect(e, player, false))
+            || (!(1134..=1136).contains(&code) && phase == c::PHASE_DAMAGE_CAL && flags & eflag::DAMAGE_CAL == 0 && !self.get_cteffect(e, player, false))
         {
-            return false; // `get_cteffect` finds nothing without continuous traps
+            return false;
         }
         if location == c::LOCATION_SZONE {
             if position & c::POS_FACEUP as u32 != 0 {
@@ -1331,7 +1331,7 @@ impl<H: Host> Duel<H> {
                 && d.cost == 0
                 && d.target == 0
                 && d.operation == 0;
-            ok_card && !cteffect && kind & !(c::EFFECT_TYPE_ACTIVATE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && d.flag[1] == 0
+            ok_card && kind & !(c::EFFECT_TYPE_ACTIVATE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && d.flag[1] == 0
         } else if kind & c::EFFECT_TYPE_IGNITION != 0 {
             kind & !(c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
         } else if kind & (c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F) != 0 {
@@ -1945,10 +1945,75 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             3 => {
-                self.set_returns_i32(0); // no `get_cteffect` effects
+                let clit = self.core.current_chain.last().expect("chained");
+                let (player, e) = (clit.triggering_player, clit.triggering_effect);
+                if !self.field.is_flag(c::DUEL_USE_TRAPS_IN_NEW_CHAIN) && self.get_cteffect(e, player, true) {
+                    let phase = u64::from(self.infos.phase);
+                    let flags = self.effects[e.0 as usize].flag[0];
+                    let damage_step = phase == c::PHASE_DAMAGE && flags & eflag::DAMAGE_STEP == 0;
+                    let damage_cal = phase == c::PHASE_DAMAGE_CAL && flags & eflag::DAMAGE_CAL == 0;
+                    if damage_step || damage_cal {
+                        self.set_returns_i32(1);
+                        return Flow::Next;
+                    }
+                    let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                    self.proc.emplace(Unit::SelectEffectYesNo { player: crate::types::Player::from_id(player).expect("a player"), description: 94, card: handler });
+                } else {
+                    self.set_returns_i32(0);
+                }
                 Flow::Next
             }
-            4 => Flow::Jump(5), // returns == 0: step 5 is skipped
+            4 => {
+                if self.returns_i32() == 0 {
+                    self.core.select_chains.clear();
+                    self.core.select_options.clear();
+                    return Flow::Jump(5);
+                }
+                if self.core.select_chains.len() > 1 {
+                    let player = self.core.current_chain.last().expect("chained").triggering_player;
+                    self.proc.emplace(Unit::SelectOption { player: crate::types::Player::from_id(player).expect("a player") });
+                } else {
+                    self.set_returns_i32(0);
+                }
+                Flow::Next
+            }
+            5 => {
+                // the Continuous Trap's own trigger or quick effect takes the activation's place
+                let picked = usize::try_from(self.returns_i32()).unwrap_or(0);
+                let ch = self.core.select_chains[picked].clone();
+                let (player, chain_id) = {
+                    let clit = self.core.current_chain.last().expect("chained");
+                    (clit.triggering_player, clit.chain_id)
+                };
+                let fe = ch.triggering_effect;
+                let handler = self.effects[fe.0 as usize].handler.expect("a chained effect has a handler");
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_OPSELECTED as u8).u8(player).u64(65);
+                });
+                {
+                    let clit = self.core.current_chain.last_mut().expect("chained");
+                    clit.triggering_effect = fe;
+                    clit.evt = ch.evt.clone();
+                }
+                self.cards[handler.0 as usize].relate_effect.insert((fe, chain_id));
+                self.effect_dec_count(fe, player);
+                if u64::from(self.effects[fe.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE == 0 {
+                    self.effects[fe.0 as usize].kind |= u16::try_from(c::EFFECT_TYPE_ACTIVATE).expect("fits");
+                    self.core.current_chain.last_mut().expect("chained").flag |= CHAIN_ACTIVATING;
+                }
+                self.core.select_chains.clear();
+                self.core.select_options.clear();
+                let mut hint = crate::script::effect::EffectData::new(Some(handler), PLAYER_NONE);
+                hint.kind = u16::try_from(c::EFFECT_TYPE_SINGLE).expect("fits");
+                hint.code = 0;
+                hint.flag[0] = eflag::CANNOT_DISABLE | 0x0400_0000;
+                hint.description = 65;
+                hint.reset_flag = c::RESET_CHAIN as u32;
+                self.effects.push(hint);
+                let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
+                self.card_add_effect(handler, id).expect("a chain hint effect is always registrable");
+                Flow::Next
+            }
             6 => {
                 let clit = self.core.current_chain.last().expect("chained").clone();
                 let e = clit.triggering_effect;

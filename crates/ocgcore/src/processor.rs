@@ -1849,7 +1849,7 @@ impl<H: Host> Duel<H> {
                         }
                         self.effects[e.0 as usize].id = self.field.next_field_id();
                         self.core.select_chains.push(crate::chain::Chain::new(e));
-                        if self.check_hint_timing(e) {
+                        if self.check_hint_timing(e) || self.check_cteffect_hint(e, check_player.id()) {
                             self.core.spe_effect[usize::from(check_player.id())] += 1;
                         }
                         free_chain_count += 1;
@@ -2003,6 +2003,93 @@ impl<H: Host> Duel<H> {
             26 => Flow::Done,
             _ => Flow::Next,
         }
+    }
+
+    /// The shared preamble of `field::get_cteffect` / `check_cteffect_hint`: the effect is the plain activation of a
+    /// Continuous Trap (no cost, target or operation, on `EVENT_FREE_CHAIN`).
+    fn is_cteffect_shape(&self, e: crate::ids::EffectId) -> bool {
+        let d = &self.effects[e.0 as usize];
+        d.handler.is_some_and(|h| u64::from(self.cards[h.0 as usize].data.card_type) == c::TYPE_TRAP | c::TYPE_CONTINUOUS)
+            && u64::from(d.kind) & c::EFFECT_TYPE_ACTIVATE != 0
+            && u64::from(d.code) == c::EVENT_FREE_CHAIN
+            && d.cost == 0
+            && d.target == 0
+            && d.operation == 0
+    }
+
+    /// The events a Continuous Trap's own trigger / quick effect keyed by `code` can answer: the nil event for a free
+    /// chain or phase code, otherwise the point and instant events with that code.
+    fn cteffect_events(&mut self, code: u32) -> Vec<crate::chain::TEvent> {
+        if u64::from(code) == c::EVENT_FREE_CHAIN || code == c::EVENT_PHASE as u32 + self.infos.phase {
+            self.core.nil_event.event_code = code;
+            vec![self.core.nil_event.clone()]
+        } else {
+            self.events.point_event.iter().chain(self.events.instant_event.iter()).filter(|ev| ev.event_code == code).cloned().collect()
+        }
+    }
+
+    /// The trigger and quick effects (in range) on the handler's field-effect list, keyed by event code.
+    fn cteffect_candidates(&self, e: crate::ids::EffectId) -> Vec<(u32, crate::ids::EffectId)> {
+        let handler = self.effects[e.0 as usize].handler.expect("a Continuous Trap activation has a handler");
+        let want = c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_QUICK_O;
+        self.cards[handler.0 as usize]
+            .effects
+            .field
+            .0
+            .iter()
+            .copied()
+            .filter(|&(_, fe)| u64::from(self.effects[fe.0 as usize].kind) & want != 0 && crate::effects::in_range(&self.effects[fe.0 as usize], &self.cards[handler.0 as usize], false))
+            .collect()
+    }
+
+    /// Upstream: `field::get_cteffect_evt`.
+    fn get_cteffect_evt(&mut self, fe: crate::ids::EffectId, player: u8, ev: &crate::chain::TEvent, store: bool) -> bool {
+        if !self.effect_is_activateable(fe, player, ev, [false, false, false, false, true]) {
+            return false;
+        }
+        if store {
+            let mut ch = crate::chain::Chain::new(fe);
+            ch.evt = ev.clone();
+            self.core.select_chains.push(ch);
+            self.core.select_options.push(self.effects[fe.0 as usize].description);
+        }
+        true
+    }
+
+    /// Upstream: `field::get_cteffect`: whether a Continuous Trap's activation may instead use one of its own trigger
+    /// or quick effects; with `store` the candidates are left in `select_chains` / `select_options`.
+    pub(crate) fn get_cteffect(&mut self, e: crate::ids::EffectId, player: u8, store: bool) -> bool {
+        if !self.is_cteffect_shape(e) {
+            return false;
+        }
+        if store {
+            self.core.select_chains.clear();
+            self.core.select_options.clear();
+        }
+        for (code, fe) in self.cteffect_candidates(e) {
+            for ev in self.cteffect_events(code) {
+                if self.get_cteffect_evt(fe, player, &ev, store) && !store {
+                    return true;
+                }
+            }
+        }
+        store && !self.core.select_chains.is_empty()
+    }
+
+    /// Upstream: `field::check_cteffect_hint`.
+    pub(crate) fn check_cteffect_hint(&mut self, e: crate::ids::EffectId, player: u8) -> bool {
+        if !self.is_cteffect_shape(e) {
+            return false;
+        }
+        for (code, fe) in self.cteffect_candidates(e) {
+            let free = u64::from(code) == c::EVENT_FREE_CHAIN || code == (c::EVENT_PHASE | u64::from(self.infos.phase)) as u32;
+            for ev in self.cteffect_events(code) {
+                if self.get_cteffect_evt(fe, player, &ev, false) && (!free || u64::from(code) != c::EVENT_FREE_CHAIN || self.check_hint_timing(fe)) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Upstream: `field::check_hint_timing`.

@@ -575,7 +575,7 @@ impl<H: Host> Duel<H> {
                         self.effect_set_activate_location(e);
                         if self.effect_is_chainable(e, priority.id()) && self.effect_is_activateable(e, priority.id(), &nil_event, [false; 5]) {
                             self.push_quick_option(e, nil_event.clone(), priority);
-                            if self.check_hint_timing(e) {
+                            if self.check_hint_timing(e) || self.check_cteffect_hint(e, priority.id()) {
                                 self.core.spe_effect[p] += 1;
                             }
                         }

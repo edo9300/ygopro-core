@@ -1622,3 +1622,9 @@ Single `EFFECT_CANNOT_SUMMON` / `EFFECT_CANNOT_FLIP_SUMMON` (both read through `
 ## Slice 69: Eyes Restrict markers and material restrictions
 
 The Eyes Restrict equip-limit markers (`89785779`, `89785779 + EFFECT_EQUIP_LIMIT`, read only by `utility.lua`) join the equip-limit shape, and single `EFFECT_CANNOT_BE_{FUSION,SYNCHRO,XYZ,LINK}_MATERIAL`, `EFFECT_CANNOT_BE_MATERIAL` and `EFFECT_MATERIAL_CHECK` effects are accepted (read by `card_can_be_material` and `card_set_material`, both ported). Probe (`DIFF_LIMIT=400`): Effect Monster 840 -> 861 agreeing with no frame differences; Normal Spell 1156, Normal Trap 1146 (only 26357901 differs), Quick-Play 1110, Continuous Spell 963, Field Spell 767. Probe-verified only; workspace tests pass.
+
+## Slice 70: `get_cteffect` (Continuous Trap activations)
+
+Ported `field::get_cteffect`, `get_cteffect_evt` and `check_cteffect_hint` (a Continuous Trap's plain activation may instead use one of its own trigger or quick effects) with the `AddChain` steps 3-5 that offer the Yes/No (description 94) and option prompts and swap the chosen effect into the chain (`EFFECT_TYPE_ACTIVATE` is added to the chosen effect, as upstream does, plus the description-65 `RESET_CHAIN` hint effect). The Damage Step activation check in `activate_card_checks` and the free-chain `spe_effect` counts (idle/phase windows and the quick-effect window) use it. The gate no longer refuses these activations.
+
+Continuous Trap probe (`DIFF_ALL=131076 DIFF_LIMIT=400`): 268 -> 892 agreeing, no frame differences. Other masks unchanged except card 25700114 (Normal Trap), which differs only inside the 400-card run in the order of repeated `MSG_CARD_HINT` frames and agrees alone (the same unordered-container artefact as slices 62 and 67). Probe-verified only; workspace tests pass.
