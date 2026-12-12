@@ -1393,6 +1393,156 @@ fn select_cards_from_codes_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// The card or group in a release call's exception slot.
+fn release_exceptions(cx: &mut Cx<'_>, idx: i32) -> Result<Vec<crate::ids::CardId>, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    match cx.object(idx) {
+        Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(ObjKind::Card, id)) => Ok(vec![crate::ids::CardId(id)]),
+        Some(ObjRef::Live(ObjKind::Group, id)) => Ok(duel(cx)?.group_cards(crate::ids::GroupId(id))),
+        _ => Ok(Vec::new()),
+    }
+}
+
+fn optional_card(cx: &mut Cx<'_>, idx: i32) -> Option<crate::ids::CardId> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    match cx.object(idx) {
+        Some(ObjRef::Live(ObjKind::Card, id)) => Some(crate::ids::CardId(id)),
+        _ => None,
+    }
+}
+
+fn opt_bool(cx: &mut Cx<'_>, idx: i32) -> Result<bool, ScriptError> {
+    if cx.arg_count() >= idx && !cx.is_nil(idx) { bool::from_lua(cx, idx) } else { Ok(false) }
+}
+
+/// The matching release candidates of `Duel.CheckReleaseGroup`/`SelectReleaseGroup`.
+fn release_matches(cx: &mut Cx<'_>, player: u8, use_hand: bool, use_oppo: bool, exclude: &[crate::ids::CardId], extra_from: i32, extra: i32) -> Result<Vec<crate::ids::CardId>, ScriptError> {
+    if !cx.is_nil(2) && !cx.is_function(2) {
+        return Err(cx.param_error_for(2, "Function"));
+    }
+    let has_filter = !cx.is_nil(2);
+    let Some(cands) = duel(cx)?.release_candidates(player, use_hand, use_oppo, has_filter, exclude) else {
+        return Err(ScriptError::new("release restriction and extra-release effects are not ported yet"));
+    };
+    let mut found = Vec::new();
+    for (c, extra_release) in cands {
+        if has_filter {
+            let h = duel(cx)?.card_handle(c);
+            match cx.check_matching(2, &h, extra_from, extra) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(lines) => {
+                    for m in lines {
+                        duel(cx)?.log_from_script(&m);
+                    }
+                    continue;
+                }
+            }
+        }
+        if extra_release {
+            return Err(ScriptError::new("release restriction and extra-release effects are not ported yet"));
+        }
+        found.push(c);
+    }
+    Ok(found)
+}
+
+fn check_release_group_impl(cx: &mut Cx<'_>, mut use_hand: bool) -> Result<Flow, ScriptError> {
+    cx.check_count(4)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let min = u16::from_lua(cx, 3)?;
+    let mut last = 4;
+    let (mut check_field, mut to_check, mut toplayer, mut zone, mut use_oppo) = (false, None, player, 0xffu32, false);
+    if cx.is_boolean(4) {
+        use_hand = bool::from_lua(cx, 4)?;
+        check_field = opt_bool(cx, 6)?;
+        to_check = optional_card(cx, 7);
+        toplayer = Option::<u8>::from_lua(cx, 8)?.unwrap_or(player);
+        zone = Option::<u32>::from_lua(cx, 9)?.unwrap_or(0xff);
+        use_oppo = opt_bool(cx, 10)?;
+        last = 11;
+    }
+    let exclude = release_exceptions(cx, last)?;
+    let extra = (cx.arg_count() - last).max(0);
+    let found = release_matches(cx, player, use_hand, use_oppo, &exclude, last + 1, extra)?;
+    let mut ok = true;
+    if check_field {
+        let (ct, must) = duel(cx)?.release_field_check(to_check, player, toplayer, zone, &found);
+        if i32::from(min) > ct && must.is_empty() {
+            ok = false;
+        }
+    }
+    let result = ok && found.len() >= usize::from(min);
+    cx.push_boolean(result);
+    Ok(Flow::Return)
+}
+
+/// `Duel.CheckReleaseGroup(player, f, min[, use_hand, max, check_field, to_check, to_player, zone, use_oppo], exception, ...)`.
+fn check_release_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    check_release_group_impl(cx, false)
+}
+
+fn check_release_group_ex(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    check_release_group_impl(cx, true)
+}
+
+fn select_release_group_impl(cx: &mut Cx<'_>, mut use_hand: bool) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(5)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let mut last = 5;
+    let (mut cancelable, mut check_field, mut to_check, mut toplayer, mut zone, mut use_oppo) = (false, false, None, player, 0xffu32, false);
+    if cx.is_boolean(5) {
+        use_hand = bool::from_lua(cx, 5)?;
+        cancelable = opt_bool(cx, 6)?;
+        check_field = opt_bool(cx, 7)?;
+        to_check = optional_card(cx, 8);
+        toplayer = Option::<u8>::from_lua(cx, 9)?.unwrap_or(player);
+        zone = Option::<u32>::from_lua(cx, 10)?.unwrap_or(0xff);
+        use_oppo = opt_bool(cx, 11)?;
+        last = 12;
+    }
+    let exclude = release_exceptions(cx, last)?;
+    let extra = (cx.arg_count() - last).max(0);
+    let (min, max) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
+    let found = release_matches(cx, player, use_hand, use_oppo, &exclude, last + 1, extra)?;
+    if check_field {
+        let (ct, _) = duel(cx)?.release_field_check(to_check, toplayer, player, zone, &found);
+        if ct < i32::from(min) {
+            return Err(ScriptError::new("a release that must make room on the field is not ported yet"));
+        }
+    }
+    duel(cx)?.start_select_release(player, cancelable, min, max, found);
+    Ok(Flow::YieldThen(select_release_group_done))
+}
+
+fn select_release_group_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let cancelable = cx.is_boolean(5) && opt_bool(cx, 6)?;
+    let (canceled, list) = duel(cx)?.return_cards();
+    if canceled && cancelable {
+        cx.push_nil();
+    } else {
+        push_new_group(cx, if canceled { Vec::new() } else { list })?;
+    }
+    Ok(Flow::Return)
+}
+
+/// `Duel.SelectReleaseGroup(player, f, min, max[, use_hand, cancelable, check_field, to_check, to_player, zone, use_oppo], exception, ...)`.
+fn select_release_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    select_release_group_impl(cx, false)
+}
+
+fn select_release_group_ex(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    select_release_group_impl(cx, true)
+}
+
 /// `Duel.AnnounceCard(player[, type | opcodes...])`.
 fn announce_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     use crate::types::constants as c;
@@ -3055,6 +3205,10 @@ pub fn register(state: &mut State) {
             ("AnnounceAttribute", announce_attribute),
             ("AnnounceNumber", announce_number),
             ("AnnounceCard", announce_card),
+            ("CheckReleaseGroup", check_release_group),
+            ("CheckReleaseGroupEx", check_release_group_ex),
+            ("SelectReleaseGroup", select_release_group),
+            ("SelectReleaseGroupEx", select_release_group_ex),
             ("SelectCardsFromCodes", select_cards_from_codes),
             ("AnnounceNumberRange", announce_number_range),
             ("AnnounceLevel", announce_number_range),

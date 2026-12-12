@@ -1052,6 +1052,57 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.core.return_card_codes.clone()
     }
 
+    fn release_candidates(&mut self, player: u8, use_hand: bool, use_oppo: bool, filtered: bool, exclude: &[CardId]) -> Option<Vec<(CardId, bool)>> {
+        use crate::types::constants as c;
+        let p = usize::from(player);
+        let mut mine: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
+        if use_hand {
+            mine.extend(self.field.players[p].hand.iter().copied());
+        }
+        let mut out = Vec::new();
+        for id in mine {
+            if !exclude.contains(&id) && self.card_releasable_lua(id, player, false)? {
+                out.push((id, false));
+            }
+        }
+        let theirs: Vec<CardId> = self.field.players[1 - p].mzone.iter().flatten().copied().collect();
+        for id in theirs {
+            if exclude.contains(&id) || (self.cards[id.0 as usize].position as u64 & c::POS_FACEUP == 0 && filtered) {
+                continue;
+            }
+            if !self.card_releasable_lua(id, player, false)? {
+                continue;
+            }
+            let extra = !use_oppo && (self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_RELEASE as u32).is_some() || self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_RELEASE_NONSUM as u32).is_some());
+            if use_oppo || extra {
+                out.push((id, extra));
+            }
+        }
+        Some(out)
+    }
+
+    fn release_field_check(&mut self, to_check: Option<CardId>, player: u8, uplayer: u8, zone: u32, cards: &[CardId]) -> (i32, Vec<CardId>) {
+        use crate::types::constants as c;
+        let reason = crate::zones::LOCATION_REASON_TOFIELD;
+        let zone = zone & 0x1f & self.forced_zones(to_check, player, c::LOCATION_MZONE as u8, uplayer, reason);
+        let (ct, _) = self.useable_count_other(to_check, player, c::LOCATION_MZONE as u8, uplayer, reason, zone);
+        let must = cards
+            .iter()
+            .copied()
+            .filter(|id| {
+                let k = &self.cards[id.0 as usize];
+                u64::from(k.location) == c::LOCATION_MZONE && k.controller.is_some_and(|q| q.id() == player) && (zone >> k.sequence) & 1 != 0
+            })
+            .collect();
+        (ct, must)
+    }
+
+    fn start_select_release(&mut self, player: u8, cancelable: bool, min: u16, max: u16, cards: Vec<CardId>) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.core.release_cards = cards;
+        self.proc.emplace(crate::processor::Unit::SelectRelease { player: p, cancelable, min, max });
+    }
+
     fn start_announce_card(&mut self, player: u8, options: Vec<u64>) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.core.select_options = options;

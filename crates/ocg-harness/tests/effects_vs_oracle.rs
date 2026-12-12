@@ -1915,6 +1915,44 @@ end",
 }
 
 #[test]
+fn check_and_select_release_group() {
+    run(&Scenario {
+        name: "release group",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local f = function(c, n) return c:GetSequence() < (n or 5) end
+    Debug.Message('c1', Duel.CheckReleaseGroup(tp, nil, 2, nil))
+    Debug.Message('c2', Duel.CheckReleaseGroup(tp, nil, 3, nil))
+    Debug.Message('c3', Duel.CheckReleaseGroup(tp, f, 2, nil, 1))
+    Debug.Message('c4', Duel.CheckReleaseGroup(tp, nil, 3, false, 3, false, nil, tp, 0xff, true, nil))
+    Debug.Message('c5', Duel.CheckReleaseGroupEx(tp, nil, 3, nil))
+    Debug.Message('c6', Duel.CheckReleaseGroup(tp, nil, 1, false, 1, true, nil, tp, 0x1f, false, nil))
+    local g = Duel.SelectReleaseGroup(tp, nil, 1, 2, nil)
+    Debug.Message('s1', g:GetCount(), Duel.GetOperatedGroup():GetCount())
+    local g2 = Duel.SelectReleaseGroup(tp, f, 1, 1, false, true, false, nil, tp, 0xff, false, nil, 2)
+    Debug.Message('s2', g2)
+    local g3 = Duel.SelectReleaseGroup(tp, nil, 1, 1, false, false, false, nil, tp, 0xff, true, nil)
+    Debug.Message('s3', g3:GetCount(), g3:GetFirst():GetControler())
+    Debug.Message('s4', Duel.SelectReleaseGroup(tp, nil, 0, 0, nil):GetCount())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE0, MZONE1, OPP_MZONE],
+        responses: &[
+            resp(5), vec![0, 0x08, 0], resp(-1), resp(-1),
+            vec![2, 0, 0, 0, 2, 0, 0, 0, 0, 1],
+            resp(-1),
+            vec![2, 0, 0, 0, 1, 0, 0, 0, 2],
+        ],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_cards_from_codes_returns_codes_and_indices() {
     run(&Scenario {
         name: "select cards from codes",

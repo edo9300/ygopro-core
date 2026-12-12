@@ -801,3 +801,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Duel.SelectCardsFromCodes` ported with `Unit::SelectCardCodes`, `core.select_cards_codes` and `return_card_codes`; supports index tables, cancel (nil), the `max == 0` shortcut and upstream's lenient boolean check on argument 5. Oracle scenario matches.
 - Remaining unported natives and larger pieces are unchanged. The port is unfinished.
+
+## Slice: Duel.CheckReleaseGroup(Ex) / SelectReleaseGroup(Ex)
+
+- Ported with `Unit::SelectRelease` (hint 500, `SelectCard`, operated set, min check), the `check_field` zone/forced-zone accounting for `CheckReleaseGroup`, filters, exception card/group, `use_oppo`. Oracle scenario matches frames and logs.
+- Not ported: extra-release effects (EFFECT_EXTRA_RELEASE*) and the `must_choose_one` SelectUnselect path (a `SelectReleaseGroup` with `check_field` that has to free a zone raises a "not ported" error). Tribute natives (`SelectTribute`, `CheckTribute`) still remain. The port is unfinished.

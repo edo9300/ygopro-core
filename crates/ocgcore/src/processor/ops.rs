@@ -335,6 +335,35 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
+    /// Upstream: `field::process(Processors::SelectRelease&)` with empty extra-release lists and
+    /// without the `must_choose_one` path (the caller refuses it).
+    pub(super) fn select_release(&mut self, player: Player, cancelable: bool, min: u16, max: u16, step: u16) -> Flow {
+        if step == 0 {
+            self.core.operated_set.clear();
+            self.return_cards = crate::processor::ReturnCards::default();
+            let mut smin = min;
+            if max == 0 || self.core.release_cards.is_empty() {
+                smin = 0;
+            }
+            self.core.select_cards = self.core.release_cards.clone();
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(500);
+            });
+            self.proc.emplace(Unit::SelectCard { player, cancelable, min: smin as u8, max: max as u8 });
+            return Flow::Next;
+        }
+        if self.return_cards.canceled {
+            return Flow::Done;
+        }
+        let count = self.return_cards.list.len();
+        self.core.operated_set = self.return_cards.list.clone();
+        if usize::from(min) > count {
+            self.return_cards = crate::processor::ReturnCards::default();
+            self.return_cards.canceled = true;
+        }
+        Flow::Done
+    }
+
     /// Upstream: `field::process(Processors::AnnounceCard&)`.
     pub(super) fn announce_card(&mut self, player: Player, step: u16) -> Flow {
         if step == 0 {

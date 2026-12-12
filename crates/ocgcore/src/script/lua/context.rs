@@ -557,6 +557,9 @@ pub trait DuelAccess {
     fn start_announce_mask(&mut self, player: u8, count: u8, available: u64, attribute: bool);
     fn start_select_card_codes(&mut self, player: u8, min: u16, max: u16, cancelable: bool, codes: Vec<u32>);
     fn return_card_codes(&self) -> (bool, Vec<(u32, u32)>);
+    fn release_candidates(&mut self, player: u8, use_hand: bool, use_oppo: bool, filtered: bool, exclude: &[crate::ids::CardId]) -> Option<Vec<(crate::ids::CardId, bool)>>;
+    fn release_field_check(&mut self, to_check: Option<crate::ids::CardId>, player: u8, uplayer: u8, zone: u32, cards: &[crate::ids::CardId]) -> (i32, Vec<crate::ids::CardId>);
+    fn start_select_release(&mut self, player: u8, cancelable: bool, min: u16, max: u16, cards: Vec<crate::ids::CardId>);
     fn start_announce_card(&mut self, player: u8, options: Vec<u64>);
     fn start_announce_number(&mut self, player: u8, options: Vec<u64>);
     fn last_return_u64(&self) -> u64;

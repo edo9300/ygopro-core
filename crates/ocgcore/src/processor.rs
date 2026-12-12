@@ -96,6 +96,8 @@ pub(crate) enum Unit {
     AnnounceNumber { player: Player },
     /// `Duel.AnnounceCard` over the opcode list in `core.select_options`.
     AnnounceCard { player: Player },
+    /// `Duel.SelectReleaseGroup` over `core.release_cards`; the extra-release lists are empty.
+    SelectRelease { player: Player, cancelable: bool, min: u16, max: u16 },
     /// `Duel.SelectCardsFromCodes` over `core.select_cards_codes`.
     SelectCardCodes { player: Player, cancelable: bool, min: u16, max: u16 },
     /// `Duel.TossCoin`.
@@ -318,6 +320,8 @@ pub(crate) struct Core {
     pub(crate) hint_timing: [u32; 2],
     pub(crate) hand_adjusted: bool,
     pub(crate) select_cards: Vec<CardId>,
+    /// Upstream: `core.release_cards` (the extra-release lists are always empty here).
+    pub(crate) release_cards: Vec<CardId>,
     /// Upstream: `core.select_cards_codes` as (code, 1-based index), and `field::return_card_codes`.
     pub(crate) select_cards_codes: Vec<(u32, u32)>,
     pub(crate) return_card_codes: (bool, Vec<(u32, u32)>),
@@ -557,6 +561,7 @@ impl<H: Host> Duel<H> {
             Unit::AnnounceMask { player, count, available, attribute } => self.announce_mask(*player, *count, *available, *attribute, step),
             Unit::AnnounceNumber { player } => self.announce_number(*player, step),
             Unit::AnnounceCard { player } => self.announce_card(*player, step),
+            Unit::SelectRelease { player, cancelable, min, max } => self.select_release(*player, *cancelable, *min, *max, step),
             Unit::SelectCardCodes { player, cancelable, min, max } => self.select_card_codes(*player, *cancelable, min, max, step),
             Unit::TossCoin { reason_effect, reason_player, player, count } => self.toss_coin(*reason_effect, *reason_player, *player, *count, step),
             Unit::TossDice { reason_effect, reason_player, player, count1, count2 } => self.toss_dice(*reason_effect, *reason_player, *player, *count1, *count2, step),
