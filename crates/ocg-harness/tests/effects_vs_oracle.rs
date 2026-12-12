@@ -2571,6 +2571,9 @@ fn is_set_card_matches_archetypes_and_sub_archetypes() {
   e:SetCondition(function(e, tp)
     local tc = e:GetHandler()
     Debug.Message('sets', tc:IsSetCard(0x8), tc:IsSetCard(0x3008), tc:IsSetCard(0x1008), tc:IsSetCard(0x9), tc:IsSetCard(0x7), tc:IsSetCard({0x1, 0x8}), tc:IsSetCard({0x1, 0x2}), tc:IsSetCard(0x2007))
+    Debug.Message('getset', tc:GetSetCard())
+    Debug.Message('orig', select('#', tc:GetOriginalSetCard()), tc:IsOriginalSetCard(0x8), tc:IsOriginalSetCard({0x1, 0x2}))
+    Debug.Message('hm', Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetCount())
     return false
   end)
   c:RegisterEffect(e)

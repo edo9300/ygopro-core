@@ -729,3 +729,5 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 `Duel.IsPlayerCanSummon`, `CanPlayerSetMonster`, `IsPlayerCanFlipSummon`, `IsPlayerCanSpecialSummon`, `IsPlayerCanSpecialSummonCount` and `IsPlayerCanAdditionalSummon` are ported, including player-effect target conditions (scenario `player_can_summon_family_with_and_without_restrictions`). `EFFECT_LEFT_SPSUMMON_COUNT` asserts as not ported; spsummon count-limit effects are not modelled. Duel natives are now 154/242. The port is still unfinished.
 
 Card natives `SetReason`, `SetReasonCard`, `SetReasonEffect`, `SetReasonPlayer` (0/1 only; PLAYER_NONE/ALL raise "not ported yet"), `IsSummonType` and `IsExactType` (without summon-context arguments) are ported (scenario `card_reason_setters_summon_type_and_exact_type`). The port is still unfinished.
+
+`Card.GetSetCard` (no summon-context arguments), `GetOriginalSetCard` and `IsOriginalSetCard` are ported (covered by `is_set_card_matches_archetypes_and_sub_archetypes`). The previous-setcode natives need `previous.code`/`previous.setcodes`, which the port does not track yet. The port is still unfinished.

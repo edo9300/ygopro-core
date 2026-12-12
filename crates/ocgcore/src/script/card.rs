@@ -349,6 +349,57 @@ fn is_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.push_boolean(found);
     Ok(Flow::Return)
 }
+/// The setcodes as upstream's ordered `std::set`.
+fn ordered_setcodes(mut v: Vec<u16>) -> Vec<u16> {
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+/// `Card:GetSetCard()`; the summon-context arguments are refused.
+fn get_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    if cx.arg_count() > 1 {
+        return Err(ScriptError::new("summon-context arguments are not supported yet"));
+    }
+    let sets = ordered_setcodes(duel_of(cx)?.card_get_set_card(id));
+    if sets.is_empty() {
+        cx.push_nil();
+    }
+    for s in sets {
+        cx.push_integer(i64::from(s));
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:GetOriginalSetCard()`.
+fn get_original_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let sets = ordered_setcodes(card_of(cx, id)?.data.setcodes.clone());
+    for s in sets {
+        cx.push_integer(i64::from(s));
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:IsOriginalSetCard(...)`.
+fn is_original_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let sets = card_of(cx, id)?.data.setcodes.clone();
+    let mut found = false;
+    cx.for_each_table_or_stack(2, |cx| {
+        if found {
+            return Ok(());
+        }
+        let want = u16::from_lua(cx, -1)?;
+        found = sets.iter().any(|&sc| (want & 0xfff) == (sc & 0xfff) && (want & sc) == want);
+        Ok(())
+    })?;
+    cx.push_boolean(found);
+    Ok(Flow::Return)
+}
+
 /// `Card:IsLevel(...)` / `Card:IsRank(...)`: the current value matches any argument.
 fn level_or_rank_is(cx: &mut Cx<'_>, rank: bool) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1253,6 +1304,9 @@ pub fn register(state: &mut State) {
             ("GetLocation", get_location),
             ("IsCode", is_code),
             ("IsSetCard", is_set_card),
+            ("GetSetCard", get_set_card),
+            ("GetOriginalSetCard", get_original_set_card),
+            ("IsOriginalSetCard", is_original_set_card),
             ("GetSummonType", get_summon_type),
             ("GetSummonLocation", get_summon_location),
             ("GetSummonPlayer", get_summon_player),
