@@ -1532,3 +1532,7 @@ Known gaps: `filter_affected_cards` goes through `filter_field_card`, which hide
 ## Slice 55: continuous EVENT_LEAVE_FIELD admitted; premature clear_card_target removed
 
 The long-standing `EVENT_LEAVE_FIELD` continuous divergence (probe card 17787975) was a send-to ordering bug: the Rust step 8 cleared the leaving card's card-target links (`clear_card_target`) before the leave events were processed, but upstream clears them only in step 10 (the move-to-S/T-zone variant at operations.cpp:4565 is the only early one). Removed the early clear, re-admitted `EVENT_LEAVE_FIELD` as a continuous event (`CONTINUOUS_EVENTS` is now 43). Probe: Continuous Spell 237 -> 240, Continuous Trap 45 -> 72 agreeing runs, no divergences besides the 3 known Field Spell log refusals. Verified by the probe only (no dedicated scenario yet).
+
+## Slice 56: single EFFECT_CANNOT_SPECIAL_SUMMON; conditional SINGLE_RANGE property effects
+
+Admitted `EFFECT_CANNOT_SPECIAL_SUMMON` as a single effect (its consumers in the summon checks were already ported) and dropped the "no condition" restriction on `SINGLE_RANGE` destroy-style effects (the condition runs inside `effect_is_available`). Probe agreeing runs: Continuous Spell 240 -> 243, Field Spell 252 -> 255; no new divergences. Probe-verified only.
