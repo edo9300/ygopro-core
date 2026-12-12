@@ -1255,7 +1255,8 @@ impl<H: Host> Duel<H> {
             && d.operation != 0
             && d.condition == 0;
         // The single effects `get_attack_target` and the battle command read.
-        let battle_restriction = kind == c::EFFECT_TYPE_SINGLE
+        let battle_restriction = (kind == c::EFFECT_TYPE_SINGLE
+            || (kind == c::EFFECT_TYPE_FIELD && [c::EFFECT_CANNOT_SELECT_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET].contains(&u64::from(d.code))))
             && [
                 c::EFFECT_ONLY_BE_ATTACKED, c::EFFECT_ONLY_ATTACK_MONSTER, c::EFFECT_MUST_ATTACK_MONSTER, c::EFFECT_EXTRA_ATTACK, c::EFFECT_EXTRA_ATTACK_MONSTER,
                 c::EFFECT_ATTACK_ALL, c::EFFECT_DIRECT_ATTACK, c::EFFECT_CANNOT_DIRECT_ATTACK, c::EFFECT_IGNORE_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET,

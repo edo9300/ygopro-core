@@ -1457,3 +1457,5 @@ Slice 41b: card-registered (single/field) `EFFECT_CANNOT_INACTIVATE` / `EFFECT_C
 - `monster_props` gate shape now also admits field-type effects (and, for field kind, conditions), so `EFFECT_CHANGE_RACE`/attribute/code auras on cards are accepted.
 - Bug fixed: query race/attribute came from an approximation reading only single `ADD_*` effects; queries now use the live `card_get_race`/`card_get_attribute` as upstream does. Found by the new scenario `field_race_and_attribute_changes_agree_with_the_oracle` (query bytes differed).
 - Probe card 3055018 (Field Spell) now stops on the separate, loud "Field and Pendulum activation not ported" refusal. All seven masks show no divergence except the 3 known Field Spell log refusals.
+
+Slice 42b: field-type `EFFECT_CANNOT_SELECT_BATTLE_TARGET` / `EFFECT_CANNOT_BE_BATTLE_TARGET` admitted to the gate (their consumers already use `is_affected_by_effect`, which includes field effects). Probe card 1942635 matches the oracle, but the probe does not run a battle, so there is no scenario exercising the field form in combat: unverified in battle.
