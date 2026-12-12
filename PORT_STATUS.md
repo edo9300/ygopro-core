@@ -1471,3 +1471,7 @@ Slice 42c: scenario `field_battle_target_restrictions_change_the_attackable_targ
 - The battle `Damage` unit now raises the single and group `EVENT_BATTLE_DAMAGE` (reason card = attacker) and runs `process_single_event`, as upstream does after `EVENT_DAMAGE`. The event is admitted as a single trigger and as a global continuous event.
 - Oracle scenario `battle_damage_event_reaches_global_and_single_listeners`: both listeners fire and match the oracle. All seven probe masks: no divergence (3 known Field Spell refusals remain); workspace tests green.
 - Loud refusal added: a lethal direct battle hit by a card with `EFFECT_MATCH_KILL` (MSG_MATCH_KILL) is not ported. The Damage unit is still battle-only (no `Duel.Damage` reflect/recover paths).
+
+## Slice 45: Field Spell activation from the hand
+- The activation step now moves a Field Spell activated from the hand into the Field Zone (Spell zone, sequence 5, as `LOCATION_FZONE`); Pendulum activation from the hand stays a loud refusal. The `DUEL_1_FACEUP_FIELD` branches stay refusals (asserted in `move_to_field_unit`).
+- Verified by the real-card probe only (no dedicated scenario): mask 524290 (Field Spell) went from 131 agreeing card runs to 207 with no divergence; masks 2, 4, 65538, 131074, 131076 and 262146 still show no divergence (298, 294, 282, 213, 42, 44 agree). Workspace tests green.

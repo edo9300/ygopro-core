@@ -1846,10 +1846,12 @@ impl<H: Host> Duel<H> {
                     let reason_player = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
                     self.change_position_one(handler, c::POS_FACEUP as u32, reason_player, false);
                 } else {
-                    assert!(htype & (c::TYPE_FIELD | c::TYPE_PENDULUM) == 0, "activating Field and Pendulum cards is not ported yet");
+                    assert!(htype & c::TYPE_PENDULUM == 0, "activating Pendulum cards is not ported yet");
+                    // a Field Spell from the hand goes to the Field Zone (`LOCATION_FZONE`: Spell zone, sequence 5)
+                    let zone = if htype & c::TYPE_FIELD != 0 { 1 << 5 } else { 0xff };
                     assert!(self.effects[e.0 as usize].flag[1] & eflag::FLAG2_FORCE_ACTIVATE_LOCATION == 0, "EFFECT_FLAG2_FORCE_ACTIVATE_LOCATION is not ported yet");
                     self.card_enable_field_effect(handler, false);
-                    self.move_to_field(handler, controller, controller, c::LOCATION_SZONE as u8, c::POS_FACEUP as u32, false, 0xff);
+                    self.move_to_field(handler, controller, controller, c::LOCATION_SZONE as u8, c::POS_FACEUP as u32, false, zone);
                 }
                 Flow::Next
             }
