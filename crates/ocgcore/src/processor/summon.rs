@@ -325,17 +325,32 @@ impl<H: Host> Duel<H> {
                 card.previous.position = card.position;
                 card.position = c::POS_FACEUP_ATTACK as u32;
                 card.summon_player = Some(player);
-                card.status |= c::STATUS_SUMMONING as u32;
-                card.status &= !(c::STATUS_SUMMON_DISABLED as u32);
                 let card = &self.cards[target.0 as usize];
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_FLIPSUMMONING as u8).u32(card.data.code);
                     card.write_info_location(w);
                 });
+                if self.card_is_affected_by_effect(target, c::EFFECT_CANNOT_DISABLE_FLIP_SUMMON as u32).is_some() {
+                    return Flow::Jump(2);
+                }
+                let card = &mut self.cards[target.0 as usize];
+                card.status |= c::STATUS_SUMMONING as u32;
+                card.status &= !(c::STATUS_SUMMON_DISABLED as u32);
                 self.raise_event(Some(target), c::EVENT_FLIP_SUMMON as u32, None, 0, player.id(), player.id(), 0);
                 self.process_instant_event();
                 self.proc.emplace(Unit::PointEvent { skip_trigger: true, skip_freechain: true, skip_new: true });
                 Flow::Next
+            }
+            2 => {
+                // negated (`Duel.NegateSummon`)
+                if self.cards[target.0 as usize].status & c::STATUS_SUMMONING as u32 != 0 {
+                    return Flow::Next;
+                }
+                if u64::from(self.cards[target.0 as usize].location) == c::LOCATION_MZONE {
+                    self.send_to_grave(vec![target], c::REASON_RULE as u32, Some(player), Some(player));
+                }
+                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                Flow::Done
             }
             3 => {
                 let card = &mut self.cards[target.0 as usize];

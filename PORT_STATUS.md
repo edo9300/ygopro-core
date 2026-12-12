@@ -1192,3 +1192,17 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Oracle scenario `spsummon_cost_effect_runs_its_operation_on_a_special_summon` (both cores agree on cost check, operation and result).
 - Still unported: `SelectFusionMaterial`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`,
   `CardToStringWrapper`, tag/relay duels, plan phases 9-10.
+
+## Negation of Flip and Special Summons (slice)
+
+- `Duel.NegateSummon` now raises `EVENT_FLIP_SUMMON_NEGATED` / `EVENT_SPSUMMON_NEGATED` (previously an error).
+  The `FlipSummon` unit gained upstream's `EFFECT_CANNOT_DISABLE_FLIP_SUMMON` branch and the negation step 2
+  (the monster is sent to the Graveyard by rule). The special summon procedure units already had their
+  negation steps.
+- `EVENT_FLIP_SUMMON`, `EVENT_FLIP_SUMMON_SUCCESS`, `EVENT_SPSUMMON`, `EVENT_FLIP_SUMMON_NEGATED` and
+  `EVENT_SPSUMMON_NEGATED` join the global continuous-event list (all are raised by ported units).
+- Oracle scenarios `negate_summon_cancels_a_flip_summon` and `negate_summon_cancels_a_special_summon_procedure`
+  match frames and logs (negation reason 64, summon success never fires).
+- Flip-summon cost effects (`EFFECT_FLIPSUMMON_COST`) are still not modelled.
+- Still unported: `SelectFusionMaterial`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`,
+  `CardToStringWrapper`, tag/relay duels, plan phases 9-10.

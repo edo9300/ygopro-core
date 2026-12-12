@@ -5413,6 +5413,69 @@ end",
 }
 
 #[test]
+fn negate_summon_cancels_a_flip_summon() {
+    run(&Scenario {
+        name: "negate flip summon",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_FLIP_SUMMON)
+  e1:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    Debug.Message('flip summon', eg:GetCount(), ep)
+    Duel.NegateSummon(eg)
+  end)
+  Duel.RegisterEffect(e1, 0)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_FLIP_SUMMON_NEGATED)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('negated', eg:GetCount(), ep, r, rp) end)
+  Duel.RegisterEffect(e2, 0)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_FLIP_SUMMON_SUCCESS)
+  e3:SetOperation(function() Debug.Message('success') end)
+  Duel.RegisterEffect(e3, 0)
+end",
+        cards: &[Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x8 }],
+        responses: &[resp(2), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn negate_summon_cancels_a_special_summon_procedure() {
+    run(&Scenario {
+        name: "negate spsummon proc",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD)
+  e1:SetCode(EFFECT_SPSUMMON_PROC)
+  e1:SetProperty(EFFECT_FLAG_UNCOPYABLE+EFFECT_FLAG_CANNOT_DISABLE)
+  e1:SetRange(LOCATION_HAND)
+  e1:SetCondition(function(e, c) return c == nil or Duel.GetLocationCount(c:GetControler(), LOCATION_MZONE) > 0 end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_SPSUMMON)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    Debug.Message('spsummon', eg:GetCount(), ep)
+    Duel.NegateSummon(eg)
+  end)
+  Duel.RegisterEffect(e2, 0)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_SPSUMMON_NEGATED)
+  e3:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('negated', eg:GetCount(), ep, r, rp) end)
+  Duel.RegisterEffect(e3, 0)
+  local e4 = Effect.CreateEffect(c)
+  e4:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e4:SetCode(EVENT_SPSUMMON_SUCCESS)
+  e4:SetOperation(function() Debug.Message('success') end)
+  Duel.RegisterEffect(e4, 0)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(1), vec![0, 0x04, 0], resp(1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

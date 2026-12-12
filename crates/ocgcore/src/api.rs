@@ -3155,8 +3155,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
         let code = if self.check_event(c::EVENT_SUMMON as u32).is_some() {
             c::EVENT_SUMMON_NEGATED
-        } else if self.check_event(c::EVENT_FLIP_SUMMON as u32).is_some() || self.check_event(c::EVENT_SPSUMMON as u32).is_some() {
-            return Err("negating Flip Summons and Special Summons is not ported yet".into());
+        } else if self.check_event(c::EVENT_FLIP_SUMMON as u32).is_some() {
+            c::EVENT_FLIP_SUMMON_NEGATED
+        } else if self.check_event(c::EVENT_SPSUMMON as u32).is_some() {
+            c::EVENT_SPSUMMON_NEGATED
         } else {
             0
         };
