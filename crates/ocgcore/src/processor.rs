@@ -362,6 +362,9 @@ pub(crate) struct Core {
     pub(crate) attack_cancelable: bool,
     /// Upstream: `core.battle_damage`.
     pub(crate) battle_damage: [u32; 2],
+    /// Upstream: `core.attack_cost_paid`, `core.damage_calculated`.
+    pub(crate) attack_cost_paid: u8,
+    pub(crate) damage_calculated: bool,
     /// Upstream: `BattleCommand::cards_destroyed_by_battle`.
     pub(crate) battle_destroyed: Vec<CardId>,
     pub(crate) skip_m2: bool,

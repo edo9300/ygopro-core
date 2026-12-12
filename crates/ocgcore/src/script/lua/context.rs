@@ -389,6 +389,10 @@ pub trait DuelAccess {
     fn card_can_add_counter(&mut self, card: crate::ids::CardId, player: u8, countertype: u16, count: u16, singly: bool, loc: u32) -> Option<bool>;
     fn card_add_counter(&mut self, card: crate::ids::CardId, player: u8, countertype: u16, count: u16, singly: bool) -> Option<bool>;
     fn card_relate_to_battle(&self, card: crate::ids::CardId) -> bool;
+    /// `(attack_cost_paid, damage_calculated, battle_damage)`.
+    fn battle_flags(&self) -> (u8, bool, [u32; 2]);
+    fn set_attack_cost_paid(&mut self, paid: u8);
+    fn set_battle_damage(&mut self, player: u8, amount: u32);
     fn battle_cards(&self) -> (Option<crate::ids::CardId>, Option<crate::ids::CardId>);
     /// The controller of a card, if it is on the field or in a zone.
     fn card_controller(&self, card: crate::ids::CardId) -> u8;

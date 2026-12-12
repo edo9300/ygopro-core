@@ -3861,6 +3861,31 @@ end",
 }
 
 #[test]
+fn battle_damage_and_flag_natives_during_a_direct_attack() {
+    run(&Scenario {
+        name: "battle flags direct",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_DAMAGE)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    Debug.Message('bf', Duel.IsAttackCostPaid(), Duel.IsDamageCalculated(), Duel.GetBattleDamage(0), Duel.GetBattleDamage(1), Duel.GetBattleDamage(2))
+    Duel.ChangeBattleDamage(0, 7)
+    Duel.ChangeBattleDamage(1, 5, false)
+    Duel.AttackCostPaid()
+    Debug.Message('bf2', Duel.IsAttackCostPaid(), Duel.GetBattleDamage(0), Duel.GetBattleDamage(1))
+    local a = Duel.GetAttacker()
+    Debug.Message('bk', a:GetAttackedCount(), a:GetAttackAnnouncedCount(), a:IsDirectAttacked(), a:GetAttackedGroupCount(), a:GetAttackedGroup():GetCount(), a:GetBattledGroupCount(), a:GetBattledGroup():GetCount(), Duel.GetBattledCount(0), Duel.GetBattledCount(1), Duel.GetBattledCount(2))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x5b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {

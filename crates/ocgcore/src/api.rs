@@ -2854,6 +2854,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         id == self.core.pre_field[0] || id == self.core.pre_field[1]
     }
 
+    fn battle_flags(&self) -> (u8, bool, [u32; 2]) {
+        (self.core.attack_cost_paid, self.core.damage_calculated, self.core.battle_damage)
+    }
+
+    fn set_attack_cost_paid(&mut self, paid: u8) {
+        self.core.attack_cost_paid = paid;
+    }
+
+    fn set_battle_damage(&mut self, player: u8, amount: u32) {
+        self.core.battle_damage[usize::from(player)] = amount;
+    }
+
     fn battle_cards(&self) -> (Option<CardId>, Option<CardId>) {
         (self.core.attacker, self.core.attack_target)
     }

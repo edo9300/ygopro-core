@@ -850,3 +850,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Cards track `attack_announce_count`, `attacked_count`, `attacked_cards`, `battled_cards` (upstream `attacker_map`, keyed by `fieldid_r`, `0` = direct); the core tracks `battled_count`. They are updated in the effect-free battle command (announce, attack start, damage step) and reset on turn start and on the matching `Card::reset` events.
 - `Card.GetAttackedGroup/GetAttackedGroupCount/GetAttackedCount/GetBattledGroup/GetBattledGroupCount/GetAttackAnnouncedCount/IsDirectAttacked` and `Duel.GetBattledCount` are ported; oracle scenario `attack_bookkeeping_getters_after_a_direct_attack` (direct attack) matches.
 - Not modelled: the second Battle Phase and ForcedBattle resets, replayed attacks (`is_replaying_attack`), `attack_state_count`, and effect-bearing battle events such as `EVENT_BATTLED` (still refused by the effect gate).
+
+## Slice: battle flag natives
+
+- `Duel.AttackCostPaid`, `IsAttackCostPaid`, `IsDamageCalculated`, `GetBattleDamage`, `ChangeBattleDamage` are ported with `core.attack_cost_paid` and `core.damage_calculated` (set where upstream sets them in the battle command). Oracle scenario `battle_damage_and_flag_natives_during_a_direct_attack` matches.
+- Not modelled: the "cancel the attack cost" branch of the attack announcement (needs effect-bearing battle), `NegateAttack`, `ChangeAttacker/ChangeAttackTarget`, `ForceAttack`, `CalculateDamage`, `ChainAttack`.

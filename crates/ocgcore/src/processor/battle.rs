@@ -346,6 +346,7 @@ impl<H: Host> Duel<H> {
                 self.core.to_m2 = !self.field.is_flag(c::DUEL_NO_MAIN_PHASE_2);
                 self.core.to_ep = true;
                 self.core.attack_cancelable = true;
+                self.core.attack_cost_paid = 0;
                 self.proc.emplace(Unit::SelectBattleCmd { player: tp });
                 Flow::Next
             }
@@ -465,6 +466,7 @@ impl<H: Host> Duel<H> {
             }
             19 => {
                 self.infos.phase = c::PHASE_DAMAGE as u32;
+                self.core.damage_calculated = false;
                 let attacker = self.core.attacker.expect("attacking");
                 let target = self.core.attack_target.map(|t| (t, self.cards[t.0 as usize].fieldid_r));
                 let k = &mut self.cards[attacker.0 as usize];
@@ -511,6 +513,7 @@ impl<H: Host> Duel<H> {
             }
             26 => {
                 self.damage_calculation();
+                self.core.damage_calculated = true;
                 Flow::Next
             }
             27 => {
@@ -594,6 +597,7 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             34 => {
+                self.core.damage_calculated = true;
                 let attacker = self.core.attacker.expect("attacking");
                 let target = self.core.attack_target;
                 let destroyed = |s: &Self, id: CardId| {

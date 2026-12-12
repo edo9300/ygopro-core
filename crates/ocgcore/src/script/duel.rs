@@ -86,6 +86,56 @@ fn get_attacker(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.AttackCostPaid([paid])`.
+fn attack_cost_paid(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let paid = Option::<u8>::from_lua(cx, 1)?.unwrap_or(1);
+    duel(cx)?.set_attack_cost_paid(paid);
+    Ok(Flow::Return)
+}
+
+/// `Duel.IsAttackCostPaid()`.
+fn is_attack_cost_paid(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let (paid, _, _) = duel(cx)?.battle_flags();
+    cx.push_integer(i64::from(paid));
+    Ok(Flow::Return)
+}
+
+/// `Duel.IsDamageCalculated()`.
+fn is_damage_calculated(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let (_, calculated, _) = duel(cx)?.battle_flags();
+    cx.push_boolean(calculated);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetBattleDamage(player)`.
+fn get_battle_damage(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let (_, _, dmg) = duel(cx)?.battle_flags();
+    cx.push_integer(i64::from(dmg[usize::from(player)]));
+    Ok(Flow::Return)
+}
+
+/// `Duel.ChangeBattleDamage(player, amount[, check])`.
+fn change_battle_damage(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let amount = u32::from_lua(cx, 2)?;
+    let check = Option::<bool>::from_lua(cx, 3)?.unwrap_or(true);
+    let (_, _, dmg) = duel(cx)?.battle_flags();
+    if check && dmg[usize::from(player)] == 0 {
+        return Ok(Flow::Return);
+    }
+    duel(cx)?.set_battle_damage(player, amount);
+    Ok(Flow::Return)
+}
+
 /// `Duel.GetAttackTarget()`.
 fn get_attack_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (_, target) = duel(cx)?.battle_cards();
@@ -3380,6 +3430,11 @@ pub fn register(state: &mut State) {
             ("Overlay", overlay),
             ("GetOverlayCount", get_overlay_count),
             ("GetBattledCount", get_battled_count),
+            ("AttackCostPaid", attack_cost_paid),
+            ("IsAttackCostPaid", is_attack_cost_paid),
+            ("IsDamageCalculated", is_damage_calculated),
+            ("GetBattleDamage", get_battle_damage),
+            ("ChangeBattleDamage", change_battle_damage),
             ("CheckRemoveOverlayCard", check_remove_overlay_card),
             ("RemoveOverlayCard", remove_overlay_card),
             ("GetOverlayGroup", get_overlay_group),
