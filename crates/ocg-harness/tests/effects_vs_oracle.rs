@@ -2380,6 +2380,33 @@ end",
 }
 
 #[test]
+fn swap_control_exchanges_two_monsters() {
+    run(&Scenario {
+        name: "swap control",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local b = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    Debug.Message('swap', Duel.SwapControl(a, b), a:GetControler(), a:GetSequence(), b:GetControler(), b:GetSequence(), Duel.GetOperatedGroup():GetCount())
+    Debug.Message('swap2', Duel.SwapControl(a, a), Duel.SwapControl(Group.FromCards(a), Group.FromCards(b)))
+  end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_CONTROL_CHANGED)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('cc', eg:GetCount(), ep, r) end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[SPELL_HAND, MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 1], vec![1, 0x04, 2], vec![1, 0x04, 3], vec![0, 0x04, 3], resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn check_and_select_tribute() {
     let bewd = Card { team: 0, code: 89631139, location: 0x02, sequence: 1, position: 0x1 };
     run(&Scenario {

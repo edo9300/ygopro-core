@@ -90,6 +90,191 @@ impl<H: Host> Duel<H> {
         });
     }
 
+    /// Upstream: `field::swap_control`.
+    pub(crate) fn swap_control(&mut self, reason_effect: Option<EffectId>, reason_player: u8, mut targets1: Vec<CardId>, mut targets2: Vec<CardId>, reset_phase: u16, reset_count: u8) {
+        targets1.sort_unstable();
+        targets2.sort_unstable();
+        self.proc.emplace(Unit::SwapControl { reason_effect, reason_player, targets1, targets2, reset_phase, reset_count, self_selected_sequence: 0, index: 0 });
+    }
+
+    /// Upstream: `field::swap_card(pcard1, pcard2, new_sequence1, new_sequence2)` for two monsters of different controllers.
+    fn swap_card_mzone(&mut self, card1: CardId, card2: CardId, new_s1: u8, new_s2: u8) {
+        let (k1, k2) = (self.cards[card1.0 as usize].clone(), self.cards[card2.0 as usize].clone());
+        let (Some(p1), Some(p2)) = (k1.controller, k2.controller) else { return };
+        let (s1, s2) = (k1.sequence, k2.sequence);
+        assert!(p1 != p2 && k1.location == MZONE && k2.location == MZONE, "swap_card is ported for monsters of different controllers");
+        if (u32::from(new_s1) != s1 && !self.field.is_location_useable(p1, MZONE, u32::from(new_s1))) || (u32::from(new_s2) != s2 && !self.field.is_location_useable(p2, MZONE, u32::from(new_s2))) {
+            return;
+        }
+        for (id, prev) in [(card1, &k1), (card2, &k2)] {
+            let k = &mut self.cards[id.0 as usize];
+            k.previous.controller = prev.controller;
+            k.previous.location = prev.location;
+            k.previous.sequence = prev.sequence;
+            k.previous.position = prev.position;
+        }
+        let (f1, f2) = (self.field.next_field_id(), self.field.next_field_id());
+        {
+            let k = &mut self.cards[card1.0 as usize];
+            k.controller = Some(p2);
+            k.sequence = u32::from(new_s2);
+            k.fieldid = f1;
+            let k = &mut self.cards[card2.0 as usize];
+            k.controller = Some(p1);
+            k.sequence = u32::from(new_s1);
+            k.fieldid = f2;
+        }
+        let (i1, i2) = (usize::from(p1.id()), usize::from(p2.id()));
+        self.field.players[i1].mzone[s1 as usize] = None;
+        self.field.players[i1].used_location &= !(1 << s1);
+        self.field.players[i2].mzone[s2 as usize] = None;
+        self.field.players[i2].used_location &= !(1 << s2);
+        self.field.players[i2].mzone[new_s2 as usize] = Some(card1);
+        self.field.players[i2].used_location |= 1 << new_s2;
+        self.field.players[i1].mzone[new_s1 as usize] = Some(card2);
+        self.field.players[i1].used_location |= 1 << new_s1;
+        let (a1, a2) = (self.cards[card1.0 as usize].clone(), self.cards[card2.0 as usize].clone());
+        if s1 == u32::from(new_s1) && s2 == u32::from(new_s2) {
+            super::emit(&mut self.out, |w| {
+                w.u8(c::MSG_SWAP as u8).u32(k1.data.code);
+                k1.write_info_location(w);
+                w.u32(k2.data.code);
+                k2.write_info_location(w);
+            });
+        } else {
+            let order: [(&crate::card::Card, &crate::card::Card); 2] = if s1 == u32::from(new_s1) { [(&k1, &a1), (&k2, &a2)] } else { [(&k2, &a2), (&k1, &a1)] };
+            for (before, after) in order {
+                super::emit(&mut self.out, |w| {
+                    w.u8(c::MSG_MOVE as u8).u32(before.data.code);
+                    before.write_info_location(w);
+                    after.write_info_location(w);
+                    w.u32(0);
+                });
+            }
+        }
+    }
+
+    /// Upstream: `field::process(Processors::SwapControl&)`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn swap_control_unit(
+        &mut self,
+        reason_effect: Option<EffectId>,
+        reason_player: u8,
+        targets1: &mut Vec<CardId>,
+        targets2: &mut Vec<CardId>,
+        reset_phase: u16,
+        reset_count: u8,
+        self_selected_sequence: &mut u8,
+        index: &mut usize,
+        step: u16,
+    ) -> Flow {
+        match step {
+            0 => {
+                if targets1.is_empty() || targets2.is_empty() || targets1.len() != targets2.len() {
+                    return Flow::Jump(9);
+                }
+                let (Some(p1), Some(p2)) = (self.cards[targets1[0].0 as usize].controller, self.cards[targets2[0].0 as usize].controller) else {
+                    return Flow::Jump(9);
+                };
+                if p1 == p2 {
+                    return Flow::Jump(9);
+                }
+                for (list, owner) in [(targets1.clone(), p1), (targets2.clone(), p2)] {
+                    for card in list {
+                        let k = &self.cards[card.0 as usize];
+                        assert!(k.data.card_type as u64 & c::TYPE_TRAPMONSTER == 0 && k.unique_code == 0, "trap monsters and unique cards in swaps are not ported yet");
+                        if k.overlay_target.is_some() || k.controller != Some(owner) || k.location != MZONE || !self.card_is_capable_change_control(card) {
+                            return Flow::Jump(9);
+                        }
+                        if let Some(e) = reason_effect {
+                            if !self.card_is_affected_by(card, Some(e)) {
+                                return Flow::Jump(9);
+                            }
+                        }
+                    }
+                }
+                for (list, owner) in [(&*targets1, p1), (&*targets2, p2)] {
+                    let mut ct = self.useable_count_other(None, owner.id(), MZONE, reason_player, crate::zones::LOCATION_REASON_CONTROL, 0xff).0;
+                    ct -= list.iter().filter(|&&t| self.cards[t.0 as usize].sequence >= 5).count() as i32;
+                    if ct < 0 {
+                        return Flow::Jump(9);
+                    }
+                }
+                *index = 0;
+                Flow::Jump(0)
+            }
+            1 => {
+                if *index >= targets1.len() {
+                    return Flow::Jump(3);
+                }
+                let (card1, card2) = (targets1[*index], targets2[*index]);
+                let k1 = &self.cards[card1.0 as usize];
+                let (p1, s1) = (k1.controller.expect("on the field"), k1.sequence);
+                let flag = self.useable_count_other(None, p1.id(), MZONE, reason_player, crate::zones::LOCATION_REASON_CONTROL, 0xff).1;
+                let flag = (flag & !(1u32 << s1) & 0xff) | !0x1f;
+                let code = self.cards[card2.0 as usize].data.code;
+                super::emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(p1.id()).u64(u64::from(code));
+                });
+                self.proc.emplace(Unit::SelectPlace { player: p1, flag, count: 1, disable_field: false });
+                Flow::Next
+            }
+            2 => {
+                *self_selected_sequence = self.returns_byte(2);
+                let (card1, card2) = (targets1[*index], targets2[*index]);
+                let k2 = &self.cards[card2.0 as usize];
+                let (p2, s2) = (k2.controller.expect("on the field"), k2.sequence);
+                let flag = self.useable_count_other(None, p2.id(), MZONE, reason_player, crate::zones::LOCATION_REASON_CONTROL, 0xff).1;
+                let flag = (flag & !(1u32 << s2) & 0xff) | !0x1f;
+                let code = self.cards[card1.0 as usize].data.code;
+                super::emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(p2.id()).u64(u64::from(code));
+                });
+                self.proc.emplace(Unit::SelectPlace { player: p2, flag, count: 1, disable_field: false });
+                Flow::Next
+            }
+            3 => {
+                let (card1, card2) = (targets1[*index], targets2[*index]);
+                let (p1, p2) = (self.cards[card1.0 as usize].controller.expect("on the field"), self.cards[card2.0 as usize].controller.expect("on the field"));
+                let new_s2 = self.returns_byte(2);
+                self.swap_card_mzone(card1, card2, *self_selected_sequence, new_s2);
+                self.card_reset(card1, c::RESET_CONTROL as u32, c::RESET_EVENT as u32);
+                self.card_reset(card2, c::RESET_CONTROL as u32, c::RESET_EVENT as u32);
+                self.set_control(card1, p2.id(), reset_phase, reset_count);
+                self.set_control(card2, p1.id(), reset_phase, reset_count);
+                self.cards[card1.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
+                self.cards[card2.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
+                *index += 1;
+                Flow::Jump(0)
+            }
+            4 => {
+                targets1.extend(targets2.iter().copied());
+                targets1.sort_unstable();
+                for &card in targets1.iter() {
+                    let controller = self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
+                    self.raise_single_event(card, None, c::EVENT_CONTROL_CHANGED as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, controller, 0);
+                    self.raise_single_event(card, None, c::EVENT_MOVE as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, controller, 0);
+                }
+                self.raise_event_cards(Some(targets1.clone()), c::EVENT_CONTROL_CHANGED as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, 0, 0);
+                self.raise_event_cards(Some(targets1.clone()), c::EVENT_MOVE as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, 0, 0);
+                self.process_single_event();
+                self.process_instant_event();
+                Flow::Next
+            }
+            5 => {
+                self.core.operated_set = targets1.clone();
+                self.set_returns_i32(1);
+                Flow::Done
+            }
+            10 => {
+                self.core.operated_set.clear();
+                self.set_returns_i32(0);
+                Flow::Done
+            }
+            _ => Flow::Done,
+        }
+    }
+
     /// Upstream: `field::process(Processors::GetControl&)`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn get_control_unit(

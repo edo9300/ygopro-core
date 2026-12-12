@@ -2551,6 +2551,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn swap_control(&mut self, cards1: Vec<CardId>, cards2: Vec<CardId>, reset_phase: u16, reset_count: u8) {
+        let (re, rp) = (self.core.reason_effect, self.core.reason_player);
+        Duel::swap_control(self, re, rp, cards1, cards2, reset_phase, reset_count);
+    }
+
     fn get_control(&mut self, cards: Vec<CardId>, player: u8, reset_phase: u16, reset_count: u8, zone: u32, chose_player: Option<u8>) {
         let chose = chose_player.unwrap_or(self.core.reason_player);
         let effect = self.core.reason_effect;

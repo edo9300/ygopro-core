@@ -144,6 +144,7 @@ pub(crate) enum Unit {
     SelectTribute { player: Player, cancelable: bool, min: u8, max: u8, zone: u32, target: Option<CardId>, toplayer: u8, from_release_cards: bool, must: Vec<CardId> },
     SelectTributeP { player: Player, cancelable: bool, min: u8, max: u8 },
     DiscardDeck { player: Player, count: u16, reason: u32 },
+    SwapControl { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, targets1: Vec<CardId>, targets2: Vec<CardId>, reset_phase: u16, reset_count: u8, self_selected_sequence: u8, index: usize },
     GetControl { reason_effect: Option<crate::ids::EffectId>, chose_player: u8, targets: Vec<CardId>, player: Player, reset_phase: u16, reset_count: u8, zone: u32, destroy_set: Vec<CardId>, index: usize },
     Release { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player> },
     SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId> },
@@ -614,6 +615,9 @@ impl<H: Host> Duel<H> {
             Unit::SelectTribute { player, cancelable, min, max, zone, target, toplayer, from_release_cards, must } => self.select_tribute(*player, *cancelable, *min, *max, *zone, *target, *toplayer, *from_release_cards, must, step),
             Unit::SelectTributeP { player, cancelable, min, max } => self.select_tribute_p(*player, *cancelable, min, max, step),
             Unit::DiscardDeck { player, count, reason } => self.discard_deck_unit(*player, *count, *reason, step),
+            Unit::SwapControl { reason_effect, reason_player, targets1, targets2, reset_phase, reset_count, self_selected_sequence, index } => {
+                self.swap_control_unit(*reason_effect, *reason_player, targets1, targets2, *reset_phase, *reset_count, self_selected_sequence, index, step)
+            }
             Unit::GetControl { reason_effect, chose_player, targets, player, reset_phase, reset_count, zone, destroy_set, index } => {
                 self.get_control_unit(*reason_effect, *chose_player, targets, *player, *reset_phase, *reset_count, *zone, destroy_set, index, step)
             }

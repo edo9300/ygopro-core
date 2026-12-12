@@ -3249,6 +3249,29 @@ fn get_control(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.SwapControl(card_or_group1, card_or_group2[, reset_phase[, reset_count]])`.
+fn swap_control(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let reset_phase = Option::<u16>::from_lua(cx, 3)?.unwrap_or(0) & 0x3ff;
+    let reset_count = Option::<u8>::from_lua(cx, 4)?.unwrap_or(0);
+    let first_is_card = matches!(cx.object(1), Some(ObjRef::Live(ObjKind::Card, _)));
+    let cards1 = card_or_group(cx, 1)?;
+    let second_ok = match cx.object(2) {
+        Some(ObjRef::Live(ObjKind::Card, _)) => first_is_card,
+        Some(ObjRef::Live(ObjKind::Group, _)) => !first_is_card,
+        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        _ => false,
+    };
+    if !second_ok {
+        return Err(cx.param_error_for(2, if first_is_card { "Card" } else { "Group" }));
+    }
+    let cards2 = card_or_group(cx, 2)?;
+    duel(cx)?.swap_control(cards1, cards2, reset_phase, reset_count);
+    Ok(Flow::YieldThen(equip_done))
+}
+
 /// `Duel.Hint(type, player, description)`.
 fn hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
@@ -3517,6 +3540,7 @@ pub fn register(state: &mut State) {
             ("Equip", equip),
             ("NegateAttack", negate_attack),
             ("SkipPhase", skip_phase),
+            ("SwapControl", swap_control),
             ("EquipComplete", equip_complete),
             ("AttackCostPaid", attack_cost_paid),
             ("IsAttackCostPaid", is_attack_cost_paid),

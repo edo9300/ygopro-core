@@ -910,3 +910,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `Duel.SkipPhase` creates the player-target `EFFECT_SKIP_DP/SP/BP/EP` effect (upstream `libduel.cpp`); the turn skips the phase and consumes the effect through `reset_phase` (draw: step 2, standby: step 5, end: step 16), and `PhaseEvent` step 0 skips its window. The effects were added to the gate's aura list.
 - Main phases (`EFFECT_SKIP_M1/M2`, which need the idle-command option prompt), `EFFECT_SKIP_TURN` and `force_turn_end` are not ported: `SkipPhase` on a main phase raises a script error.
 - Oracle scenario `skip_phase_skips_the_end_phase_once` matches on frames and logs. The port is unfinished.
+
+## Duel.SwapControl
+
+- `Unit::SwapControl` (upstream `Processors::SwapControl`) with `swap_card` for two monsters of different controllers (MSG_SWAP / MSG_MOVE pair), two select-place prompts per pair, `EFFECT_SET_CONTROL` via `set_control`, `EVENT_CONTROL_CHANGED` / `EVENT_MOVE`; the `Duel.SwapControl` native (card/card or group/group). `EVENT_CONTROL_CHANGED` joins the global continuous-event list (all its raise sites are ported).
+- Not ported: trap monsters and unique-code cards in a swap (assert), `filter_disable_related_cards`, same-controller/other-location `swap_card` branches.
+- Oracle scenario `swap_control_exchanges_two_monsters` (single swap, failing self-swap, group swap back) matches frames and logs. Full workspace run: all tests pass (186 in the effects-vs-oracle binary). Port unfinished.
