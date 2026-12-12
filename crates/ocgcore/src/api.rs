@@ -679,6 +679,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.adjust_instant();
     }
 
+    fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
+        Duel::card_synchro_level(self, card, scard)
+    }
+
+    fn card_ritual_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
+        Duel::card_ritual_level(self, card, scard)
+    }
+
+    fn card_check_xyz_level(&mut self, card: CardId, xyz: Option<CardId>, lv: u32) -> bool {
+        Duel::card_check_xyz_level(self, card, xyz, lv)
+    }
+
     fn card_is_not_tuner(&mut self, card: CardId) -> Option<bool> {
         use crate::types::constants as c;
         if u64::from(self.card_get_type(card)) & c::TYPE_TUNER == 0 {

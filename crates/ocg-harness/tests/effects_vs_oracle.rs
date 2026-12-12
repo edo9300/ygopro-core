@@ -2466,6 +2466,47 @@ end",
 }
 
 #[test]
+fn synchro_ritual_and_xyz_level_checks() {
+    run(&Scenario {
+        name: "summon levels",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldCard(tp, LOCATION_MZONE, 0)
+    local l = Duel.GetFieldCard(tp, LOCATION_MZONE, 1)
+    local function show(tag)
+      Debug.Message(tag, a:GetSynchroLevel(l), a:GetRitualLevel(l), l:GetSynchroLevel(a), l:GetRitualLevel(a), a:IsXyzLevel(l, 4), a:IsXyzLevel(l, 5), a:IsXyzLevel(l, 3), l:IsXyzLevel(a, 0))
+    end
+    show('before')
+    local function reg(card, code, value)
+      local ef = Effect.CreateEffect(e:GetHandler())
+      ef:SetType(EFFECT_TYPE_SINGLE)
+      ef:SetCode(code)
+      ef:SetValue(value)
+      card:RegisterEffect(ef)
+    end
+    reg(a, EFFECT_SYNCHRO_LEVEL, function(ef, c) Debug.Message('sync fn', c and c:GetCode() or -1) return 6 end)
+    reg(a, EFFECT_RITUAL_LEVEL, 7)
+    reg(a, EFFECT_XYZ_LEVEL, function(ef, c, rc) return 5, 3 end)
+    reg(l, EFFECT_SYNCHRO_LEVEL, 3)
+    show('after')
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 98978921, location: 0x04, sequence: 1, position: 0x1 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

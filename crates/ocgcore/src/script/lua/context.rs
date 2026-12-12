@@ -485,6 +485,9 @@ pub trait DuelAccess {
     fn summon_release_list_lua(&mut self, target: crate::ids::CardId, mg: Option<Vec<crate::ids::CardId>>, ex: bool) -> Option<Vec<crate::ids::CardId>>;
     fn lua_readjust(&mut self) -> Result<(), String>;
     fn lua_adjust_instantly(&mut self);
+    fn card_synchro_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
+    fn card_ritual_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
+    fn card_check_xyz_level(&mut self, card: crate::ids::CardId, xyz: Option<crate::ids::CardId>, lv: u32) -> bool;
     fn card_is_not_tuner(&mut self, card: crate::ids::CardId) -> Option<bool>;
     fn card_original_code_rule(&mut self, card: crate::ids::CardId) -> Option<(u32, u32)>;
     fn effect_activatable_lua(&mut self, effect: crate::ids::EffectId, player: u8, neglect_loc: bool, neglect_target: bool) -> bool;

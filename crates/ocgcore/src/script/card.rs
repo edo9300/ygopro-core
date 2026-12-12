@@ -1278,6 +1278,35 @@ fn is_not_tuner(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:GetSynchroLevel(scard)` and `Card:GetRitualLevel(scard)`; the summoned card must be a card.
+fn level_for_summon(cx: &mut Cx<'_>, ritual: bool) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let scard = Some(CardId::from_lua(cx, 2)?);
+    let v = if ritual { duel_of(cx)?.card_ritual_level(id, scard) } else { duel_of(cx)?.card_synchro_level(id, scard) };
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
+
+fn get_synchro_level(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    level_for_summon(cx, false)
+}
+
+fn get_ritual_level(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    level_for_summon(cx, true)
+}
+
+/// `Card:IsXyzLevel(xyzcard, level)`.
+fn is_xyz_level(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let xyz = Some(CardId::from_lua(cx, 2)?);
+    let lv = u32::from_lua(cx, 3)?;
+    let b = duel_of(cx)?.card_check_xyz_level(id, xyz, lv);
+    cx.push_boolean(b);
+    Ok(Flow::Return)
+}
+
 /// `Card:GetOriginalCodeRule()`.
 fn get_original_code_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1535,6 +1564,9 @@ pub fn register(state: &mut State) {
             ("GetReasonEffect", get_reason_effect),
             ("SetReason", set_reason),
             ("IsNotTuner", is_not_tuner),
+            ("GetSynchroLevel", get_synchro_level),
+            ("GetRitualLevel", get_ritual_level),
+            ("IsXyzLevel", is_xyz_level),
             ("GetOriginalCodeRule", get_original_code_rule),
             ("IsOriginalCodeRule", is_original_code_rule),
             ("GetColumnGroup", get_column_group),

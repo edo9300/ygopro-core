@@ -741,6 +741,27 @@ impl<H: Host> Duel<H> {
         out.unwrap_or_default()
     }
 
+    /// Like [`Self::effect_get_values`] with card parameters that may be nil: `(effect, cards...)`.
+    pub(crate) fn effect_get_values_cards(&mut self, effect_id: EffectId, cards: &[Option<CardId>]) -> Vec<i64> {
+        let e = &self.effects[effect_id.0 as usize];
+        if e.flag[0] & FLAG_FUNC_VALUE == 0 {
+            return vec![i64::from(e.value)];
+        }
+        let function = e.value;
+        let effect_handle = e.lua.clone();
+        let handles: Vec<crate::script::lua::ObjHandle> = cards.iter().map(|c| c.map_or_else(Default::default, |c| self.cards[c.0 as usize].lua.clone())).collect();
+        let mut errors = Vec::new();
+        let out = self.with_lua(|lua| {
+            let mut params = vec![crate::script::lua::Param::Object(&effect_handle)];
+            params.extend(handles.iter().map(crate::script::lua::Param::Object));
+            lua.call_value_function(function, &params, &mut |m| errors.push(m.to_owned()))
+        });
+        for m in errors {
+            self.host_mut().log(crate::api::LogKind::Error, &m);
+        }
+        out.unwrap_or_default()
+    }
+
     /// Upstream: `effect::check_value_condition`: a plain value is true when non-zero; a function value is called
     /// with the effect followed by `extra`.
     pub(crate) fn effect_check_value_condition(&mut self, effect_id: EffectId, extra: &[CArg]) -> bool {

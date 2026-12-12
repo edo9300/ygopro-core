@@ -274,8 +274,57 @@ impl<H: Host> Duel<H> {
         value as u32
     }
 
+    /// Upstream: `card::get_synchro_level`.
+    pub(crate) fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
+        let kind = self.cards[card.0 as usize].data.card_type;
+        let status = u64::from(self.cards[card.0 as usize].status);
+        let rank_level = self.affected(card, c::EFFECT_RANK_LEVEL) || self.affected(card, c::EFFECT_RANK_LEVEL_S);
+        if (kind & c::TYPE_LINK as u32 != 0 && !self.affected(card, c::EFFECT_SYNCHRO_LEVEL))
+            || ((kind & c::TYPE_XYZ as u32 != 0 || status & c::STATUS_NO_LEVEL != 0) && !rank_level)
+        {
+            return 0;
+        }
+        match self.card_filter_effect(card, c::EFFECT_SYNCHRO_LEVEL as u32, true).first().copied() {
+            Some(e) => self.effect_get_values_cards(e, &[scard]).first().copied().unwrap_or(0) as u32,
+            None => self.card_get_level(card),
+        }
+    }
+
+    /// Upstream: `card::get_ritual_level`.
+    pub(crate) fn card_ritual_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
+        let kind = self.cards[card.0 as usize].data.card_type;
+        let status = u64::from(self.cards[card.0 as usize].status);
+        let rank_level = self.affected(card, c::EFFECT_RANK_LEVEL) || self.affected(card, c::EFFECT_RANK_LEVEL_S);
+        if kind & c::TYPE_LINK as u32 != 0 || ((kind & c::TYPE_XYZ as u32 != 0 || status & c::STATUS_NO_LEVEL != 0) && !rank_level) {
+            return 0;
+        }
+        match self.card_filter_effect(card, c::EFFECT_RITUAL_LEVEL as u32, true).first().copied() {
+            Some(e) => self.effect_get_values_cards(e, &[scard]).first().copied().unwrap_or(0) as u32,
+            None => self.card_get_level(card),
+        }
+    }
+
+    /// Upstream: `card::check_xyz_level`.
+    pub(crate) fn card_check_xyz_level(&mut self, card: CardId, xyz: Option<CardId>, lv: u32) -> bool {
+        if u64::from(self.cards[card.0 as usize].status) & c::STATUS_NO_LEVEL != 0 {
+            return false;
+        }
+        for e in self.card_filter_effect(card, c::EFFECT_XYZ_LEVEL as u32, true) {
+            let res = self.effect_get_values_cards(e, &[Some(card), xyz]);
+            if res.len() == 1 {
+                let lev = res[0] as u32;
+                if lev & 0xfff == lv || (lev >> 16) & 0xfff == lv {
+                    return true;
+                }
+            } else if res.contains(&i64::from(lv)) {
+                return true;
+            }
+        }
+        self.card_get_level(card) == lv
+    }
+
     /// Upstream: `card::get_level`.
-    pub(crate) fn card_get_level(&mut self, card: CardId) -> u32 {
+        pub(crate) fn card_get_level(&mut self, card: CardId) -> u32 {
         self.level_or_rank(card, false)
     }
 
