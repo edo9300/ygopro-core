@@ -1435,3 +1435,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 ## Slice 38: field-type stat auras
 
 - Gate: the stat/level effects accepted as single effects (`EFFECT_UPDATE_ATTACK`, `SET_ATTACK(_FINAL)`, `UPDATE_DEFENSE`, ..., `UPDATE_LEVEL`) are also accepted as `EFFECT_TYPE_FIELD` auras with a target range (`card_filter_effect` already walks the aura set). Probe, zero divergences: Continuous Spell 170→194, Field Spell 79→119; other sweeps unchanged. `Duel.RegisterEffect` stat auras (global) and `EFFECT_TYPE_EQUIP` bonuses are still outside the gate. Port unfinished.
+
+## Slice 39: EFFECT_CANNOT_BE_EFFECT_TARGET / EFFECT_CANNOT_SELECT_EFFECT_TARGET
+
+- `card_can_be_effect_target_by` now runs both effect families (`effect::get_value(peffect, 1)`: the value function gets `(this, reason effect, reason player)` or `(this, reason effect, card)`) instead of asserting that none exists. Gate: both codes as single and field effects and as global aura codes. Scenario `effect_target_restrictions_agree_with_the_oracle` (both value callbacks run in both cores). Note for scenario authors: `IsCanBeEffectTarget` with an unregistered effect crashes the C++ oracle (null handler).
+- Probe, zero divergences: Normal Spell 298, Normal Trap 294, Quick-Play 282, Continuous Spell 197, Field Spell 131, Continuous Trap 42. Port unfinished.

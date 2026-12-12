@@ -7128,3 +7128,37 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn effect_target_restrictions_agree_with_the_oracle() {
+    run(&Scenario {
+        name: "effect target restrictions",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_MZONE, LOCATION_MZONE)
+    local tc = g:GetFirst()
+    local re = e
+    Debug.Message('before', tc:IsCanBeEffectTarget(re))
+    local e1 = Effect.CreateEffect(tc)
+    e1:SetType(EFFECT_TYPE_SINGLE) e1:SetCode(EFFECT_CANNOT_BE_EFFECT_TARGET)
+    e1:SetValue(function(e, re, rp) Debug.Message('cbet', re == nil, rp, e:GetHandler():GetCode()) return rp == 0 end)
+    tc:RegisterEffect(e1)
+    Debug.Message('after', tc:IsCanBeEffectTarget(re))
+    local e3 = Effect.CreateEffect(c)
+    e3:SetType(EFFECT_TYPE_FIELD) e3:SetCode(EFFECT_CANNOT_SELECT_EFFECT_TARGET)
+    e3:SetRange(LOCATION_MZONE) e3:SetTargetRange(LOCATION_MZONE, LOCATION_MZONE)
+    e3:SetValue(function(e, re, c) Debug.Message('cset', c:GetCode(), re == nil) return false end)
+    tc:RegisterEffect(e3)
+    Debug.Message('selecting', tc:IsCanBeEffectTarget(re))
+    Debug.Message('count', Duel.GetMatchingGroupCount(Card.IsCanBeEffectTarget, 0, LOCATION_MZONE, LOCATION_MZONE, nil, re))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}

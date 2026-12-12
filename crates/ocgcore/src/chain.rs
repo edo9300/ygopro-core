@@ -81,7 +81,7 @@ fn phase_event_code(code: u64) -> bool {
 /// Global aura effects whose consumers are all ported or sit behind an unported native.
 /// `EFFECT_FORCE_SPSUMMON_POSITION` is read only by the unported special-summon functions;
 /// `EFFECT_FORCE_MZONE` (= `EFFECT_MUST_USE_MZONE`) by `forced_zones`, which is ported.
-const AURA_CODES: [u64; 35] = [c::EFFECT_CANNOT_SPECIAL_SUMMON, c::EFFECT_CANNOT_TO_HAND, c::EFFECT_CANNOT_TO_GRAVE, c::EFFECT_CANNOT_TO_DECK, c::EFFECT_CANNOT_REMOVE, c::EFFECT_CANNOT_RELEASE, c::EFFECT_UNRELEASABLE_SUM, c::EFFECT_UNRELEASABLE_NONSUM, c::EFFECT_UNRELEASABLE_EFFECT, c::EFFECT_TRIBUTE_LIMIT, c::EFFECT_INDESTRUCTABLE, c::EFFECT_INDESTRUCTABLE_BATTLE, c::EFFECT_INDESTRUCTABLE_EFFECT, c::EFFECT_INDESTRUCTABLE_COUNT, c::EFFECT_DESTROY_SUBSTITUTE, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_PATRICIAN_OF_DARKNESS, c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
+const AURA_CODES: [u64; 37] = [c::EFFECT_CANNOT_BE_EFFECT_TARGET, c::EFFECT_CANNOT_SELECT_EFFECT_TARGET, c::EFFECT_CANNOT_SPECIAL_SUMMON, c::EFFECT_CANNOT_TO_HAND, c::EFFECT_CANNOT_TO_GRAVE, c::EFFECT_CANNOT_TO_DECK, c::EFFECT_CANNOT_REMOVE, c::EFFECT_CANNOT_RELEASE, c::EFFECT_UNRELEASABLE_SUM, c::EFFECT_UNRELEASABLE_NONSUM, c::EFFECT_UNRELEASABLE_EFFECT, c::EFFECT_TRIBUTE_LIMIT, c::EFFECT_INDESTRUCTABLE, c::EFFECT_INDESTRUCTABLE_BATTLE, c::EFFECT_INDESTRUCTABLE_EFFECT, c::EFFECT_INDESTRUCTABLE_COUNT, c::EFFECT_DESTROY_SUBSTITUTE, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_PATRICIAN_OF_DARKNESS, c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
 
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {
@@ -1077,9 +1077,19 @@ impl<H: Host> Duel<H> {
         if u64::from(k.data.card_type) & c::TYPE_TOKEN != 0 && loc & c::LOCATION_ONFIELD == 0 {
             return false;
         }
-        assert!(self.card_filter_effect(card, c::EFFECT_CANNOT_BE_EFFECT_TARGET as u32, false).is_empty(), "EFFECT_CANNOT_BE_EFFECT_TARGET is not ported yet");
+        let player = i64::from(self.core.reason_player);
+        for peff in self.card_filter_effect(card, c::EFFECT_CANNOT_BE_EFFECT_TARGET as u32, false) {
+            // `effect::get_value(peffect, 1)`: the function gets `(this, reason effect, player)`
+            if self.effect_get_value_args(peff, &[crate::effects::CArg::Effect(effect), crate::effects::CArg::Int(player)]) != 0 {
+                return false;
+            }
+        }
         let handler = effect.and_then(|e| self.effects[e.0 as usize].handler).expect("targeting needs a reason effect");
-        assert!(self.card_filter_effect(handler, c::EFFECT_CANNOT_SELECT_EFFECT_TARGET as u32, false).is_empty(), "EFFECT_CANNOT_SELECT_EFFECT_TARGET is not ported yet");
+        for peff in self.card_filter_effect(handler, c::EFFECT_CANNOT_SELECT_EFFECT_TARGET as u32, false) {
+            if self.effect_get_value_args(peff, &[crate::effects::CArg::Effect(effect), crate::effects::CArg::Card(card)]) != 0 {
+                return false;
+            }
+        }
         true
     }
 
@@ -1254,7 +1264,7 @@ impl<H: Host> Duel<H> {
         // (the battle destruction asserts that none exists).
         let destroy_effect = d.handler.is_some()
             && match u64::from(d.code) {
-                c::EFFECT_CANNOT_TO_HAND | c::EFFECT_CANNOT_TO_GRAVE | c::EFFECT_CANNOT_TO_DECK | c::EFFECT_CANNOT_REMOVE | c::EFFECT_UNRELEASABLE_SUM | c::EFFECT_UNRELEASABLE_NONSUM | c::EFFECT_UNRELEASABLE_EFFECT | c::EFFECT_TRIBUTE_LIMIT | c::EFFECT_INDESTRUCTABLE | c::EFFECT_INDESTRUCTABLE_BATTLE | c::EFFECT_INDESTRUCTABLE_EFFECT | c::EFFECT_INDESTRUCTABLE_COUNT | c::EFFECT_DESTROY_SUBSTITUTE => kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD,
+                c::EFFECT_CANNOT_BE_EFFECT_TARGET | c::EFFECT_CANNOT_SELECT_EFFECT_TARGET | c::EFFECT_CANNOT_TO_HAND | c::EFFECT_CANNOT_TO_GRAVE | c::EFFECT_CANNOT_TO_DECK | c::EFFECT_CANNOT_REMOVE | c::EFFECT_UNRELEASABLE_SUM | c::EFFECT_UNRELEASABLE_NONSUM | c::EFFECT_UNRELEASABLE_EFFECT | c::EFFECT_TRIBUTE_LIMIT | c::EFFECT_INDESTRUCTABLE | c::EFFECT_INDESTRUCTABLE_BATTLE | c::EFFECT_INDESTRUCTABLE_EFFECT | c::EFFECT_INDESTRUCTABLE_COUNT | c::EFFECT_DESTROY_SUBSTITUTE => kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD,
                 c::EFFECT_DESTROY_REPLACE | c::EFFECT_SEND_REPLACE | c::EFFECT_RELEASE_REPLACE => {
                     (kind == c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS || kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS)
                         && u64::from(d.range) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_EXTRA) == 0
