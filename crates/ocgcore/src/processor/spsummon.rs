@@ -422,7 +422,23 @@ impl<H: Host> Duel<H> {
                     if !facedown {
                         self.raise_single_event(x, None, c::EVENT_SPSUMMON_SUCCESS as u32, re, 0, rp.map_or(PLAYER_NONE, Player::id), sp.map_or(PLAYER_NONE, Player::id), 0);
                     }
-                    // no summon materials are tracked: nothing to raise `EVENT_BE_MATERIAL` for
+                    let summontype = self.cards[x.0 as usize].summon_type & 0xff00_0000;
+                    let mats = self.cards[x.0 as usize].material_cards.clone();
+                    if summontype != 0 && !mats.is_empty() && self.cards[x.0 as usize].status & c::STATUS_FUTURE_FUSION as u32 == 0 {
+                        let matreason = match u64::from(summontype) {
+                            0x4300_0000 => c::REASON_FUSION as u32,
+                            0x4500_0000 => c::REASON_RITUAL as u32,
+                            0x4900_0000 => c::REASON_XYZ as u32,
+                            0x4c00_0000 => c::REASON_LINK as u32,
+                            _ => 0,
+                        };
+                        let (re, rp, sp) = (self.cards[x.0 as usize].reason_effect, self.cards[x.0 as usize].reason_player, self.cards[x.0 as usize].summon_player);
+                        let (rp, sp) = (rp.map_or(PLAYER_NONE, Player::id), sp.map_or(PLAYER_NONE, Player::id));
+                        for &m in &mats {
+                            self.raise_single_event(m, Some(cards.clone()), c::EVENT_BE_MATERIAL as u32, re, matreason, rp, sp, 0);
+                        }
+                        self.raise_event_cards(Some(mats), c::EVENT_BE_MATERIAL as u32, reason_effect, matreason, reason_player, sp, 0);
+                    }
                     self.cards[x.0 as usize].status &= !(c::STATUS_FUTURE_FUSION as u32);
                 }
                 self.process_single_event();

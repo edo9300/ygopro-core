@@ -113,8 +113,15 @@ impl<H: Host> Duel<H> {
             }
             6 => {
                 let tributes = std::mem::take(&mut self.core.tributes);
+                {
+                    let k = &mut self.cards[target.0 as usize];
+                    k.summon_location = crate::field::HAND;
+                    k.summon_type = 0x1000_0000; // SUMMON_TYPE_NORMAL
+                }
                 if !tributes.is_empty() {
+                    crate::script::lua::DuelAccess::card_set_material(self, target, tributes.clone());
                     self.release(tributes, None, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, Some(player));
+                    self.cards[target.0 as usize].summon_type |= 0x0100_0000; // SUMMON_TYPE_ADVANCE
                     self.adjust_all();
                 }
                 self.cards[target.0 as usize].reason_player = Some(player);
@@ -123,11 +130,6 @@ impl<H: Host> Duel<H> {
             8 => {
                 self.break_effect(true);
                 self.core.summon_count[p] += 1;
-                {
-                    let k = &mut self.cards[target.0 as usize];
-                    k.summon_location = crate::field::HAND;
-                    k.summon_type = 0x1000_0000; // SUMMON_TYPE_NORMAL
-                }
                 Flow::Next
             }
             9 => {
@@ -156,7 +158,13 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_SUMMONING as u8).u32(card.data.code);
                     card.write_info_location(w);
                 });
-                // no material cards (`EVENT_BE_PRE_MATERIAL`) for a Normal Summon
+                let materials = self.cards[target.0 as usize].material_cards.clone();
+                if !materials.is_empty() {
+                    for &m in &materials {
+                        self.raise_single_event(m, None, c::EVENT_BE_PRE_MATERIAL as u32, None, c::REASON_SUMMON as u32, player.id(), player.id(), 0);
+                    }
+                    self.raise_event_cards(Some(materials), c::EVENT_BE_PRE_MATERIAL as u32, None, c::REASON_SUMMON as u32, player.id(), player.id(), 0);
+                }
                 self.process_single_event();
                 self.process_instant_event();
                 Flow::Next
@@ -194,7 +202,13 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_SUMMONED as u8);
                 });
                 self.adjust_instant();
-                // no material cards (`EVENT_BE_MATERIAL`) for a Normal Summon
+                let materials = self.cards[target.0 as usize].material_cards.clone();
+                if !materials.is_empty() {
+                    for &m in &materials {
+                        self.raise_single_event(m, None, c::EVENT_BE_MATERIAL as u32, None, c::REASON_SUMMON as u32, player.id(), player.id(), 0);
+                    }
+                    self.raise_event_cards(Some(materials), c::EVENT_BE_MATERIAL as u32, None, c::REASON_SUMMON as u32, player.id(), player.id(), 0);
+                }
                 self.process_single_event();
                 self.process_instant_event();
                 Flow::Next
