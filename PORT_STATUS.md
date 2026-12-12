@@ -1218,3 +1218,12 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `tools/gen_upstream_map.py` collects the 466 `/// Upstream:` tags into `docs/upstream-map.md`.
   The CI check that fails when a C++ function has no Rust counterpart or exemption is not written.
+
+## Several attack costs: SortChain (slice)
+
+- `Processors::SortChain` and the chain-order variant of `SortCard` (`MSG_SORT_CHAIN`) ported; the battle command
+  now sorts several `EFFECT_ATTACK_COST` operations (`core.tpchain`) and runs them in the chosen order (step 14).
+  `core.ntpchain` exists for the opponent variant but nothing fills it yet.
+- Oracle scenario `several_attack_costs_are_sorted_then_paid`: the chosen order (second cost first) is observed identically in both cores.
+- Still unported: `SelectFusionMaterial`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`,
+  `CardToStringWrapper`, tag/relay duels, Patrician of Darkness / several MUST_ATTACK_MONSTER effects, plan phases 9-10.

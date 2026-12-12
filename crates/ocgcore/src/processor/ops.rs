@@ -845,8 +845,8 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `field::process(Processors::SortCard&)` (the chain-order variant is not used here).
-    pub(super) fn sort_card(&mut self, player: Player, step: u16) -> Flow {
+    /// Upstream: `field::process(Processors::SortCard&)`.
+    pub(super) fn sort_card(&mut self, player: Player, is_chain: bool, step: u16) -> Flow {
         if step == 0 {
             self.returns.clear();
             if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
@@ -861,7 +861,7 @@ impl<H: Host> Duel<H> {
             }
             let cards: Vec<CardId> = self.core.select_cards.clone();
             emit(&mut self.out, |w| {
-                w.u8(c::MSG_SORT_CARD as u8).u8(player.id()).u32(cards.len() as u32);
+                w.u8(if is_chain { c::MSG_SORT_CHAIN } else { c::MSG_SORT_CARD } as u8).u8(player.id()).u32(cards.len() as u32);
                 for id in &cards {
                     let k = &self.cards[id.0 as usize];
                     w.u32(k.data.code).u8(k.controller.map_or(2, Player::id)).u32(u32::from(k.location)).u32(k.sequence);
@@ -887,6 +887,34 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
+    /// Upstream: `field::process(Processors::SortChain&)`.
+    pub(super) fn sort_chain(&mut self, player: Player, step: u16) -> Flow {
+        let is_turn_player = player == self.infos.turn_player;
+        match step {
+            0 => {
+                let chains = if is_turn_player { self.core.tpchain.clone() } else { self.core.ntpchain.clone() };
+                self.core.select_cards = chains.into_iter().map(|e| self.handler_of(e)).collect();
+                self.proc.emplace(Unit::SortCard { player, is_chain: true });
+                Flow::Next
+            }
+            _ => {
+                if self.returns_byte(0) as i8 == -1 {
+                    return Flow::Done;
+                }
+                let chains = if is_turn_player { &self.core.tpchain } else { &self.core.ntpchain };
+                let mut keyed: Vec<(i8, crate::ids::EffectId)> = chains.iter().enumerate().map(|(i, &e)| (self.returns_byte(i) as i8, e)).collect();
+                keyed.sort_by_key(|&(k, _)| k);
+                let sorted: Vec<_> = keyed.into_iter().map(|(_, e)| e).collect();
+                if is_turn_player {
+                    self.core.tpchain = sorted;
+                } else {
+                    self.core.ntpchain = sorted;
+                }
+                Flow::Done
+            }
+        }
+    }
+
     /// Upstream: `field::process(Processors::SortDeck&)` (no `EFFECT_REVERSE_DECK`).
     pub(super) fn sort_deck(&mut self, sort_player: Player, target_player: Player, count: u16, bottom: bool, step: u16) -> Flow {
         let tp = usize::from(target_player.id());
@@ -896,7 +924,7 @@ impl<H: Host> Duel<H> {
             0 => {
                 let list = &self.field.players[tp].main;
                 self.core.select_cards = if bottom { list[..count].to_vec() } else { list.iter().rev().take(count).copied().collect() };
-                self.proc.emplace(Unit::SortCard { player: sort_player });
+                self.proc.emplace(Unit::SortCard { player: sort_player, is_chain: false });
                 Flow::Next
             }
             _ => {

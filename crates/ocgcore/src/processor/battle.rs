@@ -1099,7 +1099,11 @@ impl<H: Host> Duel<H> {
                     if !costs.is_empty() {
                         self.core.attack_cancelable = false;
                     }
-                    assert!(costs.len() <= 1, "several attack costs (SortChain) are not ported yet");
+                    if costs.len() > 1 {
+                        self.core.tpchain = costs;
+                        self.proc.emplace(Unit::SortChain { player: tp });
+                        return Flow::Jump(13);
+                    }
                     if let Some(&e) = costs.first() {
                         let nil = self.core.nil_event.clone();
                         self.events.sub_solving_event.push(nil);
@@ -1354,6 +1358,16 @@ impl<H: Host> Duel<H> {
                     return Flow::Jump(0);
                 }
                 Flow::Restart
+            }
+            14 => {
+                // the sorted attack costs
+                for e in std::mem::take(&mut self.core.tpchain) {
+                    let nil = self.core.nil_event.clone();
+                    self.events.sub_solving_event.push(nil);
+                    self.proc.emplace(Unit::ExecuteOperation { effect: e, player: tp.id() });
+                    self.adjust_all();
+                }
+                Flow::Jump(2)
             }
             19 => {
                 self.infos.phase = c::PHASE_DAMAGE as u32;

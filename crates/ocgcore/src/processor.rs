@@ -90,7 +90,9 @@ pub(crate) enum Unit {
     /// `Duel.SelectOption` (the options are in `core.select_options`).
     SelectOption { player: Player },
     /// `Processors::SortCard` over `core.select_cards`.
-    SortCard { player: Player },
+    SortCard { player: Player, is_chain: bool },
+    /// `Processors::SortChain`: orders `core.tpchain` / `core.ntpchain` through a `SortCard` prompt.
+    SortChain { player: Player },
     /// `Duel.AnnounceRace` / `AnnounceAttribute` (`bool` selects the attribute form).
     AnnounceMask { player: Player, count: u8, available: u64, attribute: bool },
     /// `Duel.AnnounceNumber` over `core.select_options`.
@@ -209,7 +211,7 @@ impl Unit {
             | Self::SelectEffectYesNo { player, .. }
             | Self::SelectYesNo { player, .. }
             | Self::SelectOption { player }
-            | Self::SortCard { player }
+            | Self::SortCard { player, .. }
             | Self::AnnounceMask { player, .. }
             | Self::AnnounceNumber { player }
             | Self::RockPaperScissors { asking: player, .. }
@@ -393,6 +395,9 @@ pub(crate) struct Core {
     pub(crate) spsummonable: Vec<CardId>,
     /// Upstream: `processor::recover_damage_reserve`: step-form damage/recover units awaiting `Duel.RDComplete`.
     pub(crate) recover_damage_reserve: Vec<Unit>,
+    /// Upstream: `tpchain` / `ntpchain`; only the triggering effects of the entries are modelled.
+    pub(crate) tpchain: Vec<crate::ids::EffectId>,
+    pub(crate) ntpchain: Vec<crate::ids::EffectId>,
     /// Upstream: the `spsummon_cost_effects` of the summon units (`EFFECT_SPSUMMON_COST` effects of the card being summoned).
     pub(crate) spsummon_cost_effects: Vec<crate::ids::EffectId>,
     /// Upstream: `core.coin_results` / `core.dice_results`.
@@ -666,7 +671,8 @@ impl<H: Host> Duel<H> {
             Unit::SelectChain { player, spe_count, forced } => self.select_chain(*player, *spe_count, *forced, step),
             Unit::SelectEffectYesNo { player, description, card } => self.select_effect_yes_no(*player, *description, *card, step),
             Unit::SelectOption { player } => self.select_option(*player, step),
-            Unit::SortCard { player } => self.sort_card(*player, step),
+            Unit::SortCard { player, is_chain } => self.sort_card(*player, *is_chain, step),
+            Unit::SortChain { player } => self.sort_chain(*player, step),
             Unit::AnnounceMask { player, count, available, attribute } => self.announce_mask(*player, *count, *available, *attribute, step),
             Unit::AnnounceNumber { player } => self.announce_number(*player, step),
             Unit::RockPaperScissors { repeat, hand0, asking } => self.rock_paper_scissors(*repeat, hand0, asking, step),
