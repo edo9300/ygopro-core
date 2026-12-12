@@ -6805,3 +6805,43 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn send_replace_effects_apply_to_send_to_grave_and_destroy() {
+    run(&Scenario {
+        name: "send replace",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_MZONE, 0)
+    local a = g:GetFirst()
+    local b = g:GetNext()
+    local c3 = g:GetNext()
+    for _, tc in ipairs({b, c3}) do
+      local e4 = Effect.CreateEffect(tc)
+      e4:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS) e4:SetCode(EFFECT_SEND_REPLACE) e4:SetRange(LOCATION_MZONE)
+      e4:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+        if chk == 0 then Debug.Message('send chk0', eg:GetCount(), r, e:GetHandler():GetCode()) return true end
+        Debug.Message('send chk1') return tc == b
+      end)
+      e4:SetOperation(function(e, tp) Debug.Message('send op', e:GetHandler():GetLocation()) end)
+      tc:RegisterEffect(e4)
+    end
+    Debug.Message('s1', Duel.SendtoGrave(b, REASON_EFFECT))
+    Debug.Message('s2', Duel.SendtoGrave(c3, REASON_EFFECT))
+    Debug.Message('d1', Duel.Destroy(a, REASON_EFFECT))
+    Debug.Message('left', Duel.GetFieldGroupCount(0, LOCATION_MZONE, 0), Duel.GetFieldGroupCount(0, LOCATION_GRAVE, 0))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[
+            Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 2, position: 0x8 },
+        ],
+        responses: &[resp(7)],
+        expect: &[],
+        activations: None, draws: (0, 0),
+    });
+}

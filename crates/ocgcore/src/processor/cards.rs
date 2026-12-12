@@ -438,8 +438,15 @@ impl<H: Host> Duel<H> {
         cvit: &mut usize,
         leave_field: &mut Vec<CardId>,
         leave_grave: &mut Vec<CardId>,
+        group: &mut Option<crate::ids::GroupId>,
         step: u16,
     ) -> Flow {
+        // the replace sub-units edit the shared group; this unit's list follows it
+        if step >= 1 {
+            if let Some(g) = *group {
+                *targets = self.groups[g.0 as usize].container.clone();
+            }
+        }
         // `PLAYER_SELFDES` is not a `Player`: a self-destroy keeps it for the group events
         let rp = if selfdes { c::PLAYER_SELFDES as u8 } else { reason_player.map_or(crate::chain::PLAYER_NONE, Player::id) };
         let card_rp = |k: &crate::card::Card| k.reason_player.map_or(crate::chain::PLAYER_NONE, Player::id);
@@ -463,21 +470,19 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 *targets = kept;
+                let g = self.new_event_group(targets.clone());
+                *group = Some(g);
+                if reason & c::REASON_RULE as u32 == 0 {
+                    self.operation_replace(c::EFFECT_SEND_REPLACE, 5, g);
+                }
                 Flow::Next
             }
             1 => {
-                // `SendToReplace` per target: a card already at its destination is dropped
-                let mut kept = Vec::with_capacity(targets.len());
+                // `SendToReplace` per target
+                let g = group.expect("a send to has a group by step 1");
                 for &id in targets.iter() {
-                    let card = &self.cards[id.0 as usize];
-                    if card.location == card.sendto.location && card.controller == card.sendto.player {
-                        let card = &mut self.cards[id.0 as usize];
-                        (card.reason, card.reason_effect, card.reason_player) = card.temp_reason;
-                    } else {
-                        kept.push(id);
-                    }
+                    self.proc.emplace(Unit::SendToReplace { group: g, target: id });
                 }
-                *targets = kept;
                 Flow::Next
             }
             2 => {
@@ -903,8 +908,13 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             3 => {
-                let sendtargets = targets.clone();
-                self.proc.emplace_at(Unit::send_to(sendtargets, reason_effect, reason | c::REASON_RELEASE as u32, reason_player), 1);
+                let g = self.new_event_group(targets.clone());
+                self.operation_replace(c::EFFECT_SEND_REPLACE, 5, g);
+                let mut unit = Unit::send_to(targets.clone(), reason_effect, reason | c::REASON_RELEASE as u32, reason_player);
+                if let Unit::SendTo { group, .. } = &mut unit {
+                    *group = Some(g);
+                }
+                self.proc.emplace_at(unit, 1);
                 Flow::Next
             }
             4 => {

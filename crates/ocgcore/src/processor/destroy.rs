@@ -292,6 +292,27 @@ impl<H: Host> Duel<H> {
         }
     }
 
+    /// Upstream: `field::process(Processors::SendToReplace&)`.
+    pub(super) fn send_to_replace_unit(&mut self, group: GroupId, target: CardId) -> Flow {
+        if !self.groups[group.0 as usize].container.contains(&target) {
+            return Flow::Done;
+        }
+        let k = &self.cards[target.0 as usize];
+        if k.location == k.sendto.location && k.controller == k.sendto.player {
+            self.restore_temp_reason(target);
+            self.group_remove(group, target);
+            return Flow::Done;
+        }
+        if self.cards[target.0 as usize].reason & c::REASON_RULE as u32 == 0 {
+            self.set_returns_i32(0);
+            let effects: Vec<EffectId> = self.cards[target.0 as usize].effects.single.range(c::EFFECT_SEND_REPLACE as u32);
+            for peff in effects {
+                self.proc.emplace(Unit::OperationReplace { effect: Some(peff), group: Some(group), target: Some(target), is_destroy: false });
+            }
+        }
+        Flow::Done
+    }
+
     /// Upstream: `field::process(Processors::DestroyReplace&)` with `battle == false`.
     pub(super) fn destroy_replace_unit(&mut self, group: GroupId, target: CardId, battle: bool) -> Flow {
         let location = u64::from(self.cards[target.0 as usize].location);
@@ -534,10 +555,12 @@ impl<H: Host> Duel<H> {
                         self.cards[id.0 as usize].sendto.location = crate::field::GRAVE;
                     }
                 }
-                assert!(self.field.effects.continuous.range(c::EFFECT_SEND_REPLACE as u32).is_empty(), "EFFECT_SEND_REPLACE effects are not ported yet");
+                let sendtargets = self.new_event_group(targets.clone());
+                self.operation_replace(c::EFFECT_SEND_REPLACE, 5, sendtargets);
                 let mut unit = Unit::send_to(targets.clone(), reason_effect, reason | c::REASON_DESTROY as u32, Player::from_id(rp));
-                if let Unit::SendTo { selfdes, .. } = &mut unit {
+                if let Unit::SendTo { selfdes, group, .. } = &mut unit {
                     *selfdes = u64::from(rp) == c::PLAYER_SELFDES;
+                    *group = Some(sendtargets);
                 }
                 self.proc.emplace_at(unit, 1);
                 Flow::Next

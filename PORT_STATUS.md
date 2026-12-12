@@ -1360,3 +1360,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 ## Slice 24: summon tribute count reads the effect-aware level
 
 - `tribute_count` (ordinary Summon/Set) used the printed level; it now uses `card_get_level`, so level effects change the tributes needed. Oracle scenario `a_level_effect_changes_the_tributes_an_ordinary_summon_needs` matches. Audit: no other printed-stat reads remain outside `card_props`. The port is not finished.
+
+## Slice 25: EFFECT_SEND_REPLACE
+
+- `SendTo` now shares a group with its sub-units: step 0 builds it and runs `operation_replace(EFFECT_SEND_REPLACE)`, step 1 emplaces `SendToReplace` per card (new unit, including the already-at-destination drop). `Destroy` step 4 and `Release` step 3 build their own send group before entering `SendTo` at step 1, as upstream.
+- Gate admits single/field/global continuous `EFFECT_SEND_REPLACE`. Oracle scenario `send_replace_effects_apply_to_send_to_grave_and_destroy` matches. `EFFECT_RELEASE_REPLACE` is still not ported. The port is not finished.
