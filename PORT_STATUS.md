@@ -1528,3 +1528,7 @@ Oracle scenarios: `disable_aura_sets_the_disabled_status_and_negates_effects`, `
 
 Known gaps: `filter_affected_cards` goes through `filter_field_card`, which hides SUMMONING / SPSUMMON_STEP cards (upstream does not); the target-type and Xyz-material effect forms are still gated out; Xyz-material checks (`is_can_be_*_material`) and the card-counter `COUNTER_NEED_ENABLE` check are not ported; the `EVENT_LEAVE_FIELD` continuous divergence (probe card 17787975) is not yet re-examined.
 
+
+## Slice 55: continuous EVENT_LEAVE_FIELD admitted; premature clear_card_target removed
+
+The long-standing `EVENT_LEAVE_FIELD` continuous divergence (probe card 17787975) was a send-to ordering bug: the Rust step 8 cleared the leaving card's card-target links (`clear_card_target`) before the leave events were processed, but upstream clears them only in step 10 (the move-to-S/T-zone variant at operations.cpp:4565 is the only early one). Removed the early clear, re-admitted `EVENT_LEAVE_FIELD` as a continuous event (`CONTINUOUS_EVENTS` is now 43). Probe: Continuous Spell 237 -> 240, Continuous Trap 45 -> 72 agreeing runs, no divergences besides the 3 known Field Spell log refusals. Verified by the probe only (no dedicated scenario yet).

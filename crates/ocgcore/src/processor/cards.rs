@@ -607,7 +607,6 @@ impl<H: Host> Duel<H> {
                     self.cards[id.0 as usize].previous.location = 0;
                 } else if u64::from(oloc) & c::LOCATION_ONFIELD != 0 {
                     self.card_reset(id, c::RESET_LEAVE as u32, c::RESET_EVENT as u32);
-                    self.card_clear_card_target(id);
                     leave_field.push(id);
                 } else if oloc == GRAVE {
                     leave_grave.push(id);
