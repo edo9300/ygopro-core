@@ -1235,7 +1235,7 @@ impl<H: Host> Duel<H> {
         // A special summon procedure on a card (`EFFECT_SPSUMMON_PROC`, not the group form): read by `card_filter_spsummon_procedure`.
         let spsummon_proc = kind == c::EFFECT_TYPE_FIELD && [c::EFFECT_SPSUMMON_PROC, c::EFFECT_SPSUMMON_PROC_G].contains(&u64::from(d.code)) && d.handler.is_some();
         // The plain-value monster properties `Card:AddMonsterAttribute` adds: read only by `card_props`.
-        let monster_props = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD)
+        let monster_props = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD || kind == c::EFFECT_TYPE_EQUIP)
             && [c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_ADD_RACE, c::EFFECT_CHANGE_LEVEL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE,
                 c::EFFECT_REMOVE_ATTRIBUTE, c::EFFECT_CHANGE_ATTRIBUTE, c::EFFECT_REMOVE_RACE, c::EFFECT_CHANGE_RACE, c::EFFECT_ADD_CODE, c::EFFECT_REMOVE_CODE, c::EFFECT_CHANGE_CODE, c::EFFECT_CHANGE_SETCODE].contains(&u64::from(d.code))
             && d.handler.is_some()
@@ -1261,7 +1261,7 @@ impl<H: Host> Duel<H> {
             && d.operation != 0
             && d.condition == 0;
         // The single effects `get_attack_target` and the battle command read.
-        let battle_restriction = (kind == c::EFFECT_TYPE_SINGLE
+        let battle_restriction = (kind == c::EFFECT_TYPE_SINGLE || (kind == c::EFFECT_TYPE_EQUIP && [c::EFFECT_EXTRA_ATTACK, c::EFFECT_EXTRA_ATTACK_MONSTER, c::EFFECT_ATTACK_ALL, c::EFFECT_DIRECT_ATTACK].contains(&u64::from(d.code)))
             || (kind == c::EFFECT_TYPE_FIELD && [c::EFFECT_CANNOT_SELECT_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET].contains(&u64::from(d.code))))
             && [
                 c::EFFECT_ONLY_BE_ATTACKED, c::EFFECT_ONLY_ATTACK_MONSTER, c::EFFECT_MUST_ATTACK_MONSTER, c::EFFECT_EXTRA_ATTACK, c::EFFECT_EXTRA_ATTACK_MONSTER,
