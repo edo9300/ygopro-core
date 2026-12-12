@@ -449,6 +449,7 @@ pub trait DuelAccess {
     fn starting_hand(&self, player: u8) -> u32;
     fn check_summoned_count(&mut self, card: Option<crate::ids::CardId>) -> bool;
     fn increase_summoned_count(&mut self, card: Option<crate::ids::CardId>) -> Result<(), String>;
+    fn duel_win(&mut self, player: u8, reason: u32);
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent>;
     fn chain_operation_count(&self, chain_count: u32) -> Option<usize>;
     fn clear_chain_target_cards(&mut self);

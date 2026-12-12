@@ -150,6 +150,7 @@ impl Core {
             reason_player: crate::chain::PLAYER_NONE,
             conti_player: crate::chain::PLAYER_NONE,
             is_activated_effect: false,
+            win_player: 5,
             nil_event: crate::chain::TEvent { event_player: crate::chain::PLAYER_NONE, reason_player: crate::chain::PLAYER_NONE, ..Default::default() },
             ..Self::default()
         }
@@ -309,6 +310,9 @@ pub(crate) struct Core {
     pub(crate) to_m2: bool,
     /// Upstream: `core.overdraw`.
     pub(crate) overdraw: [bool; 2],
+    /// Upstream: `core.win_player` (5 = nobody yet) and `core.win_reason`.
+    pub(crate) win_player: u8,
+    pub(crate) win_reason: u32,
     /// Upstream: `core.attacker`, `core.attack_target`.
     pub(crate) attacker: Option<CardId>,
     /// Upstream: `core.pre_field` (the field ids of the attacker and target when the attack was declared;

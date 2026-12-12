@@ -49,29 +49,49 @@ impl<H: Host> Duel<H> {
     pub(crate) fn win_check(&mut self) {
         let (lp0, lp1) = (self.field.players[0].lp, self.field.players[1].lp);
         let [od0, od1] = self.core.overdraw;
-        let mut win: Option<(u8, u8)> = None; // (winner, reason); 2 is "nobody" (a draw)
-        if lp0 <= 0 && lp1 > 0 {
-            win = Some((1, 1));
+        let nl_lp = [
+            !self.filter_player_effect(0, c::EFFECT_CANNOT_LOSE_LP).is_empty(),
+            !self.filter_player_effect(1, c::EFFECT_CANNOT_LOSE_LP).is_empty(),
+        ];
+        let nl_deck = [
+            !self.filter_player_effect(0, c::EFFECT_CANNOT_LOSE_DECK).is_empty(),
+            !self.filter_player_effect(1, c::EFFECT_CANNOT_LOSE_DECK).is_empty(),
+        ];
+        let (mut winp, mut rea) = (5u8, 1u8);
+        if lp0 <= 0 && lp1 > 0 && !nl_lp[0] {
+            (winp, rea) = (1, 1);
         }
-        if od0 && !od1 {
-            win = Some((1, 2));
+        if od0 && !od1 && !nl_deck[0] {
+            (winp, rea) = (1, 2);
         }
-        if lp1 <= 0 && lp0 > 0 {
-            win = Some((0, 1));
+        if lp1 <= 0 && lp0 > 0 && !nl_lp[1] {
+            (winp, rea) = (0, 1);
         }
-        if od1 && !od0 {
-            win = Some((0, 2));
+        if od1 && !od0 && !nl_deck[1] {
+            (winp, rea) = (0, 2);
         }
-        if lp0 <= 0 && lp1 <= 0 {
-            win = Some((2, 1));
+        if lp0 <= 0 && lp1 <= 0 && !(nl_lp[0] && nl_lp[1]) {
+            winp = if nl_lp[0] { 0 } else if nl_lp[1] { 1 } else { 2 };
+            rea = 1;
         }
-        if od0 && od1 {
-            win = Some((2, 2));
+        if od0 && od1 && !(nl_deck[0] && nl_deck[1]) {
+            winp = if nl_deck[0] { 0 } else if nl_deck[1] { 1 } else { 2 };
+            rea = 2;
         }
-        if let Some((winner, reason)) = win {
+        if winp != 5 {
             emit(&mut self.out, |w| {
-                w.u8(c::MSG_WIN as u8).u8(winner).u8(reason);
+                w.u8(c::MSG_WIN as u8).u8(winp).u8(rea);
             });
+            self.core.overdraw = [false; 2];
+            self.core.win_player = 5;
+            self.core.win_reason = 0;
+        } else if self.core.win_player != 5 {
+            let (wp, wr) = (self.core.win_player, self.core.win_reason);
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_WIN as u8).u8(wp).u8(wr as u8);
+            });
+            self.core.win_player = 5;
+            self.core.win_reason = 0;
             self.core.overdraw = [false; 2];
         }
     }

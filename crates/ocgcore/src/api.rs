@@ -358,6 +358,34 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Ok(())
     }
 
+    fn duel_win(&mut self, player: u8, reason: u32) {
+        let mut playerid = player;
+        let c0 = !self.filter_player_effect(0, crate::types::constants::EFFECT_CANNOT_LOSE_EFFECT).is_empty();
+        let c1 = !self.filter_player_effect(1, crate::types::constants::EFFECT_CANNOT_LOSE_EFFECT).is_empty();
+        match playerid {
+            0 if c1 => return,
+            1 if c0 => return,
+            0 | 1 => {}
+            _ => {
+                if c0 && c1 {
+                    return;
+                } else if c0 {
+                    playerid = 0;
+                } else if c1 {
+                    playerid = 1;
+                }
+            }
+        }
+        let core = &mut self.core;
+        if core.win_player == 5 {
+            core.win_player = playerid;
+            core.win_reason = reason;
+        } else if (core.win_player == 0 && playerid == 1) || (core.win_player == 1 && playerid == 0) {
+            core.win_player = 2;
+            core.win_reason = reason;
+        }
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }

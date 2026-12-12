@@ -531,6 +531,17 @@ fn increase_summoned_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.Win(player, reason)`.
+fn win(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    let reason = u32::from_lua(cx, 2)?;
+    if player <= 2 {
+        duel(cx)?.duel_win(player, reason);
+    }
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsAbleToEnterBP()`.
 fn is_able_to_enter_bp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let ok = duel(cx)?.is_able_to_enter_bp();
@@ -2352,6 +2363,7 @@ pub fn register(state: &mut State) {
             ("CheckTiming", check_timing),
             ("GetChainEvent", get_chain_event),
             ("CheckChainUniqueness", check_chain_uniqueness),
+            ("Win", win),
             ("GetStartingHand", get_starting_hand),
             ("CheckSummonedCount", check_summoned_count),
             ("IncreaseSummonedCount", increase_summoned_count),

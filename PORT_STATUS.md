@@ -723,3 +723,5 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 `Duel.SetCoinResult` and `Duel.SetDiceResult` are ported (covered by the toss scenario). Duel natives are now 144/242. The port is still unfinished.
 
 `Duel.GetStartingHand`, `Duel.CheckSummonedCount` and `Duel.IncreaseSummonedCount` are ported (scenario `summoned_count_and_starting_hand_getters`). An `EFFECT_EXTRA_SUMMON_COUNT` value call in IncreaseSummonedCount raises "not ported yet". Duel natives are now 147/242. The port is still unfinished.
+
+`Duel.Win` is ported along with `core.win_player`/`win_reason` and the full `win_check` (including EFFECT_CANNOT_LOSE_LP/DECK/EFFECT), covered by `duel_win_reports_after_adjust`. Match-end handling is still not modelled. Duel natives are now 148/242. The port is still unfinished.
