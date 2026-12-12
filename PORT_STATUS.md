@@ -1568,8 +1568,12 @@ Ported `core.flip_delayed` with `new_fchain_b` / `new_ochain_b`: flip triggers r
 
 ## Open probe divergences (400-card runs, found after slice 60)
 
-- Equip Spell mask: card 71453557 (Autonomous Action Unit) at call 101: after the chain resolves (`MSG_CHAIN_SOLVED` 0x48 in both) the oracle sends `MSG_CHAIN_END`, while Rust first emits a hint (`02 03 01`, data = the filler monster's code). It is the special summon + `Duel.Equip` + `EFFECT_EQUIP_LIMIT` flow with a single continuous `EVENT_LEAVE_FIELD` effect that reads `GetFirstCardTarget`.
+- Equip Spell mask: card 71453557 was fixed in slice 61 (see below).
 - Quick-Play mask: card 21501961, one byte differs in a select frame (calls 26/29, byte 30).
 - Field Spell mask: cards 67331360 (call 47, byte 7) and 37654623 (call 78, byte 15).
 - Spell/Trap masks 2/4: cards 33017964, 31036355, 9032529, 26357901 (these predate the disable subsystem; checked against a stashed baseline).
 - Effect-monster mask: 5244497 (agrees alone, differs in the 400-card run).
+
+## Slice 61: control is pinned on special summon
+
+`SpSummonStep` step 3 skipped upstream's `set_control(target, current.controler, 0, 0)`. A monster special summoned to a field other than its owner's (Autonomous Action Unit pulls an opponent's graveyard monster) therefore had no `EFFECT_SET_CONTROL`, so the next adjust handed it back to its owner and Rust emitted an extra control-change prompt. Added the call. Equip Spell probe (`DIFF_ALL=262146 DIFF_LIMIT=400`): card 71453557 agrees; 698 cards agree and the rest are explicit unported-feature refusals or the script-registration refusal. Workspace tests pass. Probe-verified only.

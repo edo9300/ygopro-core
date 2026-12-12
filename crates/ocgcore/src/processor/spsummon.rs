@@ -291,6 +291,9 @@ impl<H: Host> Duel<H> {
             }
             3 => {
                 self.set_returns_i32(1);
+                if let Some(controller) = self.cards[target.0 as usize].controller {
+                    self.set_control(target, controller.id(), 0, 0);
+                }
                 self.cards[target.0 as usize].status |= c::STATUS_SPSUMMON_STEP as u32;
                 Flow::Done
             }
