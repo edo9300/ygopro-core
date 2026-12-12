@@ -342,6 +342,7 @@ pub trait DuelAccess {
     fn phase_action(&self) -> bool;
     /// `core.attacker`, `core.attack_target`.
     fn card_immune_to_effect(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId) -> Option<bool>;
+    fn card_setable_szone(&mut self, card: crate::ids::CardId, player: u8, ignore_fd: bool) -> Option<bool>;
     fn card_relate_to_battle(&self, card: crate::ids::CardId) -> bool;
     fn battle_cards(&self) -> (Option<crate::ids::CardId>, Option<crate::ids::CardId>);
     /// The controller of a card, if it is on the field or in a zone.

@@ -1103,6 +1103,35 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(!self.card_is_affected_by(card, Some(effect)))
     }
 
+    /// `card::is_setable_szone(player, ignore_fd)`; `None` when an `EFFECT_MONSTER_SSET`,
+    /// `EFFECT_CANNOT_SSET` or `EFFECT_SSET_COST` effect (card or player level) exists.
+    fn card_setable_szone(&mut self, card: CardId, player: u8, ignore_fd: bool) -> Option<bool> {
+        use crate::types::constants as c;
+        let i = card.0 as usize;
+        let t = u64::from(self.cards[i].data.card_type);
+        if t & c::TYPE_FIELD == 0 && !ignore_fd {
+            let controller = self.cards[i].controller.map_or(c::PLAYER_NONE as u8, crate::types::Player::id);
+            if self.useable_count_other(Some(card), player, c::LOCATION_SZONE as u8, controller, crate::zones::LOCATION_REASON_TOFIELD, 0xff).0 <= 0 {
+                return Some(false);
+            }
+        }
+        for code in [c::EFFECT_MONSTER_SSET, c::EFFECT_CANNOT_SSET, c::EFFECT_SSET_COST] {
+            if !self.card_filter_effect(card, code as u32, false).is_empty() {
+                return None;
+            }
+        }
+        if t & c::TYPE_MONSTER != 0 {
+            return Some(false);
+        }
+        if u64::from(self.cards[i].status) & c::STATUS_FORBIDDEN != 0 {
+            return Some(false);
+        }
+        if !self.filter_player_effect(player, c::EFFECT_CANNOT_SSET).is_empty() {
+            return None;
+        }
+        Some(true)
+    }
+
     fn card_relate_to_battle(&self, card: CardId) -> bool {
         let id = self.cards[card.0 as usize].fieldid_r;
         id == self.core.pre_field[0] || id == self.core.pre_field[1]

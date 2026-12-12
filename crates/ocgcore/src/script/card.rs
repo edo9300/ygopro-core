@@ -755,6 +755,19 @@ fn is_immune_to_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:IsSSetable([ignore_field[, player]])`.
+fn is_ssetable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let ignore = cx.arg_count() >= 2 && !cx.is_nil(2) && bool::from_lua(cx, 2)?;
+    let default_player = duel_of(cx)?.reason_player();
+    let player: u8 = cx.int_or(3, default_player);
+    match duel_of(cx)?.card_setable_szone(card, player, ignore) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("set restriction and cost effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
 /// `Card:IsRelateToBattle()`.
 fn is_relate_to_battle(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -824,6 +837,7 @@ pub fn register(state: &mut State) {
             ("IsHasEffect", is_has_effect),
             ("IsRelateToEffect", is_relate_to_effect),
             ("IsRelateToBattle", is_relate_to_battle),
+            ("IsSSetable", is_ssetable),
             ("IsImmuneToEffect", is_immune_to_effect),
             ("GetBattleTarget", get_battle_target),
             ("IsRelateToChain", is_relate_to_chain),

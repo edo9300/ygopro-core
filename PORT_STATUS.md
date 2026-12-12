@@ -587,3 +587,6 @@ needs `temp_card`, the EMZONE rule-4 count and the Extra Deck summon variants. D
 
 `Card:IsImmuneToEffect` (`!is_affect_by_effect`: the summoning-status rule; an `EFFECT_IMMUNE_EFFECT` effect raises an explicit not-supported error because the
 `immune_effect` list is not modelled). Oracle scenario `immune_to_effect_without_immunity_effects` matches. Card is now 99/265.
+
+`Card:IsSSetable` (`is_setable_szone`: free Spell/Trap zone through `useable_count_other`, monster, forbidden status; `EFFECT_MONSTER_SSET`, `EFFECT_CANNOT_SSET` and
+`EFFECT_SSET_COST` raise explicit not-supported errors). Oracle scenario `ssetable_checks` matches over hand and field cards. Card is now 100/265.
