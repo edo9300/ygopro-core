@@ -5109,6 +5109,24 @@ end",
 }
 
 #[test]
+fn debug_print_stacktrace_logs_the_lua_traceback() {
+    run(&Scenario {
+        name: "print stacktrace",
+        script: "local function inner() Debug.PrintStacktrace() Debug.Message('inner done') end
+function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp) inner() end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

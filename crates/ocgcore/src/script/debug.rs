@@ -14,6 +14,16 @@ fn message(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Debug.PrintStacktrace()`: logs the current Lua traceback as a debug message.
+fn print_stacktrace(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    if let Some(trace) = cx.traceback() {
+        if let Some(h) = cx.context::<DuelHandle>() {
+            h.duel().log_debug(&trace);
+        }
+    }
+    Ok(Flow::Return)
+}
+
 /// `Debug.SetPlayerInfo(player, lp, start_count, draw_count)`.
 fn set_player_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(4)?;
@@ -117,6 +127,6 @@ fn show_hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 pub fn register(state: &mut State) {
     state.register_library(
         "Debug",
-        &[("Message", message), ("AddCard", add_card), ("PreEquip", pre_equip), ("PreSetTarget", pre_set_target), ("SetPlayerInfo", set_player_info), ("PreSummon", pre_summon), ("PreAddCounter", pre_add_counter), ("SetAIName", set_ai_name), ("ShowHint", show_hint)],
+        &[("Message", message), ("PrintStacktrace", print_stacktrace), ("AddCard", add_card), ("PreEquip", pre_equip), ("PreSetTarget", pre_set_target), ("SetPlayerInfo", set_player_info), ("PreSummon", pre_summon), ("PreAddCounter", pre_add_counter), ("SetAIName", set_ai_name), ("ShowHint", show_hint)],
     );
 }

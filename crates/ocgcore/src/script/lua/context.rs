@@ -250,6 +250,8 @@ pub struct CardDataPatch {
 pub trait DuelAccess {
     /// Sends a line to the host log. Upstream: `duel::handle_message`.
     fn log_from_script(&mut self, message: &str);
+    /// Sends a debug-type line to the host log (`OCG_LOG_TYPE_FOR_DEBUG`).
+    fn log_debug(&mut self, message: &str);
     /// Sends an error line to the host log.
     fn log_error(&mut self, message: &str);
     /// The source of a script the host provides; `None` if it has none by that name.

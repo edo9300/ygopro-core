@@ -1102,3 +1102,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - BattleCommand step 24 now runs the damage preview (`damage_calculation(false)`: fills `battle_damage` only; statuses and MSG_BATTLE stay at step 26) and raises EVENT_PRE_DAMAGE_CALCULATE on the attacker, the target and globally before the hint-42 point event.
 - The event is admitted by the support gate as a single-trigger and continuous event.
 - Oracle scenario: `pre_damage_calculate_is_raised_before_the_damage_is_applied` (single and field effects reading `Duel.GetBattleDamage`).
+
+## Debug.PrintStacktrace
+
+- Logs the current Lua traceback as a debug-type message (`DuelAccess::log_debug`, `Cx::traceback`), as `interpreter::print_stacktrace` does.
+- Oracle scenario: `debug_print_stacktrace_logs_the_lua_traceback`.
+- Remaining Debug natives: `ReloadFieldBegin/End` (reloads the whole field state) and `CardToStringWrapper` (prints a pointer, so it cannot be compared).
+- Scoping note for `Duel.SpecialSummonRule`/`Card.IsSpecialSummonable`: they need the whole special-summon-procedure path (EFFECT_SPSUMMON_PROC gate shape, idle-command listing, `SpSummonRule` unit, and an `ExecuteTarget`/`ExecuteOperation` variant that takes explicit script parameters). `SummonRule` here is effect-free, so that parameter mechanism does not exist yet.

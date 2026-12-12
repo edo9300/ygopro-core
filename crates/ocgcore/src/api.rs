@@ -254,6 +254,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.host.log(LogKind::FromScript, message);
     }
 
+    fn log_debug(&mut self, message: &str) {
+        self.host.log(LogKind::Debug, message);
+    }
+
     fn log_error(&mut self, message: &str) {
         self.host.log(LogKind::Error, message);
     }

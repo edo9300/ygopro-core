@@ -58,6 +58,13 @@ impl Cx<'_> {
         unsafe { ffi::lua_gettop(self.l) }
     }
 
+    /// Upstream: `interpreter::print_stacktrace`: the current traceback (when it is not empty).
+    #[must_use]
+    pub fn traceback(&mut self) -> Option<String> {
+        // SAFETY: valid state; `traceback` leaves the stack as it found it.
+        unsafe { super::handle::traceback(self.l) }
+    }
+
     /// The integers of the table at `from`, or of the arguments from `from` up. Upstream:
     /// `lua_iterate_table_or_stack` over integers. Call it before pushing results.
     #[must_use]
