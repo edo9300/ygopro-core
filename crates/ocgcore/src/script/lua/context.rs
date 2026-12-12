@@ -338,6 +338,8 @@ pub trait DuelAccess {
     fn discard_deck(&mut self, player: u8, count: u16, reason: u32);
     fn shuffle(&mut self, player: u8, location: u8);
     /// `Duel.GetControl`: `chose_player` is `None` for the default (the reason player).
+    /// `Duel.ReturnToField`: `false` when the card is not temporarily banished (nothing is started).
+    fn start_return_to_field(&mut self, card: crate::ids::CardId, position: Option<u8>, zone: u32) -> bool;
     fn negate_summon(&mut self, cards: Vec<crate::ids::CardId>) -> Result<(), String>;
     fn swap_control(&mut self, cards1: Vec<crate::ids::CardId>, cards2: Vec<crate::ids::CardId>, reset_phase: u16, reset_count: u8);
     fn get_control(&mut self, cards: Vec<crate::ids::CardId>, player: u8, reset_phase: u16, reset_count: u8, zone: u32, chose_player: Option<u8>);

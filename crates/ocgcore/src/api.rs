@@ -2555,6 +2555,20 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn start_return_to_field(&mut self, card: CardId, position: Option<u8>, zone: u32) -> bool {
+        use crate::types::constants as c;
+        let k = &self.cards[card.0 as usize];
+        if k.reason & c::REASON_TEMPORARY as u32 == 0 {
+            return false;
+        }
+        let pos = u32::from(position.unwrap_or(k.previous.position as u8));
+        let (Some(player), location) = (k.previous.controller, k.previous.location) else { return false };
+        self.card_enable_field_effect(card, false);
+        self.adjust_instant();
+        self.return_to_field(card, player, location, pos, zone);
+        true
+    }
+
     fn negate_summon(&mut self, cards: Vec<CardId>) -> Result<(), String> {
         use crate::types::constants as c;
         let mut sumplayer = crate::chain::PLAYER_NONE;

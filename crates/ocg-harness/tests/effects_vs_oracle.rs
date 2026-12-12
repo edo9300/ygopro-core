@@ -4087,6 +4087,30 @@ end",
 }
 
 #[test]
+fn return_to_field_brings_back_a_temporarily_banished_monster() {
+    run(&Scenario {
+        name: "return to field",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    Debug.Message('noret', Duel.ReturnToField(tc))
+    Debug.Message('rm', Duel.Remove(tc, POS_FACEUP, REASON_EFFECT+REASON_TEMPORARY), tc:GetLocation(), tc:IsReason(REASON_TEMPORARY))
+    Debug.Message('ret', Duel.ReturnToField(tc), tc:GetLocation(), tc:GetControler(), tc:GetSequence(), tc:GetPosition(), tc:IsReason(REASON_TEMPORARY))
+    Debug.Message('again', Duel.ReturnToField(tc))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 0], resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn enter_bp_check_depends_on_the_turn() {
     run(&Scenario {
         name: "enter bp",

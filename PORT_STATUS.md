@@ -930,3 +930,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 ## Duel.RockPaperScissors
 
 - `Unit::RockPaperScissors` (upstream `Processors::RockPaperScissors`): per-step asking player, retry on invalid hands, `MSG_HAND_RES`, tie repeat; native returns 0/1/2 (tie). Oracle scenario `rock_paper_scissors_repeats_ties_and_reports_the_winner` matches (tie-repeat, tie without repeat, winner). Workspace tests pass. Port unfinished.
+
+## Duel.ReturnToField
+
+- `Duel.ReturnToField` and the `ret == 1` / `LOCATION_REASON::RETURN_TOFIELD` variant of `MoveToField` (owner check on the temporary-removal effect, the Graveyard fallback when the card cannot return or is forbidden, `REASON_TEMPORARY` cleared, field effects enabled for face-up cards, non-monster cards graved, failure result 0).
+- Not ported: unique cards returning (assert), and the pendulum/trap-monster branches of `MoveToField`.
+- Oracle scenario `return_to_field_brings_back_a_temporarily_banished_monster` matches (no-op without the temporary reason, return to the old zone, second call a no-op). Workspace tests pass. Port unfinished.

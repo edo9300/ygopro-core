@@ -68,7 +68,19 @@ impl<H: Host> Duel<H> {
         if location == card.location && Some(player) == card.controller {
             return;
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm });
+        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm, ret: 0, location_reason: 0 });
+    }
+
+    /// `field::move_to_field(..., ret = 1, ..., LOCATION_REASON::RETURN_TOFIELD)`: returns a temporarily banished card (`Duel.ReturnToField`).
+    pub(crate) fn return_to_field(&mut self, target: CardId, player: Player, location: u8, positions: u32, zone: u32) {
+        if positions == 0 {
+            return;
+        }
+        let card = &self.cards[target.0 as usize];
+        if location == card.location && Some(player) == card.controller {
+            return;
+        }
+        self.proc.emplace(Unit::MoveToField { target, move_player: player, player, location, positions, enable: true, zone, confirm: true, ret: 1, location_reason: 0x9 });
     }
 
     pub(crate) fn move_card_public(&mut self, player: Player, id: CardId, location: u8, sequence: u32) -> bool {
@@ -1143,12 +1155,21 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::process(Processors::MoveToField&)`, effect-free, a fresh card (`ret == 0`).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn move_to_field_unit(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, confirm: bool, step: u16) -> Flow {
+    pub(super) fn move_to_field_unit(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, confirm: bool, ret: u8, location_reason: u32, step: u16) -> Flow {
         let card = &self.cards[target.0 as usize];
         let is_field_spell = u64::from(card.data.card_type) & c::TYPE_FIELD != 0 && u64::from(card.data.card_type) & (c::TYPE_SPELL | c::TYPE_TRAP) != 0;
         match step {
             0 => {
                 self.set_returns_i32(0);
+                if ret == 1 {
+                    let k = &self.cards[target.0 as usize];
+                    assert!(k.unique_code == 0, "unique cards returning to the field are not ported yet");
+                    let same_owner = k.reason & c::REASON_TEMPORARY as u32 != 0
+                        && k.reason_effect.and_then(|e| self.effects[e.0 as usize].owner) == self.core.reason_effect.and_then(|e| self.effects[e.0 as usize].owner);
+                    if !same_owner {
+                        return Flow::Done;
+                    }
+                }
                 if location == SZONE && zone == 1 << 5 && is_field_spell {
                     if let Some(old) = self.field.players[usize::from(player.id())].szone[5] {
                         assert!(!self.field.is_flag(c::DUEL_1_FACEUP_FIELD), "destroying the old Field Spell is not ported yet");
@@ -1159,12 +1180,24 @@ impl<H: Host> Duel<H> {
                     // the zone is fixed (step 1 uses sequence 5): no count, no prompt
                     return Flow::Next;
                 }
-                let real_reason = if self.cards[target.0 as usize].location == MZONE { crate::zones::LOCATION_REASON_CONTROL } else { crate::zones::LOCATION_REASON_TOFIELD };
+                let real_reason = if location_reason != 0 {
+                    location_reason
+                } else if self.cards[target.0 as usize].location == MZONE {
+                    crate::zones::LOCATION_REASON_CONTROL
+                } else {
+                    crate::zones::LOCATION_REASON_TOFIELD
+                };
                 let (count, mut flag) = self.useable_count_other(Some(target), player.id(), location, move_player.id(), real_reason, zone);
                 // `zone & 0x60` only matters for explicit extra zones; not requested yet
                 assert!(location != MZONE || zone & 0x60 == 0 || zone == 0xff, "extra monster zone requests are not ported yet");
                 if location == SZONE {
                     flag |= !zone;
+                }
+                if ret == 1 && (count <= 0 || self.cards[target.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0) {
+                    // cannot return: the card goes to the Graveyard and the move reports failure
+                    let (re, rp) = (self.core.reason_effect, Player::from_id(self.core.reason_player));
+                    self.send_to_grave_by(vec![target], re, c::REASON_RULE as u32, rp, None);
+                    return Flow::Jump(3);
                 }
                 if count <= 0 || !flag == 0 {
                     return Flow::Done;
@@ -1194,8 +1227,7 @@ impl<H: Host> Duel<H> {
                 if location == SZONE && zone == 1 << 5 && is_field_spell {
                     seq = 5;
                 }
-                // `ret == 0` only: the temporary-return variants are not ported
-                if location != self.cards[target.0 as usize].location {
+                if ret != 1 && location != self.cards[target.0 as usize].location {
                     let cur = self.cards[target.0 as usize].location;
                     let mut resetflag = 0u64;
                     if u64::from(location) & c::LOCATION_ONFIELD != 0 {
@@ -1214,7 +1246,10 @@ impl<H: Host> Duel<H> {
                     self.cards[target.0 as usize].relate_effect.clear();
                 }
                 let card = &mut self.cards[target.0 as usize];
-                if location != card.location {
+                if ret == 1 {
+                    card.reason &= !(c::REASON_TEMPORARY as u32);
+                }
+                if (ret == 0 && location != card.location) || ret == 1 {
                     card.status &= !((c::STATUS_SUMMON_TURN | c::STATUS_FLIP_SUMMON_TURN | c::STATUS_SPSUMMON_TURN | c::STATUS_SET_TURN | c::STATUS_FORM_CHANGED) as u32);
                 }
                 card.temp_sequence = seq;
@@ -1262,8 +1297,12 @@ impl<H: Host> Duel<H> {
                 if u64::from(self.cards[target.0 as usize].previous.location) == c::LOCATION_SZONE && self.cards[target.0 as usize].equiping_target.is_some() {
                     self.card_unequip(target);
                 }
-                if enable {
+                if enable || (ret == 1 && self.cards[target.0 as usize].position as u64 & c::POS_FACEUP != 0) {
                     self.card_enable_field_effect(target, true);
+                }
+                if ret == 1 && self.cards[target.0 as usize].location == MZONE && self.cards[target.0 as usize].data.card_type as u64 & c::TYPE_MONSTER == 0 {
+                    self.send_to_grave(vec![target], c::REASON_RULE as u32, None, None);
+                    return Flow::Next;
                 }
                 let k = &self.cards[target.0 as usize];
                 let (reason_effect, reason, reason_player, from_grave) = (k.reason_effect, k.reason, k.reason_player.map_or(crate::chain::PLAYER_NONE, |p| p.id()), u64::from(k.previous.location) == c::LOCATION_GRAVE);
@@ -1276,6 +1315,10 @@ impl<H: Host> Duel<H> {
                 self.process_single_event();
                 self.process_instant_event();
                 Flow::Next
+            }
+            4 => {
+                self.set_returns_i32(0);
+                Flow::Done
             }
             _ => {
                 self.set_returns_i32(1);

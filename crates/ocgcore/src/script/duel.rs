@@ -3263,6 +3263,19 @@ fn get_control(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.ReturnToField(card[, position[, zone]])`: a card removed with `REASON_TEMPORARY` returns to where it was.
+fn return_to_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let card = crate::ids::CardId::from_lua(cx, 1)?;
+    let position = Option::<u8>::from_lua(cx, 2)?;
+    let zone = Option::<u32>::from_lua(cx, 3)?.unwrap_or(0xff);
+    if !duel(cx)?.start_return_to_field(card, position, zone) {
+        return Ok(Flow::Return);
+    }
+    Ok(Flow::YieldThen(equip_done))
+}
+
 /// `Duel.NegateSummon(card_or_group)`: Normal Summons only.
 fn negate_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -3564,6 +3577,7 @@ pub fn register(state: &mut State) {
             ("SkipPhase", skip_phase),
             ("SwapControl", swap_control),
             ("NegateSummon", negate_summon),
+            ("ReturnToField", return_to_field),
             ("RockPaperScissors", rock_paper_scissors),
             ("EquipComplete", equip_complete),
             ("AttackCostPaid", attack_cost_paid),
