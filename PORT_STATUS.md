@@ -1632,3 +1632,7 @@ Continuous Trap probe (`DIFF_ALL=131076 DIFF_LIMIT=400`): 268 -> 892 agreeing, n
 ## Slice 71: ranged self-destroy effects
 
 Single `EFFECT_SELF_DESTROY` / `EFFECT_SELF_TOGRAVE` with `EFFECT_FLAG_SINGLE_RANGE` are accepted (read by `adjust_self_destroy_set`, which honours the range). Probe (`DIFF_LIMIT=400`): Effect Monster 861 -> 864, Continuous Spell 963 -> 969, Continuous Trap 892 -> 918, Equip Spell 707 -> 713; the only frame differences left are the order-dependent cards 21501961, 25700114 (card-hint order) and 26357901. Probe-verified only; workspace tests pass.
+
+## Phase 9/10: upstream coverage report
+
+`tools/check_upstream_coverage.py` writes `docs/upstream-coverage.md`: 895 of 1,064 C++ items (field/card/effect/duel/interpreter functions, processor units and Lua natives) are accounted for, 169 are listed. For Lua natives "accounted for" means the Rust side registers a native of that name (all five libraries are registered except a few internals; refusing an unported case is tracked here, not in the report); for engine functions it means some `/// Upstream:` tag names them, which undercounts: many ported functions (for example `card::add_counter`) are not tagged yet. `--strict` exits 1 when anything is uncovered, but it is not wired into CI and the untagged functions have not been audited, so the plan's "fail CI on an unmapped function" item is NOT done.
