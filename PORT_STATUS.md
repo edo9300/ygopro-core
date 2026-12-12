@@ -1569,11 +1569,16 @@ Ported `core.flip_delayed` with `new_fchain_b` / `new_ochain_b`: flip triggers r
 ## Open probe divergences (400-card runs, found after slice 60)
 
 - Equip Spell mask: card 71453557 was fixed in slice 61 (see below).
-- Quick-Play mask: card 21501961, one byte differs in a select frame (calls 26/29, byte 30).
-- Field Spell mask: cards 67331360 (call 47, byte 7) and 37654623 (call 78, byte 15).
 - Spell/Trap masks 2/4: cards 33017964, 31036355, 9032529, 26357901 (these predate the disable subsystem; checked against a stashed baseline).
 - Effect-monster mask: 5244497 (agrees alone, differs in the 400-card run).
 
 ## Slice 61: control is pinned on special summon
 
 `SpSummonStep` step 3 skipped upstream's `set_control(target, current.controler, 0, 0)`. A monster special summoned to a field other than its owner's (Autonomous Action Unit pulls an opponent's graveyard monster) therefore had no `EFFECT_SET_CONTROL`, so the next adjust handed it back to its owner and Rust emitted an extra control-change prompt. Added the call. Equip Spell probe (`DIFF_ALL=262146 DIFF_LIMIT=400`): card 71453557 agrees; 698 cards agree and the rest are explicit unported-feature refusals or the script-registration refusal. Workspace tests pass. Probe-verified only.
+
+## Slice 62: hand-shuffle hint order, assumed properties, Normal Summon location
+
+- `shuffle_hand` re-sends `MSG_CARD_HINT` for each client-hint effect. Upstream walks `card::indexer`, an `unordered_map` keyed by effect pointer; with few effects libstdc++ yields the newest insertion first, so Rust now walks newest-effect-first (an approximation: pointer-hash bucket collisions can reorder it, which no port can reproduce). Card 21501961 agrees.
+- `Card.AssumeProperty` values were never restored (only by `Duel.AssumeReset`). Upstream restores them when the outermost Lua call returns (`call_depth == 0`); `with_lua` now does this at its top-level entry. Card 67331360 agrees.
+- The Normal Summon step reached by a plain summon set `summon_location = MZONE` and `summon_sequence`; upstream does that only in the Gemini step (10), so a plain Normal Summon keeps `summon.location = HAND`. This changed `Card.IsSummonLocation(LOCATION_HAND)` results (card 37654623 agrees).
+- Probe masks (`DIFF_LIMIT=400`): Quick-Play and Continuous Spell have no frame differences; Field Spell has none. Open: 31036355, 9032529, 26357901 (masks 2/4) and 5244497 (mask 33). Probe-verified only; workspace tests pass.

@@ -2045,7 +2045,11 @@ impl<H: Host> Duel<H> {
         let hand = self.field.players[p].hand.clone();
         for id in hand {
             let fx = self.cards[id.0 as usize].effects.clone();
-            for e in [&fx.single, &fx.field, &fx.equip, &fx.target, &fx.xmaterial].into_iter().flat_map(|k| k.0.iter().map(|&(_, e)| e)) {
+            // upstream walks `card::indexer`, an `unordered_map` keyed by pointer: libstdc++ yields the newest
+            // insertion first when the buckets do not collide, which newest-effect-first reproduces
+            let mut all: Vec<_> = [&fx.single, &fx.field, &fx.equip, &fx.target, &fx.xmaterial].into_iter().flat_map(|k| k.0.iter().map(|&(_, e)| e)).collect();
+            all.sort_by_key(|e| std::cmp::Reverse(e.0));
+            for e in all {
                 let d = &self.effects[e.0 as usize];
                 if d.flag[0] & 0x0400_0000 != 0 && d.flag[0] & 0x0800 == 0 {
                     let (description, card) = (d.description, &self.cards[id.0 as usize]);

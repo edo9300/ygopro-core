@@ -4019,7 +4019,13 @@ impl<H: Host> Duel<H> {
             return f(&lua);
         }
         let mut handle = crate::script::lua::DuelHandle::new(self);
-        lua.lend(&mut handle, || f(&lua))
+        let r = lua.lend(&mut handle, || f(&lua));
+        drop(handle);
+        // upstream restores `Card.AssumeProperty` values when the outermost call returns
+        if lua.call_depth() == 0 {
+            crate::script::lua::DuelAccess::assume_reset(self);
+        }
+        r
     }
 
     /// One line per registered effect that has a handler: type, code, flags, count limit, reset,

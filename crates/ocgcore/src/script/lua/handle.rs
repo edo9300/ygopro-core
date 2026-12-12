@@ -42,6 +42,12 @@ impl LuaRef {
         unsafe { ffi::luaL_unref(self.l(), ffi::LUA_REGISTRYINDEX, function) };
     }
 
+    /// Upstream: `interpreter::call_depth` (open coroutines).
+    #[must_use]
+    pub fn call_depth(&self) -> u32 {
+        self.data().call_depth.get()
+    }
+
     /// Whether a context is lent right now (so natives can reach the duel already).
     #[must_use]
     pub fn is_lent(&self) -> bool {

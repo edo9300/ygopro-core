@@ -138,12 +138,7 @@ impl<H: Host> Duel<H> {
             }
             12 => {
                 self.core.phase_action = true;
-                {
-                    let k = &mut self.cards[target.0 as usize];
-                    k.summon_location = MZONE;
-                    k.summon_sequence = k.sequence;
-                    k.summon_type |= 0x1000_0000;
-                }
+                // upstream sets `summon.location = MZONE` and `summon.sequence` only in the Gemini step (10), which this path skips
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                     self.core.activity[p][super::ACT_SUMMON] += 1;
                     self.core.activity[p][super::ACT_NORMALSUMMON] += 1;
