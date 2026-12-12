@@ -606,7 +606,9 @@ impl<H: Host> Duel<H> {
         let limits = std::mem::take(&mut self.core.chain_limit_p);
         self.release_chain_limits(&limits);
         self.core.effect_count_code_chain.clear();
-        let list = self.field.effects.cheff.clone();
+        // upstream's `cheff` is an `unordered_set<effect*>`: libstdc++ iterates distinct buckets newest first
+        let mut list = self.field.effects.cheff.clone();
+        list.reverse();
         for e in list {
             self.remove_swept_effect(e);
         }

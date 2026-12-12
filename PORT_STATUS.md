@@ -1409,3 +1409,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - Gate: `EVENT_LEAVE_FIELD_P` single triggers (both upstream raise sites, `SendTo` step 2, are ported); field continuous effects on `EVENT_DRAW`, `EVENT_TO_HAND`, `EVENT_REMOVE` and `EVENT_LEAVE_FIELD_P`.
 - Evidence is the real-card probe (no dedicated scenario): Normal Spell 293→296 agree, Normal Trap 290→292, Quick-Play 276→282, with no new divergences. Remaining probe panics: codes 208, 248, 71, 51476410, EVENT_CHAIN_DISABLED (no Rust raise site), EVENT_LEAVE_GRAVE (field), EVENT_FREE_CHAIN with a QUICK_F/activate shape, a code-0 field effect. Port unfinished.
+
+## Slice 34: RESET_CHAIN sweep order
+
+- Card 5650082 (Storming Mirror Force) diverged: two cards returned to the hand carry a `RESET_CHAIN` hint effect (description 225); at chain end the oracle removes them (`MSG_CARD_HINT` remove) in the reverse of the order they were added, because upstream's `effects.cheff` is an `unordered_set<effect*>` and libstdc++ iterates distinct buckets newest first. `reset_chain` now iterates `cheff` newest first.
+- This emulates the common case only; with bucket collisions the oracle's order depends on pointer values and cannot be reproduced exactly. Probe: Normal Trap 293 agree (1248895 is the only divergence), Quick-Play 282, Normal Spell 296. Port unfinished.
