@@ -1461,3 +1461,8 @@ Slice 41b: card-registered (single/field) `EFFECT_CANNOT_INACTIVATE` / `EFFECT_C
 Slice 42b: field-type `EFFECT_CANNOT_SELECT_BATTLE_TARGET` / `EFFECT_CANNOT_BE_BATTLE_TARGET` admitted to the gate (their consumers already use `is_affected_by_effect`, which includes field effects). Probe card 1942635 matches the oracle, but the probe does not run a battle, so there is no scenario exercising the field form in combat: unverified in battle.
 
 Slice 42c: scenario `field_battle_target_restrictions_change_the_attackable_targets` now exercises the field forms against the oracle (attackable-target lists). The field `CANNOT_SELECT_BATTLE_TARGET` filters targets identically in both cores; the field `CANNOT_BE_BATTLE_TARGET` value function was never invoked in either core, so that form is only shown to agree, not shown to take effect. Combat resolution with these effects is still not run.
+
+## Slice 43: EFFECT_CANNOT_SSET
+- New `sset_blocked` (card `CANNOT_SSET` plus `is_player_can_sset` target functions) applied in the idle Set list, `spell_set`, `SpellSetGroup` and `Card:IsSSetable`; code 24 admitted as a card/field effect and a global aura.
+- Oracle scenario `cannot_sset_agrees_with_the_oracle` (player-target effect with a target function; `IsSSetable` and `Duel.SSet` both blocked, agree with the oracle). All seven probe masks: no divergence (3 known Field Spell refusals remain). Workspace tests green.
+- Not ported: `EFFECT_MONSTER_SSET`, `EFFECT_SSET_COST`, the card-level `STATUS_FORBIDDEN` check in `is_setable_szone`.

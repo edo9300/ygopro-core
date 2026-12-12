@@ -3336,7 +3336,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
                 return Some(false);
             }
         }
-        for code in [c::EFFECT_MONSTER_SSET, c::EFFECT_CANNOT_SSET, c::EFFECT_SSET_COST] {
+        for code in [c::EFFECT_MONSTER_SSET, c::EFFECT_SSET_COST] {
             if !self.card_filter_effect(card, code as u32, false).is_empty() {
                 return None;
             }
@@ -3347,10 +3347,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         if u64::from(self.cards[i].status) & c::STATUS_FORBIDDEN != 0 {
             return Some(false);
         }
-        if !self.filter_player_effect(player, c::EFFECT_CANNOT_SSET).is_empty() {
-            return None;
-        }
-        Some(true)
+        Some(!self.sset_blocked(card, player))
     }
 
     fn spell_set_group(&mut self, setplayer: u8, toplayer: u8, cards: Vec<CardId>, confirm: bool) {

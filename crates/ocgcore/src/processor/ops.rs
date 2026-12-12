@@ -1123,6 +1123,9 @@ impl<H: Host> Duel<H> {
                 if u64::from(card.data.card_type) & c::TYPE_MONSTER != 0 || card.location == SZONE {
                     return Flow::Done;
                 }
+                if self.sset_blocked(target, setplayer.id()) {
+                    return Flow::Done;
+                }
                 Flow::Next
             }
             1 => {
@@ -1172,14 +1175,13 @@ impl<H: Host> Duel<H> {
         match step {
             0 => {
                 self.core.operated_set.clear();
-                assert!(self.filter_player_effect(setplayer.id(), c::EFFECT_CANNOT_SSET).is_empty(), "EFFECT_CANNOT_SSET player effects are not ported yet");
                 for &t in targets {
-                    for code in [c::EFFECT_MONSTER_SSET, c::EFFECT_CANNOT_SSET, c::EFFECT_SSET_COST] {
+                    for code in [c::EFFECT_MONSTER_SSET, c::EFFECT_SSET_COST] {
                         assert!(self.card_filter_effect(t, code as u32, false).is_empty(), "set restriction, set cost and monster-set effects are not ported yet");
                     }
                     let (ty, location) = (u64::from(self.cards[t.0 as usize].data.card_type), self.cards[t.0 as usize].location);
                     let no_room = ty & c::TYPE_FIELD == 0 && self.useable_count_other(Some(t), toplayer.id(), SZONE, setplayer.id(), crate::zones::LOCATION_REASON_TOFIELD, 0xff).0 <= 0;
-                    if no_room || ty & c::TYPE_MONSTER != 0 || location == SZONE {
+                    if no_room || ty & c::TYPE_MONSTER != 0 || location == SZONE || self.sset_blocked(t, setplayer.id()) {
                         continue;
                     }
                     set_cards.push(t);

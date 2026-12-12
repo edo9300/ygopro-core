@@ -7173,6 +7173,35 @@ end",
 }
 
 #[test]
+fn cannot_sset_agrees_with_the_oracle() {
+    run(&Scenario {
+        name: "cannot sset",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(0, LOCATION_HAND, 0):GetFirst()
+    Debug.Message('before', tc:IsSSetable())
+    local e1 = Effect.CreateEffect(tc)
+    e1:SetType(EFFECT_TYPE_FIELD) e1:SetCode(EFFECT_CANNOT_SSET)
+    e1:SetProperty(EFFECT_FLAG_PLAYER_TARGET) e1:SetTargetRange(1, 0)
+    e1:SetTarget(function(e, c, p) Debug.Message('sset target', c:GetCode(), p) return true end)
+    Duel.RegisterEffect(e1, 0)
+    Debug.Message('after', tc:IsSSetable(), Duel.SSet(0, tc))
+  end)
+  Duel.RegisterEffect(e2, 0)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_ACTIVATE) e3:SetCode(EVENT_FREE_CHAIN)
+  c:RegisterEffect(e3)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn cannot_change_position_agrees_with_the_oracle() {
     run(&Scenario {
         name: "cannot change position",

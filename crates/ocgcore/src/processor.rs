@@ -1488,7 +1488,13 @@ impl<H: Host> Duel<H> {
                     })
                     .collect();
                 self.core.msetable = hand.iter().copied().filter(|&id| self.is_setable_mzone(id, tp)).collect();
-                self.core.ssetable = hand.iter().copied().filter(|&id| self.is_setable_szone(id, tp)).collect();
+                let mut ssetable = Vec::new();
+                for &id in &hand {
+                    if self.is_setable_szone(id, tp) && !self.sset_blocked(id, tp.id()) {
+                        ssetable.push(id);
+                    }
+                }
+                self.core.ssetable = ssetable;
                 self.proc.emplace(Unit::SelectIdleCmd { player: tp });
                 Flow::Next
             }
@@ -2237,6 +2243,25 @@ impl<H: Host> Duel<H> {
         }
         let (min, max) = self.tribute_count(id);
         self.check_tribute(player, min, max)
+    }
+
+    /// The `EFFECT_CANNOT_SSET` part of `card::is_setable_szone` / `field::is_player_can_sset`:
+    /// true when the card itself or a player-level effect forbids setting `id` as `player`.
+    pub(crate) fn sset_blocked(&mut self, id: CardId, player: u8) -> bool {
+        if self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_SSET as u32).is_some() {
+            return true;
+        }
+        for e in self.filter_player_effect(player, c::EFFECT_CANNOT_SSET) {
+            let target = self.effects[e.0 as usize].target;
+            if target == 0 {
+                return true;
+            }
+            let args = [crate::effects::CArg::Effect(Some(e)), crate::effects::CArg::Card(id), crate::effects::CArg::Int(i64::from(player))];
+            if self.check_condition_args(target, &args) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Upstream: `card::is_setable_szone(playerid, FALSE)` without effects.
