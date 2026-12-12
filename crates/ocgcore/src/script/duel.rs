@@ -771,6 +771,47 @@ fn grab_selected_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.ChangeTargetCard(chain_count, group)`.
+fn change_target_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let count = u8::from_lua(cx, 1)?;
+    let g = crate::ids::GroupId::from_lua(cx, 2)?;
+    let cards = duel(cx)?.group_cards(g);
+    duel(cx)?.lua_change_target_cards(count, cards);
+    Ok(Flow::Return)
+}
+
+/// `Duel.ChangeTargetPlayer(chain_count, player)`.
+fn change_target_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 2)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let count = u8::from_lua(cx, 1)?;
+    duel(cx)?.lua_change_target_player(count, player);
+    Ok(Flow::Return)
+}
+
+/// `Duel.ChangeTargetParam(chain_count, param)`.
+fn change_target_param(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let count = u8::from_lua(cx, 1)?;
+    let param = i32::from_lua(cx, 2)?;
+    duel(cx)?.lua_change_target_param(count, param);
+    Ok(Flow::Return)
+}
+
+/// `Duel.CheckChainTarget(chain_count, card)`.
+fn check_chain_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let count = u8::from_lua(cx, 1)?;
+    let card = crate::ids::CardId::from_lua(cx, 2)?;
+    let ok = duel(cx)?.lua_check_chain_target(count, card);
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsAbleToEnterBP()`.
 fn is_able_to_enter_bp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let ok = duel(cx)?.is_able_to_enter_bp();
@@ -2593,6 +2634,10 @@ pub fn register(state: &mut State) {
             ("GetChainEvent", get_chain_event),
             ("CheckChainUniqueness", check_chain_uniqueness),
             ("GetReleaseGroup", get_release_group),
+            ("ChangeTargetCard", change_target_card),
+            ("ChangeTargetPlayer", change_target_player),
+            ("ChangeTargetParam", change_target_param),
+            ("CheckChainTarget", check_chain_target),
             ("SetSelectedCard", set_selected_card),
             ("GrabSelectedCard", grab_selected_card),
             ("Readjust", readjust),

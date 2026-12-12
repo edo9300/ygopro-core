@@ -705,6 +705,26 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.effect_is_activateable(effect, player, &evt, [false, false, neglect_target, neglect_loc, false])
     }
 
+    fn lua_change_target_cards(&mut self, chaincount: u8, targets: Vec<CardId>) {
+        self.change_target_cards(chaincount, targets);
+    }
+
+    fn lua_change_target_player(&mut self, chaincount: u8, player: u8) {
+        if let Some(i) = self.chain_index(u32::from(chaincount)) {
+            self.core.current_chain[i].target_player = player;
+        }
+    }
+
+    fn lua_change_target_param(&mut self, chaincount: u8, param: i32) {
+        if let Some(i) = self.chain_index(u32::from(chaincount)) {
+            self.core.current_chain[i].target_param = param;
+        }
+    }
+
+    fn lua_check_chain_target(&mut self, chaincount: u8, card: CardId) -> bool {
+        self.check_chain_target(chaincount, card)
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }

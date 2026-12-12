@@ -755,3 +755,5 @@ Effect `IsActivatable` is ported on top of `effect_is_activateable` (scenario `e
 `Group.SelectWithSumEqual` and `Group.SelectWithSumGreater` are ported with a `SelectSum` unit (`MSG_SELECT_SUM`, response validation and retry) and per-card sum parameters (scenario `group_select_with_sum_equal_and_greater`). `must_select_cards` is still always empty. Group natives: only `SelectUnselect` and the Lua-ref helpers remain unregistered. The port is still unfinished.
 
 `Duel.SetSelectedCard`, `Duel.GrabSelectedCard` and `core.must_select_cards` are modelled: the `Group.CheckWithSum*`/`SelectWithSum*` natives and the `SelectSum` prompt now honour the must-select cards (`check_with_sum_limit_m` and its greater variant), covered in `group_select_with_sum_equal_and_greater`. Release-group selection does not use them yet. Duel natives are now 166/242. The port is still unfinished.
+
+`Duel.ChangeTargetCard`, `ChangeTargetPlayer`, `ChangeTargetParam` and `CheckChainTarget` are ported (scenario `change_target_and_check_chain_target`, including the relation updates and `MSG_BECOME_TARGET`). Duel natives are now 170/242. The port is still unfinished.

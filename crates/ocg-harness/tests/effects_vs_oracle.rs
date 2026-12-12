@@ -2353,6 +2353,47 @@ end",
 }
 
 #[test]
+fn change_target_and_check_chain_target() {
+    run(&Scenario {
+        name: "change target",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetProperty(EFFECT_FLAG_CARD_TARGET)
+  e1:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk, chkc)
+    if chkc then return chkc:IsLocation(LOCATION_MZONE) and chkc:IsControler(tp) end
+    if chk == 0 then return Duel.IsExistingTarget(nil, tp, LOCATION_MZONE, 0, 1, nil) end
+    Duel.SelectTarget(tp, nil, tp, LOCATION_MZONE, 0, 1, 1, nil)
+  end)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local t = Duel.GetChainInfo(0, CHAININFO_TARGET_CARDS)
+    local a, b = g:GetFirst(), g:GetNext()
+    Debug.Message('t0', t:GetCount(), t:GetFirst():GetSequence(), Duel.CheckChainTarget(0, a), Duel.CheckChainTarget(1, b), Duel.CheckChainTarget(2, a), Duel.CheckChainTarget(0, e:GetHandler()))
+    Duel.ChangeTargetCard(0, Group.FromCards(b))
+    local t2 = Duel.GetChainInfo(0, CHAININFO_TARGET_CARDS)
+    Debug.Message('t1', t2:GetCount(), t2:GetFirst():GetSequence(), a:IsRelateToEffect(e), b:IsRelateToEffect(e))
+    Duel.ChangeTargetPlayer(1, 1)
+    Duel.ChangeTargetParam(0, 77)
+    Duel.ChangeTargetPlayer(0, 2)
+    Duel.ChangeTargetCard(9, Group.FromCards(a, b))
+    Debug.Message('t2', Duel.GetChainInfo(0, CHAININFO_TARGET_PLAYER, CHAININFO_TARGET_PARAM), Duel.GetChainInfo(0, CHAININFO_TARGET_CARDS):GetCount())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x53],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

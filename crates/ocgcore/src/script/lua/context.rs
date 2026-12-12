@@ -483,6 +483,10 @@ pub trait DuelAccess {
     fn card_is_not_tuner(&mut self, card: crate::ids::CardId) -> Option<bool>;
     fn card_original_code_rule(&mut self, card: crate::ids::CardId) -> Option<(u32, u32)>;
     fn effect_activatable_lua(&mut self, effect: crate::ids::EffectId, player: u8, neglect_loc: bool, neglect_target: bool) -> bool;
+    fn lua_change_target_cards(&mut self, chaincount: u8, targets: Vec<crate::ids::CardId>);
+    fn lua_change_target_player(&mut self, chaincount: u8, player: u8);
+    fn lua_change_target_param(&mut self, chaincount: u8, param: i32);
+    fn lua_check_chain_target(&mut self, chaincount: u8, card: crate::ids::CardId) -> bool;
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent>;
     fn chain_operation_count(&self, chain_count: u32) -> Option<usize>;
     fn clear_chain_target_cards(&mut self);

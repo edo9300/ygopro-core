@@ -689,6 +689,73 @@ impl<H: Host> Duel<H> {
         result
     }
 
+    /// Upstream: `field::check_chain_target`.
+    pub(crate) fn check_chain_target(&mut self, chaincount: u8, card: CardId) -> bool {
+        let n = self.core.current_chain.len();
+        if usize::from(chaincount) > n {
+            return false;
+        }
+        let idx = if chaincount == 0 { n - 1 } else { usize::from(chaincount) - 1 };
+        let (effect, tp, evt) = {
+            let ch = &self.core.current_chain[idx];
+            (ch.triggering_effect, ch.triggering_player, ch.evt.clone())
+        };
+        let (flag, target) = (self.effects[effect.0 as usize].flag[0], self.effects[effect.0 as usize].target);
+        if flag & eflag::CARD_TARGET == 0 || target == 0 {
+            return false;
+        }
+        let (eh, gh, rh) = (self.handle_of_effect(Some(effect)), self.handle_of_group(evt.event_cards), self.handle_of_effect(evt.reason_effect));
+        let ch_card = self.cards[card.0 as usize].lua.clone();
+        let mut errors = Vec::new();
+        let result = self.with_lua(|lua| {
+            let params = vec![
+                Param::Object(&eh),
+                Param::Int(i64::from(tp)),
+                Param::Object(&gh),
+                Param::Int(i64::from(evt.event_player)),
+                Param::Int(i64::from(evt.event_value)),
+                Param::Object(&rh),
+                Param::Int(i64::from(evt.reason)),
+                Param::Int(i64::from(evt.reason_player)),
+                Param::Int(0),
+                Param::Object(&ch_card),
+            ];
+            lua.call_condition(target, &params, &mut |m| errors.push(m.to_owned()))
+        });
+        for m in errors {
+            self.host_mut().log(LogKind::Error, &m);
+        }
+        result
+    }
+
+    /// Upstream: `field::change_target`.
+    pub(crate) fn change_target_cards(&mut self, chaincount: u8, targets: Vec<CardId>) {
+        let n = self.core.current_chain.len();
+        if n == 0 {
+            return;
+        }
+        let idx = if usize::from(chaincount) > n || chaincount < 1 { n - 1 } else { usize::from(chaincount) - 1 };
+        let Some(group) = self.core.current_chain[idx].target_cards else { return };
+        let (e, id) = (self.core.current_chain[idx].triggering_effect, self.core.current_chain[idx].chain_id);
+        for old in self.groups[group.0 as usize].container.clone() {
+            self.cards[old.0 as usize].relate_effect.remove(&(e, id));
+        }
+        self.groups[group.0 as usize].container = targets;
+        let container = self.groups[group.0 as usize].container.clone();
+        for &card in &container {
+            self.cards[card.0 as usize].relate_effect.insert((e, id));
+        }
+        if self.effects[e.0 as usize].flag[0] & eflag::CARD_TARGET != 0 {
+            let cards = &self.cards;
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_BECOME_TARGET as u8).u32(container.len() as u32);
+                for &card in &container {
+                    cards[card.0 as usize].write_info_location(w);
+                }
+            });
+        }
+    }
+
     // ---- activation checks ----
 
     /// Upstream: `effect::is_action_check`: `EFFECT_CANNOT_ACTIVATE` and `EFFECT_ACTIVATE_COST`.
