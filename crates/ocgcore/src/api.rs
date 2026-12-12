@@ -1097,10 +1097,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         (ct, must)
     }
 
-    fn start_select_release(&mut self, player: u8, cancelable: bool, min: u16, max: u16, cards: Vec<CardId>) {
+    fn start_select_release(&mut self, player: u8, cancelable: bool, min: u16, max: u16, cards: Vec<CardId>, check_field: bool, to_check: Option<CardId>, toplayer: u8, zone: u32) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.core.release_cards = cards;
-        self.proc.emplace(crate::processor::Unit::SelectRelease { player: p, cancelable, min, max });
+        self.proc.emplace(crate::processor::Unit::SelectRelease { player: p, cancelable, min, max, check_field, to_check, toplayer, zone, must: None });
     }
 
     fn check_tribute_lua(&mut self, target: CardId, min: u16, max: u16, mg: Option<Vec<CardId>>, toplayer: u8, zone: u32) -> Option<bool> {
@@ -1150,6 +1150,13 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.core.release_cards = cards;
         self.proc.emplace(crate::processor::Unit::SelectTribute { player: p, cancelable, min: min as u8, max: max as u8, zone, target: Some(target), toplayer, from_release_cards: true });
+    }
+
+    fn start_select_unselect(&mut self, player: u8, cancelable: bool, min: u16, max: u16, finishable: bool, select: Vec<CardId>, unselect: Vec<CardId>) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.core.select_cards = select;
+        self.core.unselect_cards = unselect;
+        self.proc.emplace(crate::processor::Unit::SelectUnselectCard { player: p, cancelable, min, max, finishable });
     }
 
     fn start_announce_card(&mut self, player: u8, options: Vec<u64>) {

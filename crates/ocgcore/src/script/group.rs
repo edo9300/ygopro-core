@@ -452,6 +452,45 @@ fn select_with_sum_greater(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(select_sum_done))
 }
 
+/// `Group:SelectUnselect(group2, player[, finishable, cancelable, min, max])`.
+fn select_unselect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let other = if cx.is_nil(2) { None } else { Some(GroupId::from_lua(cx, 2)?) };
+    let player = u8::from_lua(cx, 3)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let select = duel(cx)?.group_cards(g);
+    let unselect = match other {
+        Some(o) => duel(cx)?.group_cards(o),
+        None => Vec::new(),
+    };
+    if select.iter().any(|c| unselect.contains(c)) {
+        return Ok(Flow::Return);
+    }
+    let opt_bool = |cx: &mut Cx<'_>, i: i32| -> Result<bool, ScriptError> { if cx.arg_count() >= i && !cx.is_nil(i) { bool::from_lua(cx, i) } else { Ok(false) } };
+    let finishable = opt_bool(cx, 4)?;
+    let cancelable = opt_bool(cx, 5)?;
+    let mut min = Option::<u16>::from_lua(cx, 6)?.unwrap_or(1);
+    let max = Option::<u16>::from_lua(cx, 7)?.unwrap_or(1);
+    if min > max {
+        min = max;
+    }
+    duel(cx)?.start_select_unselect(player, cancelable, min, max, finishable, select, unselect);
+    Ok(Flow::YieldThen(select_unselect_done))
+}
+
+fn select_unselect_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let (canceled, list) = duel(cx)?.return_cards();
+    if canceled || list.is_empty() {
+        cx.push_nil();
+        return Ok(Flow::Return);
+    }
+    push_card_or_nil(cx, list.first().copied())
+}
+
 /// The continuation of `Group:Select` and `Group:FilterSelect` (`push_return_cards`).
 fn select_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (canceled, list) = duel(cx)?.return_cards();
@@ -862,6 +901,7 @@ pub fn register(state: &mut State) {
             ("GetClass", get_class),
             ("CheckWithSumEqual", check_with_sum_equal),
             ("CheckWithSumGreater", check_with_sum_greater),
+            ("SelectUnselect", select_unselect),
             ("SelectWithSumEqual", select_with_sum_equal),
             ("SelectWithSumGreater", select_with_sum_greater),
             ("GetBinClassCount", get_bin_class_count),

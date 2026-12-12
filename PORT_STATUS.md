@@ -811,3 +811,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - Ported. `CheckTribute` follows `field::check_tribute`; `SelectTribute` drives the existing `Unit::SelectTribute`, now taking a target, `toplayer` and `core.release_cards` (the Summon path is unchanged). Oracle scenario matches frames and logs.
 - Not ported: tributes with double/triple-tribute or extra-release effects (script error), and a `SelectTribute` with no free zone (needs `SelectUnselectCard`; script error). The port is unfinished.
+
+## Slice: Group.SelectUnselect and the full SelectRelease unit
+
+- New `Unit::SelectUnselectCard` (`MSG_SELECT_UNSELECT_CARD`, retry rules, cancel/finish) and `Group:SelectUnselect`. `Unit::SelectRelease` now carries `check_field`/`to_check`/`toplayer`/`zone` and the `must_choose_one` flow (steps 2-3 with select/unselect), so `Duel.SelectReleaseGroup` that must free a monster zone works; the "not ported" error for it is gone. Oracle scenarios for both match frames and logs.
+- Still unported: the `SelectTribute` full-field path (steps 1-3 of `Processors::SelectTribute`) and extra-release effects. The port is unfinished.

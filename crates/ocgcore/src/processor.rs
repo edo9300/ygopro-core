@@ -96,8 +96,10 @@ pub(crate) enum Unit {
     AnnounceNumber { player: Player },
     /// `Duel.AnnounceCard` over the opcode list in `core.select_options`.
     AnnounceCard { player: Player },
+    /// One pick of a select-or-unselect prompt over `core.select_cards` and `core.unselect_cards`.
+    SelectUnselectCard { player: Player, cancelable: bool, min: u16, max: u16, finishable: bool },
     /// `Duel.SelectReleaseGroup` over `core.release_cards`; the extra-release lists are empty.
-    SelectRelease { player: Player, cancelable: bool, min: u16, max: u16 },
+    SelectRelease { player: Player, cancelable: bool, min: u16, max: u16, check_field: bool, to_check: Option<CardId>, toplayer: u8, zone: u32, must: Option<Vec<CardId>> },
     /// `Duel.SelectCardsFromCodes` over `core.select_cards_codes`.
     SelectCardCodes { player: Player, cancelable: bool, min: u16, max: u16 },
     /// `Duel.TossCoin`.
@@ -186,6 +188,7 @@ impl Unit {
             | Self::AnnounceMask { player, .. }
             | Self::AnnounceNumber { player }
             | Self::AnnounceCard { player }
+            | Self::SelectUnselectCard { player, .. }
             | Self::SelectCardCodes { player, .. }
             | Self::SelectPlace { player, .. }
             | Self::SelectPosition { player, .. }
@@ -200,7 +203,7 @@ impl Unit {
 
     /// Upstream: `needs_answer`.
     fn needs_answer(&self) -> bool {
-        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SortCard { .. } | Self::AnnounceMask { .. } | Self::AnnounceNumber { .. } | Self::AnnounceCard { .. } | Self::SelectCardCodes { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectSum { .. } | Self::SelectCounter { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SortCard { .. } | Self::AnnounceMask { .. } | Self::AnnounceNumber { .. } | Self::AnnounceCard { .. } | Self::SelectUnselectCard { .. } | Self::SelectCardCodes { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectSum { .. } | Self::SelectCounter { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
     }
 }
 
@@ -320,6 +323,8 @@ pub(crate) struct Core {
     pub(crate) hint_timing: [u32; 2],
     pub(crate) hand_adjusted: bool,
     pub(crate) select_cards: Vec<CardId>,
+    /// Upstream: `core.unselect_cards`.
+    pub(crate) unselect_cards: Vec<CardId>,
     /// Upstream: `core.release_cards` (the extra-release lists are always empty here).
     pub(crate) release_cards: Vec<CardId>,
     /// Upstream: `core.select_cards_codes` as (code, 1-based index), and `field::return_card_codes`.
@@ -561,7 +566,8 @@ impl<H: Host> Duel<H> {
             Unit::AnnounceMask { player, count, available, attribute } => self.announce_mask(*player, *count, *available, *attribute, step),
             Unit::AnnounceNumber { player } => self.announce_number(*player, step),
             Unit::AnnounceCard { player } => self.announce_card(*player, step),
-            Unit::SelectRelease { player, cancelable, min, max } => self.select_release(*player, *cancelable, *min, *max, step),
+            Unit::SelectUnselectCard { player, cancelable, min, max, finishable } => self.select_unselect_card(*player, *cancelable, *min, *max, *finishable, step),
+            Unit::SelectRelease { player, cancelable, min, max, check_field, to_check, toplayer, zone, must } => self.select_release(*player, *cancelable, *min, *max, *check_field, *to_check, *toplayer, *zone, must, step),
             Unit::SelectCardCodes { player, cancelable, min, max } => self.select_card_codes(*player, *cancelable, min, max, step),
             Unit::TossCoin { reason_effect, reason_player, player, count } => self.toss_coin(*reason_effect, *reason_player, *player, *count, step),
             Unit::TossDice { reason_effect, reason_player, player, count1, count2 } => self.toss_dice(*reason_effect, *reason_player, *player, *count1, *count2, step),

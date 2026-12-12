@@ -1915,6 +1915,75 @@ end",
 }
 
 #[test]
+fn select_release_group_must_free_a_zone() {
+    let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
+    let bewd = Card { team: 0, code: 89631139, location: 0x02, sequence: 1, position: 0x1 };
+    run(&Scenario {
+        name: "release frees zone",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local t = Duel.GetFirstMatchingCard(function(c) return c:IsCode(89631139) end, tp, LOCATION_HAND, 0, nil)
+    Debug.Message('chk', Duel.CheckReleaseGroup(tp, nil, 1, false, 1, true, t))
+    Debug.Message('chk2', Duel.CheckReleaseGroup(tp, nil, 2, false, 2, true, t))
+    local g = Duel.SelectReleaseGroup(tp, nil, 1, 2, false, false, true, t)
+    Debug.Message('g', g:GetCount())
+    local g2 = Duel.SelectReleaseGroup(tp, nil, 1, 1, false, true, true, t)
+    Debug.Message('g2', g2 == nil)
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, bewd, m(0), m(1), m(2), m(3), m(4)],
+        responses: &[
+            resp(5), vec![0, 0x08, 0], resp(-1), resp(-1),
+            vec![1, 0, 0, 0, 1, 0, 0, 0],
+            resp(-1),
+            resp(-1),
+        ],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn group_select_unselect_picks_one_card() {
+    let m3 = Card { team: 0, code: 1, location: 0x04, sequence: 3, position: 0x1 };
+    run(&Scenario {
+        name: "select unselect",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local all = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local first = all:GetFirst()
+    local rest = all:Clone()
+    rest:RemoveCard(first)
+    local a = rest:SelectUnselect(Group.FromCards(first), tp)
+    Debug.Message('a', a:GetSequence())
+    local b = rest:SelectUnselect(Group.FromCards(first), tp, true, false, 1, 2)
+    Debug.Message('b', b:GetSequence())
+    local c = rest:SelectUnselect(nil, tp, true, true)
+    Debug.Message('c', c == nil)
+    Debug.Message('d', rest:SelectUnselect(all, tp) == nil)
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE0, MZONE1, m3],
+        responses: &[
+            resp(5), vec![0, 0x08, 0], resp(-1), resp(-1),
+            vec![1, 0, 0, 0, 0, 0, 0, 0],
+            vec![1, 0, 0, 0, 2, 0, 0, 0],
+            resp(-1),
+        ],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn check_and_select_tribute() {
     let bewd = Card { team: 0, code: 89631139, location: 0x02, sequence: 1, position: 0x1 };
     run(&Scenario {

@@ -1569,13 +1569,7 @@ fn select_release_group_impl(cx: &mut Cx<'_>, mut use_hand: bool) -> Result<Flow
     let extra = (cx.arg_count() - last).max(0);
     let (min, max) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
     let found = release_matches(cx, player, use_hand, use_oppo, &exclude, last + 1, extra)?;
-    if check_field {
-        let (ct, _) = duel(cx)?.release_field_check(to_check, toplayer, player, zone, &found);
-        if ct < i32::from(min) {
-            return Err(ScriptError::new("a release that must make room on the field is not ported yet"));
-        }
-    }
-    duel(cx)?.start_select_release(player, cancelable, min, max, found);
+    duel(cx)?.start_select_release(player, cancelable, min, max, found, check_field, to_check, toplayer, zone);
     Ok(Flow::YieldThen(select_release_group_done))
 }
 

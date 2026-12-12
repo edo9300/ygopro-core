@@ -335,33 +335,112 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
-    /// Upstream: `field::process(Processors::SelectRelease&)` with empty extra-release lists and
-    /// without the `must_choose_one` path (the caller refuses it).
-    pub(super) fn select_release(&mut self, player: Player, cancelable: bool, min: u16, max: u16, step: u16) -> Flow {
-        if step == 0 {
-            self.core.operated_set.clear();
-            self.return_cards = crate::processor::ReturnCards::default();
-            let mut smin = min;
-            if max == 0 || self.core.release_cards.is_empty() {
-                smin = 0;
+    /// Upstream: `field::process(Processors::SelectRelease&)` with empty extra-release lists.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn select_release(&mut self, player: Player, cancelable: bool, min: u16, max: u16, check_field: bool, to_check: Option<CardId>, toplayer: u8, zone: u32, must: &mut Option<Vec<CardId>>, step: u16) -> Flow {
+        match step {
+            0 => {
+                if check_field {
+                    let reason = crate::zones::LOCATION_REASON_TOFIELD;
+                    let zone = zone & 0x1f & self.forced_zones(to_check, toplayer, c::LOCATION_MZONE as u8, player.id(), reason);
+                    let ct = match to_check {
+                        Some(card) if u64::from(self.cards[card.0 as usize].location) == c::LOCATION_EXTRA => self.useable_count_fromex(card, toplayer, player.id(), zone).0,
+                        _ => self.useable_count_other(to_check, toplayer, c::LOCATION_MZONE as u8, player.id(), reason, zone).0,
+                    };
+                    if ct < i32::from(min) {
+                        *must = Some(
+                            self.core
+                                .release_cards
+                                .iter()
+                                .copied()
+                                .filter(|id| {
+                                    let k = &self.cards[id.0 as usize];
+                                    u64::from(k.location) == c::LOCATION_MZONE && k.controller.is_some_and(|q| q.id() == toplayer) && (zone >> k.sequence) & 1 != 0
+                                })
+                                .collect(),
+                        );
+                    }
+                }
+                self.core.operated_set.clear();
+                self.return_cards = crate::processor::ReturnCards::default();
+                if must.is_some() {
+                    return Flow::Jump(1);
+                }
+                let allmust = max == 0 || self.core.release_cards.is_empty();
+                let smin = if allmust { 0 } else { min };
+                self.core.select_cards = self.core.release_cards.clone();
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(500);
+                });
+                self.proc.emplace(Unit::SelectCard { player, cancelable, min: smin as u8, max: max as u8 });
+                Flow::Next
             }
-            self.core.select_cards = self.core.release_cards.clone();
-            emit(&mut self.out, |w| {
-                w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(500);
-            });
-            self.proc.emplace(Unit::SelectCard { player, cancelable, min: smin as u8, max: max as u8 });
-            return Flow::Next;
+            1 => {
+                if self.return_cards.canceled {
+                    return Flow::Done;
+                }
+                let count = self.return_cards.list.len();
+                self.core.operated_set = self.return_cards.list.clone();
+                if usize::from(min) > count {
+                    self.return_cards = crate::processor::ReturnCards::default();
+                    self.return_cards.canceled = true;
+                }
+                Flow::Done
+            }
+            2 => {
+                let must_set = must.clone().unwrap_or_default();
+                self.core.unselect_cards = self.core.operated_set.clone();
+                let operated = self.core.operated_set.len() as i32;
+                let mut finishable = operated >= i32::from(min);
+                let mut must_chosen = false;
+                if self.core.operated_set.iter().any(|id| must_set.contains(id)) {
+                    must_chosen = true;
+                }
+                let mut curmax = i32::from(max) - operated;
+                if !must_chosen {
+                    curmax -= 1;
+                }
+                finishable = finishable && must_chosen;
+                let mut diff: Vec<CardId> = Vec::new();
+                if curmax <= 0 {
+                    if !must_chosen {
+                        diff = must_set.clone();
+                    }
+                } else {
+                    diff.extend(self.core.release_cards.iter().copied());
+                }
+                diff.sort_unstable();
+                diff.dedup();
+                self.core.select_cards = diff.into_iter().filter(|id| !self.core.unselect_cards.contains(id)).collect();
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(500);
+                });
+                self.proc.emplace(Unit::SelectUnselectCard { player, cancelable: finishable || self.core.operated_set.is_empty(), min, max, finishable });
+                Flow::Next
+            }
+            _ => {
+                let operated = self.core.operated_set.len();
+                if self.return_cards.canceled && (operated == 0 || operated >= usize::from(min)) {
+                    self.return_cards.list = self.core.operated_set.clone();
+                    if operated > 0 {
+                        self.return_cards.canceled = false;
+                    }
+                    return Flow::Done;
+                }
+                let pick = self.return_cards.list[0];
+                if let Some(at) = self.core.operated_set.iter().position(|&x| x == pick) {
+                    self.core.operated_set.remove(at);
+                } else {
+                    self.core.operated_set.push(pick);
+                    self.core.operated_set.sort_unstable();
+                }
+                if self.core.operated_set.len() == usize::from(max) {
+                    self.return_cards.list = self.core.operated_set.clone();
+                    return Flow::Done;
+                }
+                Flow::Jump(1)
+            }
         }
-        if self.return_cards.canceled {
-            return Flow::Done;
-        }
-        let count = self.return_cards.list.len();
-        self.core.operated_set = self.return_cards.list.clone();
-        if usize::from(min) > count {
-            self.return_cards = crate::processor::ReturnCards::default();
-            self.return_cards.canceled = true;
-        }
-        Flow::Done
     }
 
     /// Upstream: `field::process(Processors::AnnounceCard&)`.
