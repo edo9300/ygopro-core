@@ -2053,6 +2053,8 @@ fn link_zone_column_and_linked_group_getters() {
   e1:SetType(EFFECT_TYPE_ACTIVATE)
   e1:SetCode(EVENT_FREE_CHAIN)
   e1:SetOperation(function(e, tp)
+    Debug.Message('duel', Duel.GetLinkedZone(0), Duel.GetLinkedZone(1), Duel.GetFreeLinkedZone(0), Duel.GetFreeLinkedZone(1),
+      Duel.GetLinkedGroupCount(0, 1, 1), Duel.GetLinkedGroupCount(0, LOCATION_ONFIELD, LOCATION_ONFIELD), Duel.GetLinkedGroup(1, LOCATION_MZONE, 0):GetCount(), Duel.GetLinkedZone(2))
     local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, LOCATION_MZONE)
     local tc = g:GetFirst()
     while tc do

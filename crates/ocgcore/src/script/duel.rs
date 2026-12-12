@@ -631,6 +631,55 @@ fn is_player_can_additional_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError>
     Ok(Flow::Return)
 }
 
+fn linked_cards_arg(cx: &mut Cx<'_>) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
+    cx.check_count(3)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(None);
+    }
+    let loc = |cx: &mut Cx<'_>, i| -> Result<u8, ScriptError> {
+        let l = u16::from_lua(cx, i)?;
+        Ok(if l == 1 { crate::field::MZONE } else { l as u8 })
+    };
+    let (l1, l2) = (loc(cx, 2)?, loc(cx, 3)?);
+    Ok(Some(duel(cx)?.field_linked_cards_lua(player, l1, l2)))
+}
+
+/// `Duel.GetLinkedGroup(player, location1, location2)`.
+fn get_linked_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let Some(cards) = linked_cards_arg(cx)? else { return Ok(Flow::Return) };
+    push_new_group(cx, cards)?;
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetLinkedGroupCount(player, location1, location2)`.
+fn get_linked_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let Some(cards) = linked_cards_arg(cx)? else { return Ok(Flow::Return) };
+    cx.push_integer(cards.len() as i64);
+    Ok(Flow::Return)
+}
+
+fn linked_zone_native(cx: &mut Cx<'_>, free: bool) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let z = duel(cx)?.field_linked_zone_lua(player, free);
+    cx.push_integer(i64::from(z));
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetLinkedZone(player)`.
+fn get_linked_zone(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    linked_zone_native(cx, false)
+}
+
+/// `Duel.GetFreeLinkedZone(player)`.
+fn get_free_linked_zone(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    linked_zone_native(cx, true)
+}
+
 /// `Duel.IsAbleToEnterBP()`.
 fn is_able_to_enter_bp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let ok = duel(cx)?.is_able_to_enter_bp();
@@ -2452,6 +2501,10 @@ pub fn register(state: &mut State) {
             ("CheckTiming", check_timing),
             ("GetChainEvent", get_chain_event),
             ("CheckChainUniqueness", check_chain_uniqueness),
+            ("GetLinkedGroup", get_linked_group),
+            ("GetLinkedGroupCount", get_linked_group_count),
+            ("GetLinkedZone", get_linked_zone),
+            ("GetFreeLinkedZone", get_free_linked_zone),
             ("IsPlayerCanSummon", is_player_can_summon),
             ("CanPlayerSetMonster", can_player_set_monster),
             ("IsPlayerCanFlipSummon", is_player_can_flip_summon),

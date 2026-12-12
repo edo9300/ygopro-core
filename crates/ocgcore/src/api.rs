@@ -508,6 +508,19 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::card_is_extra_link_state(self, card)
     }
 
+    fn field_linked_zone_lua(&mut self, player: u8, free: bool) -> u32 {
+        Duel::field_linked_zone(self, usize::from(player), free, false)
+    }
+
+    fn field_linked_cards_lua(&mut self, player: u8, location1: u8, location2: u8) -> Vec<CardId> {
+        let p = usize::from(player);
+        let z0 = Duel::field_linked_zone(self, p, false, false);
+        let z1 = Duel::field_linked_zone(self, 1 - p, false, false);
+        let mut out = self.cards_in_zone(z0, p, location1);
+        out.extend(self.cards_in_zone(z1, 1 - p, location2));
+        out
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }
