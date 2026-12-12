@@ -472,6 +472,42 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         !self.core.extra_summon[usize::from(player)]
     }
 
+    fn card_column_zone(&mut self, card: CardId, loc: u16, left: u8, right: u8) -> u32 {
+        Duel::card_column_zone(self, card, u32::from(loc), i32::from(left), i32::from(right))
+    }
+
+    fn card_column_cards(&mut self, card: CardId, left: u8, right: u8) -> Vec<CardId> {
+        Duel::card_column_cards(self, card, i32::from(left), i32::from(right))
+    }
+
+    fn card_is_all_column(&mut self, card: CardId) -> bool {
+        Duel::card_is_all_column(self, card)
+    }
+
+    fn card_linked_zone(&mut self, card: CardId, free: bool) -> u32 {
+        Duel::card_linked_zone(self, card, free)
+    }
+
+    fn card_linked_cards(&mut self, card: CardId) -> Vec<CardId> {
+        Duel::card_linked_cards(self, card, 0)
+    }
+
+    fn card_mutual_linked_zone(&mut self, card: CardId) -> u32 {
+        Duel::card_mutual_linked_zone(self, card)
+    }
+
+    fn card_mutual_linked_cards(&mut self, card: CardId) -> Vec<CardId> {
+        Duel::card_mutual_linked_cards(self, card)
+    }
+
+    fn card_is_link_state(&mut self, card: CardId) -> bool {
+        Duel::card_is_link_state(self, card)
+    }
+
+    fn card_is_extra_link_state(&mut self, card: CardId) -> bool {
+        Duel::card_is_extra_link_state(self, card)
+    }
+
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
         self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
     }

@@ -1061,6 +1061,158 @@ fn is_exact_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+fn push_cards_group(cx: &mut Cx<'_>, cards: Vec<CardId>) -> Result<(), ScriptError> {
+    let g = duel_of(cx)?.new_group(cards);
+    let h = cx.register_object(crate::script::lua::ObjKind::Group, g.0, true);
+    duel_of(cx)?.set_group_handle(g, h.clone());
+    cx.push_object(&h);
+    Ok(())
+}
+
+fn controller_of(cx: &mut Cx<'_>, id: CardId) -> Result<u8, ScriptError> {
+    Ok(card_of(cx, id)?.controller.map_or(2, |p| p.id()))
+}
+
+/// The optional `(left, right)` pair at argument positions `at`, `at + 1` (`lua_get<uint8_t, 0>`).
+fn optional_u8(cx: &mut Cx<'_>, idx: i32) -> Result<u8, ScriptError> {
+    if cx.arg_count() >= idx && !cx.is_nil(idx) { u8::from_lua(cx, idx) } else { Ok(0) }
+}
+
+/// `Card:GetColumnGroup([left, right])`.
+fn get_column_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (l, r) = (optional_u8(cx, 2)?, optional_u8(cx, 3)?);
+    let cards = duel_of(cx)?.card_column_cards(id, l, r);
+    push_cards_group(cx, cards)?;
+    Ok(Flow::Return)
+}
+
+/// `Card:GetColumnGroupCount([left, right])`.
+fn get_column_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (l, r) = (optional_u8(cx, 2)?, optional_u8(cx, 3)?);
+    let n = duel_of(cx)?.card_column_cards(id, l, r).len();
+    cx.push_integer(n as i64);
+    Ok(Flow::Return)
+}
+
+/// Mirrors a zone mask when it is read from the other player's side.
+fn zone_for_player(cx: &mut Cx<'_>, id: CardId, zone: u32, cp: u8) -> Result<u32, ScriptError> {
+    let ctrl = controller_of(cx, id)?;
+    Ok(if u16::from(cp) == 1 - u16::from(ctrl).min(1) && ctrl <= 1 { crate::card_link::swap_halves(zone) } else { zone })
+}
+
+/// `Card:GetColumnZone(location[, left, right, player])`.
+fn get_column_zone(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let loc = u16::from_lua(cx, 2)?;
+    let (l, r) = (optional_u8(cx, 3)?, optional_u8(cx, 4)?);
+    let ctrl = controller_of(cx, id)?;
+    let cp = if cx.arg_count() >= 5 && !cx.is_nil(5) { u8::from_lua(cx, 5)? } else { ctrl };
+    let zone = duel_of(cx)?.card_column_zone(id, loc, l, r);
+    let zone = zone_for_player(cx, id, zone, cp)?;
+    cx.push_integer(i64::from(zone));
+    Ok(Flow::Return)
+}
+
+/// `Card:IsAllColumn()`.
+fn is_all_column(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let b = duel_of(cx)?.card_is_all_column(id);
+    cx.push_boolean(b);
+    Ok(Flow::Return)
+}
+
+/// `Card:IsLinkMarker(dir)`.
+fn is_link_marker(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let dir = u32::from_lua(cx, 2)?;
+    let b = card_of(cx, id)?.link_marker() & dir != 0;
+    cx.push_boolean(b);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetLinkedGroup()`.
+fn get_linked_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let cards = duel_of(cx)?.card_linked_cards(id);
+    push_cards_group(cx, cards)?;
+    Ok(Flow::Return)
+}
+
+/// `Card:GetLinkedGroupCount()`.
+fn get_linked_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let n = duel_of(cx)?.card_linked_cards(id).len();
+    cx.push_integer(n as i64);
+    Ok(Flow::Return)
+}
+
+fn linked_zone_native(cx: &mut Cx<'_>, free: bool) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let ctrl = controller_of(cx, id)?;
+    let cp = if cx.arg_count() >= 2 && !cx.is_nil(2) { u8::from_lua(cx, 2)? } else { ctrl };
+    let zone = duel_of(cx)?.card_linked_zone(id, free);
+    let zone = zone_for_player(cx, id, zone, cp)?;
+    cx.push_integer(i64::from(zone));
+    Ok(Flow::Return)
+}
+
+/// `Card:GetLinkedZone([player])`.
+fn get_linked_zone(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    linked_zone_native(cx, false)
+}
+
+/// `Card:GetFreeLinkedZone()`.
+fn get_free_linked_zone(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    linked_zone_native(cx, true)
+}
+
+/// `Card:GetMutualLinkedGroup()`.
+fn get_mutual_linked_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let cards = duel_of(cx)?.card_mutual_linked_cards(id);
+    push_cards_group(cx, cards)?;
+    Ok(Flow::Return)
+}
+
+/// `Card:GetMutualLinkedGroupCount()`.
+fn get_mutual_linked_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let n = duel_of(cx)?.card_mutual_linked_cards(id).len();
+    cx.push_integer(n as i64);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetMutualLinkedZone([player])`.
+fn get_mutual_linked_zone(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let ctrl = controller_of(cx, id)?;
+    let cp = if cx.arg_count() >= 2 && !cx.is_nil(2) { u8::from_lua(cx, 2)? } else { ctrl };
+    let zone = duel_of(cx)?.card_mutual_linked_zone(id);
+    let zone = zone_for_player(cx, id, zone, cp)?;
+    cx.push_integer(i64::from(zone));
+    Ok(Flow::Return)
+}
+
+/// `Card:IsLinked()`.
+fn is_linked(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let b = duel_of(cx)?.card_is_link_state(id);
+    cx.push_boolean(b);
+    Ok(Flow::Return)
+}
+
+/// `Card:IsExtraLinked()`.
+fn is_extra_linked(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let b = duel_of(cx)?.card_is_extra_link_state(id);
+    cx.push_boolean(b);
+    Ok(Flow::Return)
+}
+
 /// `Card:GetReasonEffect()`.
 fn get_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1287,6 +1439,20 @@ pub fn register(state: &mut State) {
             ("GetReasonPlayer", get_reason_player),
             ("GetReasonEffect", get_reason_effect),
             ("SetReason", set_reason),
+            ("GetColumnGroup", get_column_group),
+            ("GetColumnGroupCount", get_column_group_count),
+            ("GetColumnZone", get_column_zone),
+            ("IsAllColumn", is_all_column),
+            ("IsLinkMarker", is_link_marker),
+            ("GetLinkedGroup", get_linked_group),
+            ("GetLinkedGroupCount", get_linked_group_count),
+            ("GetLinkedZone", get_linked_zone),
+            ("GetFreeLinkedZone", get_free_linked_zone),
+            ("GetMutualLinkedGroup", get_mutual_linked_group),
+            ("GetMutualLinkedGroupCount", get_mutual_linked_group_count),
+            ("GetMutualLinkedZone", get_mutual_linked_zone),
+            ("IsLinked", is_linked),
+            ("IsExtraLinked", is_extra_linked),
             ("SetReasonCard", set_reason_card),
             ("SetReasonEffect", set_reason_effect),
             ("SetReasonPlayer", set_reason_player),

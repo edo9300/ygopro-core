@@ -23,7 +23,7 @@ struct Scenario<'a> {
     name: &'a str,
     /// Body of `c<code>.lua` for the synthetic card (code 0 slot of `cards`), or none.
     script: &'a str,
-    /// Placements; `code` of `0` means the synthetic card, `1` a plain filler monster.
+    /// Placements; `code` of `0` means the synthetic card, `1` a plain filler monster, any other value that real card.
     cards: &'a [Card],
     /// Responses to successive prompts, as raw bytes; the run ends when they are used up and the
     /// next prompt arrives.
@@ -103,7 +103,7 @@ fn run_with(s: &Scenario, utility: bool, real: Option<u32>) {
     if utility {
         assert!(rust.load_script("utility.lua", &corpus.script("utility.lua").unwrap()), "{:?}", log.borrow());
     }
-    let code_of = |c: u32| if c == 0 { card } else { filler };
+    let code_of = |c: u32| match c { 0 => card, 1 => filler, real => real };
     // a deck so that nobody decks out
     let mut all: Vec<(u8, u32, u32, u32, u32)> = s.cards.iter().map(|c| (c.team, code_of(c.code), c.location, c.sequence, c.position)).collect();
     for team in 0..2u8 {
@@ -2039,6 +2039,44 @@ fn card_reason_setters_summon_type_and_exact_type() {
 end",
         cards: &[SPELL_HAND, HAND_MONSTER],
         responses: &[resp(5), vec![0, 0x08, 0], resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn link_zone_column_and_linked_group_getters() {
+    run(&Scenario {
+        name: "link zones",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, LOCATION_MZONE)
+    local tc = g:GetFirst()
+    while tc do
+      Debug.Message('card', tc:GetCode(), tc:GetControler(), tc:GetSequence(), tc:GetLinkMarker(), tc:IsLinkMarker(LINK_MARKER_BOTTOM), tc:IsLinkMarker(LINK_MARKER_TOP + LINK_MARKER_LEFT))
+      Debug.Message('link', tc:GetLinkedZone(), tc:GetLinkedZone(1 - tc:GetControler()), tc:GetFreeLinkedZone(), tc:GetLinkedGroupCount(), tc:GetLinkedGroup():GetCount(), tc:IsLinked(), tc:IsExtraLinked())
+      Debug.Message('mutual', tc:GetMutualLinkedZone(), tc:GetMutualLinkedGroupCount(), tc:GetMutualLinkedGroup():GetCount())
+      Debug.Message('col', tc:GetColumnZone(LOCATION_MZONE), tc:GetColumnZone(LOCATION_ONFIELD, 1, 1), tc:GetColumnZone(LOCATION_SZONE, 0, 2, 1 - tc:GetControler()),
+        tc:GetColumnZone(LOCATION_GRAVE), tc:GetColumnGroupCount(), tc:GetColumnGroupCount(1, 1), tc:GetColumnGroup(2, 2):GetCount(), tc:IsAllColumn())
+      tc = g:GetNext()
+    end
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 98978921, location: 0x04, sequence: 1, position: 0x1 },
+            Card { team: 0, code: 1861629, location: 0x04, sequence: 2, position: 0x1 },
+            Card { team: 0, code: 1861629, location: 0x04, sequence: 3, position: 0x4 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 1, code: 98978921, location: 0x04, sequence: 2, position: 0x1 },
+            Card { team: 1, code: 1, location: 0x04, sequence: 3, position: 0x1 },
+            Card { team: 1, code: 1, location: 0x08, sequence: 2, position: 0x8 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b],
         activations: Some(1), draws: (0, 0),
     });

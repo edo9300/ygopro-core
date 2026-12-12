@@ -461,6 +461,15 @@ pub trait DuelAccess {
     fn player_can_spsummon_count(&mut self, player: u8, count: u32) -> bool;
     fn player_can_spsummon_card(&mut self, player: u8, sumtype: u32, sumpos: u32, toplayer: u8, card: crate::ids::CardId) -> bool;
     fn extra_summon_available(&self, player: u8) -> bool;
+    fn card_column_zone(&mut self, card: crate::ids::CardId, loc: u16, left: u8, right: u8) -> u32;
+    fn card_column_cards(&mut self, card: crate::ids::CardId, left: u8, right: u8) -> Vec<crate::ids::CardId>;
+    fn card_is_all_column(&mut self, card: crate::ids::CardId) -> bool;
+    fn card_linked_zone(&mut self, card: crate::ids::CardId, free: bool) -> u32;
+    fn card_linked_cards(&mut self, card: crate::ids::CardId) -> Vec<crate::ids::CardId>;
+    fn card_mutual_linked_zone(&mut self, card: crate::ids::CardId) -> u32;
+    fn card_mutual_linked_cards(&mut self, card: crate::ids::CardId) -> Vec<crate::ids::CardId>;
+    fn card_is_link_state(&mut self, card: crate::ids::CardId) -> bool;
+    fn card_is_extra_link_state(&mut self, card: crate::ids::CardId) -> bool;
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent>;
     fn chain_operation_count(&self, chain_count: u32) -> Option<usize>;
     fn clear_chain_target_cards(&mut self);
