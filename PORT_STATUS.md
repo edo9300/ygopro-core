@@ -1030,3 +1030,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Idle command step 0 ports the skip-main-phase branch: with both Battle Phase and End Phase available it asks `SelectOption(80, 81)` (new step 12 reads the answer); otherwise it jumps straight to the available phase. Gate accepts the two player effect codes.
 - Oracle scenario `skip_main_phase_effects_jump_to_the_next_phase` (turn 1 skipped silently, turn 3 shows the option prompt, then the battle command). Workspace: 327 passed, 0 failed.
 - `core.force_turn_end` is still not ported.
+
+## Slice: EFFECT_ATTACK_COST
+
+- `check_cost_condition` (card cost functions called with effect, card, player) gates `is_capable_attack_announce`; declaring an attack runs the cost effect's operation (`attack_cancelable = false`), then the existing cancel check at step 3 applies. Several simultaneous attack costs (needs `SortChain`) assert as not ported.
+- Gate accepts `EFFECT_ATTACK_COST`. Oracle scenario `attack_cost_is_paid_when_an_attack_is_declared` (cost check, LP paid, announce sees `IsAttackCostPaid`). Workspace: 328 passed, 0 failed.
+- `core.force_turn_end` is only set by the relay (tag) mechanics, so it stays unported until relay is.

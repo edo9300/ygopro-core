@@ -69,7 +69,7 @@ fn phase_event_code(code: u64) -> bool {
 /// Global aura effects whose consumers are all ported or sit behind an unported native.
 /// `EFFECT_FORCE_SPSUMMON_POSITION` is read only by the unported special-summon functions;
 /// `EFFECT_FORCE_MZONE` (= `EFFECT_MUST_USE_MZONE`) by `forced_zones`, which is ported.
-const AURA_CODES: [u64; 15] = [c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
+const AURA_CODES: [u64; 16] = [c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
 
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {

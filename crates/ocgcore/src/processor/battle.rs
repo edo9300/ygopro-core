@@ -535,7 +535,21 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `card::is_capable_attack_announce` (attack costs are refused by the support gate).
+    /// Upstream: `card::check_cost_condition`: every cost effect's `cost` function, called with
+    /// `(effect, card, player)`, must hold.
+    pub(crate) fn check_cost_condition(&mut self, card: CardId, code: u32, player: u8) -> bool {
+        let mut eset = self.filter_player_effect(player, u64::from(code));
+        eset.extend(self.card_filter_effect(card, code, true));
+        for e in eset {
+            let f = self.effects[e.0 as usize].cost;
+            if !self.check_condition_args(f, &[crate::effects::CArg::Effect(Some(e)), crate::effects::CArg::Card(card), crate::effects::CArg::Int(i64::from(player))]) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Upstream: `card::is_capable_attack_announce`.
     pub(crate) fn card_is_capable_attack_announce(&mut self, card: CardId) -> bool {
         if !crate::script::lua::DuelAccess::card_is_capable_attack(self, card) {
             return false;
@@ -543,7 +557,10 @@ impl<H: Host> Duel<H> {
         if self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_ATTACK_ANNOUNCE as u32).is_some() && self.card_is_affected_by_effect(card, c::EFFECT_UNSTOPPABLE_ATTACK as u32).is_none() {
             return false;
         }
-        assert!(self.filter_player_effect(self.infos.turn_player.id(), c::EFFECT_ATTACK_COST).is_empty() && self.card_filter_effect(card, c::EFFECT_ATTACK_COST as u32, false).is_empty(), "attack costs are not ported yet");
+        let tp = self.infos.turn_player.id();
+        if !self.check_cost_condition(card, c::EFFECT_ATTACK_COST as u32, tp) {
+            return false;
+        }
         true
     }
 
@@ -898,8 +915,19 @@ impl<H: Host> Duel<H> {
                         self.core.chain_attack = false;
                         self.core.chain_attacker_id = 0;
                     }
-                    // attack costs (`EFFECT_ATTACK_COST`) are refused by the support gate
-                    assert!(self.filter_player_effect(tp.id(), c::EFFECT_ATTACK_COST).is_empty() && self.card_filter_effect(attacker, c::EFFECT_ATTACK_COST as u32, false).is_empty(), "attack costs are not ported yet");
+                    let mut costs = self.filter_player_effect(tp.id(), c::EFFECT_ATTACK_COST);
+                    costs.extend(self.card_filter_effect(attacker, c::EFFECT_ATTACK_COST as u32, true));
+                    let costs: Vec<crate::ids::EffectId> = costs.into_iter().filter(|e| self.effects[e.0 as usize].operation != 0).collect();
+                    if !costs.is_empty() {
+                        self.core.attack_cancelable = false;
+                    }
+                    assert!(costs.len() <= 1, "several attack costs (SortChain) are not ported yet");
+                    if let Some(&e) = costs.first() {
+                        let nil = self.core.nil_event.clone();
+                        self.events.sub_solving_event.push(nil);
+                        self.proc.emplace(Unit::ExecuteOperation { effect: e, player: tp.id() });
+                        self.adjust_all();
+                    }
                     return Flow::Jump(2);
                 }
                 if ctype == 0 {

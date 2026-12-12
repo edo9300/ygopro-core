@@ -4796,6 +4796,34 @@ end",
 }
 
 #[test]
+fn attack_cost_is_paid_when_an_attack_is_declared() {
+    run(&Scenario {
+        name: "attack cost",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    local ea = Effect.CreateEffect(e:GetHandler())
+    ea:SetType(EFFECT_TYPE_FIELD) ea:SetCode(EFFECT_ATTACK_COST)
+    ea:SetProperty(EFFECT_FLAG_PLAYER_TARGET) ea:SetTargetRange(1, 0)
+    ea:SetCost(function(e, c, tp) Debug.Message('cost check', c:GetSequence(), tp) return Duel.GetLP(tp) > 1000 end)
+    ea:SetOperation(function(e, tp) Debug.Message('cost paid', Duel.GetLP(tp)) Duel.PayLPCost(tp, 500) Duel.AttackCostPaid() end)
+    Duel.RegisterEffect(ea, 0)
+  end)
+  Duel.RegisterEffect(e1, 0)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e0:SetCode(EVENT_ATTACK_ANNOUNCE)
+  e0:SetOperation(function(e, tp) Debug.Message('announce', Duel.GetLP(tp), Duel.IsAttackCostPaid()) end)
+  Duel.RegisterEffect(e0, 0)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x4 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x0a],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {
