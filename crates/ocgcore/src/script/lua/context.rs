@@ -359,6 +359,8 @@ pub trait DuelAccess {
     fn toss_coin(&mut self, player: u8, count: u8);
     fn toss_dice(&mut self, player: u8, count1: u8, count2: u8);
     fn coin_results(&self) -> Vec<bool>;
+    fn set_coin_results(&mut self, results: Vec<bool>);
+    fn set_dice_results(&mut self, results: Vec<u8>);
     fn dice_results(&self) -> Vec<u8>;
     fn sort_deck(&mut self, sort_player: u8, target_player: u8, count: u16, bottom: bool);
     fn is_environment(&mut self, code: u32, player: u8, loc: u16) -> Option<bool>;

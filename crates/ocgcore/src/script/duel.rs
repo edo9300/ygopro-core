@@ -878,6 +878,40 @@ fn get_coin_result(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     toss_coin_done(cx)
 }
 
+/// `Duel.SetCoinResult(...)`.
+fn set_coin_result(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let expected = duel(cx)?.coin_results().len();
+    let passed = cx.arg_count();
+    if passed as usize != expected {
+        return Err(ScriptError::new(&format!(
+            "The number of coin results passed didn't match the expected amount of {expected}. (Passed {passed})"
+        )));
+    }
+    let mut v = Vec::with_capacity(expected);
+    for i in 1..=passed {
+        v.push(u8::from_lua(cx, i)? != 0);
+    }
+    duel(cx)?.set_coin_results(v);
+    Ok(Flow::Return)
+}
+
+/// `Duel.SetDiceResult(...)`.
+fn set_dice_result(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let expected = duel(cx)?.dice_results().len();
+    let passed = cx.arg_count();
+    if passed as usize != expected {
+        return Err(ScriptError::new(&format!(
+            "The number of dice results passed didn't match the expected amount of {expected}. (Passed {passed})"
+        )));
+    }
+    let mut v = Vec::with_capacity(expected);
+    for i in 1..=passed {
+        v.push(u8::from_lua(cx, i)?);
+    }
+    duel(cx)?.set_dice_results(v);
+    Ok(Flow::Return)
+}
+
 /// `Duel.GetDiceResult()`.
 fn get_dice_result(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     toss_dice_done(cx)
@@ -2287,6 +2321,8 @@ pub fn register(state: &mut State) {
             ("CheckTiming", check_timing),
             ("GetChainEvent", get_chain_event),
             ("CheckChainUniqueness", check_chain_uniqueness),
+            ("SetCoinResult", set_coin_result),
+            ("SetDiceResult", set_dice_result),
             ("GetOperationCount", get_operation_count),
             ("ClearTargetCard", clear_target_card),
             ("GetTargetCount", get_target_count),

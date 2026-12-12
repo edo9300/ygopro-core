@@ -719,3 +719,5 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 ## Chain-info natives
 
 `Duel.CheckChainUniqueness`, `Duel.GetChainEvent`, `Duel.GetOperationCount`, `Duel.ClearTargetCard` and `Duel.GetTargetCount` are ported and covered by the `chain_event_operation_count_and_target_count` oracle scenario (frames and logs match). Duel natives are now 142/242. The port is still unfinished.
+
+`Duel.SetCoinResult` and `Duel.SetDiceResult` are ported (covered by the toss scenario). Duel natives are now 144/242. The port is still unfinished.

@@ -965,6 +965,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.core.coin_results.clone()
     }
 
+    fn set_coin_results(&mut self, results: Vec<bool>) {
+        self.core.coin_results = results;
+    }
+
+    fn set_dice_results(&mut self, results: Vec<u8>) {
+        self.core.dice_results = results;
+    }
+
     fn dice_results(&self) -> Vec<u8> {
         self.core.dice_results.clone()
     }
