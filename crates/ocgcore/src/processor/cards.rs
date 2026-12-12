@@ -31,13 +31,18 @@ impl<H: Host> Duel<H> {
     pub(super) fn card_operation_less(&self, a: CardId, b: CardId) -> std::cmp::Ordering {
         use std::cmp::Ordering;
         let (ca, cb) = (&self.cards[a.0 as usize], &self.cards[b.0 as usize]);
-        let (pa, pb) = (ca.controller.map_or(2, Player::id), cb.controller.map_or(2, Player::id));
+        let ctl = |k: &crate::card::Card| k.overlay_target.map_or(k.controller, |t| self.cards[t.0 as usize].controller).map_or(2, Player::id);
+        let (pa, pb) = (ctl(ca), ctl(cb));
         if pa != pb {
             let first_is_lower = if pa == 2 || pb == 2 || self.infos.turn_player == Player::One { pa < pb } else { pa > pb };
             return if first_is_lower { Ordering::Less } else { Ordering::Greater };
         }
         if ca.location != cb.location {
             return ca.location.cmp(&cb.location);
+        }
+        if u64::from(ca.location) & c::LOCATION_OVERLAY != 0 {
+            let (ta, tb) = (ca.overlay_target.map_or(0, |t| self.cards[t.0 as usize].sequence), cb.overlay_target.map_or(0, |t| self.cards[t.0 as usize].sequence));
+            return if ta != tb { ta.cmp(&tb) } else { ca.sequence.cmp(&cb.sequence) };
         }
         if ca.location & (c::LOCATION_DECK | c::LOCATION_EXTRA | c::LOCATION_GRAVE | c::LOCATION_REMOVED) as u8 != 0 {
             cb.sequence.cmp(&ca.sequence)
@@ -545,7 +550,7 @@ impl<H: Host> Duel<H> {
                 let card = &self.cards[id.0 as usize];
                 let (dest, owner) = (card.sendto.location, card.sendto.player.expect("set by send_to"));
                 let oloc = card.location;
-                let control = card.controller.unwrap_or(card.owner);
+                let control = card.overlay_target.map_or(card.controller, |t| self.cards[t.0 as usize].controller).unwrap_or(card.owner);
                 let hint = match dest {
                     GRAVE => timing::TOGRAVE,
                     HAND => timing::TOHAND,
@@ -561,7 +566,14 @@ impl<H: Host> Duel<H> {
                 if card.controller != Some(owner) || card.location != dest {
                     let before = card.clone();
                     let seq = card.sendto.sequence;
+                    if let Some(holder) = before.overlay_target {
+                        // `EVENT_DETACH_MATERIAL` (`GLOBALFLAG_DETACH_EVENT`) is not raised yet
+                        self.card_xyz_remove(holder, id);
+                    }
                     self.move_card_public(owner, id, dest, seq);
+                    if u64::from(self.cards[id.0 as usize].previous.location) == c::LOCATION_OVERLAY {
+                        self.cards[id.0 as usize].previous.controller = Some(control);
+                    }
                     let position = self.cards[id.0 as usize].sendto.position;
                     self.cards[id.0 as usize].position = position;
                     let card = &self.cards[id.0 as usize];

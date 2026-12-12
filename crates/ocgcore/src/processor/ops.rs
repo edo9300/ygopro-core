@@ -335,6 +335,86 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
+    /// Upstream: `field::process(Processors::XyzOverlay&)`. Equips on the materials and the
+    /// deck-top message for `GLOBALFLAG_DECK_REVERSE_CHECK` are not modelled.
+    pub(super) fn xyz_overlay(&mut self, target: CardId, materials: &[CardId], send_to_grave: bool, step: u16) -> Flow {
+        match step {
+            0 => {
+                for &m in materials {
+                    if self.cards[m.0 as usize].overlay_target.is_none() {
+                        self.card_enable_field_effect(m, false);
+                    }
+                }
+                if !send_to_grave {
+                    return Flow::Next;
+                }
+                let mut to_grave: Vec<CardId> = materials.iter().flat_map(|m| self.cards[m.0 as usize].xyz_materials.clone()).collect();
+                to_grave.sort_unstable();
+                to_grave.dedup();
+                self.send_to_grave(to_grave, (c::REASON_RULE | c::REASON_LOST_TARGET) as u32, None, None);
+                Flow::Next
+            }
+            _ => {
+                let mut cv: Vec<CardId> = materials.iter().copied().filter(|m| self.cards[m.0 as usize].overlay_target != Some(target)).collect();
+                if !send_to_grave {
+                    let prev = cv.len();
+                    for &m in materials {
+                        let inner = self.cards[m.0 as usize].xyz_materials.clone();
+                        for (i, x) in inner.into_iter().enumerate() {
+                            cv.insert(i, x);
+                        }
+                    }
+                    let inserted = cv.len() - prev;
+                    if inserted >= 2 {
+                        let mut head = cv[..inserted - 1].to_vec();
+                        head.sort_by(|&a, &b| self.card_operation_less(a, b));
+                        cv.splice(..inserted - 1, head);
+                    }
+                    if prev >= 2 {
+                        let mut tail = cv[inserted..].to_vec();
+                        tail.sort_by(|&a, &b| self.card_operation_less(a, b));
+                        cv.splice(inserted.., tail);
+                    }
+                }
+                let mut from_grave = Vec::new();
+                let (re, rp) = (self.core.reason_effect, self.core.reason_player);
+                for id in cv {
+                    self.cards[id.0 as usize].reason = (c::REASON_XYZ | c::REASON_MATERIAL) as u32;
+                    self.card_reset(id, (c::RESET_LEAVE | c::RESET_OVERLAY) as u32, c::RESET_EVENT as u32);
+                    self.card_clear_card_target(id);
+                    let before = self.cards[id.0 as usize].clone();
+                    if let Some(holder) = before.overlay_target {
+                        self.card_xyz_remove(holder, id);
+                    } else {
+                        self.unplace_card(id);
+                        if u64::from(self.cards[id.0 as usize].previous.location) == c::LOCATION_GRAVE {
+                            from_grave.push(id);
+                            self.raise_single_event(id, None, c::EVENT_LEAVE_GRAVE as u32, re, 0, rp, 0, 0);
+                        }
+                    }
+                    self.card_xyz_add(target, id);
+                    let after = self.cards[id.0 as usize].clone();
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_MOVE as u8).u32(before.data.code);
+                        before.write_info_location(w);
+                        after.write_info_location(w);
+                        w.u32(after.reason);
+                    });
+                }
+                if !from_grave.is_empty() {
+                    self.raise_event_cards(Some(from_grave), c::EVENT_LEAVE_GRAVE as u32, re, 0, rp, 0, 0);
+                    self.process_single_event();
+                    self.process_instant_event();
+                }
+                self.adjust_instant();
+                if u64::from(self.cards[target.0 as usize].location) & c::LOCATION_ONFIELD != 0 {
+                    self.adjust_all();
+                }
+                Flow::Done
+            }
+        }
+    }
+
     /// Upstream: `field::process(Processors::SelectRelease&)` with empty extra-release lists.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn select_release(&mut self, player: Player, cancelable: bool, min: u16, max: u16, check_field: bool, to_check: Option<CardId>, toplayer: u8, zone: u32, must: &mut Option<Vec<CardId>>, step: u16) -> Flow {

@@ -1159,6 +1159,36 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::SelectUnselectCard { player: p, cancelable, min, max, finishable });
     }
 
+    fn start_overlay(&mut self, target: CardId, materials: Vec<CardId>, send_materials_to_grave: bool) {
+        self.proc.emplace(crate::processor::Unit::XyzOverlay { target, materials, send_materials_to_grave });
+    }
+
+    fn card_overlay_cards(&self, card: CardId) -> Vec<CardId> {
+        let mut v = self.cards[card.0 as usize].xyz_materials.clone();
+        v.sort_unstable();
+        v
+    }
+
+    fn card_overlay_target(&self, card: CardId) -> Option<CardId> {
+        self.cards[card.0 as usize].overlay_target
+    }
+
+    fn overlay_cards(&self, player: u8, own: bool, oppo: bool, group: Option<Vec<CardId>>) -> Vec<CardId> {
+        use crate::types::constants as c;
+        let busy = (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) as u32;
+        let holders: Vec<CardId> = match group {
+            Some(g) => g,
+            None => (0..2usize)
+                .filter(|&i| (i == usize::from(player) && own) || (i == 1 - usize::from(player) && oppo))
+                .flat_map(|i| self.field.players[i].mzone.iter().flatten().copied().collect::<Vec<_>>())
+                .collect(),
+        };
+        let mut out: Vec<CardId> = holders.into_iter().filter(|h| self.cards[h.0 as usize].status & busy == 0).flat_map(|h| self.cards[h.0 as usize].xyz_materials.clone()).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
     fn card_set_card_target(&mut self, card: CardId, target: CardId) {
         self.card_add_card_target(card, target);
     }
@@ -3172,7 +3202,7 @@ impl<H: Host> Duel<H> {
         let id = self.field_card(player, u8::try_from(location).ok()?, sequence)?;
         let mut w = Writer::new();
         let related = self.is_related_to_chains(id);
-        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &mut w);
+        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
         Some(w.finish())
     }
 
@@ -3215,7 +3245,7 @@ impl<H: Host> Duel<H> {
         } else if let Ok(loc) = u8::try_from(location) {
             let pf = &self.field.players[usize::from(player.id())];
             let mut one = |slot: Option<CardId>| match slot {
-                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &mut body),
+                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
                 None => {
                     body.i16(0);
                 }
@@ -3248,9 +3278,9 @@ impl<H: Host> Duel<H> {
             for slot in pf.mzone.iter().map(|s| s.as_ref()).chain(pf.szone.iter().map(|s| s.as_ref())) {
                 match slot {
                     Some(id) => {
-                        // zone cards: present marker, position byte, overlay count (none yet)
+                        // zone cards: present marker, position byte, overlay count
                         #[allow(clippy::cast_possible_truncation)]
-                        w.u8(1).u8(self.cards[id.0 as usize].position as u8).u32(0);
+                        w.u8(1).u8(self.cards[id.0 as usize].position as u8).u32(self.cards[id.0 as usize].xyz_materials.len() as u32);
                     }
                     None => {
                         w.u8(0);

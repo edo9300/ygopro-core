@@ -1671,27 +1671,32 @@ fn get_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Card:GetOverlayCount()`: no card holds Xyz materials yet (`Duel.Overlay` is unported).
+/// `Card:GetOverlayCount()`.
 fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let _ = CardId::from_lua(cx, 1)?;
-    cx.push_integer(0);
+    let id = CardId::from_lua(cx, 1)?;
+    let n = duel_of(cx)?.card_overlay_cards(id).len();
+    cx.push_integer(n as i64);
     Ok(Flow::Return)
 }
 
 /// `Card:GetOverlayGroup()`.
 fn get_overlay_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let _ = CardId::from_lua(cx, 1)?;
-    let g = duel_of(cx)?.new_group(Vec::new());
-    let h = cx.register_object(crate::script::lua::ObjKind::Group, g.0, true);
-    duel_of(cx)?.set_group_handle(g, h.clone());
-    cx.push_object(&h);
+    let id = CardId::from_lua(cx, 1)?;
+    let cards = duel_of(cx)?.card_overlay_cards(id);
+    push_cards_group(cx, cards)?;
     Ok(Flow::Return)
 }
 
 /// `Card:GetOverlayTarget()`.
 fn get_overlay_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let _ = CardId::from_lua(cx, 1)?;
-    cx.push_nil();
+    let id = CardId::from_lua(cx, 1)?;
+    match duel_of(cx)?.card_overlay_target(id) {
+        Some(t) => {
+            let h = duel_of(cx)?.card_handle(t);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
     Ok(Flow::Return)
 }
 

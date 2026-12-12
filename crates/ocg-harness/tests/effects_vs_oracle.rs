@@ -1915,6 +1915,43 @@ end",
 }
 
 #[test]
+fn overlay_attaches_and_detaches_materials() {
+    let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
+    let g = Card { team: 0, code: 1, location: 0x10, sequence: 0, position: 0x1 };
+    run(&Scenario {
+        name: "overlay",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local all = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local a = all:GetFirst()
+    local b = all:GetNext()
+    local c = all:GetNext()
+    local mats = Group.FromCards(b, c)
+    Duel.Overlay(a, mats)
+    Debug.Message('o1', a:GetOverlayCount(), a:GetOverlayGroup():GetCount(), Duel.GetOverlayCount(tp, 1, 0), Duel.GetOverlayGroup(tp, 1, 0):GetCount(), Duel.GetOverlayCount(tp, 0, 1))
+    Debug.Message('o2', b:GetOverlayTarget() == a, b:GetLocation(), b:GetControler(), b:GetSequence(), c:GetSequence())
+    Debug.Message('o3', Duel.GetFieldGroupCount(tp, LOCATION_MZONE, 0), Duel.GetOverlayCount(tp, 1, 0, Group.FromCards(a)))
+    Duel.SendtoGrave(b, REASON_EFFECT)
+    Debug.Message('o4', a:GetOverlayCount(), c:GetSequence(), b:GetLocation(), b:GetPreviousLocation(), b:GetPreviousControler())
+    local gy = Duel.GetFieldGroup(tp, LOCATION_GRAVE, 0)
+    Duel.Overlay(a, gy:GetFirst())
+    Debug.Message('o5', a:GetOverlayCount(), Duel.GetFieldGroupCount(tp, LOCATION_GRAVE, 0))
+    Debug.Message('bad', pcall(Duel.Overlay, c, a))
+    Debug.Message('bad2', pcall(Duel.Overlay, a, a))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, m(0), m(1), m(2), g],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn confirm_extratop_and_disable_selfdestroy_check() {
     let ex = |code, seq| Card { team: 0, code, location: 0x40, sequence: seq, position: 0x8 };
     run(&Scenario {

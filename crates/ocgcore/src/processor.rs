@@ -96,6 +96,8 @@ pub(crate) enum Unit {
     AnnounceNumber { player: Player },
     /// `Duel.AnnounceCard` over the opcode list in `core.select_options`.
     AnnounceCard { player: Player },
+    /// `Duel.Overlay`: attaches `materials` to `target`.
+    XyzOverlay { target: CardId, materials: Vec<CardId>, send_materials_to_grave: bool },
     /// One pick of a select-or-unselect prompt over `core.select_cards` and `core.unselect_cards`.
     SelectUnselectCard { player: Player, cancelable: bool, min: u16, max: u16, finishable: bool },
     /// `Duel.SelectReleaseGroup` over `core.release_cards`; the extra-release lists are empty.
@@ -504,6 +506,7 @@ impl<H: Host> Duel<H> {
             self.proc.units.push_front(frame);
         }
         let Some(Frame { mut unit, step }) = self.proc.units.front().cloned() else { return Status::End };
+        self.sync_overlay_locs();
         let flow = self.run(&mut unit, step);
         let front = self.proc.units.front_mut().expect("front unit is still there: handlers only emplace into subunits");
         let needs_answer = unit.needs_answer();
@@ -568,6 +571,7 @@ impl<H: Host> Duel<H> {
             Unit::AnnounceMask { player, count, available, attribute } => self.announce_mask(*player, *count, *available, *attribute, step),
             Unit::AnnounceNumber { player } => self.announce_number(*player, step),
             Unit::AnnounceCard { player } => self.announce_card(*player, step),
+            Unit::XyzOverlay { target, materials, send_materials_to_grave } => self.xyz_overlay(*target, materials, *send_materials_to_grave, step),
             Unit::SelectUnselectCard { player, cancelable, min, max, finishable } => self.select_unselect_card(*player, *cancelable, *min, *max, *finishable, step),
             Unit::SelectRelease { player, cancelable, min, max, check_field, to_check, toplayer, zone, must } => self.select_release(*player, *cancelable, *min, *max, *check_field, *to_check, *toplayer, *zone, must, step),
             Unit::SelectCardCodes { player, cancelable, min, max } => self.select_card_codes(*player, *cancelable, min, max, step),

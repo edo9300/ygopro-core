@@ -1056,28 +1056,45 @@ fn is_player_can_discard_deck_impl(cx: &mut Cx<'_>, as_cost: bool) -> Result<Flo
     Ok(Flow::Return)
 }
 
-/// `Duel.GetOverlayCount(player, self, oppo[, group])`: no card holds Xyz materials yet.
-fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+/// `Duel.Overlay(target, materials[, send_materials_to_grave])`.
+fn overlay(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let target = crate::ids::CardId::from_lua(cx, 1)?;
+    if duel(cx)?.card_overlay_target(target).is_some() {
+        return Err(ScriptError::new("Attempt to overlay materials to a card that is an overlay material."));
+    }
+    let materials = card_or_group(cx, 2)?;
+    let to_grave = opt_bool(cx, 3)?;
+    if materials.contains(&target) {
+        return Err(ScriptError::new("Attempt to overlay a card with itself."));
+    }
+    duel(cx)?.start_overlay(target, materials, to_grave);
+    Ok(Flow::Yield)
+}
+
+fn overlay_args(cx: &mut Cx<'_>) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
     cx.check_count(3)?;
     let player = u8::from_lua(cx, 1)?;
     if player > 1 {
-        return Ok(Flow::Return);
+        return Ok(None);
     }
-    cx.push_integer(0);
+    let (own, oppo) = (u8::from_lua(cx, 2)? != 0, u8::from_lua(cx, 3)? != 0);
+    let group = optional_group_cards(cx, 4)?;
+    Ok(Some(duel(cx)?.overlay_cards(player, own, oppo, group)))
+}
+
+/// `Duel.GetOverlayCount(player, self, oppo[, group])`.
+fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let Some(cards) = overlay_args(cx)? else { return Ok(Flow::Return) };
+    cx.push_integer(cards.len() as i64);
     Ok(Flow::Return)
 }
 
 /// `Duel.GetOverlayGroup(player, self, oppo[, group])`.
 fn get_overlay_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    cx.check_count(3)?;
-    let player = u8::from_lua(cx, 1)?;
-    if player > 1 {
-        return Ok(Flow::Return);
-    }
-    let g = duel(cx)?.new_group(Vec::new());
-    let h = cx.register_object(crate::script::lua::ObjKind::Group, g.0, true);
-    duel(cx)?.set_group_handle(g, h.clone());
-    cx.push_object(&h);
+    let Some(cards) = overlay_args(cx)? else { return Ok(Flow::Return) };
+    push_new_group(cx, cards)?;
     Ok(Flow::Return)
 }
 
@@ -3302,6 +3319,7 @@ pub fn register(state: &mut State) {
             ("ShuffleSetCard", shuffle_set_card),
             ("SwapDeckAndGrave", swap_deck_and_grave),
             ("MoveToField", move_to_field),
+            ("Overlay", overlay),
             ("GetOverlayCount", get_overlay_count),
             ("GetOverlayGroup", get_overlay_group),
             ("RaiseEvent", raise_event),

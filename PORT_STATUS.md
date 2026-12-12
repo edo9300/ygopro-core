@@ -831,3 +831,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Duel.ConfirmExtratop` (`MSG_CONFIRM_EXTRATOP`, returns the top extra-deck group; pendulum extra count is zero) and `Duel.DisableSelfDestroyCheck` (stores `core.selfdes_disabled`; defaults to true when called without an argument, as upstream's `lua_get<bool, true>` does). Oracle scenario matches.
 - Equip (`Duel.Equip`) was investigated and deferred: it needs `EFFECT_EQUIP_LIMIT` support in the effect gate, the equip-check adjustment and `TYPE_EQUIP` activation handling. The port is unfinished.
+
+## Slice: xyz overlay model / Duel.Overlay
+
+- Cards carry `xyz_materials`, `overlay_target`, `pre_overlay_target`; `Duel.Overlay`, `Duel.GetOverlayCount/GetOverlayGroup`, `Card.GetOverlayCount/GetOverlayGroup/GetOverlayTarget` are real.
+- Overlay materials report `LOCATION_OVERLAY` locations and are detached when sent elsewhere; field queries report overlay counts and card queries list material codes.
+- Oracle scenario `overlay_attaches_and_detaches_materials` matches frames, logs and queries.
+- Not modelled: `Duel/Card.CheckRemoveOverlayCard/RemoveOverlayCard`, EVENT_DETACH_MATERIAL, xmaterial effects, `OCG_DuelQuery` with an overlay location (needs an overlay_seq argument), detach on destroy/release paths other than SendTo.

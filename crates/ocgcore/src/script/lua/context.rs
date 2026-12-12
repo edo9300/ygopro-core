@@ -566,6 +566,10 @@ pub trait DuelAccess {
     fn tribute_room(&mut self, target: crate::ids::CardId, player: u8, toplayer: u8, zone: u32) -> i32;
     fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: crate::ids::CardId, cards: Vec<crate::ids::CardId>);
     fn start_select_unselect(&mut self, player: u8, cancelable: bool, min: u16, max: u16, finishable: bool, select: Vec<crate::ids::CardId>, unselect: Vec<crate::ids::CardId>);
+    fn start_overlay(&mut self, target: crate::ids::CardId, materials: Vec<crate::ids::CardId>, send_materials_to_grave: bool);
+    fn card_overlay_cards(&self, card: crate::ids::CardId) -> Vec<crate::ids::CardId>;
+    fn card_overlay_target(&self, card: crate::ids::CardId) -> Option<crate::ids::CardId>;
+    fn overlay_cards(&self, player: u8, own: bool, oppo: bool, group: Option<Vec<crate::ids::CardId>>) -> Vec<crate::ids::CardId>;
     fn card_set_card_target(&mut self, card: crate::ids::CardId, target: crate::ids::CardId);
     fn card_cancel_target(&mut self, card: crate::ids::CardId, target: crate::ids::CardId);
     fn card_target_cards(&self, card: crate::ids::CardId) -> Vec<crate::ids::CardId>;

@@ -232,6 +232,58 @@ impl<H: Host> Duel<H> {
         Ok(id)
     }
 
+    /// Refreshes every overlay material's copy of its target's place.
+    pub(crate) fn sync_overlay_locs(&mut self) {
+        let holders: Vec<CardId> = self.cards.iter().enumerate().filter(|(_, k)| !k.xyz_materials.is_empty()).map(|(i, _)| CardId(i as u32)).collect();
+        for h in holders {
+            let k = &self.cards[h.0 as usize];
+            let info = (k.controller, k.location, k.sequence);
+            for m in self.cards[h.0 as usize].xyz_materials.clone() {
+                self.cards[m.0 as usize].ov_loc = Some(info);
+            }
+        }
+    }
+
+    /// Upstream: `card::xyz_add`. The materials' `EFFECT_TYPE_XMATERIAL` field effects are refused by the gate.
+    pub(crate) fn card_xyz_add(&mut self, target: CardId, mat: CardId) {
+        if self.cards[mat.0 as usize].location != 0 {
+            return;
+        }
+        self.cards[target.0 as usize].xyz_materials.push(mat);
+        let n = self.cards[target.0 as usize].xyz_materials.len() as u32 - 1;
+        let k = &mut self.cards[mat.0 as usize];
+        k.overlay_target = Some(target);
+        k.pre_overlay_target = None;
+        k.controller = None;
+        k.location = c::LOCATION_OVERLAY as u8;
+        k.sequence = n;
+        self.sync_overlay_locs();
+    }
+
+    /// Upstream: `card::xyz_remove`.
+    pub(crate) fn card_xyz_remove(&mut self, target: CardId, mat: CardId) {
+        if self.cards[mat.0 as usize].overlay_target != Some(target) {
+            return;
+        }
+        let seq = self.cards[mat.0 as usize].sequence as usize;
+        self.cards[target.0 as usize].xyz_materials.remove(seq);
+        if !self.core.current_chain.is_empty() && !self.core.just_sent_cards.contains(&mat) {
+            self.core.just_sent_cards.push(mat);
+        }
+        let k = &mut self.cards[mat.0 as usize];
+        k.previous.controller = k.controller;
+        k.previous.location = k.location;
+        k.previous.sequence = k.sequence;
+        k.controller = None;
+        k.location = 0;
+        k.sequence = 0;
+        k.pre_overlay_target = k.overlay_target.take();
+        k.ov_loc = None;
+        for (i, m) in self.cards[target.0 as usize].xyz_materials.clone().into_iter().enumerate() {
+            self.cards[m.0 as usize].sequence = i as u32;
+        }
+    }
+
     /// Upstream: `card::add_card_target`.
     pub(crate) fn card_add_card_target(&mut self, card: CardId, target: CardId) {
         let t = &mut self.cards[card.0 as usize].target_cards;
