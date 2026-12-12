@@ -854,6 +854,54 @@ fn add_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:RemoveCounter(player, type, count, reason)`.
+fn remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_action_permission()?;
+    cx.check_count(5)?;
+    let kind = u16::from_lua(cx, 3)?;
+    if kind == 0 {
+        return Err(ScriptError::new("Counter type cannot be 0, use Card.RemoveAllCounters instead"));
+    }
+    let rplayer = u8::from_lua(cx, 2)?;
+    let count = u16::from_lua(cx, 4)?;
+    let _reason = u32::from_lua(cx, 5)?;
+    duel_of(cx)?.start_remove_counter(card, rplayer, kind, count);
+    Ok(Flow::YieldThen(remove_counter_done))
+}
+
+fn remove_counter_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let r = duel_of(cx)?.returns_i32();
+    cx.push_boolean(r != 0);
+    Ok(Flow::Return)
+}
+
+/// `Card:RemoveAllCounters()`.
+fn remove_all_counters(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_action_permission()?;
+    let total = duel_of(cx)?.card_remove_all_counters(card);
+    cx.push_integer(i64::from(total));
+    Ok(Flow::Return)
+}
+
+/// `Card:IsCanRemoveCounter(player, type, count, reason)`.
+fn is_can_remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(5)?;
+    let player = u8::from_lua(cx, 2)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let (kind, count) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
+    let _reason = u32::from_lua(cx, 5)?;
+    match duel_of(cx)?.card_can_remove_counter(card, kind, count) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("EFFECT_RCOUNTER_REPLACE effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
 /// `Card:IsRelateToBattle()`.
 fn is_relate_to_battle(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -924,6 +972,9 @@ pub fn register(state: &mut State) {
             ("IsRelateToEffect", is_relate_to_effect),
             ("IsRelateToBattle", is_relate_to_battle),
             ("GetCounter", get_counter),
+            ("RemoveCounter", remove_counter),
+            ("RemoveAllCounters", remove_all_counters),
+            ("IsCanRemoveCounter", is_can_remove_counter),
             ("GetAllCounters", get_all_counters),
             ("HasCounters", has_counters),
             ("EnableCounterPermit", enable_counter_permit),

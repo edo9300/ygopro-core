@@ -1186,6 +1186,34 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.cards[card.0 as usize].data.card_type
     }
 
+    fn start_remove_counter(&mut self, card: CardId, rplayer: u8, kind: u16, count: u16) {
+        self.proc.emplace(crate::processor::Unit::RemoveCounter { card, rplayer, countertype: kind, count });
+    }
+
+    /// `Card:RemoveAllCounters`: the total removed.
+    fn card_remove_all_counters(&mut self, card: CardId) -> u32 {
+        use crate::types::constants as c;
+        let all = std::mem::take(&mut self.cards[card.0 as usize].counters);
+        let k = &self.cards[card.0 as usize];
+        let mut total = 0;
+        for (&kind, n) in &all {
+            let sum = n[0] + n[1];
+            total += u32::from(sum);
+            crate::processor::emit(&mut self.out, |w| {
+                w.u8(c::MSG_REMOVE_COUNTER as u8).u16(kind).u8(k.controller.map_or(2, crate::types::Player::id)).u8(k.location).u8(k.sequence as u8).u16(sum);
+            });
+        }
+        total
+    }
+
+    /// `field::is_player_can_remove_counter` for a card; `None` when `EFFECT_RCOUNTER_REPLACE` effects exist.
+    fn card_can_remove_counter(&self, card: CardId, kind: u16, count: u16) -> Option<bool> {
+        if self.card_counter(card, kind) >= u32::from(count) {
+            return Some(true);
+        }
+        if self.field.effects.continuous.range(crate::types::constants::EFFECT_RCOUNTER_REPLACE as u32 + u32::from(kind)).is_empty() { Some(false) } else { None }
+    }
+
     fn card_counter(&self, card: CardId, kind: u16) -> u32 {
         self.cards[card.0 as usize].counters.get(&kind).map_or(0, |n| u32::from(n[0]) + u32::from(n[1]))
     }

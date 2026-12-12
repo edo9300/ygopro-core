@@ -609,3 +609,6 @@ Card counters: `Card:EnableCounterPermit`, `SetCounterLimit`, `IsCanAddCounter`,
 leave/to-field resets). The permit and limit effects are native single effects without a Lua handle (admitted by the support gate). Not ported: `RemoveCounter`,
 `RemoveAllCounters`, `IsCanRemoveCounter`, the `Duel` counter functions, `EFFECT_CANNOT_PLACE_COUNTER` (explicit error), the `RESET_DISABLE` counter pass (asserts).
 Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, permit for another type, location override) matches. Card is now 107/265.
+
+`Card:RemoveCounter` (`Unit::RemoveCounter`, the card path of `Processors::RemoveCounter`: step 3's event is skipped as upstream), `RemoveAllCounters`, `IsCanRemoveCounter`.
+`EFFECT_RCOUNTER_REPLACE` effects assert or raise as unported. The counters oracle scenario now covers them (remove some, too many, an absent type, remove all). Card is now 110/265.

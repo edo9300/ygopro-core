@@ -348,6 +348,9 @@ pub trait DuelAccess {
     fn player_can_spsummon_monster(&mut self, player: u8, toplayer: u8, pos: u8, sumtype: u32, data: crate::api::CardData) -> bool;
     fn card_data_of_code(&mut self, code: u32) -> crate::api::CardData;
     fn card_data_type(&self, card: crate::ids::CardId) -> u32;
+    fn start_remove_counter(&mut self, card: crate::ids::CardId, rplayer: u8, kind: u16, count: u16);
+    fn card_remove_all_counters(&mut self, card: crate::ids::CardId) -> u32;
+    fn card_can_remove_counter(&self, card: crate::ids::CardId, kind: u16, count: u16) -> Option<bool>;
     fn card_counter(&self, card: crate::ids::CardId, kind: u16) -> u32;
     fn card_all_counters(&self, card: crate::ids::CardId) -> Vec<(u16, u32)>;
     fn add_counter_effect(&mut self, card: crate::ids::CardId, code: u64, value: i32, target: i32);

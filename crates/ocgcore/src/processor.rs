@@ -105,6 +105,8 @@ pub(crate) enum Unit {
     PayLpCost { player: Player, cost: u32 },
     /// `Duel.DiscardHand` after the candidates were stored in `select_cards`.
     DiscardHand { player: Player, min: u16, max: u16, reason: u32 },
+    /// `Card:RemoveCounter` (upstream `Processors::RemoveCounter` with a card; replacement effects are not ported).
+    RemoveCounter { card: CardId, rplayer: u8, countertype: u16, count: u16 },
     Adjust,
     SelectBattleCmd { player: Player },
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
@@ -511,6 +513,7 @@ impl<H: Host> Duel<H> {
             Unit::Destroy { targets, reason_effect, reason, reason_player } => self.destroy_unit(targets, *reason_effect, *reason, *reason_player, step),
             Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),
             Unit::DiscardHand { player, min, max, reason } => self.discard_hand(*player, *min, *max, *reason, step),
+            Unit::RemoveCounter { card, rplayer, countertype, count } => self.remove_counter_unit(*card, *rplayer, *countertype, *count, step),
             Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, *cost, step),
             Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player } => self.lp_change(*player, *amount, *recover, *reason, *reason_effect, *reason_player, step),
             Unit::Adjust => self.adjust_unit(step),
@@ -872,6 +875,54 @@ impl<H: Host> Duel<H> {
                     let (effect, rp) = (self.core.reason_effect, crate::types::Player::from_id(self.core.reason_player));
                     self.send_to_cards(cards, effect, reason, rp, None, c::LOCATION_GRAVE as u16 as u8, 0, c::POS_FACEUP as u32, false);
                 }
+                Flow::Done
+            }
+        }
+    }
+
+    /// `card::remove_counter`.
+    pub(crate) fn card_remove_counter(&mut self, card: CardId, kind: u16, count: u16) -> bool {
+        use crate::types::constants as c;
+        let k = &mut self.cards[card.0 as usize];
+        let Some(n) = k.counters.get_mut(&kind) else { return false };
+        if n[1] <= count {
+            let remains = count - n[1];
+            n[1] = 0;
+            if n[0] <= remains {
+                k.counters.remove(&kind);
+            } else {
+                n[0] -= remains;
+            }
+        } else {
+            n[1] -= count;
+        }
+        let k = &self.cards[card.0 as usize];
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(c::MSG_REMOVE_COUNTER as u8).u16(kind).u8(k.controller.map_or(2, crate::types::Player::id)).u8(k.location).u8(k.sequence as u8).u16(count);
+        });
+        true
+    }
+
+    /// Upstream: `field::process(Processors::RemoveCounter&)` for a card, with no
+    /// `EFFECT_RCOUNTER_REPLACE` effect in play. Its step 3 (the `EVENT_REMOVE_COUNTER` event) is skipped on the card path.
+    fn remove_counter_unit(&mut self, card: CardId, rplayer: u8, countertype: u16, count: u16, step: u16) -> Flow {
+        match step {
+            0 => {
+                assert!(self.field.effects.continuous.range(c::EFFECT_RCOUNTER_REPLACE as u32 + u32::from(countertype)).is_empty(), "EFFECT_RCOUNTER_REPLACE effects are not ported yet");
+                let _ = rplayer;
+                self.set_returns_i32(0);
+                if self.cards[card.0 as usize].counters.get(&countertype).map_or(0, |n| u32::from(n[0]) + u32::from(n[1])) < u32::from(count) {
+                    return Flow::Done;
+                }
+                Flow::Next
+            }
+            1 => {
+                let removed = self.card_remove_counter(card, countertype, count);
+                self.set_returns_i32(i32::from(removed));
+                Flow::Jump(3)
+            }
+            _ => {
+                self.set_returns_i32(1);
                 Flow::Done
             }
         }

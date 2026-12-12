@@ -439,7 +439,7 @@ fn a_forced_trigger_on_draw_chains_after_the_drawing_effect() {
         name: "forced draw trigger",
         script: DRAW_TRIGGER_SCRIPT,
         cards: &[MZONE0, Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 }, Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 }],
-        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
         activations: Some(1), draws: (0, 0),
     });
@@ -1705,12 +1705,15 @@ fn card_counters_are_permitted_limited_and_added() {
     Debug.Message('add', c:AddCounter(0x1, 2), c:GetCounter(0x1), c:AddCounter(0x1, 5), c:AddCounter(0x1, 5, true), c:GetCounter(0x1), c:AddCounter(0x2, 1), c:HasCounters())
     local t = c:GetAllCounters()
     Debug.Message('all', t[0x1], t[0x2])
+    Debug.Message('canrm', c:IsCanRemoveCounter(tp, 0x1, 2, REASON_COST), c:IsCanRemoveCounter(tp, 0x1, 9, REASON_COST), c:IsCanRemoveCounter(tp, 0x5, 1, REASON_COST))
+    Debug.Message('rm', c:RemoveCounter(tp, 0x1, 1, REASON_COST), c:GetCounter(0x1), c:RemoveCounter(tp, 0x1, 9, REASON_COST), c:GetCounter(0x1), c:RemoveCounter(tp, 0x5, 1, REASON_COST))
+    Debug.Message('all', c:RemoveAllCounters(), c:HasCounters())
   end)
   c:RegisterEffect(e)
 end",
         cards: &[MZONE0],
-        responses: &[resp(5), resp(-1), resp(-1)],
-        expect: &[0x0b, 0x65],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x65, 0x66],
         activations: Some(1), draws: (0, 0),
     });
 }
