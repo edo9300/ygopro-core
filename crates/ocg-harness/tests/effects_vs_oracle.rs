@@ -4278,6 +4278,35 @@ end",
 }
 
 #[test]
+fn release_and_toss_coin_events_reach_global_listeners() {
+    run(&Scenario {
+        name: "release and coin events",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_RELEASE)
+  e1:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('release event', eg:GetCount(), ep, ev, r, rp) end)
+  Duel.RegisterEffect(e1, 0)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_TOSS_COIN)
+  e3:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('coin event', ep, ev, rp) end)
+  Duel.RegisterEffect(e3, 0)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(0, LOCATION_MZONE, 0):GetFirst()
+    Debug.Message('release', Duel.Release(tc, REASON_EFFECT))
+    Debug.Message('coin', Duel.TossCoin(0, 1))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn attack_bookkeeping_getters_after_a_direct_attack() {
     run(&Scenario {
         name: "attack bookkeeping direct",

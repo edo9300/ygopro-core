@@ -3255,7 +3255,7 @@ fn card_or_group(cx: &mut Cx<'_>, idx: i32) -> Result<Vec<crate::ids::CardId>, S
         Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
         Some(ObjRef::Live(ObjKind::Card, id)) => Ok(vec![crate::ids::CardId(id)]),
         Some(ObjRef::Live(ObjKind::Group, id)) => Ok(duel(cx)?.group_cards(crate::ids::GroupId(id))),
-        _ => Err(cx.param_error_for(idx, "Card or Group")),
+        _ => Err(cx.param_error_for(idx, "Card\" or \"Group")),
     }
 }
 

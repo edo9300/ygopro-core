@@ -652,7 +652,7 @@ fn set_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         Some(ObjRef::Live(ObjKind::Card, c)) => vec![CardId(c)],
         Some(ObjRef::Live(ObjKind::Group, g)) => duel_of(cx)?.group_cards(crate::ids::GroupId(g)),
         _ if cx.is_nil(2) => Vec::new(),
-        _ => return Err(cx.param_error_for(2, "Card or Group")),
+        _ => return Err(cx.param_error_for(2, "Card\" or \"Group")),
     };
     duel_of(cx)?.card_set_material(id, materials);
     Ok(Flow::Return)

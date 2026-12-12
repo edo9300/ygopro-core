@@ -1483,3 +1483,9 @@ Slice 42c: scenario `field_battle_target_restrictions_change_the_attackable_targ
 ## Slice 47: field triggers on EVENT_BE_BATTLE_TARGET, EVENT_CHAINING, EVENT_CHAIN_SOLVED
 - Admitted to the single/field trigger list. Oracle scenario `forced_triggers_on_chaining_and_chain_solved_agree_with_the_oracle`: forced field triggers on chaining and chain-solved fire for both players' copies and the full prompt sequence matches the oracle. Probe: masks 524290 (234), 131074 (216), 131076 (45) gained agreeing runs; 262146, 2, 4, 65538 unchanged; no divergence anywhere.
 - `EVENT_BE_BATTLE_TARGET` triggers are probe-only (the probe does not battle): unverified in combat.
+
+## Slice 48: EVENT_RELEASE, EVENT_TOSS_COIN, EVENT_FLIP, EVENT_DAMAGE_STEP_END listeners
+- Admitted as global continuous events (all four) and single/field triggers (all but TOSS_COIN); their raise sites were already ported.
+- Oracle scenario `release_and_toss_coin_events_reach_global_listeners` (global continuous listeners on release and coin toss: both fire and match). It exposed a wrong error string: the card-or-group argument check said `"Card or Group"`; upstream says `"Card" or "Group"` (fixed in `duel.rs` and `card.rs`).
+- Probe: 524290 243, 131074 219, 262146 47 agree (up from 234, 216, 44); no divergence in any mask.
+- EVENT_FLIP, EVENT_DAMAGE_STEP_END and the trigger forms of RELEASE are probe-only (no scenario flips a card or runs a damage step with a listener).
