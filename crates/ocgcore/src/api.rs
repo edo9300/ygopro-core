@@ -2208,6 +2208,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         if !self.card_is_affected_by(card1, re) || !self.card_is_affected_by(card2, re) {
             return;
         }
+        let (k1, k2) = (&self.cards[card1.0 as usize], &self.cards[card2.0 as usize]);
         let (s1, s2) = (k1.sequence, k2.sequence);
         // `field::swap_card` refuses a card swapped with itself
         if s1 != s2 {
@@ -3276,9 +3277,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.core.phase_action
     }
 
-    /// `!card::is_affect_by_effect(effect)`; `None` when an `EFFECT_IMMUNE_EFFECT` effect exists
-    /// (the `immune_effect` list is not modelled).
-    /// Upstream: `card::is_can_be_disabled_by_effect`; `None` when an `EFFECT_IMMUNE_EFFECT` effect exists.
+    /// Upstream: `card::is_can_be_disabled_by_effect`.
     fn card_can_be_disabled_by_effect(&mut self, card: CardId, effect: crate::ids::EffectId, is_monster_effect: bool) -> Option<bool> {
         use crate::types::constants as c;
         let disabled = self.cards[card.0 as usize].status as u64 & c::STATUS_DISABLED != 0;
@@ -3290,9 +3289,6 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
         if self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_DISABLE as u32).is_some() {
             return Some(false);
-        }
-        if !self.card_filter_effect(card, c::EFFECT_IMMUNE_EFFECT as u32, false).is_empty() {
-            return None;
         }
         Some(self.card_is_affected_by(card, Some(effect)))
     }
@@ -3318,9 +3314,6 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn card_immune_to_effect(&mut self, card: CardId, effect: crate::ids::EffectId) -> Option<bool> {
         use crate::types::constants as c;
-        if !self.card_filter_effect(card, c::EFFECT_IMMUNE_EFFECT as u32, false).is_empty() {
-            return None;
-        }
         Some(!self.card_is_affected_by(card, Some(effect)))
     }
 

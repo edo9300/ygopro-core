@@ -1,9 +1,9 @@
 //! Effect availability, targeting and filtering. Upstream: `effect::is_available`,
 //! `effect::is_target`, `card::is_affect_by_effect`, `card::filter_effect`.
 //!
-//! Not modelled yet (nothing can produce them): equip, effect-target and Xyz-material effect
-//! sources, overlay targets (`get_real_handler`), and the per-card immune-effect list (so
-//! `is_immuned` is always false).
+//! Not modelled yet: effect-target and Xyz-material effect sources in the filters, and overlay
+//! targets (`get_real_handler`). The per-card immune-effect list is refreshed by
+//! `card_refresh_disable_status`, as upstream.
 
 use crate::api::{Duel, Host};
 use crate::effects::EffectContainer;
@@ -224,13 +224,18 @@ impl<H: Host> Duel<H> {
         self.check_function(tf, e, Some(card))
     }
 
-    /// Upstream: `card::is_affect_by_effect`. The immune list is not modelled, so
-    /// `effect::is_immuned` is false.
-    pub(crate) fn card_is_affected_by(&self, card: CardId, effect: Option<EffectId>) -> bool {
+    /// Upstream: `card::is_affect_by_effect`.
+    pub(crate) fn card_is_affected_by(&mut self, card: CardId, effect: Option<EffectId>) -> bool {
         let summoning = self.cards[card.0 as usize].status & st(c::STATUS_SUMMONING) != 0;
         if let Some(e) = effect {
             let code = u64::from(self.effects[e.0 as usize].code);
             if summoning && code != c::EFFECT_CANNOT_DISABLE_SUMMON && code != c::EFFECT_CANNOT_DISABLE_SPSUMMON {
+                return false;
+            }
+            if self.eflag(e, flag::IGNORE_IMMUNE) {
+                return true;
+            }
+            if self.effect_is_immuned(e, card) {
                 return false;
             }
         }
@@ -501,5 +506,158 @@ impl<H: crate::api::Host> crate::api::Duel<H> {
     /// A player's main deck or extra deck, bottom first (upstream's `list_main` / `list_extra`).
     pub(crate) fn deck_list(&self, player: u8, extra: bool) -> Vec<crate::ids::CardId> {
         self.field.players.get(usize::from(player)).map_or_else(Vec::new, |p| if extra { p.extra.clone() } else { p.main.clone() })
+    }
+}
+
+/// The disable / forbidden / immune bookkeeping. Upstream: `card::refresh_disable_status`,
+/// `card::filter_immune_effect`, `card::filter_disable_related_cards`, `effect::is_immuned`,
+/// `field::{update,add_to,adjust}_disable_check_list`.
+impl<H: Host> Duel<H> {
+    /// Upstream: `effect::is_disable_related`.
+    pub(crate) fn effect_is_disable_related(&self, e: EffectId) -> bool {
+        matches!(u64::from(self.effects[e.0 as usize].code), c::EFFECT_IMMUNE_EFFECT | c::EFFECT_DISABLE | c::EFFECT_CANNOT_DISABLE | c::EFFECT_FORBIDDEN)
+    }
+
+    /// Upstream: `effect::is_immuned(card)`: whether a cached immune effect of `card` protects it from `e`.
+    pub(crate) fn effect_is_immuned(&mut self, e: EffectId, card: CardId) -> bool {
+        for pe in self.cards[card.0 as usize].immune_effect.clone() {
+            if self.effect_is_available(pe) && self.effects[pe.0 as usize].value != 0 && self.effect_check_value_condition(pe, &[crate::effects::CArg::Effect(Some(e)), crate::effects::CArg::Card(card)]) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Upstream: `card::filter_immune_effect`: rebuilds the cached `EFFECT_IMMUNE_EFFECT` list.
+    pub(crate) fn card_filter_immune_effect(&mut self, card: CardId) {
+        let code = c::EFFECT_IMMUNE_EFFECT as u32;
+        let mut list = self.cards[card.0 as usize].effects.single.range(code);
+        list.extend(self.equip_source_effects(card, code));
+        for owner in self.cards[card.0 as usize].target_owner.clone() {
+            for e in self.cards[owner.0 as usize].effects.target.range(code) {
+                if self.effect_is_target(e, card) {
+                    list.push(e);
+                }
+            }
+        }
+        for m in self.cards[card.0 as usize].xyz_materials.clone() {
+            for e in self.cards[m.0 as usize].effects.xmaterial.range(code) {
+                if self.effects[e.0 as usize].kind & t(c::EFFECT_TYPE_FIELD) == 0 {
+                    list.push(e);
+                }
+            }
+        }
+        for e in self.field.effects.aura.range(code) {
+            if self.effect_is_target(e, card) {
+                list.push(e);
+            }
+        }
+        list.sort_by_key(|e| self.effects[e.0 as usize].id);
+        self.cards[card.0 as usize].immune_effect = list;
+    }
+
+    /// Upstream: `card::refresh_disable_status`.
+    pub(crate) fn card_refresh_disable_status(&mut self, card: CardId) {
+        self.card_filter_immune_effect(card);
+        let (forbidden, disabled) = (st(c::STATUS_FORBIDDEN), st(c::STATUS_DISABLED));
+        let is_forbidden = self.card_is_affected_by_effect(card, c::EFFECT_FORBIDDEN as u32).is_some();
+        let is_disabled = self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_DISABLE as u32).is_none() && self.card_is_affected_by_effect(card, c::EFFECT_DISABLE as u32).is_some();
+        let k = &mut self.cards[card.0 as usize];
+        if is_forbidden {
+            k.status |= forbidden;
+        } else {
+            k.status &= !forbidden;
+        }
+        if is_disabled {
+            k.status |= disabled;
+        } else {
+            k.status &= !disabled;
+        }
+    }
+
+    /// Upstream: `field::add_to_disable_check_list`.
+    pub(crate) fn add_to_disable_check_list(&mut self, card: CardId) {
+        self.field.effects.disable_check_set.insert(card);
+    }
+
+    /// Upstream: `field::filter_affected_cards`: the cards a field effect's ranges select that it targets.
+    fn filter_affected_cards(&mut self, e: EffectId) -> Vec<CardId> {
+        let d = &self.effects[e.0 as usize];
+        if d.kind & t(c::EFFECT_TYPE_ACTIONS) != 0 || d.kind & t(c::EFFECT_TYPE_FIELD) == 0 || self.eflag(e, flag::PLAYER_TARGET | flag::SPSUM_PARAM) {
+            return Vec::new();
+        }
+        let (s_range, o_range) = (d.s_range, d.o_range);
+        let me = self.effect_handler_player(e);
+        if me == PLAYER_NONE {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for k in self.filter_field_card(me, s_range, o_range) {
+            if self.effect_is_target(e, k) {
+                out.push(k);
+            }
+        }
+        out
+    }
+
+    /// Upstream: `field::update_disable_check_list(effect)`.
+    pub(crate) fn update_disable_check_list(&mut self, e: EffectId) {
+        for k in self.filter_affected_cards(e) {
+            self.add_to_disable_check_list(k);
+        }
+    }
+
+    /// Upstream: `card::filter_disable_related_cards`.
+    pub(crate) fn card_filter_disable_related_cards(&mut self, card: CardId) {
+        let k = &self.cards[card.0 as usize];
+        let (target, targets, overlay) = (k.equiping_target, k.target_cards.clone(), k.overlay_target);
+        let own = self.card_get_own_effects(card);
+        for e in own {
+            if !self.effect_is_disable_related(e) {
+                continue;
+            }
+            let kind = self.effects[e.0 as usize].kind;
+            if kind & t(c::EFFECT_TYPE_FIELD) != 0 {
+                self.update_disable_check_list(e);
+            } else if kind & t(c::EFFECT_TYPE_EQUIP) != 0 && target.is_some() {
+                self.add_to_disable_check_list(target.unwrap());
+            } else if kind & t(c::EFFECT_TYPE_TARGET) != 0 && !targets.is_empty() {
+                for k in &targets {
+                    self.add_to_disable_check_list(*k);
+                }
+            } else if kind & t(c::EFFECT_TYPE_XMATERIAL) != 0 && overlay.is_some() {
+                self.add_to_disable_check_list(overlay.unwrap());
+            }
+        }
+    }
+
+    /// Upstream: `field::adjust_disable_check_list`.
+    pub(crate) fn adjust_disable_check_list(&mut self) {
+        let (to_enable, to_disable, disabled, forbidden, enabled) = (st(c::STATUS_TO_ENABLE), st(c::STATUS_TO_DISABLE), st(c::STATUS_DISABLED), st(c::STATUS_FORBIDDEN), st(c::STATUS_EFFECT_ENABLED));
+        // upstream iterates the live ordered set: cards inserted during the loop with a greater key are visited too
+        let mut last: Option<CardId> = None;
+        loop {
+            let next = match last {
+                None => self.field.effects.disable_check_set.iter().next().copied(),
+                Some(l) => self.field.effects.disable_check_set.range((std::ops::Bound::Excluded(l), std::ops::Bound::Unbounded)).next().copied(),
+            };
+            let Some(card) = next else { break };
+            last = Some(card);
+            if self.cards[card.0 as usize].status & (to_enable | to_disable) == 0 {
+                let pre = self.cards[card.0 as usize].status & (disabled | forbidden);
+                self.card_refresh_disable_status(card);
+                let new = self.cards[card.0 as usize].status & (disabled | forbidden);
+                if pre != new && self.cards[card.0 as usize].status & enabled != 0 {
+                    self.card_filter_disable_related_cards(card);
+                    self.cards[card.0 as usize].status |= if pre != 0 { to_enable } else { to_disable };
+                }
+            }
+            let status = self.cards[card.0 as usize].status;
+            if status & disabled != 0 && status & to_disable != 0 && status & to_enable == 0 {
+                self.card_reset(card, u32::try_from(c::RESET_DISABLE).unwrap(), u32::try_from(c::RESET_EVENT).unwrap());
+            }
+            self.cards[card.0 as usize].status &= !(to_enable | to_disable);
+        }
+        self.field.effects.disable_check_set.clear();
     }
 }

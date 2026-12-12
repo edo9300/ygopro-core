@@ -7587,3 +7587,70 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn disable_aura_sets_the_disabled_status_and_negates_effects() {
+    run(&Scenario {
+        name: "disable aura",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE) e1:SetCountLimit(1)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    Debug.Message('before', tc:IsDisabled(), tc:IsForbidden())
+    local d = Effect.CreateEffect(e:GetHandler())
+    d:SetType(EFFECT_TYPE_FIELD) d:SetCode(EFFECT_DISABLE) d:SetTargetRange(0, LOCATION_MZONE)
+    Duel.RegisterEffect(d, tp)
+    Debug.Message('registered', tc:IsDisabled())
+  end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_IGNITION) e2:SetRange(LOCATION_MZONE)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    Debug.Message('after', tc:IsDisabled(), tc:IsForbidden(), tc:IsImmuneToEffect(e))
+  end)
+  c:RegisterEffect(e2)
+end",
+        cards: &[MZONE0, OPP_MZONE],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn immune_and_forbidden_effects_agree_with_the_oracle() {
+    run(&Scenario {
+        name: "immune and forbidden",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE) e1:SetCountLimit(1)
+  e1:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    local i = Effect.CreateEffect(e:GetHandler())
+    i:SetType(EFFECT_TYPE_SINGLE) i:SetCode(EFFECT_IMMUNE_EFFECT)
+    i:SetValue(function(e2, te) Debug.Message('immune value', te == e) return te == e end)
+    tc:RegisterEffect(i)
+    local f = Effect.CreateEffect(e:GetHandler())
+    f:SetType(EFFECT_TYPE_SINGLE) f:SetCode(EFFECT_FORBIDDEN)
+    tc:RegisterEffect(f)
+    Debug.Message('registered', tc:IsForbidden(), tc:IsImmuneToEffect(e))
+    Duel.Readjust()
+    Debug.Message('adjusted', tc:IsForbidden(), tc:IsImmuneToEffect(e), tc:IsDisabled())
+  end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_IGNITION) e2:SetRange(LOCATION_MZONE)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    Debug.Message('later', tc:IsForbidden(), tc:IsImmuneToEffect(e), tc:IsCanBeDisabledByEffect(e))
+  end)
+  c:RegisterEffect(e2)
+end",
+        cards: &[MZONE0, OPP_MZONE],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}

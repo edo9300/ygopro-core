@@ -1516,9 +1516,15 @@ Slice 49b: equip-type race/attribute/code changes and the equip forms of `EXTRA_
 - Admitted as single/field triggers (all three) and `EVENT_BATTLE_DESTROYING` as a global continuous event; their raise sites were already ported. Oracle scenario `change_position_events_reach_their_listeners` (global continuous listener fires and matches; the single trigger on the scripted card fires in neither core). Probe: 131074 231, 262146 213 agree (up from 228, 192); no divergence in any mask.
 - Tried and reverted: `EVENT_LEAVE_FIELD` as a global/field continuous event. The probe caught a divergence (card 17787975: the oracle ran the listener where the Rust core did not), so some LEAVE_FIELD raise site is still missing in the Rust core; it stays refused. BATTLED and BATTLE_DESTROYING trigger forms are probe-only (no scenario fights with a listener).
 
-## Next major slice (not started): the disable / forbidden / immune subsystem
-Findings from reading upstream before starting it:
-- `card::refresh_disable_status` (card.cpp:2075), `field::adjust_disable_check_list` / `update_disable_check_list` / `add_to_disable_check_list` (field.cpp:2088-2118), `card::filter_disable_related_cards` (card.cpp:2523) and the `STATUS_TO_ENABLE` / `STATUS_TO_DISABLE` handling are not ported. This is why `EFFECT_DISABLE` (2), `EFFECT_FORBIDDEN`, `EFFECT_IMMUNE_EFFECT` (1) and `STATUS_DISABLED` / `STATUS_FORBIDDEN` stay refused.
-- Immunity needs the cached `card::immune_effect` list (refreshed only in `refresh_disable_status`, not live), `card::filter_immune_effect` (single, equip, target and Xyz-material sources, plus aura effects with `is_target`) and `effect::is_immuned` (calls each available immune effect's value function with `(effect, card)`). `card_is_affected_by` (33 call sites) is `&self` here and would become `&mut self`.
-- Call sites that must trigger a refresh: add/remove effect (`disable_check_list` maintenance), `card::reset`, the send-to step (operations.cpp:4619), change position (operations.cpp:5330), `processor.cpp:4273/4439/4743`, `operations.cpp:1749/4348/5182`.
-- Equip effect code 2 (`DISABLE`) and the persistent-target `EVENT_LEAVE_FIELD` divergence (probe card 17787975) probably belong to the same work.
+## Slice 54: the disable / forbidden / immune subsystem
+
+Ported: `card::refresh_disable_status`, `filter_immune_effect` (cached `Card::immune_effect`, refreshed only there, as upstream), `effect::is_immuned`, `field::{add_to,update,adjust}_disable_check_list` (iterating the live ordered set, `STATUS_TO_ENABLE` / `STATUS_TO_DISABLE`, `reset(RESET_DISABLE)`), `filter_disable_related_cards`, `filter_affected_cards`. `card_is_affected_by` is now `&mut self` and honours `EFFECT_FLAG_IGNORE_IMMUNE` and the immune list.
+
+Hooks: `card_add_effect` / `card_remove_effect` (all five containers), equip / unequip, add / cancel / clear card target, global `Duel.RegisterEffect` add and remove, `enable_field_effect` (refresh, `RESET_DISABLE`, related cards), `adjust_instant`, Adjust step 2, chain solving (before `adjust_instant` and after `EVENT_CHAIN_SOLVED`), equip, send-to (step 3 and the per-card refresh), move-to-field, change position (refresh when not enabling), Xyz overlay.
+
+Admitted: `EFFECT_IMMUNE_EFFECT`, `EFFECT_DISABLE`, `EFFECT_CANNOT_DISABLE`, `EFFECT_FORBIDDEN` as single, field, equip and global effects (including `SINGLE_RANGE`). `Card.IsImmuneToEffect` / `IsCanBeDisabledByEffect` no longer refuse.
+
+Oracle scenarios: `disable_aura_sets_the_disabled_status_and_negates_effects`, `immune_and_forbidden_effects_agree_with_the_oracle`. Probe agreeing runs rose (131074: 231 -> 237, 262146: 213 -> 232); no new divergences.
+
+Known gaps: `filter_affected_cards` goes through `filter_field_card`, which hides SUMMONING / SPSUMMON_STEP cards (upstream does not); the target-type and Xyz-material effect forms are still gated out; Xyz-material checks (`is_can_be_*_material`) and the card-counter `COUNTER_NEED_ENABLE` check are not ported; the `EVENT_LEAVE_FIELD` continuous divergence (probe card 17787975) is not yet re-examined.
+

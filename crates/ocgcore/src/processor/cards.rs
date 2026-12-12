@@ -523,6 +523,7 @@ impl<H: Host> Duel<H> {
                 for &id in targets.iter() {
                     self.card_enable_field_effect(id, false);
                 }
+                self.adjust_disable_check_list();
                 Flow::Next
             }
             5 => {
@@ -635,6 +636,7 @@ impl<H: Host> Duel<H> {
                         let which = if temporary { c::RESET_TEMP_REMOVE } else { c::RESET_REMOVE };
                         self.card_reset(id, which as u32, c::RESET_EVENT as u32);
                     }
+                    self.card_refresh_disable_status(id);
                 }
                 for (list, code) in [(leave_field.clone(), c::EVENT_LEAVE_FIELD), (leave_grave.clone(), c::EVENT_LEAVE_GRAVE)] {
                     for &id in &list {

@@ -481,6 +481,8 @@ impl<H: Host> Duel<H> {
                             } else {
                                 self.card_enable_field_effect(id, true);
                             }
+                        } else {
+                            self.card_refresh_disable_status(id);
                         }
                     }
                     if on_mzone {

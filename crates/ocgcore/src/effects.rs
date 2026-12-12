@@ -77,6 +77,8 @@ pub struct FieldEffects {
     pub rechargeable: Vec<EffectId>,
     /// Effects taken off their card, waiting to be freed. Upstream: `core.reseted_effects`.
     pub reseted: Vec<EffectId>,
+    /// Cards whose disable status must be re-evaluated. Upstream: `effects.disable_check_set`.
+    pub disable_check_set: std::collections::BTreeSet<CardId>,
 }
 
 const FLAG_FUNC_VALUE: u32 = 0x0002;
@@ -225,6 +227,18 @@ impl<H: Host> Duel<H> {
                 self.field_add_effect(effect_id)?;
             }
         }
+        if self.cards[card_id.0 as usize].controller.is_some() && self.effect_is_disable_related(effect_id) {
+            let k = &self.cards[card_id.0 as usize];
+            let check: Vec<CardId> = match target {
+                1 => k.equiping_target.into_iter().collect(),
+                2 => k.target_cards.clone(),
+                3 => k.overlay_target.into_iter().collect(),
+                _ => vec![card_id],
+            };
+            for t in check {
+                self.add_to_disable_check_list(t);
+            }
+        }
         // Bookkeeping the phase-end and chain-end sweeps will use.
         const RESET_PHASE: u32 = 0x4000_0000;
         const RESET_CHAIN: u32 = 0x8000_0000;
@@ -316,12 +330,22 @@ impl<H: Host> Duel<H> {
         if let Err(at) = o.binary_search(&card) {
             o.insert(at, card);
         }
+        self.disable_check_for_target_effects(card, target);
         let (a, b) = (self.cards[card.0 as usize].clone(), self.cards[target.0 as usize].clone());
         crate::processor::emit(&mut self.out, |w| {
             w.u8(c::MSG_CARD_TARGET as u8);
             a.write_info_location(w);
             b.write_info_location(w);
         });
+    }
+
+    /// The `target_effect` loop of `add_card_target` / `cancel_card_target` / `clear_card_target`:
+    /// `target` joins the disable-check set when `owner` has a disable-related target effect.
+    fn disable_check_for_target_effects(&mut self, owner: CardId, target: CardId) {
+        let any = self.cards[owner.0 as usize].effects.target.0.clone().into_iter().any(|(_, e)| self.effect_is_disable_related(e));
+        if any {
+            self.add_to_disable_check_list(target);
+        }
     }
 
     /// Upstream: `card::cancel_card_target`.
@@ -333,6 +357,7 @@ impl<H: Host> Duel<H> {
         if let Ok(at) = o.binary_search(&card) {
             o.remove(at);
         }
+        self.disable_check_for_target_effects(card, target);
         let (a, b) = (self.cards[card.0 as usize].clone(), self.cards[target.0 as usize].clone());
         crate::processor::emit(&mut self.out, |w| {
             w.u8(c::MSG_CANCEL_TARGET as u8);
@@ -346,10 +371,12 @@ impl<H: Host> Duel<H> {
         let owners = std::mem::take(&mut self.cards[card.0 as usize].target_owner);
         for o in owners {
             self.cards[o.0 as usize].target_cards.retain(|&x| x != card);
+            self.disable_check_for_target_effects(o, card);
         }
         let targets = std::mem::take(&mut self.cards[card.0 as usize].target_cards);
         for t in targets {
             self.cards[t.0 as usize].target_owner.retain(|&x| x != card);
+            self.disable_check_for_target_effects(card, t);
             let doomed: Vec<EffectId> = self.cards[t.0 as usize]
                 .effects
                 .single
@@ -393,10 +420,40 @@ impl<H: Host> Duel<H> {
         let Some(at) = container.0.iter().position(|&(_, e)| e == effect_id) else {
             return Ok(());
         };
-        container.0.remove(at);
         let is_field = kind & ty(c::EFFECT_TYPE_FIELD) != 0 && kind & ty(c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_EQUIP | c::EFFECT_TYPE_TARGET | c::EFFECT_TYPE_XMATERIAL) == 0;
+        if is_field && self.effect_is_disable_related(effect_id) && self.effect_is_available(effect_id) {
+            self.update_disable_check_list(effect_id);
+        }
+        let fx = &mut self.cards[card_id.0 as usize].effects;
+        let container = if kind & ty(c::EFFECT_TYPE_SINGLE) != 0 {
+            &mut fx.single
+        } else if kind & ty(c::EFFECT_TYPE_EQUIP) != 0 {
+            &mut fx.equip
+        } else if kind & ty(c::EFFECT_TYPE_TARGET) != 0 {
+            &mut fx.target
+        } else if kind & ty(c::EFFECT_TYPE_XMATERIAL) != 0 {
+            &mut fx.xmaterial
+        } else {
+            &mut fx.field
+        };
+        container.0.remove(at);
         if is_field && self.registers_on_field(effect_id, card_id) {
             self.field_remove_effect(effect_id);
+        }
+        if self.cards[card_id.0 as usize].controller.is_some() && self.effect_is_disable_related(effect_id) && !is_field {
+            let k = &self.cards[card_id.0 as usize];
+            let check: Vec<CardId> = if kind & ty(c::EFFECT_TYPE_SINGLE) != 0 {
+                vec![card_id]
+            } else if kind & ty(c::EFFECT_TYPE_EQUIP) != 0 {
+                k.equiping_target.into_iter().collect()
+            } else if kind & ty(c::EFFECT_TYPE_TARGET) != 0 {
+                k.target_cards.clone()
+            } else {
+                k.overlay_target.into_iter().collect()
+            };
+            for t in check {
+                self.add_to_disable_check_list(t);
+            }
         }
         // Removing an initial effect that a `Card.ReplaceEffect` copy replaced restores the card's own effects.
         let replaced = c::STATUS_EFFECT_REPLACED as u32;
@@ -456,6 +513,11 @@ impl<H: Host> Duel<H> {
             list.insert(pos, card);
         }
         self.cards[card.0 as usize].equiping_target = Some(target);
+        for e in self.cards[card.0 as usize].effects.equip.0.clone() {
+            if self.effect_is_disable_related(e.1) {
+                self.add_to_disable_check_list(target);
+            }
+        }
         if send_msg {
             let (a, b) = (&self.cards[card.0 as usize], &self.cards[target.0 as usize]);
             crate::processor::emit(&mut self.out, |w| {
@@ -469,6 +531,11 @@ impl<H: Host> Duel<H> {
     /// Upstream: `card::unequip`.
     pub(crate) fn card_unequip(&mut self, card: CardId) {
         let Some(target) = self.cards[card.0 as usize].equiping_target else { return };
+        for e in self.cards[card.0 as usize].effects.equip.0.clone() {
+            if self.effect_is_disable_related(e.1) {
+                self.add_to_disable_check_list(target);
+            }
+        }
         self.cards[target.0 as usize].equiping_cards.retain(|&x| x != card);
         let k = &mut self.cards[card.0 as usize];
         k.pre_equip_target = Some(target);
@@ -653,6 +720,9 @@ impl<H: Host> Duel<H> {
         if flag & FLAG_FIELD_ONLY == 0 {
             return Ok(());
         }
+        if self.effect_is_disable_related(effect_id) {
+            self.update_disable_check_list(effect_id);
+        }
         let reason = self.core.reason_effect;
         let fe = &mut self.field.effects;
         if flag & FLAG_OATH != 0 {
@@ -703,6 +773,9 @@ impl<H: Host> Duel<H> {
         };
         if flag & FLAG_FIELD_ONLY == 0 {
             return;
+        }
+        if self.effect_is_disable_related(effect_id) {
+            self.update_disable_check_list(effect_id);
         }
         let fe = &mut self.field.effects;
         fe.oath.retain(|&(e, _)| e != effect_id);
@@ -884,9 +957,11 @@ impl<H: Host> Duel<H> {
         if enabled == on {
             return;
         }
+        self.card_refresh_disable_status(card_id);
         let bit = u32::try_from(c::STATUS_EFFECT_ENABLED).unwrap();
         if !enabled {
             self.cards[card_id.0 as usize].status &= !bit;
+            self.disable_related_after_enable(card_id);
             return;
         }
         self.cards[card_id.0 as usize].status |= bit;
@@ -908,6 +983,19 @@ impl<H: Host> Duel<H> {
             renumber(&fx.equip, false, false, &mut self.effects, &mut self.field, &card);
         }
         renumber(&fx.target, true, false, &mut self.effects, &mut self.field, &card);
+        if u64::from(self.cards[card_id.0 as usize].status) & c::STATUS_DISABLED != 0 {
+            self.card_reset(card_id, u32::try_from(c::RESET_DISABLE).unwrap(), u32::try_from(c::RESET_EVENT).unwrap());
+        }
+        self.disable_related_after_enable(card_id);
+    }
+
+    /// The tail of `card::enable_field_effect`: a card that is neither disabled nor forbidden
+    /// marks the cards its disable-related effects touch.
+    fn disable_related_after_enable(&mut self, card_id: CardId) {
+        if u64::from(self.cards[card_id.0 as usize].status) & (c::STATUS_DISABLED | c::STATUS_FORBIDDEN) != 0 {
+            return;
+        }
+        self.card_filter_disable_related_cards(card_id);
     }
 
     /// Places a card and applies its field effects. Upstream: `field::add_card`.

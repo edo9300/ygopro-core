@@ -41,6 +41,7 @@ impl<H: Host> Duel<H> {
     /// are not modelled.
     pub(crate) fn adjust_instant(&mut self) {
         self.infos.event_id += 1;
+        self.adjust_disable_check_list();
         self.adjust_self_destroy_set();
     }
 
@@ -341,6 +342,15 @@ impl<H: Host> Duel<H> {
         }
         if step == 1 {
             self.win_check_inner(true);
+            // upstream `Adjust` step 2: every monster and spell/trap is re-checked for disabling
+            let tp = usize::from(self.infos.turn_player.id());
+            for p in [tp, 1 - tp] {
+                let all: Vec<CardId> = self.field.players[p].mzone.iter().chain(self.field.players[p].szone.iter()).flatten().copied().collect();
+                for id in all {
+                    self.add_to_disable_check_list(id);
+                }
+            }
+            self.adjust_disable_check_list();
             self.control_adjust();
             return Flow::Next;
         }

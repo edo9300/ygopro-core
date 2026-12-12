@@ -91,7 +91,7 @@ fn phase_event_code(code: u64) -> bool {
 /// Global aura effects whose consumers are all ported or sit behind an unported native.
 /// `EFFECT_FORCE_SPSUMMON_POSITION` is read only by the unported special-summon functions;
 /// `EFFECT_FORCE_MZONE` (= `EFFECT_MUST_USE_MZONE`) by `forced_zones`, which is ported.
-const AURA_CODES: [u64; 48] = [c::EFFECT_AVOID_BATTLE_DAMAGE, c::EFFECT_REFLECT_BATTLE_DAMAGE, c::EFFECT_ALSO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_DAMAGE, c::EFFECT_NO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_STAT, c::EFFECT_CANNOT_SSET, c::EFFECT_CANNOT_INACTIVATE, c::EFFECT_CANNOT_DISEFFECT, c::EFFECT_CANNOT_CHANGE_POSITION, c::EFFECT_CANNOT_FLIP_SUMMON, c::EFFECT_CANNOT_BE_EFFECT_TARGET, c::EFFECT_CANNOT_SELECT_EFFECT_TARGET, c::EFFECT_CANNOT_SPECIAL_SUMMON, c::EFFECT_CANNOT_TO_HAND, c::EFFECT_CANNOT_TO_GRAVE, c::EFFECT_CANNOT_TO_DECK, c::EFFECT_CANNOT_REMOVE, c::EFFECT_CANNOT_RELEASE, c::EFFECT_UNRELEASABLE_SUM, c::EFFECT_UNRELEASABLE_NONSUM, c::EFFECT_UNRELEASABLE_EFFECT, c::EFFECT_TRIBUTE_LIMIT, c::EFFECT_INDESTRUCTABLE, c::EFFECT_INDESTRUCTABLE_BATTLE, c::EFFECT_INDESTRUCTABLE_EFFECT, c::EFFECT_INDESTRUCTABLE_COUNT, c::EFFECT_DESTROY_SUBSTITUTE, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_PATRICIAN_OF_DARKNESS, c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
+const AURA_CODES: [u64; 52] = [c::EFFECT_IMMUNE_EFFECT, c::EFFECT_DISABLE, c::EFFECT_CANNOT_DISABLE, c::EFFECT_FORBIDDEN, c::EFFECT_AVOID_BATTLE_DAMAGE, c::EFFECT_REFLECT_BATTLE_DAMAGE, c::EFFECT_ALSO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_DAMAGE, c::EFFECT_NO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_STAT, c::EFFECT_CANNOT_SSET, c::EFFECT_CANNOT_INACTIVATE, c::EFFECT_CANNOT_DISEFFECT, c::EFFECT_CANNOT_CHANGE_POSITION, c::EFFECT_CANNOT_FLIP_SUMMON, c::EFFECT_CANNOT_BE_EFFECT_TARGET, c::EFFECT_CANNOT_SELECT_EFFECT_TARGET, c::EFFECT_CANNOT_SPECIAL_SUMMON, c::EFFECT_CANNOT_TO_HAND, c::EFFECT_CANNOT_TO_GRAVE, c::EFFECT_CANNOT_TO_DECK, c::EFFECT_CANNOT_REMOVE, c::EFFECT_CANNOT_RELEASE, c::EFFECT_UNRELEASABLE_SUM, c::EFFECT_UNRELEASABLE_NONSUM, c::EFFECT_UNRELEASABLE_EFFECT, c::EFFECT_TRIBUTE_LIMIT, c::EFFECT_INDESTRUCTABLE, c::EFFECT_INDESTRUCTABLE_BATTLE, c::EFFECT_INDESTRUCTABLE_EFFECT, c::EFFECT_INDESTRUCTABLE_COUNT, c::EFFECT_DESTROY_SUBSTITUTE, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_PATRICIAN_OF_DARKNESS, c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
 
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {
@@ -1304,9 +1304,13 @@ impl<H: Host> Duel<H> {
             ]
             .contains(&u64::from(d.code))
             && d.handler.is_some();
+        // The disable / forbidden / immune effects: read by `card_refresh_disable_status` through the disable-check list.
+        let disable_effect = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD || kind == c::EFFECT_TYPE_EQUIP)
+            && [c::EFFECT_IMMUNE_EFFECT, c::EFFECT_DISABLE, c::EFFECT_CANNOT_DISABLE, c::EFFECT_FORBIDDEN].contains(&u64::from(d.code))
+            && d.handler.is_some();
         // `SINGLE_RANGE` is modelled by `effect_is_available` (range, enabled and face-up checks); admitted for the property-style shapes
-        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (monster_props || stat_effect || (destroy_effect && d.operation == 0 && d.condition == 0));
-        let shape = if battle_damage_effect || pre_monster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (monster_props || stat_effect || disable_effect || (destroy_effect && d.operation == 0 && d.condition == 0));
+        let shape = if disable_effect || battle_damage_effect || pre_monster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
@@ -2063,6 +2067,9 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_CHAIN_SOLVING as u8).u8(cait.chain_count);
                 });
+                if let Some(h) = self.effects[e.0 as usize].handler {
+                    self.add_to_disable_check_list(h);
+                }
                 self.adjust_instant();
                 let player = cait.triggering_player;
                 self.raise_event(None, c::EVENT_CHAIN_ACTIVATING as u32, Some(e), 0, player, player, u32::from(cait.chain_count));
@@ -2163,6 +2170,7 @@ impl<H: Host> Duel<H> {
                 self.core.chain_solving = false;
                 let player = cait.triggering_player;
                 self.raise_event(None, c::EVENT_CHAIN_SOLVED as u32, Some(e), 0, player, player, u32::from(cait.chain_count));
+                self.adjust_disable_check_list();
                 self.process_instant_event();
                 Flow::Jump(9)
             }

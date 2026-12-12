@@ -484,6 +484,7 @@ impl<H: Host> Duel<H> {
                 if self.cards[equip_card.0 as usize].position & c::POS_FACEUP as u32 != 0 {
                     self.card_enable_field_effect(equip_card, true);
                 }
+                self.adjust_disable_check_list();
                 self.raise_single_event(target, Some(vec![equip_card]), c::EVENT_EQUIP as u32, re, 0, rp, crate::chain::PLAYER_NONE, 0);
                 self.raise_event_cards(Some(vec![equip_card]), c::EVENT_EQUIP as u32, re, 0, rp, crate::chain::PLAYER_NONE, 0);
                 let k = &self.cards[target.0 as usize];
@@ -596,6 +597,7 @@ impl<H: Host> Duel<H> {
                         self.card_xyz_remove(holder, id);
                     } else {
                         self.unplace_card(id);
+                        self.add_to_disable_check_list(id);
                         if u64::from(self.cards[id.0 as usize].previous.location) == c::LOCATION_GRAVE {
                             from_grave.push(id);
                             self.raise_single_event(id, None, c::EVENT_LEAVE_GRAVE as u32, re, 0, rp, 0, 0);
@@ -1477,6 +1479,7 @@ impl<H: Host> Duel<H> {
                 }
                 if ret == 1 && self.cards[target.0 as usize].location == MZONE && self.cards[target.0 as usize].data.card_type as u64 & c::TYPE_MONSTER == 0 {
                     self.send_to_grave(vec![target], c::REASON_RULE as u32, None, None);
+                    self.adjust_disable_check_list();
                     return Flow::Next;
                 }
                 let k = &self.cards[target.0 as usize];
@@ -1489,6 +1492,7 @@ impl<H: Host> Duel<H> {
                 self.raise_event(Some(target), c::EVENT_MOVE as u32, reason_effect, reason, reason_player, 0, 0);
                 self.process_single_event();
                 self.process_instant_event();
+                self.adjust_disable_check_list();
                 Flow::Next
             }
             4 => {
