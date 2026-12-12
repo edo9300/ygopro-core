@@ -319,6 +319,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn start_select_position(&mut self, player: u8, code: u32, positions: u8) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.proc.emplace(crate::processor::Unit::SelectPosition { player: p, code, positions: u32::from(positions) });
+    }
+
     fn hint_timing_hit(&self, mask: u32) -> bool {
         self.core.hint_timing.iter().any(|t| t & mask != 0)
     }
@@ -820,6 +825,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         };
         self.move_to_field(card, mp, p, location, u32::from(positions), enable, zone);
         Ok(())
+    }
+
+    fn card_data_of_card_code(&self, card: CardId) -> u32 {
+        self.cards[card.0 as usize].data.code
+    }
+
+    fn last_return_value(&self) -> i32 {
+        self.returns_i32()
     }
 
     fn last_return_bool(&self) -> bool {

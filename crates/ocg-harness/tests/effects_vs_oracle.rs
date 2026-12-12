@@ -1819,6 +1819,30 @@ end",
 }
 
 #[test]
+fn select_position_prompts_and_shortcuts() {
+    run(&Scenario {
+        name: "select position",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local hm = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
+    Debug.Message('a', Duel.SelectPosition(tp, hm, POS_FACEUP_ATTACK))
+    Debug.Message('b', Duel.SelectPosition(tp, hm, POS_FACEUP))
+    Debug.Message('c', Duel.SelectPosition(tp, hm, POS_FACEDOWN_DEFENSE + POS_FACEUP_DEFENSE + POS_FACEUP_ATTACK))
+    Debug.Message('d', Duel.SelectPosition(tp, hm, 0))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, HAND_MONSTER],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(4), resp(8), resp(-1)],
+        expect: &[0x0b, 0x13],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

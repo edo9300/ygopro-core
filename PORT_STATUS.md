@@ -704,3 +704,8 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 - Ports of `field::check_with_sum_limit(_m)` and `check_with_sum_greater_limit(_m)` plus the two Lua checks (two-value cards in the high half of the value, `min`/`max` clamping, the "value function returned 0" error, extra arguments, the second `should_continue` result). Oracle scenario `group_sum_checks` matches across a dozen cases.
 - The "must select" list (`Duel.SetSelectedCard` / `GrabSelectedCard`) is always empty because those natives are unported; the `Select*` forms (`SelectWithSumEqual`, `SelectWithSumGreater`) need the `SelectSum` prompt and are still unported.
 - Group is now 42/51 natives registered; the port is still unfinished.
+
+## Duel.SelectPosition
+
+- `Duel.SelectPosition(player, card, positions)` over the existing `SelectPosition` unit (zero positions and single positions answer without a prompt). Oracle scenario `select_position_prompts_and_shortcuts` matches.
+- Duel is now 130/242; the port is still unfinished. `Duel.Win` is blocked on match-end state (`win_player`) the Rust core does not model yet.

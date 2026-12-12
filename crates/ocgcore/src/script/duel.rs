@@ -951,6 +951,24 @@ fn can_player_set_spell_trap(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     player_can_do(cx, crate::types::constants::EFFECT_CANNOT_SSET, "EFFECT_CANNOT_SSET")
 }
 
+/// `Duel.SelectPosition(player, card, positions)`.
+fn select_position(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let card = crate::ids::CardId::from_lua(cx, 2)?;
+    let player = u8::from_lua(cx, 1)?;
+    let positions = u8::from_lua(cx, 3)?;
+    let code = duel(cx)?.card_data_of_card_code(card);
+    duel(cx)?.start_select_position(player, code, positions);
+    Ok(Flow::YieldThen(move_to_field_done_pos))
+}
+
+fn move_to_field_done_pos(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let r = duel(cx)?.last_return_value();
+    cx.push_integer(i64::from(r));
+    Ok(Flow::Return)
+}
+
 /// `Duel.CheckTiming(timing)`.
 fn check_timing(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -2078,6 +2096,7 @@ pub fn register(state: &mut State) {
             ("IsPlayerCanDraw", is_player_can_draw),
             ("IsEnvironment", is_environment),
             ("CheckTiming", check_timing),
+            ("SelectPosition", select_position),
             ("GetEnvironment", get_environment),
             ("IsPlayerCanRelease", is_player_can_release),
             ("IsPlayerCanRemove", is_player_can_remove),

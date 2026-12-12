@@ -350,6 +350,8 @@ pub trait DuelAccess {
     fn swap_sequence(&mut self, card1: crate::ids::CardId, card2: crate::ids::CardId);
     fn move_to_field_lua(&mut self, card: crate::ids::CardId, move_player: u8, player: u8, destination: u16, positions: u8, enable: bool, zone: u32) -> Result<(), String>;
     fn last_return_bool(&self) -> bool;
+    fn card_data_of_card_code(&self, card: crate::ids::CardId) -> u32;
+    fn last_return_value(&self) -> i32;
     fn move_sequence(&mut self, card: crate::ids::CardId, seq: u8, location: Option<u16>) -> Result<bool, String>;
     fn raise_event_lua(&mut self, cards: Vec<crate::ids::CardId>, code: u32, effect: Option<crate::ids::EffectId>, reason: u32, rp: u8, ep: u8, ev: u32);
     fn raise_single_event_lua(&mut self, card: crate::ids::CardId, code: u32, effect: Option<crate::ids::EffectId>, reason: u32, rp: u8, ep: u8, ev: u32);
@@ -441,6 +443,7 @@ pub trait DuelAccess {
     fn draw_cards(&mut self, player: u8, count: u32, reason: u32);
     /// `Duel.IsPlayerCanDraw`: no `EFFECT_CANNOT_DRAW` applies and the deck holds `count` cards.
     fn player_can_discard_deck(&mut self, player: u8, count: u32, as_cost: bool) -> Option<bool>;
+    fn start_select_position(&mut self, player: u8, code: u32, positions: u8);
     fn hint_timing_hit(&self, mask: u32) -> bool;
     fn environment(&mut self) -> Option<(u32, u8)>;
     fn player_can_do(&mut self, player: u8, code: u64, card: Option<crate::ids::CardId>) -> Option<bool>;
