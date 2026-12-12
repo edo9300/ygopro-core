@@ -79,7 +79,7 @@ fn phase_event_code(code: u64) -> bool {
 /// Global aura effects whose consumers are all ported or sit behind an unported native.
 /// `EFFECT_FORCE_SPSUMMON_POSITION` is read only by the unported special-summon functions;
 /// `EFFECT_FORCE_MZONE` (= `EFFECT_MUST_USE_MZONE`) by `forced_zones`, which is ported.
-const AURA_CODES: [u64; 20] = [c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_PATRICIAN_OF_DARKNESS, c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
+const AURA_CODES: [u64; 24] = [c::EFFECT_INDESTRUCTABLE, c::EFFECT_INDESTRUCTABLE_EFFECT, c::EFFECT_INDESTRUCTABLE_COUNT, c::EFFECT_DESTROY_SUBSTITUTE, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_PATRICIAN_OF_DARKNESS, c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
 
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {
@@ -1235,7 +1235,18 @@ impl<H: Host> Duel<H> {
             ]
             .contains(&u64::from(d.code))
             && d.handler.is_some();
-        let shape = if stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        // Indestructibility, substitute and replacement effects: read by `Destroy`, `DestroyReplace` and `card_is_destructable_by_effect`
+        // (the battle destruction asserts that none exists).
+        let destroy_effect = d.handler.is_some()
+            && match u64::from(d.code) {
+                c::EFFECT_INDESTRUCTABLE | c::EFFECT_INDESTRUCTABLE_EFFECT | c::EFFECT_INDESTRUCTABLE_COUNT | c::EFFECT_DESTROY_SUBSTITUTE => kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD,
+                c::EFFECT_DESTROY_REPLACE => {
+                    (kind == c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS || kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS)
+                        && u64::from(d.range) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_EXTRA) == 0
+                }
+                _ => false,
+            };
+        let shape = if destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
@@ -1268,7 +1279,7 @@ impl<H: Host> Duel<H> {
         // A global effect (`Duel.RegisterEffect`): a continuous effect on an event every raise site of which is
         // ported, or an aura whose consumers are all ported. Count limits are modelled for these (`SolveContinuous`).
         let global = d.flag[0] & eflag::FIELD_ONLY != 0;
-        let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || custom_event || phase_event_code(u64::from(d.code)));
+        let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || u64::from(d.code) == c::EFFECT_DESTROY_REPLACE || custom_event || phase_event_code(u64::from(d.code)));
         let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
         let shape = if global { global_continuous || global_aura } else { shape };
         shape

@@ -751,103 +751,7 @@ impl<H: Host> Duel<H> {
             card.status |= c::STATUS_DESTROY_CONFIRMED as u32;
             card.sendto = super::cards::SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
         }
-        self.proc.emplace(Unit::Destroy { targets, reason_effect, reason, reason_player });
-    }
-
-    /// Upstream: `field::process(Processors::Destroy&)` without destruction-related effects
-    /// (indestructible, substitute and replacement lookups find nothing: the processor admits no
-    /// effect that could answer them). Steps 10 to 12 (the battle variant) are not used: the
-    /// battle code enters at step 3 with the cards prepared.
-    pub(super) fn destroy_unit(&mut self, targets: &mut Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8, step: u16) -> Flow {
-        let rp = reason_player;
-        match step {
-            0 => {
-                let mut kept = Vec::with_capacity(targets.len());
-                for &id in targets.iter() {
-                    let card = &self.cards[id.0 as usize];
-                    let destructable = u64::from(card.location) & (c::LOCATION_GRAVE | c::LOCATION_REMOVED) == 0;
-                    if destructable {
-                        kept.push(id);
-                    } else {
-                        let card = &mut self.cards[id.0 as usize];
-                        (card.reason, card.reason_effect, card.reason_player) = card.temp_reason;
-                        card.status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
-                    }
-                }
-                *targets = kept;
-                Flow::Next
-            }
-            1 => {
-                // `DestroyReplace` per card: one that already left the field is dropped
-                let mut kept = Vec::with_capacity(targets.len());
-                for &id in targets.iter() {
-                    let card = &self.cards[id.0 as usize];
-                    if u64::from(card.location) & (c::LOCATION_GRAVE | c::LOCATION_REMOVED) != 0 {
-                        let card = &mut self.cards[id.0 as usize];
-                        (card.reason, card.reason_effect, card.reason_player) = card.temp_reason;
-                        card.status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
-                    } else {
-                        kept.push(id);
-                    }
-                }
-                *targets = kept;
-                Flow::Next
-            }
-            2 => Flow::Next,
-            3 => {
-                if targets.is_empty() {
-                    self.set_returns_i32(0);
-                    self.core.operated_set.clear();
-                    return Flow::Done;
-                }
-                let mut cv = targets.clone();
-                if cv.len() > 1 {
-                    cv.sort_by(|&a, &b| self.card_operation_less(a, b));
-                }
-                let mut kept = Vec::with_capacity(targets.len());
-                for id in cv {
-                    let card = &mut self.cards[id.0 as usize];
-                    if u64::from(card.location) & (c::LOCATION_GRAVE | c::LOCATION_REMOVED) != 0 {
-                        (card.reason, card.reason_effect, card.reason_player) = card.temp_reason;
-                        continue;
-                    }
-                    card.reason |= c::REASON_DESTROY as u32;
-                    let control = card.controller.expect("on the field or in hand");
-                    let (e, r, p) = (card.reason_effect, card.reason, card.reason_player.map_or(crate::chain::PLAYER_NONE, Player::id));
-                    self.core.hint_timing[usize::from(control.id())] |= timing::DESTROY;
-                    self.raise_single_event(id, None, c::EVENT_DESTROY as u32, e, r, p, 0, 0);
-                    kept.push(id);
-                }
-                kept.sort_unstable();
-                *targets = kept;
-                self.adjust_instant();
-                self.process_single_event();
-                self.raise_event_cards(Some(targets.clone()), c::EVENT_DESTROY as u32, reason_effect, reason, rp, 0, 0);
-                self.process_instant_event();
-                Flow::Next
-            }
-            4 => {
-                for &id in targets.iter() {
-                    let card = &mut self.cards[id.0 as usize];
-                    card.status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
-                    if card.sendto.location == 0 {
-                        card.sendto.location = GRAVE;
-                    }
-                }
-                // `operation_replace(EFFECT_SEND_REPLACE)` finds nothing; the send enters at step 1
-                let mut unit = Unit::send_to(targets.clone(), reason_effect, reason | c::REASON_DESTROY as u32, Player::from_id(rp));
-                if let Unit::SendTo { selfdes, .. } = &mut unit {
-                    *selfdes = u64::from(rp) == c::PLAYER_SELFDES;
-                }
-                self.proc.subunits.push(Frame { unit, step: 1 });
-                Flow::Next
-            }
-            _ => {
-                self.core.operated_set = targets.iter().copied().filter(|&id| self.cards[id.0 as usize].reason & c::REASON_REPLACE as u32 == 0).collect();
-                self.set_returns_i32(i32::try_from(self.core.operated_set.len()).unwrap_or(i32::MAX));
-                Flow::Done
-            }
-        }
+        self.proc.emplace(Unit::Destroy { targets, group: None, reason_effect, reason, reason_player });
     }
 
     /// Upstream: `field::process(Processors::DamageStep&)`.
@@ -1614,7 +1518,8 @@ impl<H: Host> Duel<H> {
                     .filter(|&id| self.cards[id.0 as usize].location == MZONE)
                     .collect();
                 if !des.is_empty() {
-                    self.proc.subunits.push(Frame { unit: Unit::Destroy { targets: des, reason_effect: None, reason: c::REASON_BATTLE as u32, reason_player: crate::chain::PLAYER_NONE }, step: 3 });
+                    self.assert_no_destroy_effects(&des);
+                    self.proc.subunits.push(Frame { unit: Unit::Destroy { targets: des, group: None, reason_effect: None, reason: c::REASON_BATTLE as u32, reason_player: crate::chain::PLAYER_NONE }, step: 3 });
                 }
                 self.adjust_all();
                 Flow::Next

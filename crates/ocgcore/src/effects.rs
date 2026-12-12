@@ -547,6 +547,7 @@ impl<H: Host> Duel<H> {
                 k.attacked_count = 0;
                 k.attacked_cards.clear();
                 k.announced_cards.clear();
+                k.indestructable_effects.clear();
                 k.attack_all_target = true;
             }
             if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_LEAVE | c::RESET_TOFIELD | c::RESET_TURN_SET) {
@@ -976,6 +977,44 @@ impl<H: Host> Duel<H> {
             self.host_mut().log(crate::api::LogKind::Error, &m);
         }
         out.unwrap_or_default()
+    }
+
+    /// `effect::get_value(paramcount)` for a mixed parameter list: `(effect, args...)`; the first result, 0 for none.
+    pub(crate) fn effect_get_value_args(&mut self, effect_id: EffectId, args: &[CArg]) -> i64 {
+        let e = &self.effects[effect_id.0 as usize];
+        if e.flag[0] & FLAG_FUNC_VALUE == 0 {
+            return i64::from(e.value);
+        }
+        let function = e.value;
+        let effect_handle = e.lua.clone();
+        let handles: Vec<Option<crate::script::lua::ObjHandle>> = args
+            .iter()
+            .map(|a| match *a {
+                CArg::Effect(Some(e)) => Some(self.effects[e.0 as usize].lua.clone()),
+                CArg::Card(c) => Some(self.cards[c.0 as usize].lua.clone()),
+                CArg::OptCard(c) => Some(c.map_or_else(crate::script::lua::ObjHandle::default, |c| self.cards[c.0 as usize].lua.clone())),
+                CArg::Effect(None) => Some(crate::script::lua::ObjHandle::default()),
+                CArg::Group(g) => Some(self.handle_of_group(g)),
+                CArg::Int(_) | CArg::Bool(_) => None,
+            })
+            .collect();
+        let mut errors = Vec::new();
+        let out = self.with_lua(|lua| {
+            let mut params = vec![crate::script::lua::Param::Object(&effect_handle)];
+            for (a, h) in args.iter().zip(&handles) {
+                params.push(match (a, h) {
+                    (CArg::Int(v), _) => crate::script::lua::Param::Int(*v),
+                    (CArg::Bool(v), _) => crate::script::lua::Param::Bool(*v),
+                    (_, Some(h)) => crate::script::lua::Param::Object(h),
+                    _ => crate::script::lua::Param::Int(0),
+                });
+            }
+            lua.call_value_function(function, &params, &mut |m| errors.push(m.to_owned()))
+        });
+        for m in errors {
+            self.host_mut().log(crate::api::LogKind::Error, &m);
+        }
+        out.unwrap_or_default().first().copied().unwrap_or(0)
     }
 
     /// Like [`Self::effect_get_values`] with card parameters that may be nil: `(effect, cards...)`.

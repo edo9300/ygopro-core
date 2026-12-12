@@ -6684,3 +6684,48 @@ fn phase_keyed_continuous_and_trigger_effects() {
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn destroy_honours_indestructible_count_and_destroy_replace_effects() {
+    run(&Scenario {
+        name: "destroy effects",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_MZONE, 0)
+    local a = g:GetFirst()
+    local b = g:GetNext()
+    local c3 = g:GetNext()
+    local e1 = Effect.CreateEffect(a)
+    e1:SetType(EFFECT_TYPE_SINGLE) e1:SetCode(EFFECT_INDESTRUCTABLE_EFFECT)
+    e1:SetValue(function(e, re, rp, c) Debug.Message('indes eff', rp) return true end)
+    a:RegisterEffect(e1)
+    local e4 = Effect.CreateEffect(b)
+    e4:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS) e4:SetCode(EFFECT_DESTROY_REPLACE) e4:SetRange(LOCATION_MZONE)
+    e4:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+      if chk == 0 then Debug.Message('rep chk0', eg:GetCount()) return true end
+      Debug.Message('rep chk1') return true
+    end)
+    e4:SetOperation(function(e, tp) Debug.Message('rep op') end)
+    b:RegisterEffect(e4)
+    local e5 = Effect.CreateEffect(c3)
+    e5:SetType(EFFECT_TYPE_SINGLE) e5:SetCode(EFFECT_INDESTRUCTABLE_COUNT) e5:SetValue(1)
+    c3:RegisterEffect(e5)
+    Debug.Message('destructable', a:IsDestructable(e), c3:IsDestructable(e))
+    Debug.Message('d1', Duel.Destroy(g, REASON_EFFECT))
+    Debug.Message('d2', Duel.Destroy(c3, REASON_EFFECT))
+    Debug.Message('left', Duel.GetFieldGroupCount(0, LOCATION_MZONE, 0), Duel.GetFieldGroupCount(0, LOCATION_GRAVE, 0))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[
+            Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 2, position: 0x8 },
+        ],
+        responses: &[resp(7)],
+        expect: &[],
+        activations: None, draws: (0, 0),
+    });
+}

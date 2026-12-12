@@ -15,6 +15,7 @@
 mod battle;
 mod cards;
 mod control;
+mod destroy;
 pub(crate) use cards::{ReturnCards, SendToParam};
 mod ops;
 mod spsummon;
@@ -139,7 +140,11 @@ pub(crate) enum Unit {
     ForcedBattle { backup_phase: u32 },
     /// `Duel.CalculateDamage`: a damage step started by an effect.
     DamageStep { attacker: Option<CardId>, attack_target: Option<CardId>, new_attack: bool, backup_phase: u32 },
-    Destroy { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8 },
+    Destroy { targets: Vec<CardId>, group: Option<crate::ids::GroupId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8 },
+    /// Upstream: `Processors::DestroyReplace` (the non-battle form).
+    DestroyReplace { group: crate::ids::GroupId, target: CardId },
+    /// Upstream: `Processors::OperationReplace`: `target` is `None` for the group form (steps 5 to 8).
+    OperationReplace { effect: crate::ids::EffectId, group: crate::ids::GroupId, target: Option<CardId>, is_destroy: bool },
     Damage { player: Player, amount: u32 },
     /// `Duel.Damage` / `Duel.Recover` (upstream `Processors::Damage` / `Recover`, not the battle path).
     LpChange { player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, is_step: bool },
@@ -478,6 +483,8 @@ pub(crate) struct Core {
     pub(crate) sub_solving_continuous: Vec<crate::chain::Chain>,
     pub(crate) solving_continuous: Vec<crate::chain::Chain>,
     pub(crate) continuous_chain: Vec<crate::chain::Chain>,
+    /// Upstream: `core.destroy_canceled`.
+    pub(crate) destroy_canceled: Vec<CardId>,
     pub(crate) delayed_continuous_tp: Vec<crate::chain::Chain>,
     pub(crate) delayed_continuous_ntp: Vec<crate::chain::Chain>,
     pub(crate) conti_solving: bool,
@@ -716,7 +723,9 @@ impl<H: Host> Duel<H> {
             Unit::BattleCommand { phase_to_change_to, is_replaying_attack, attack_announce_failed, forced_attack, forced_attack_done } => self.battle_command(phase_to_change_to, is_replaying_attack, attack_announce_failed, *forced_attack, forced_attack_done, step),
             Unit::ForcedBattle { backup_phase } => self.forced_battle(backup_phase, step),
             Unit::DamageStep { attacker, attack_target, new_attack, backup_phase } => self.damage_step(attacker, attack_target, *new_attack, backup_phase, step),
-            Unit::Destroy { targets, reason_effect, reason, reason_player } => self.destroy_unit(targets, *reason_effect, *reason, *reason_player, step),
+            Unit::Destroy { targets, group, reason_effect, reason, reason_player } => self.destroy_unit(targets, group, *reason_effect, *reason, *reason_player, step),
+            Unit::DestroyReplace { group, target } => self.destroy_replace_unit(*group, *target),
+            Unit::OperationReplace { effect, group, target, is_destroy } => self.operation_replace_unit(*effect, *group, *target, *is_destroy, step),
             Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),
             Unit::DiscardHand { player, min, max, reason } => self.discard_hand(*player, *min, *max, *reason, step),
             Unit::RemoveCounter { card, rplayer, own, opponent, countertype, count, reason } => self.remove_counter_unit(*card, *rplayer, (*own, *opponent), *countertype, *count, *reason, step),
@@ -811,6 +820,7 @@ impl<H: Host> Duel<H> {
                         card.attacked_count = 0;
                         card.attacked_cards.clear();
                         card.announced_cards.clear();
+                        card.indestructable_effects.clear();
                         card.battled_cards.clear();
                         card.attack_all_target = true;
                     }

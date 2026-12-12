@@ -1337,3 +1337,11 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Events `EVENT_BATTLE_DESTROYED` (single and continuous) and `EVENT_TURN_END` (continuous): every raise site is ported.
 - Plain single property effects (`ADD_CODE`, `CHANGE_RACE/ATTRIBUTE/CODE/SETCODE`, `REMOVE_*`) pass the gate; `card_props` reads them.
 - Probe-only coverage (about 270–285 agreeing runs per sweep sample); 362 tests pass. Still gated: destroy-replace (50), codes 15/17/42/43/65, `EVENT_DRAW` single trigger (its raise site is not ported), events 1002/1012. The port is not finished.
+
+## Slice 21: the Destroy unit with indestructible, substitute and replace effects
+
+- New `processor/destroy.rs`: `Destroy` steps 0–5 (`EFFECT_INDESTRUCTABLE`, `_EFFECT`, `_COUNT` with the per-card use map, `EFFECT_DESTROY_SUBSTITUTE`, `EFFECT_DESTROY_REPLACE`), `DestroyReplace` (non-battle), `OperationReplace` (per-card steps 0–3, group steps 5–8), `operation_replace`, `card::is_destructable_by_effect` / `check_indestructable_by_effect` (so `Card.IsDestructable(effect)` works).
+- The targets are shared with the sub-units through a read-only group, as upstream shares one `group*`.
+- Gate admits single/field indestructible and substitute effects and single/field continuous `EFFECT_DESTROY_REPLACE`.
+- The battle variant (`Destroy` step 10, `DestroyReplace` battle form, `desrep_chain`, `OperationReplace` steps 10+) is not ported: battle destruction asserts none of these effects exist. Send-replace is still asserted absent.
+- Oracle scenario `destroy_honours_indestructible_count_and_destroy_replace_effects` (indestructible-by-effect, count limit, replace with target and operation, `IsDestructable`) matches logs and frames. 363 tests pass. The port is not finished.
