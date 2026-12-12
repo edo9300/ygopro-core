@@ -88,7 +88,7 @@ const CONTINUOUS_EVENTS: [u64; 43] = [
 fn phase_event_code(code: u64) -> bool {
     let (base, phase) = (code & 0xffff_f000, code & 0x0fff);
     (base == c::EVENT_PHASE_START && [c::PHASE_DRAW, c::PHASE_STANDBY, c::PHASE_MAIN1, c::PHASE_MAIN2, c::PHASE_BATTLE_START, c::PHASE_END].contains(&phase))
-        || (base == c::EVENT_PHASE && [c::PHASE_DRAW, c::PHASE_STANDBY, c::PHASE_BATTLE_START, c::PHASE_END].contains(&phase))
+        || (base == c::EVENT_PHASE && [c::PHASE_DRAW, c::PHASE_STANDBY, c::PHASE_BATTLE_START, c::PHASE_BATTLE, c::PHASE_END].contains(&phase))
 }
 
 /// Global aura effects whose consumers are all ported or sit behind an unported native.

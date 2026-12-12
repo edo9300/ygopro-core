@@ -1610,3 +1610,7 @@ Ported `core.flip_delayed` with `new_fchain_b` / `new_ochain_b`: flip triggers r
 ## Phase 9: scale run harness
 
 `opening_vs_oracle::scale_whole_duels_match_the_oracle` (ignored) compares whole multi-turn duels with summons, sets and attacks frame by frame against the oracle. `OCG_DUELS` (default 200) and `OCG_FIRST_SEED` choose the range; flags rotate through no-hand-limit, face-up-defense summons and the default. Measured: 5,000 duels (seeds 20000-24999) in 178 s in release mode (~28 duels/s) all agree, so the planned one million duels is about 10 hours of one core and has NOT been run. The vanilla (script-free) decks do not exercise real card effects; that coverage comes from the `real_cards_diff` probe.
+
+## Slice 67: end-of-Battle-Phase trigger
+
+`EVENT_PHASE | PHASE_BATTLE` (the end of the Battle Phase, raised by `BattleCommand` step 41) is accepted as a phase trigger. Probe (`DIFF_LIMIT=400`): Effect Monster 816 -> 831 agreeing, Normal Spell 1153 -> 1155, Quick-Play 1101 -> 1106, Continuous Spell 953 -> 960. Card 21501961 (Quick-Play) differs again inside the 400-card run in the hand-shuffle hint order (agrees alone): that is the pointer-hash order of upstream's `unordered_map` that Rust approximates newest-first (see slice 62), so it can flip with unrelated state. Probe-verified only; workspace tests pass.
