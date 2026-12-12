@@ -1267,7 +1267,7 @@ impl<H: Host> Duel<H> {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
             // `is_chainable` refuses it and the free-chain, phase and event windows never list it;
             // that is what lets those windows ignore the `activate` registry.
-            let ok_card = d.handler.is_some_and(|h| [c::TYPE_SPELL, c::TYPE_TRAP, c::TYPE_SPELL | c::TYPE_QUICKPLAY, c::TYPE_SPELL | c::TYPE_CONTINUOUS, c::TYPE_TRAP | c::TYPE_CONTINUOUS].contains(&u64::from(self.cards[h.0 as usize].data.card_type)));
+            let ok_card = d.handler.is_some_and(|h| [c::TYPE_SPELL, c::TYPE_TRAP, c::TYPE_SPELL | c::TYPE_QUICKPLAY, c::TYPE_SPELL | c::TYPE_CONTINUOUS, c::TYPE_TRAP | c::TYPE_CONTINUOUS, c::TYPE_SPELL | c::TYPE_FIELD, c::TYPE_SPELL | c::TYPE_EQUIP].contains(&u64::from(self.cards[h.0 as usize].data.card_type)));
             // a Continuous Trap activation with no cost, target or operation on `EVENT_FREE_CHAIN` is `field::get_cteffect`'s
             // shape (the card's own trigger and quick effects may be used at once): not ported
             let cteffect = d.handler.is_some_and(|h| u64::from(self.cards[h.0 as usize].data.card_type) == c::TYPE_TRAP | c::TYPE_CONTINUOUS)
