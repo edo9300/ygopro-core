@@ -4428,6 +4428,35 @@ fn battle_damage_modifiers_agree_with_the_oracle() {
 }
 
 #[test]
+fn change_position_events_reach_their_listeners() {
+    run(&Scenario {
+        name: "change pos events",
+        script: "function s.initial_effect(c)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_CHANGE_POS)
+  e3:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('changepos', eg:GetCount(), r, rp) end)
+  Duel.RegisterEffect(e3, 0)
+  local e4 = Effect.CreateEffect(c)
+  e4:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F) e4:SetCode(EVENT_CHANGE_POS)
+  e4:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('changepos single', tp, ep, ev, rp) end)
+  c:RegisterEffect(e4)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(0, LOCATION_MZONE, 0):GetFirst()
+    Debug.Message('pos', Duel.ChangePosition(tc, POS_FACEUP_DEFENSE))
+    Debug.Message('grave', Duel.SendtoGrave(tc, REASON_EFFECT))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn attack_bookkeeping_getters_after_a_direct_attack() {
     run(&Scenario {
         name: "attack bookkeeping direct",
