@@ -743,6 +743,35 @@ fn is_has_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:IsRelateToBattle()`.
+fn is_relate_to_battle(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let r = duel_of(cx)?.card_relate_to_battle(card);
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetBattleTarget()`.
+fn get_battle_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let (attacker, target) = duel_of(cx)?.battle_cards();
+    let other = if attacker == Some(card) {
+        target
+    } else if target == Some(card) {
+        attacker
+    } else {
+        None
+    };
+    match other {
+        Some(o) => {
+            let h = duel_of(cx)?.card_handle(o);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
+    Ok(Flow::Return)
+}
+
 /// `Card.IsRelateToEffect(effect)`.
 fn is_relate_to_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -782,6 +811,8 @@ pub fn register(state: &mut State) {
             ("ResetEffect", reset_effect),
             ("IsHasEffect", is_has_effect),
             ("IsRelateToEffect", is_relate_to_effect),
+            ("IsRelateToBattle", is_relate_to_battle),
+            ("GetBattleTarget", get_battle_target),
             ("IsRelateToChain", is_relate_to_chain),
             ("GetCode", get_code),
             ("GetOriginalCode", get_original_code),

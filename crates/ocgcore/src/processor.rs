@@ -288,6 +288,9 @@ pub(crate) struct Core {
     pub(crate) overdraw: [bool; 2],
     /// Upstream: `core.attacker`, `core.attack_target`.
     pub(crate) attacker: Option<CardId>,
+    /// Upstream: `core.pre_field` (the field ids of the attacker and target when the attack was declared;
+    /// nothing sets them until the attack-replay state is ported).
+    pub(crate) pre_field: [u32; 2],
     pub(crate) attack_target: Option<CardId>,
     pub(crate) attack_cancelable: bool,
     /// Upstream: `core.battle_damage`.

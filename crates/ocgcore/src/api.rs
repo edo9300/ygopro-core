@@ -1093,6 +1093,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.core.phase_action
     }
 
+    fn card_relate_to_battle(&self, card: CardId) -> bool {
+        let id = self.cards[card.0 as usize].fieldid_r;
+        id == self.core.pre_field[0] || id == self.core.pre_field[1]
+    }
+
     fn battle_cards(&self) -> (Option<CardId>, Option<CardId>) {
         (self.core.attacker, self.core.attack_target)
     }

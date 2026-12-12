@@ -341,6 +341,7 @@ pub trait DuelAccess {
     fn chain_solving(&self) -> bool;
     fn phase_action(&self) -> bool;
     /// `core.attacker`, `core.attack_target`.
+    fn card_relate_to_battle(&self, card: crate::ids::CardId) -> bool;
     fn battle_cards(&self) -> (Option<crate::ids::CardId>, Option<crate::ids::CardId>);
     /// The controller of a card, if it is on the field or in a zone.
     fn card_controller(&self, card: crate::ids::CardId) -> u8;
