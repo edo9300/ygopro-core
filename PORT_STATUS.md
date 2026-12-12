@@ -552,3 +552,8 @@ The `effect_is_supported` gate admits phase codes on global continuous effects a
 FIELD|ACTIONS|CONTINUOUS effects. Oracle scenario `phase_keyed_continuous_and_trigger_effects` (draw optional,
 standby forced, main1 start, end phase, next turn) matches frames and logs. Still not ported: `EVENT_PHASE` for
 PHASE_BATTLE, hand/deck-range field triggers, `Duel.SwapControl`, `ControlAdjust`. The port remains unfinished.
+
+### Cost-check natives
+`Card:IsAbleToGraveAsCost` and `Card:IsAbleToRemoveAsCost` are registered (token, pendulum-on-field, same-location checks, then the
+`IsAbleTo*` restriction path). A `EFFECT_CANNOT_USE_AS_COST`, `CANNOT_TO_GRAVE_AS_COST` or redirect effect makes them raise an
+explicit not-supported error. Oracle scenario `able_to_cost_checks_gate_an_activation` matches. Card is now 92/265 registered.

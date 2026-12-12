@@ -1381,6 +1381,28 @@ end",
 }
 
 #[test]
+fn able_to_cost_checks_gate_an_activation() {
+    run(&Scenario {
+        name: "able to cost",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('cost', c:IsAbleToGraveAsCost(), c:IsAbleToRemoveAsCost(), c:IsAbleToRemoveAsCost(POS_FACEDOWN), c:IsAbleToRemoveAsCost(POS_FACEUP, tp), c:IsAbleToGraveAsCost(tp))
+    return c:IsAbleToGraveAsCost() and c:IsAbleToRemoveAsCost()
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn player_flag_effects_register_count_and_reset() {
     run(&Scenario {
         name: "player flags",

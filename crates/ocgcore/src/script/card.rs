@@ -231,6 +231,25 @@ fn is_able_to_grave(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn is_able_to_remove(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     is_able_to(cx, crate::script::lua::SendTo::Remove)
 }
+/// `Card:IsAbleToGraveAsCost([player[, effect]])` and `Card:IsAbleToRemoveAsCost([pos[, player[, effect]]])`.
+fn is_able_to_cost(cx: &mut Cx<'_>, to: crate::script::lua::SendTo) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let remove = matches!(to, crate::script::lua::SendTo::Remove);
+    let player_idx = if remove { 3 } else { 2 };
+    let player = <Option<u8>>::from_lua(cx, player_idx)?;
+    let pos = if remove { <Option<u8>>::from_lua(cx, 2)?.map_or(1, u32::from) } else { 1 };
+    match duel_of(cx)?.card_able_to_cost(id, to, player, pos) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("cost restriction and redirect effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+fn is_able_to_grave_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_able_to_cost(cx, crate::script::lua::SendTo::Grave)
+}
+fn is_able_to_remove_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_able_to_cost(cx, crate::script::lua::SendTo::Remove)
+}
 /// `Card:IsCanBeSpecialSummoned(effect, sumtype, sumplayer, nocheck, nolimit[, sumpos[, toplayer[, zone]]])`.
 fn is_can_be_special_summoned(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -753,6 +772,8 @@ pub fn register(state: &mut State) {
             ("IsCanBeSpecialSummoned", is_can_be_special_summoned),
             ("IsAbleToHand", is_able_to_hand),
             ("IsAbleToGrave", is_able_to_grave),
+            ("IsAbleToGraveAsCost", is_able_to_grave_as_cost),
+            ("IsAbleToRemoveAsCost", is_able_to_remove_as_cost),
             ("IsAbleToRemove", is_able_to_remove),
             ("IsLevel", is_level),
             ("IsRank", is_rank),

@@ -779,6 +779,52 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    /// `card::is_capable_cost_to_grave` / `is_removeable_as_cost`. `None` when a cost-restriction or
+    /// redirect effect exists (their handling is not ported).
+    fn card_able_to_cost(&mut self, card: CardId, to: crate::script::lua::SendTo, player: Option<u8>, pos: u32) -> Option<bool> {
+        use crate::script::lua::SendTo;
+        use crate::types::constants as c;
+        let i = card.0 as usize;
+        let location = u64::from(self.cards[i].location);
+        let mut codes: Vec<u64> = vec![c::EFFECT_CANNOT_USE_AS_COST];
+        match to {
+            SendTo::Grave => {
+                if self.cards[i].data.card_type & c::TYPE_TOKEN as u32 != 0 {
+                    return Some(false);
+                }
+                if self.cards[i].data.card_type & c::TYPE_PENDULUM as u32 != 0 && location & c::LOCATION_ONFIELD != 0 {
+                    return None;
+                }
+                if location == c::LOCATION_GRAVE {
+                    return Some(false);
+                }
+                codes.push(c::EFFECT_CANNOT_TO_GRAVE_AS_COST);
+                codes.push(c::EFFECT_TO_GRAVE_REDIRECT);
+            }
+            SendTo::Remove => {
+                if location == c::LOCATION_REMOVED {
+                    return Some(false);
+                }
+                codes.push(c::EFFECT_REMOVE_REDIRECT);
+            }
+            SendTo::Hand => return None,
+        }
+        if location & c::LOCATION_ONFIELD != 0 {
+            codes.push(c::EFFECT_LEAVE_FIELD_REDIRECT);
+        }
+        for code in codes {
+            if !self.card_filter_effect(card, u32::try_from(code).unwrap(), false).is_empty() {
+                return None;
+            }
+            for p in 0..2u8 {
+                if !self.filter_player_effect(p, code).is_empty() {
+                    return None;
+                }
+            }
+        }
+        self.card_able_to(card, to, player, pos)
+    }
+
     fn change_positions(&mut self, cards: Vec<CardId>, positions: [u8; 4], flag: u32) {
         use crate::types::constants as c;
         let [au, ad, du, dd] = positions.map(u32::from);
