@@ -347,6 +347,10 @@ pub trait DuelAccess {
     fn create_token_card(&mut self, player: u8, code: u32) -> crate::ids::CardId;
     fn player_can_spsummon_monster(&mut self, player: u8, toplayer: u8, pos: u8, sumtype: u32, data: crate::api::CardData) -> bool;
     fn card_data_of_code(&mut self, code: u32) -> crate::api::CardData;
+    fn toss_coin(&mut self, player: u8, count: u8);
+    fn toss_dice(&mut self, player: u8, count1: u8, count2: u8);
+    fn coin_results(&self) -> Vec<bool>;
+    fn dice_results(&self) -> Vec<u8>;
     fn sort_deck(&mut self, sort_player: u8, target_player: u8, count: u16, bottom: bool);
     fn is_environment(&mut self, code: u32, player: u8, loc: u16) -> Option<bool>;
     fn card_can_turn_set(&mut self, card: crate::ids::CardId) -> Option<bool>;

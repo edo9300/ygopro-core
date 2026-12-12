@@ -634,3 +634,9 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 - New units `SortCard` (MSG_SORT_CARD, retry on a bad permutation, SIMPLE_AI skip) and `SortDeck`; natives `Duel.SortDecktop`, `Duel.SortDeckbottom`. Oracle scenario `sort_decktop_and_deckbottom_reorder_the_deck` matches frames and logs, including the invalid-count and opponent-deck calls.
 - The MSG_MOVE emitted by a deck sort carries code 0 (upstream writes a literal 0), so `emit_move_pair` now takes the code explicitly. The `GLOBALFLAG_DECK_REVERSE_CHECK` MSG_DECK_TOP branch is omitted (reverse-deck effects are refused at registration).
 - Duel is now 109/242; the port is still unfinished.
+
+## Duel.TossCoin / TossDice / GetCoinResult / GetDiceResult
+
+- New units `TossCoin` and `TossDice` (MSG_TOSS_COIN/DICE, `EVENT_TOSS_*_NEGATE` then `EVENT_TOSS_*`), `Core.coin_results` / `dice_results`. Oracle scenario `toss_coin_and_dice_roll_and_report` matches frames, logs and the random sequence, including the count clamp (coins > 5) and the invalid-player/zero-count early returns.
+- `EFFECT_TOSS_COIN/DICE_REPLACE/CHOOSE` effects assert (not ported); `SetCoinResult` / `SetDiceResult` are still unported.
+- Duel is now 113/242; the port is still unfinished.

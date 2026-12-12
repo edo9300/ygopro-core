@@ -691,6 +691,57 @@ fn is_player_can_discard_deck_impl(cx: &mut Cx<'_>, as_cost: bool) -> Result<Flo
     Ok(Flow::Return)
 }
 
+/// `Duel.TossCoin(player, count)`.
+fn toss_coin(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    let count = u8::from_lua(cx, 2)?;
+    if player > 1 || count == 0 {
+        return Ok(Flow::Return);
+    }
+    duel(cx)?.toss_coin(player, count.min(5));
+    Ok(Flow::YieldThen(toss_coin_done))
+}
+
+fn toss_coin_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    for r in duel(cx)?.coin_results() {
+        cx.push_integer(i64::from(r));
+    }
+    Ok(Flow::Return)
+}
+
+/// `Duel.TossDice(player, count1[, count2])`.
+fn toss_dice(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    let count1 = u8::from_lua(cx, 2)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let count2 = <Option<u8>>::from_lua(cx, 3)?.unwrap_or(0);
+    duel(cx)?.toss_dice(player, count1, count2);
+    Ok(Flow::YieldThen(toss_dice_done))
+}
+
+fn toss_dice_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    for r in duel(cx)?.dice_results() {
+        cx.push_integer(i64::from(r));
+    }
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetCoinResult()`.
+fn get_coin_result(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    toss_coin_done(cx)
+}
+
+/// `Duel.GetDiceResult()`.
+fn get_dice_result(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    toss_dice_done(cx)
+}
+
 /// `Duel.SortDecktop(sort_player, target_player, count)` and `Duel.SortDeckbottom(...)`.
 fn sort_deck_native(cx: &mut Cx<'_>, bottom: bool) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1821,6 +1872,10 @@ pub fn register(state: &mut State) {
             ("IsPlayerCanDraw", is_player_can_draw),
             ("IsEnvironment", is_environment),
             ("SortDecktop", sort_decktop),
+            ("TossCoin", toss_coin),
+            ("TossDice", toss_dice),
+            ("GetCoinResult", get_coin_result),
+            ("GetDiceResult", get_dice_result),
             ("SortDeckbottom", sort_deckbottom),
             ("IsPlayerCanDiscardDeck", is_player_can_discard_deck),
             ("IsPlayerCanDiscardDeckAsCost", is_player_can_discard_deck_as_cost),

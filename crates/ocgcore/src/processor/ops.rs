@@ -212,6 +212,88 @@ impl<H: Host> Duel<H> {
         self.place_card(player, id, location, sequence)
     }
 
+    /// Upstream: `field::process(Processors::TossCoin&)` without replace/choose effects (those assert).
+    pub(super) fn toss_coin(&mut self, re: Option<crate::ids::EffectId>, rp: u8, player: u8, count: u8, step: u16) -> Flow {
+        match step {
+            0 => {
+                self.core.coin_results.clear();
+                let ce = &self.field.effects.continuous;
+                assert!(
+                    ce.range(c::EFFECT_TOSS_COIN_REPLACE as u32).is_empty() && ce.range(c::EFFECT_TOSS_COIN_CHOOSE as u32).is_empty(),
+                    "coin toss replace/choose effects are not ported yet"
+                );
+                let mut results = Vec::with_capacity(usize::from(count));
+                for _ in 0..count {
+                    results.push(self.rng.next_in_range(0, 1) != 0);
+                }
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_TOSS_COIN as u8).u8(player).u8(count);
+                    for r in &results {
+                        w.u8(u8::from(*r));
+                    }
+                });
+                self.core.coin_results = results;
+                self.raise_event(None, c::EVENT_TOSS_COIN_NEGATE as u32, re, 0, rp, player, u32::from(count));
+                self.process_instant_event();
+                Flow::Next
+            }
+            _ => {
+                let heads = self.core.coin_results.iter().filter(|r| **r).count() as u32;
+                let tails = self.core.coin_results.len() as u32 - heads;
+                self.raise_event(None, c::EVENT_TOSS_COIN as u32, re, 0, rp, player, (tails << 16) | (heads << 8) | u32::from(count));
+                self.process_instant_event();
+                Flow::Done
+            }
+        }
+    }
+
+    /// Upstream: `field::process(Processors::TossDice&)` without replace/choose effects (those assert).
+    pub(super) fn toss_dice(&mut self, re: Option<crate::ids::EffectId>, rp: u8, player: u8, count1: u8, count2: u8, step: u16) -> Flow {
+        let value = u32::from(count1) + (u32::from(count2) << 16);
+        match step {
+            0 => {
+                self.core.dice_results.clear();
+                let ce = &self.field.effects.continuous;
+                assert!(
+                    ce.range(c::EFFECT_TOSS_DICE_REPLACE as u32).is_empty() && ce.range(c::EFFECT_TOSS_DICE_CHOOSE as u32).is_empty(),
+                    "dice toss replace/choose effects are not ported yet"
+                );
+                let mut first = Vec::new();
+                for _ in 0..count1 {
+                    first.push(self.rng.next_in_range(1, 6) as u8);
+                }
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_TOSS_DICE as u8).u8(player).u8(count1);
+                    for r in &first {
+                        w.u8(*r);
+                    }
+                });
+                self.core.dice_results = first;
+                if count2 > 0 {
+                    let mut second = Vec::new();
+                    for _ in 0..count2 {
+                        second.push(self.rng.next_in_range(1, 6) as u8);
+                    }
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_TOSS_DICE as u8).u8(1 - player).u8(count2);
+                        for r in &second {
+                            w.u8(*r);
+                        }
+                    });
+                    self.core.dice_results.extend(second);
+                }
+                self.raise_event(None, c::EVENT_TOSS_DICE_NEGATE as u32, re, 0, rp, player, value);
+                self.process_instant_event();
+                Flow::Next
+            }
+            _ => {
+                self.raise_event(None, c::EVENT_TOSS_DICE as u32, re, 0, rp, player, value);
+                self.process_instant_event();
+                Flow::Done
+            }
+        }
+    }
+
     /// Upstream: `field::process(Processors::SortCard&)` (the chain-order variant is not used here).
     pub(super) fn sort_card(&mut self, player: Player, step: u16) -> Flow {
         if step == 0 {

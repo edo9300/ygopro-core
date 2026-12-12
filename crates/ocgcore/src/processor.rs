@@ -90,6 +90,10 @@ pub(crate) enum Unit {
     SelectOption { player: Player },
     /// `Processors::SortCard` over `core.select_cards`.
     SortCard { player: Player },
+    /// `Duel.TossCoin`.
+    TossCoin { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, player: u8, count: u8 },
+    /// `Duel.TossDice`.
+    TossDice { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, player: u8, count1: u8, count2: u8 },
     /// `Duel.SortDecktop` / `Duel.SortDeckbottom`.
     SortDeck { sort_player: Player, target_player: Player, count: u16, bottom: bool },
     FlipSummon { player: Player, target: CardId },
@@ -289,6 +293,9 @@ pub(crate) struct Core {
     pub(crate) select_cards: Vec<CardId>,
     /// Upstream: `core.select_options`.
     pub(crate) select_options: Vec<u64>,
+    /// Upstream: `core.coin_results` / `core.dice_results`.
+    pub(crate) coin_results: Vec<bool>,
+    pub(crate) dice_results: Vec<u8>,
     /// Upstream: `core.operated_set`.
     pub(crate) operated_set: Vec<CardId>,
     /// Upstream: `core.attackable_cards`.
@@ -507,6 +514,8 @@ impl<H: Host> Duel<H> {
             Unit::SelectEffectYesNo { player, description, card } => self.select_effect_yes_no(*player, *description, *card, step),
             Unit::SelectOption { player } => self.select_option(*player, step),
             Unit::SortCard { player } => self.sort_card(*player, step),
+            Unit::TossCoin { reason_effect, reason_player, player, count } => self.toss_coin(*reason_effect, *reason_player, *player, *count, step),
+            Unit::TossDice { reason_effect, reason_player, player, count1, count2 } => self.toss_dice(*reason_effect, *reason_player, *player, *count1, *count2, step),
             Unit::SortDeck { sort_player, target_player, count, bottom } => self.sort_deck(*sort_player, *target_player, *count, *bottom, step),
             Unit::SelectYesNo { player, description } => self.select_yes_no(*player, *description, step),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
