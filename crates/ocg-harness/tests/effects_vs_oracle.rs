@@ -63,6 +63,11 @@ fn run(s: &Scenario) {
 /// Runs a scenario with the real `utility.lua` loaded in both cores (`utility`), and with the
 /// real script of card `real` standing in for the synthetic one.
 fn run_with(s: &Scenario, utility: bool, real: Option<u32>) {
+    run_full(s, utility, real, 0x100_0000);
+}
+
+/// `run_with` with explicit duel flags (the base is `DUEL_NO_HAND_LIMIT`).
+fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
     let Some((lib, cs, cdb)) = setup() else { return };
     let base = Corpus::load(&[&cdb], vec![cs.clone(), cs.join("official"), cs.join("unofficial")]).unwrap();
     let mut monsters: Vec<u32> = base.codes().filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ == 0x21 && r.level == 4 && r.attack == 1000)).collect();
@@ -84,7 +89,6 @@ fn run_with(s: &Scenario, utility: bool, real: Option<u32>) {
     } else {
         base.with_card_scripts_hidden().with_script(&format!("c{card}.lua"), &format!("local s = self_table\n{}", s.script))
     };
-    let flags = 0x100_0000u64; // DUEL_NO_HAND_LIMIT
     let seed = [7u64, 2, 3, 4];
     let lib = OracleLib::load(&lib).unwrap();
     let (status, duel) = lib.create_duel_with(&corpus, seed, flags, [(8000, s.draws.0, s.draws.1); 2]);
@@ -2391,6 +2395,74 @@ end",
         expect: &[0x0b, 0x53],
         activations: Some(1), draws: (0, 0),
     });
+}
+
+#[test]
+fn location_count_from_ex_and_usable_mzone_count() {
+    run(&Scenario {
+        name: "fromex",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local a = g:GetFirst()
+    Debug.Message('fromex', Duel.GetLocationCountFromEx(tp))
+    Debug.Message('fromex2', Duel.GetLocationCountFromEx(tp, tp, a))
+    Debug.Message('fromex3', Duel.GetLocationCountFromEx(tp, tp, g))
+    Debug.Message('fromex4', Duel.GetLocationCountFromEx(tp, tp, nil, TYPE_LINK))
+    Debug.Message('fromex5', Duel.GetLocationCountFromEx(tp, tp, nil, TYPE_XYZ, 0x1c))
+    Debug.Message('fromex6', Duel.GetLocationCountFromEx(tp, 1 - tp))
+    Debug.Message('fromex7', Duel.GetLocationCountFromEx(1 - tp, tp))
+    Debug.Message('usable', Duel.GetUsableMZoneCount(tp), Duel.GetUsableMZoneCount(1 - tp), Duel.GetUsableMZoneCount(tp, 2))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 2, position: 0x1 },
+            Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn location_count_from_ex_with_extra_monster_zones() {
+    run_full(&Scenario {
+        name: "fromex emz",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local a = g:GetFirst()
+    Debug.Message('fromex', Duel.GetLocationCountFromEx(tp))
+    Debug.Message('fromex2', Duel.GetLocationCountFromEx(tp, tp, a))
+    Debug.Message('fromex3', Duel.GetLocationCountFromEx(tp, tp, g))
+    Debug.Message('fromex4', Duel.GetLocationCountFromEx(tp, tp, nil, TYPE_LINK))
+    Debug.Message('fromex5', Duel.GetLocationCountFromEx(tp, tp, nil, TYPE_XYZ, 0x1c))
+    Debug.Message('fromex6', Duel.GetLocationCountFromEx(tp, 1 - tp))
+    Debug.Message('fromex7', Duel.GetLocationCountFromEx(1 - tp, tp))
+    Debug.Message('usable', Duel.GetUsableMZoneCount(tp), Duel.GetUsableMZoneCount(1 - tp), Duel.GetUsableMZoneCount(tp, 2))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 5, position: 0x1 },
+            Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    }, false, None, 0x100_0000 | 0x2000 | 0x4000);
 }
 
 #[test]

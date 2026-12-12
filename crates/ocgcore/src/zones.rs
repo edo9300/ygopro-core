@@ -1,8 +1,8 @@
 //! Free-zone counting. Upstream: `field::get_tofield_count`, `get_useable_count_other`,
 //! `get_mzone_limit`, `get_szone_limit`, `get_forced_zones`, `filter_player_effect`.
 //!
-//! Not ported: the Extra Deck summoning rules (`get_useable_count_fromex`, the EMZ link checks),
-//! which need a card being summoned; the `pcard` form of `get_forced_zones` is supported.
+//! The Extra Deck summoning rules (`get_useable_count_fromex`, `get_spsummonable_count_fromex`,
+//! the EMZ link checks) take the card being summoned; the `pcard` form of `get_forced_zones` is supported.
 
 use crate::api::{Duel, Host};
 use crate::ids::{CardId, EffectId};
@@ -149,5 +149,94 @@ impl<H: Host> Duel<H> {
         let (count, list) = self.tofield_count(card, player, location, uplayer, reason, zone);
         let limit = if u64::from(location) == c::LOCATION_MZONE { self.mzone_limit(player, uplayer, reason) } else { self.szone_limit(player, uplayer, reason) };
         (count.min(limit), list)
+    }
+
+    /// Upstream: `field::get_rule_zone_fromex`.
+    pub(crate) fn rule_zone_fromex(&mut self, player: u8, card: CardId) -> u32 {
+        if !self.field.is_flag(c::DUEL_EMZONE) {
+            return 0x1f;
+        }
+        let k = &self.cards[card.0 as usize];
+        let extra_types = u64::from(self.field.extra_deck_types()) & !c::TYPE_LINK;
+        if self.field.is_flag(c::DUEL_FSX_MMZONE) && u64::from(k.position) & c::POS_FACEDOWN != 0 && u64::from(k.data.card_type) & extra_types != 0 {
+            return 0x7f;
+        }
+        self.field_linked_zone(usize::from(player), false, false) | (1 << 5) | (1 << 6)
+    }
+
+    /// Upstream: `field::check_extra_link`: would `card` be extra-linked in Extra Monster Zone `sequence`?
+    pub(crate) fn check_extra_link(&mut self, player: u8, card: CardId, sequence: usize) -> bool {
+        let pi = usize::from(player);
+        if self.field.players[pi].mzone[sequence].is_some() {
+            return false;
+        }
+        let saved = {
+            let k = &self.cards[card.0 as usize];
+            (k.controller, k.location, k.sequence, k.position)
+        };
+        self.field.players[pi].mzone[sequence] = Some(card);
+        {
+            let k = &mut self.cards[card.0 as usize];
+            k.controller = crate::types::Player::from_id(player);
+            k.location = c::LOCATION_MZONE as u8;
+            k.sequence = sequence as u32;
+            k.position = c::POS_FACEUP_ATTACK as u32;
+        }
+        let ret = self.card_is_extra_link_state(card);
+        self.field.players[pi].mzone[sequence] = None;
+        let k = &mut self.cards[card.0 as usize];
+        (k.controller, k.location, k.sequence, k.position) = saved;
+        ret
+    }
+
+    /// Upstream: `field::get_spsummonable_count_fromex_rule4`.
+    pub(crate) fn spsummonable_count_fromex_rule4(&mut self, card: CardId, player: u8, uplayer: u8, zone: u32) -> (i32, u32) {
+        let pi = usize::from(player);
+        let pl = crate::types::Player::from_id(player).expect("player is 0 or 1");
+        let mzone = c::LOCATION_MZONE as u8;
+        let p = &self.field.players[pi];
+        let mut flag = p.disabled_location | p.used_location;
+        let (m5, m6) = (p.mzone[5].is_some(), p.mzone[6].is_some());
+        flag |= !self.forced_zones(Some(card), player, mzone, uplayer, LOCATION_REASON_TOFIELD);
+        if m5 && self.field.is_location_useable(pl, mzone, 6) && self.check_extra_link(player, card, 6) {
+            flag |= 1 << 5;
+        } else if m6 && self.field.is_location_useable(pl, mzone, 5) && self.check_extra_link(player, card, 5) {
+            flag |= 1 << 6;
+        } else if m5 || m6 {
+            flag |= (1 << 5) | (1 << 6);
+        } else {
+            if !self.field.is_location_useable(pl, mzone, 5) {
+                flag |= 1 << 5;
+            }
+            if !self.field.is_location_useable(pl, mzone, 6) {
+                flag |= 1 << 6;
+            }
+        }
+        let rule_zone = self.rule_zone_fromex(player, card);
+        flag = flag | !zone | !rule_zone;
+        let mut count = 5 - (flag & 0x1f).count_ones() as i32;
+        if !flag & ((1 << 5) | (1 << 6)) != 0 {
+            count += 1;
+        }
+        (count, flag & 0x7f)
+    }
+
+    /// Upstream: `field::get_spsummonable_count_fromex`.
+    pub(crate) fn spsummonable_count_fromex(&mut self, card: CardId, player: u8, uplayer: u8, zone: u32) -> (i32, u32) {
+        if self.field.is_flag(c::DUEL_EMZONE) {
+            self.spsummonable_count_fromex_rule4(card, player, uplayer, zone)
+        } else {
+            self.tofield_count(Some(card), player, c::LOCATION_MZONE as u8, uplayer, LOCATION_REASON_TOFIELD, zone)
+        }
+    }
+
+    /// Upstream: `field::get_useable_count_fromex`.
+    pub(crate) fn useable_count_fromex(&mut self, card: CardId, player: u8, uplayer: u8, zone: u32) -> (i32, u32) {
+        if self.field.is_flag(c::DUEL_EMZONE) {
+            let (count, list) = self.spsummonable_count_fromex_rule4(card, player, uplayer, zone);
+            (count.min(self.mzone_limit(player, uplayer, LOCATION_REASON_TOFIELD)), list)
+        } else {
+            self.useable_count_other(Some(card), player, c::LOCATION_MZONE as u8, uplayer, LOCATION_REASON_TOFIELD, zone)
+        }
     }
 }

@@ -1786,6 +1786,68 @@ fn get_mzone_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// The temporary card, created on first use. Upstream: `field::temp_card`.
+fn ensure_temp_card(cx: &mut Cx<'_>) -> Result<crate::ids::CardId, ScriptError> {
+    use crate::script::lua::ObjKind;
+    if let Some(id) = duel(cx)?.temp_card() {
+        return Ok(id);
+    }
+    let next = duel(cx)?.next_card_id();
+    let handle = cx.register_object(ObjKind::Card, next.0, false);
+    Ok(duel(cx)?.add_temp_card(handle))
+}
+
+/// `Duel.GetLocationCountFromEx(player[, uplayer[, excluded card or group[, summoned card or type[, zone]]]])`.
+fn get_location_count_fromex(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let default_player = duel(cx)?.reason_player();
+    let uplayer: u8 = cx.int_or(2, default_player);
+    let exclude: Option<Vec<crate::ids::CardId>> = match cx.object(3) {
+        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(ObjKind::Card, id)) => Some(vec![crate::ids::CardId(id)]),
+        Some(ObjRef::Live(ObjKind::Group, id)) => Some(duel(cx)?.group_cards(crate::ids::GroupId(id))),
+        _ if cx.is_nil(3) || cx.arg_count() < 3 => None,
+        _ => return Err(cx.param_error_for(3, "Card")),
+    };
+    let (card, temp) = if cx.is_nil(4) || cx.arg_count() < 4 {
+        (ensure_temp_card(cx)?, Some(None))
+    } else {
+        match cx.object(4) {
+            Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+            Some(ObjRef::Live(ObjKind::Card, id)) => (crate::ids::CardId(id), None),
+            _ => {
+                let t: u32 = u32::from_lua(cx, 4)?;
+                (ensure_temp_card(cx)?, Some(Some(t)))
+            }
+        }
+    };
+    let zone: u32 = cx.int_or(5, 0xff);
+    let (n, list) = duel(cx)?.location_count_fromex(p, uplayer, exclude.as_deref(), card, temp, zone);
+    cx.push_integer(i64::from(n));
+    cx.push_integer(i64::from(list));
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetUsableMZoneCount(player[, uplayer])`.
+fn get_usable_mzone_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let default_player = duel(cx)?.reason_player();
+    let uplayer: u8 = cx.int_or(2, default_player);
+    let temp = ensure_temp_card(cx)?;
+    let n = duel(cx)?.usable_mzone_count(p, uplayer, temp);
+    cx.push_integer(i64::from(n));
+    Ok(Flow::Return)
+}
+
 /// `Duel.Draw(player, count, reason)`: queues the draw, yields, and returns how many were drawn.
 fn draw(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -2616,6 +2678,8 @@ pub fn register(state: &mut State) {
             ("CreateToken", create_token),
             ("SSet", sset),
             ("GetMZoneCount", get_mzone_count),
+            ("GetLocationCountFromEx", get_location_count_fromex),
+            ("GetUsableMZoneCount", get_usable_mzone_count),
             ("SelectOption", select_option),
             ("DiscardHand", discard_hand),
             ("Recover", recover),

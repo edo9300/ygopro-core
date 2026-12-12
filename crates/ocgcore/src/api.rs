@@ -1011,6 +1011,60 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         r
     }
 
+    fn location_count_fromex(&mut self, player: u8, uplayer: u8, exclude: Option<&[CardId]>, card: CardId, temp: Option<Option<u32>>, zone: u32) -> (i32, u32) {
+        use crate::types::constants as k;
+        let saved_used = [self.field.players[0].used_location, self.field.players[1].used_location];
+        let saved_mzone = [self.field.players[0].mzone, self.field.players[1].mzone];
+        if let Some(ex) = exclude {
+            let default_loc = if self.field.is_flag(k::DUEL_3_COLUMNS_FIELD) { 0x1111 } else { 0 };
+            for p in 0..2 {
+                let mut used = default_loc;
+                for (i, slot) in saved_mzone[p].iter().enumerate() {
+                    if slot.is_some_and(|c| !ex.contains(&c)) {
+                        used |= 1 << i;
+                    } else {
+                        self.field.players[p].mzone[i] = None;
+                    }
+                }
+                self.field.players[p].used_location = used | (saved_used[p] & 0xff00);
+            }
+        }
+        let saved_card = {
+            let c = &self.cards[card.0 as usize];
+            (c.location, c.data.card_type, c.position)
+        };
+        if let Some(t) = temp {
+            let c = &mut self.cards[card.0 as usize];
+            c.location = k::LOCATION_EXTRA as u8;
+            if let Some(t) = t {
+                c.data.card_type = (k::TYPE_MONSTER as u32) | t;
+                c.position = if u64::from(t) & k::TYPE_PENDULUM != 0 { k::POS_FACEUP_DEFENSE } else { k::POS_FACEDOWN_DEFENSE } as u32;
+            }
+        }
+        let r = self.useable_count_fromex(card, player, uplayer, zone);
+        if temp.is_some() {
+            let c = &mut self.cards[card.0 as usize];
+            (c.location, c.data.card_type, c.position) = saved_card;
+        }
+        for p in 0..2 {
+            self.field.players[p].used_location = saved_used[p];
+            self.field.players[p].mzone = saved_mzone[p];
+        }
+        r
+    }
+
+    fn usable_mzone_count(&mut self, player: u8, uplayer: u8, temp: CardId) -> i32 {
+        use crate::types::constants as k;
+        let (ct1, flag1) = self.tofield_count(None, player, k::LOCATION_MZONE as u8, uplayer, crate::zones::LOCATION_REASON_TOFIELD, 0xff);
+        let saved = self.cards[temp.0 as usize].location;
+        self.cards[temp.0 as usize].location = k::LOCATION_EXTRA as u8;
+        let (ct2, flag2) = self.spsummonable_count_fromex(temp, player, uplayer, 0xff);
+        self.cards[temp.0 as usize].location = saved;
+        let ct3 = (!(flag1 | flag2) & 0x1f).count_ones() as i32;
+        let limit = self.mzone_limit(player, uplayer, crate::zones::LOCATION_REASON_TOFIELD);
+        (ct1 + ct2 - ct3).min(limit)
+    }
+
     fn useable_count(&mut self, player: u8, location: u8, uplayer: u8, reason: u32, zone: u32) -> (i32, u32) {
         self.useable_count_other(None, player, location, uplayer, reason, zone)
     }

@@ -445,6 +445,11 @@ pub trait DuelAccess {
     /// Free zones for `Duel.GetLocationCount`: `(count, zone mask)`. See `Duel::useable_count_other`.
     fn mzone_count_excluding(&mut self, player: u8, exclude: Option<&[crate::ids::CardId]>, uplayer: u8, reason: u32, zone: u32) -> (i32, u32);
     fn useable_count(&mut self, player: u8, location: u8, uplayer: u8, reason: u32, zone: u32) -> (i32, u32);
+    /// `Duel.GetLocationCountFromEx`: `card` is the summoned card, or the temporary card (`temp`:
+    /// `Some(None)` for a plain one, `Some(Some(type))` with extra type bits).
+    fn location_count_fromex(&mut self, player: u8, uplayer: u8, exclude: Option<&[crate::ids::CardId]>, card: crate::ids::CardId, temp: Option<Option<u32>>, zone: u32) -> (i32, u32);
+    /// `Duel.GetUsableMZoneCount`.
+    fn usable_mzone_count(&mut self, player: u8, uplayer: u8, temp: crate::ids::CardId) -> i32;
     /// Queues a draw for the running effect. Upstream: `field::draw(core.reason_effect, reason, core.reason_player, ...)`.
     fn draw_cards(&mut self, player: u8, count: u32, reason: u32);
     /// `Duel.IsPlayerCanDraw`: no `EFFECT_CANNOT_DRAW` applies and the deck holds `count` cards.
