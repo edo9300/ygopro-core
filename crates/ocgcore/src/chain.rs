@@ -1242,7 +1242,7 @@ impl<H: Host> Duel<H> {
         // A field aura on a card whose consumers are ported: the hand limit (end phase) and `EFFECT_CANNOT_ATTACK` (`card_is_capable_attack`).
         let card_aura = kind == c::EFFECT_TYPE_FIELD && [c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_CANNOT_SPECIAL_SUMMON, c::EFFECT_CANNOT_RELEASE, c::EFFECT_CANNOT_TO_HAND, c::EFFECT_CANNOT_TO_GRAVE, c::EFFECT_CANNOT_TO_DECK, c::EFFECT_CANNOT_REMOVE].contains(&u64::from(d.code)) && d.handler.is_some();
         // Single stat effects: read only by the stat and level getters of `card_props` (`stat_effects`, `level_or_rank`).
-        let stat_effect = kind == c::EFFECT_TYPE_SINGLE
+        let stat_effect = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD)
             && [
                 c::EFFECT_UPDATE_ATTACK, c::EFFECT_SET_ATTACK, c::EFFECT_SET_ATTACK_FINAL, c::EFFECT_UPDATE_DEFENSE, c::EFFECT_SET_DEFENSE, c::EFFECT_SET_DEFENSE_FINAL,
                 c::EFFECT_REVERSE_UPDATE, c::EFFECT_SWAP_AD, c::EFFECT_SWAP_BASE_AD, c::EFFECT_UPDATE_LEVEL, c::EFFECT_UPDATE_RANK, c::EFFECT_CHANGE_RANK,

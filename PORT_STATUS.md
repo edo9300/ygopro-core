@@ -1431,3 +1431,7 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 ## Slice 37: Equip and Field Spell activations in the gate
 
 - Gate: Equip (`TYPE_SPELL|TYPE_EQUIP`) and Field (`TYPE_SPELL|TYPE_FIELD`) Spell activate effects. Probe, zero message divergences: Field Spell 79 agree, Equip Spell 38 agree. The three Field Spell "log lines differ" cards are loud refusals (`registering an effect that sets a global flag or grants effects is not supported yet`, the oracle runs them). Activating a Field card from the hand still panics ("Field and Pendulum cards is not ported yet"), and `EFFECT_TYPE_EQUIP` effects (the equip bonus itself: codes 100, 101, 41, 42, 47, 85) are not in the gate, so most Equip Spells still panic. Port unfinished.
+
+## Slice 38: field-type stat auras
+
+- Gate: the stat/level effects accepted as single effects (`EFFECT_UPDATE_ATTACK`, `SET_ATTACK(_FINAL)`, `UPDATE_DEFENSE`, ..., `UPDATE_LEVEL`) are also accepted as `EFFECT_TYPE_FIELD` auras with a target range (`card_filter_effect` already walks the aura set). Probe, zero divergences: Continuous Spell 170→194, Field Spell 79→119; other sweeps unchanged. `Duel.RegisterEffect` stat auras (global) and `EFFECT_TYPE_EQUIP` bonuses are still outside the gate. Port unfinished.
