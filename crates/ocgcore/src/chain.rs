@@ -1341,7 +1341,7 @@ impl<H: Host> Duel<H> {
             (
             kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
                 && (u64::from(d.code) == c::EVENT_DRAW || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || custom_event || phase_event_code(u64::from(d.code)))
-                && u64::from(d.range) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_EXTRA) == 0 // hand and deck triggers need `new_ochain_h`
+                && u64::from(d.range) & (c::LOCATION_DECK | c::LOCATION_EXTRA) == 0 // deck and extra triggers are not ported
             )
             || (kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS
                 && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || custom_event || phase_event_code(u64::from(d.code)))

@@ -1536,3 +1536,7 @@ The long-standing `EVENT_LEAVE_FIELD` continuous divergence (probe card 17787975
 ## Slice 56: single EFFECT_CANNOT_SPECIAL_SUMMON; conditional SINGLE_RANGE property effects
 
 Admitted `EFFECT_CANNOT_SPECIAL_SUMMON` as a single effect (its consumers in the summon checks were already ported) and dropped the "no condition" restriction on `SINGLE_RANGE` destroy-style effects (the condition runs inside `effect_is_available`). Probe agreeing runs: Continuous Spell 240 -> 243, Field Spell 252 -> 255; no new divergences. Probe-verified only.
+
+## Slice 57: field triggers with a hand range
+
+The `new_ochain_h` path (hand triggers: `check_spself_from_hand_trigger`, the hand-chain bookkeeping in the trigger step) was already ported, but the gate still refused field triggers whose range includes `LOCATION_HAND`. Admitted them (deck and extra ranges stay refused). Effect-monster probe (`DIFF_ALL=33 DIFF_LIMIT=400`): 721 -> 755 agreeing runs, and the set of divergences is identical before and after (7 pre-existing "messages differ" entries, e.g. cards 402568, 5244497, 6967870, 6116731, 1371589: not yet investigated). Probe-verified only.
