@@ -7079,6 +7079,31 @@ end",
 }
 
 #[test]
+fn cannot_change_position_agrees_with_the_oracle() {
+    run(&Scenario {
+        name: "cannot change position",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_MZONE, 0)
+    local tc = g:GetFirst()
+    Debug.Message('before', tc:IsCanChangePosition(), tc:IsCanTurnSet())
+    local e1 = Effect.CreateEffect(tc)
+    e1:SetType(EFFECT_TYPE_SINGLE) e1:SetCode(EFFECT_CANNOT_CHANGE_POSITION)
+    tc:RegisterEffect(e1)
+    Debug.Message('after', tc:IsCanChangePosition(), tc:IsCanTurnSet())
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn a_global_summon_ban_and_a_draw_trigger_agree() {
     run(&Scenario {
         name: "draw single trigger",

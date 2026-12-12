@@ -1440,3 +1440,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `card_can_be_effect_target_by` now runs both effect families (`effect::get_value(peffect, 1)`: the value function gets `(this, reason effect, reason player)` or `(this, reason effect, card)`) instead of asserting that none exists. Gate: both codes as single and field effects and as global aura codes. Scenario `effect_target_restrictions_agree_with_the_oracle` (both value callbacks run in both cores). Note for scenario authors: `IsCanBeEffectTarget` with an unregistered effect crashes the C++ oracle (null handler).
 - Probe, zero divergences: Normal Spell 298, Normal Trap 294, Quick-Play 282, Continuous Spell 197, Field Spell 131, Continuous Trap 42. Port unfinished.
+
+## Slice 40: EFFECT_CANNOT_CHANGE_POSITION / EFFECT_CANNOT_FLIP_SUMMON
+- `is_capable_change_position` honours card and player `CANNOT_CHANGE_POSITION`; `is_can_be_flip_summoned` now checks the player flip-summon ban, card `CANNOT_FLIP_SUMMON` and `CANNOT_CHANGE_POSITION`. Both codes admitted to the gate.
+- Oracle scenario `cannot_change_position_agrees_with_the_oracle` passes, but its Lua-side `IsCanChangePosition` outputs were `true` in both cores before and after, so it only weakly exercises the new check.
+- Not ported: flip-summon `check_unique_onfield`, `STATUS_FORBIDDEN`.

@@ -2173,7 +2173,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `card::is_capable_change_position` without effects.
-    fn is_capable_change_position(&self, id: CardId) -> bool {
+    fn is_capable_change_position(&mut self, id: CardId) -> bool {
         let card = &self.cards[id.0 as usize];
         let s = card.status as u64;
         if s & c::STATUS_FORM_CHANGED != 0 {
@@ -2184,7 +2184,15 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let t = u64::from(card.data.card_type);
-        !(t & c::TYPE_LINK != 0 && t & c::TYPE_MONSTER != 0) && card.announce_count == 0
+        if (t & c::TYPE_LINK != 0 && t & c::TYPE_MONSTER != 0) || card.announce_count != 0 {
+            return false;
+        }
+        // `STATUS_FORBIDDEN` is not modelled; the two effect checks come after it upstream
+        if self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POSITION as u32).is_some() {
+            return false;
+        }
+        let controller = self.cards[id.0 as usize].controller.map_or(0, |p| p.id());
+        self.filter_player_effect(controller, c::EFFECT_CANNOT_CHANGE_POSITION).is_empty()
     }
 
     /// Upstream: `card::is_can_be_flip_summoned` without effects.
@@ -2201,11 +2209,16 @@ impl<H: Host> Duel<H> {
         if !(card.location == MZONE && card.position & c::POS_FACEDOWN as u32 != 0) {
             return false;
         }
-        // `check_cost_condition(EFFECT_FLIPSUMMON_COST, playerid)`
-        match card.controller {
-            Some(p) => self.check_cost_condition(id, c::EFFECT_FLIPSUMMON_COST as u32, p.id()),
-            None => true,
+        let Some(controller) = card.controller else { return true };
+        // the unique-on-field check is not ported; `STATUS_FORBIDDEN` is not modelled
+        if !crate::script::lua::DuelAccess::player_can_flip_summon_card(self, controller.id(), id)
+            || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_FLIP_SUMMON as u32).is_some()
+            || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POSITION as u32).is_some()
+        {
+            return false;
         }
+        // `check_cost_condition(EFFECT_FLIPSUMMON_COST, playerid)`
+        self.check_cost_condition(id, c::EFFECT_FLIPSUMMON_COST as u32, controller.id())
     }
 
     /// Upstream: `card::is_setable_mzone(playerid, FALSE, nullptr, 0)` without effects.
