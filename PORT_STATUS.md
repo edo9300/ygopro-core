@@ -603,3 +603,9 @@ Oracle scenario `create_token_makes_an_unplaced_card` matches frames and logs. N
 `Duel.IsPlayerCanSpecialSummonMonster` (card data from the host overridden by setcodes/type/ATK/DEF/level/race/attribute, checked through `is_player_can_spsummon` against the
 temporary card, which is the same lazily created code-0 card `Effect.GlobalEffect` uses). Oracle scenario `player_can_special_summon_monster_checks` (link/face-down position
 narrowing, `pos` 0, other player, bad player, token type) matches. Duel is now 106/242.
+
+Card counters: `Card:EnableCounterPermit`, `SetCounterLimit`, `IsCanAddCounter`, `AddCounter`, `GetCounter`, `GetAllCounters`, `HasCounters` over `Card::counters`
+(`MSG_ADD_COUNTER`, `EVENT_ADD_COUNTER+type` single event, `MSG_REMOVE_COUNTER` when the permit effect goes away, the `QUERY_COUNTERS` block, counters cleared by the
+leave/to-field resets). The permit and limit effects are native single effects without a Lua handle (admitted by the support gate). Not ported: `RemoveCounter`,
+`RemoveAllCounters`, `IsCanRemoveCounter`, the `Duel` counter functions, `EFFECT_CANNOT_PLACE_COUNTER` (explicit error), the `RESET_DISABLE` counter pass (asserts).
+Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, permit for another type, location override) matches. Card is now 107/265.

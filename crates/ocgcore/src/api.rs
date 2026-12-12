@@ -1182,6 +1182,113 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         if code == 0 { CardData::default() } else { self.host.card_data(code).unwrap_or_default() }
     }
 
+    fn card_data_type(&self, card: CardId) -> u32 {
+        self.cards[card.0 as usize].data.card_type
+    }
+
+    fn card_counter(&self, card: CardId, kind: u16) -> u32 {
+        self.cards[card.0 as usize].counters.get(&kind).map_or(0, |n| u32::from(n[0]) + u32::from(n[1]))
+    }
+
+    fn card_all_counters(&self, card: CardId) -> Vec<(u16, u32)> {
+        self.cards[card.0 as usize].counters.iter().map(|(&k, n)| (k, u32::from(n[0]) + u32::from(n[1]))).collect()
+    }
+
+    /// A single effect `code | value` (`EnableCounterPermit` / `SetCounterLimit`), owned and handled by `card`.
+    fn add_counter_effect(&mut self, card: CardId, code: u64, value: i32, target: i32) {
+        let mut e = crate::script::effect::EffectData::new(Some(card), crate::chain::PLAYER_NONE);
+        e.kind = u16::try_from(crate::types::constants::EFFECT_TYPE_SINGLE).expect("fits");
+        e.code = u32::try_from(code).expect("an effect code fits u32");
+        e.value = value;
+        e.target = target;
+        self.effects.push(e);
+        let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
+        self.card_add_effect(card, id).expect("a counter effect is always registrable");
+    }
+
+    /// `card::is_can_add_counter`; `None` when a player `EFFECT_CANNOT_PLACE_COUNTER` effect exists.
+    fn card_can_add_counter(&mut self, card: CardId, player: u8, countertype: u16, count: u16, singly: bool, loc: u32) -> Option<bool> {
+        use crate::types::constants as c;
+        const WITHOUT_PERMIT: u32 = 0x1000;
+        const NEED_ENABLE: u32 = 0x2000;
+        let i = card.0 as usize;
+        let ct = u32::from(countertype);
+        if count > 0 {
+            if !self.filter_player_effect(player, c::EFFECT_CANNOT_PLACE_COUNTER).is_empty() {
+                return None;
+            }
+            let k = &self.cards[i];
+            if loc == 0 && (u64::from(k.location) & c::LOCATION_ONFIELD == 0 || u64::from(k.position) & c::POS_FACEUP == 0) {
+                return Some(false);
+            }
+            if ct & NEED_ENABLE != 0 && u64::from(k.status) & c::STATUS_DISABLED != 0 {
+                return Some(false);
+            }
+        }
+        let mut check = ct & WITHOUT_PERMIT != 0;
+        if !check {
+            for e in self.card_filter_effect(card, (c::EFFECT_COUNTER_PERMIT + u64::from(ct & 0xffff)) as u32, false) {
+                let prange = self.effects[e.0 as usize].value as u32;
+                if loc != 0 {
+                    check = loc & prange != 0;
+                } else if u64::from(self.cards[i].location) & c::LOCATION_ONFIELD != 0 {
+                    let target = self.effects[e.0 as usize].target;
+                    let filter = target == 0 || self.check_condition_args(target, &[crate::effects::CArg::Effect(Some(e)), crate::effects::CArg::Card(card)]);
+                    let k = &self.cards[i];
+                    check = k.is_location(prange as u16) && u64::from(k.position) & c::POS_FACEUP != 0 && filter;
+                } else {
+                    check = true;
+                }
+                if check {
+                    break;
+                }
+            }
+        }
+        if !check {
+            return Some(false);
+        }
+        let cttype = (ct & !NEED_ENABLE) as u16;
+        let cur = self.card_counter(card, cttype);
+        let limit = self.card_filter_effect(card, (c::EFFECT_COUNTER_LIMIT + u64::from(cttype)) as u32, false).iter().map(|&e| u32::from(self.effects[e.0 as usize].value as u16)).min().unwrap_or(0x1_0000);
+        let count = if singly { 1 } else { u32::from(count) };
+        Some(!(limit != 0x1_0000 && cur + count > limit))
+    }
+
+    /// `card::add_counter`; `None` when it needs an unported effect check.
+    fn card_add_counter(&mut self, card: CardId, player: u8, countertype: u16, count: u16, singly: bool) -> Option<bool> {
+        use crate::types::constants as c;
+        const WITHOUT_PERMIT: u16 = 0x1000;
+        const NEED_ENABLE: u16 = 0x2000;
+        if !self.card_can_add_counter(card, player, countertype, count, singly, 0)? {
+            return Some(false);
+        }
+        let cttype = countertype & !NEED_ENABLE;
+        let mut pcount = u32::from(count);
+        if singly {
+            let limit = self.card_filter_effect(card, (c::EFFECT_COUNTER_LIMIT + u64::from(cttype)) as u32, false).iter().map(|&e| u32::from(self.effects[e.0 as usize].value as u16)).min().unwrap_or(0x1_0000);
+            if limit != 0x1_0000 {
+                let mcount = limit.wrapping_sub(self.card_counter(card, cttype)) as u16;
+                pcount = pcount.min(u32::from(mcount));
+            }
+        }
+        let pcount = pcount as u16;
+        let entry = self.cards[card.0 as usize].counters.entry(cttype).or_insert([0, 0]);
+        if countertype & WITHOUT_PERMIT != 0 && countertype & NEED_ENABLE == 0 {
+            entry[0] += pcount;
+        } else {
+            entry[1] += pcount;
+        }
+        let k = &self.cards[card.0 as usize];
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(c::MSG_ADD_COUNTER as u8).u16(cttype).u8(k.controller.map_or(2, crate::types::Player::id)).u8(k.location).u8(k.sequence as u8).u16(pcount);
+        });
+        let (effect, rp) = (self.core.reason_effect, self.core.reason_player);
+        self.raise_single_event(card, None, (c::EVENT_ADD_COUNTER + u64::from(countertype)) as u32, effect, c::REASON_EFFECT as u32, rp, rp, u32::from(pcount));
+        self.process_single_event();
+        let _ = player;
+        Some(true)
+    }
+
     fn card_relate_to_battle(&self, card: CardId) -> bool {
         let id = self.cards[card.0 as usize].fieldid_r;
         id == self.core.pre_field[0] || id == self.core.pre_field[1]

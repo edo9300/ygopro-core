@@ -240,8 +240,8 @@ impl<H: Host> Duel<H> {
             let d = &self.effects[effect_id.0 as usize];
             (d.kind, u64::from(d.code), d.flag[0], d.reset_flag)
         };
-        if code & 0xf_0000 == c::EFFECT_COUNTER_PERMIT || code == c::EFFECT_UNIQUE_CHECK {
-            return Err("removing a counter-permit or unique-check effect is not supported yet".to_owned());
+        if code == c::EFFECT_UNIQUE_CHECK {
+            return Err("removing a unique-check effect is not supported yet".to_owned());
         }
         let fx = &mut self.cards[card_id.0 as usize].effects;
         let container = if kind & ty(c::EFFECT_TYPE_SINGLE) != 0 {
@@ -277,6 +277,15 @@ impl<H: Host> Duel<H> {
             fe.rechargeable.retain(|&e| e != effect_id);
         }
         fe.reseted.push(effect_id);
+        if code & 0xf_0000 == c::EFFECT_COUNTER_PERMIT && kind & ty(c::EFFECT_TYPE_SINGLE) != 0 {
+            let kind = (code & 0xffff) as u16;
+            if let Some(n) = self.cards[card_id.0 as usize].counters.remove(&kind) {
+                let card = &self.cards[card_id.0 as usize];
+                crate::processor::emit(&mut self.out, |w| {
+                    w.u8(c::MSG_REMOVE_COUNTER as u8).u16(kind).u8(card.controller.map_or(2, crate::types::Player::id)).u8(card.location).u8(card.sequence as u8).u16(n[0] + n[1]);
+                });
+            }
+        }
         if flag & FLAG_CLIENT_HINT != 0 {
             let description = self.effects[effect_id.0 as usize].description;
             self.emit_card_hint(card_id, c::CHINT_DESC_REMOVE as u8, description);
@@ -350,6 +359,12 @@ impl<H: Host> Duel<H> {
             }
             if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_LEAVE | c::RESET_TOFIELD) {
                 self.cards[card_id.0 as usize].announce_count = 0;
+            }
+            if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_TOFIELD | c::RESET_TURN_SET) {
+                self.cards[card_id.0 as usize].counters.clear();
+            }
+            if any(c::RESET_DISABLE) {
+                assert!(self.cards[card_id.0 as usize].counters.values().all(|n| n[1] == 0), "resetting the permitted counters on RESET_DISABLE is not ported yet");
             }
             if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_LEAVE | c::RESET_TOFIELD | c::RESET_TURN_SET) {
                 // `reset_effect_count`: every count-limited effect of the card is recharged

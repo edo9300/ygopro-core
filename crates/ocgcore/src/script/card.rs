@@ -768,6 +768,92 @@ fn is_ssetable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:GetCounter(type)`.
+fn get_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let kind = u16::from_lua(cx, 2)?;
+    if kind == 0 {
+        return Err(ScriptError::new("Counter type cannot be 0, use Card.GetAllCounters instead"));
+    }
+    let n = duel_of(cx)?.card_counter(card, kind);
+    cx.push_integer(i64::from(n));
+    Ok(Flow::Return)
+}
+
+/// `Card:GetAllCounters()`: a table of type -> count.
+fn get_all_counters(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let all = duel_of(cx)?.card_all_counters(card);
+    cx.push_integer_map(&all.iter().map(|&(k, n)| (i64::from(k), i64::from(n))).collect::<Vec<_>>());
+    Ok(Flow::Return)
+}
+
+/// `Card:HasCounters()`.
+fn has_counters(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let any = !duel_of(cx)?.card_all_counters(card).is_empty();
+    cx.push_boolean(any);
+    Ok(Flow::Return)
+}
+
+/// `Card:EnableCounterPermit(type[, range[, condition]])`.
+fn enable_counter_permit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let kind = u16::from_lua(cx, 2)?;
+    let range: u16 = if cx.arg_count() > 2 {
+        u16::from_lua(cx, 3)?
+    } else if duel_of(cx)?.card_data_type(card) & crate::types::constants::TYPE_MONSTER as u32 != 0 {
+        crate::types::constants::LOCATION_MZONE as u16
+    } else {
+        (crate::types::constants::LOCATION_SZONE | crate::types::constants::LOCATION_FZONE) as u16
+    };
+    let target = if cx.arg_count() > 3 && cx.is_function(4) { cx.function_ref(4).unwrap_or(0) } else { 0 };
+    duel_of(cx)?.add_counter_effect(card, crate::types::constants::EFFECT_COUNTER_PERMIT | u64::from(kind), i32::from(range), target);
+    Ok(Flow::Return)
+}
+
+/// `Card:SetCounterLimit(type, limit)`.
+fn set_counter_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let kind = u16::from_lua(cx, 2)?;
+    let limit = u32::from_lua(cx, 3)?;
+    duel_of(cx)?.add_counter_effect(card, crate::types::constants::EFFECT_COUNTER_LIMIT | u64::from(kind), limit as i32, 0);
+    Ok(Flow::Return)
+}
+
+/// `Card:IsCanAddCounter(type[, count[, singly[, location]]])`.
+fn is_can_add_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let kind = u16::from_lua(cx, 2)?;
+    let count: u16 = cx.int_or(3, 0);
+    let singly = cx.arg_count() >= 4 && !cx.is_nil(4) && bool::from_lua(cx, 4)?;
+    let loc: u16 = cx.int_or(5, 0);
+    let rp = duel_of(cx)?.reason_player();
+    match duel_of(cx)?.card_can_add_counter(card, rp, kind, count, singly, u32::from(loc)) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("EFFECT_CANNOT_PLACE_COUNTER effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:AddCounter(type, count[, singly])`.
+fn add_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let (kind, count) = (u16::from_lua(cx, 2)?, u16::from_lua(cx, 3)?);
+    let singly = cx.arg_count() >= 4 && !cx.is_nil(4) && bool::from_lua(cx, 4)?;
+    let rp = duel_of(cx)?.reason_player();
+    match duel_of(cx)?.card_add_counter(card, rp, kind, count, singly) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("EFFECT_CANNOT_PLACE_COUNTER effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
 /// `Card:IsRelateToBattle()`.
 fn is_relate_to_battle(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -837,6 +923,13 @@ pub fn register(state: &mut State) {
             ("IsHasEffect", is_has_effect),
             ("IsRelateToEffect", is_relate_to_effect),
             ("IsRelateToBattle", is_relate_to_battle),
+            ("GetCounter", get_counter),
+            ("GetAllCounters", get_all_counters),
+            ("HasCounters", has_counters),
+            ("EnableCounterPermit", enable_counter_permit),
+            ("SetCounterLimit", set_counter_limit),
+            ("IsCanAddCounter", is_can_add_counter),
+            ("AddCounter", add_counter),
             ("IsSSetable", is_ssetable),
             ("IsImmuneToEffect", is_immune_to_effect),
             ("GetBattleTarget", get_battle_target),

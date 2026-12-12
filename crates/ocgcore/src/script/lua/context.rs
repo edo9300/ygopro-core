@@ -347,6 +347,12 @@ pub trait DuelAccess {
     fn create_token_card(&mut self, player: u8, code: u32) -> crate::ids::CardId;
     fn player_can_spsummon_monster(&mut self, player: u8, toplayer: u8, pos: u8, sumtype: u32, data: crate::api::CardData) -> bool;
     fn card_data_of_code(&mut self, code: u32) -> crate::api::CardData;
+    fn card_data_type(&self, card: crate::ids::CardId) -> u32;
+    fn card_counter(&self, card: crate::ids::CardId, kind: u16) -> u32;
+    fn card_all_counters(&self, card: crate::ids::CardId) -> Vec<(u16, u32)>;
+    fn add_counter_effect(&mut self, card: crate::ids::CardId, code: u64, value: i32, target: i32);
+    fn card_can_add_counter(&mut self, card: crate::ids::CardId, player: u8, countertype: u16, count: u16, singly: bool, loc: u32) -> Option<bool>;
+    fn card_add_counter(&mut self, card: crate::ids::CardId, player: u8, countertype: u16, count: u16, singly: bool) -> Option<bool>;
     fn card_relate_to_battle(&self, card: crate::ids::CardId) -> bool;
     fn battle_cards(&self) -> (Option<crate::ids::CardId>, Option<crate::ids::CardId>);
     /// The controller of a card, if it is on the field or in a zone.

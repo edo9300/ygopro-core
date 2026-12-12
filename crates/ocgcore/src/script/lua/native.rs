@@ -316,6 +316,22 @@ impl Cx<'_> {
         }
     }
 
+    /// Pushes a table mapping each integer key to its integer value as a result.
+    pub fn push_integer_map(&mut self, pairs: &[(i64, i64)]) {
+        if self.reserve_slots(4) {
+            // SAFETY: four slots reserved; every `settable` pops its key and value, and the table is the one result.
+            unsafe {
+                ffi::lua_createtable(self.l, pairs.len() as i32, 0);
+                for &(k, v) in pairs {
+                    ffi::lua_pushinteger(self.l, k);
+                    ffi::lua_pushinteger(self.l, v);
+                    ffi::lua_rawset(self.l, -3);
+                }
+            }
+            self.pushed += 1;
+        }
+    }
+
     /// Pushes a string result.
     pub fn push_str(&mut self, s: &str) {
         if self.reserve() {

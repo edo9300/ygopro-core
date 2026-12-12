@@ -1032,7 +1032,9 @@ impl<H: Host> Duel<H> {
             && d.handler.is_some();
         // The unconditional `EFFECT_SET_CONTROL` with a plain value `field::set_control` adds; read by `refresh_control_status`.
         let control_effect = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_SET_CONTROL && d.handler.is_some() && d.condition == 0 && d.flag[0] & 0x2 == 0;
-        let shape = if flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect {
+        // `Card:EnableCounterPermit` / `SetCounterLimit`: read only by `is_can_add_counter` and `add_counter`.
+        let counter_effect = kind == c::EFFECT_TYPE_SINGLE && matches!(u64::from(d.code) & 0xf_0000, c::EFFECT_COUNTER_PERMIT | c::EFFECT_COUNTER_LIMIT) && d.handler.is_some();
+        let shape = if flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so

@@ -1690,6 +1690,32 @@ end",
 }
 
 #[test]
+fn card_counters_are_permitted_limited_and_added() {
+    run(&Scenario {
+        name: "counters",
+        script: "function s.initial_effect(c)
+  c:EnableCounterPermit(0x1)
+  c:SetCounterLimit(0x1, 3)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCountLimit(1)
+  e:SetOperation(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('can', c:IsCanAddCounter(0x1, 2), c:IsCanAddCounter(0x1, 4), c:IsCanAddCounter(0x2, 1), c:IsCanAddCounter(0x2, 1, false, LOCATION_GRAVE), c:IsCanAddCounter(0x1, 0))
+    Debug.Message('add', c:AddCounter(0x1, 2), c:GetCounter(0x1), c:AddCounter(0x1, 5), c:AddCounter(0x1, 5, true), c:GetCounter(0x1), c:AddCounter(0x2, 1), c:HasCounters())
+    local t = c:GetAllCounters()
+    Debug.Message('all', t[0x1], t[0x2])
+  end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(5), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x65],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn pay_lp_cost_pays_and_refuses() {
     run(&Scenario {
         name: "pay lp cost",

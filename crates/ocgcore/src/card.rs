@@ -76,6 +76,8 @@ pub struct Card {
     pub(crate) fieldid: u32,
     /// Upstream: `fieldid_r`.
     pub(crate) fieldid_r: u32,
+    /// Upstream: `card::counters` (type -> [without-permit count, permitted count]).
+    pub(crate) counters: std::collections::BTreeMap<u16, [u16; 2]>,
     /// The card's Lua object (strong reference). Upstream: `lua_obj::ref_handle`.
     pub(crate) lua: crate::script::lua::ObjHandle,
     /// Upstream: `summon.player`.
@@ -137,7 +139,7 @@ impl Default for Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
     }
 
     /// The card's printed data.
@@ -305,9 +307,15 @@ impl Card {
             }
         }
         // Target cards, overlay materials, counters: all empty.
-        for flag in [QUERY_TARGET_CARD, QUERY_OVERLAY_CARD, QUERY_COUNTERS] {
+        for flag in [QUERY_TARGET_CARD, QUERY_OVERLAY_CARD] {
             if flags & flag != 0 {
                 w.u16(8).u32(flag).u32(0);
+            }
+        }
+        if flags & QUERY_COUNTERS != 0 {
+            w.u16((8 + self.counters.len() * 4) as u16).u32(QUERY_COUNTERS).u32(self.counters.len() as u32);
+            for (&kind, n) in &self.counters {
+                w.u32(u32::from(kind) + ((u32::from(n[0]) + u32::from(n[1])) << 16));
             }
         }
         if flags & QUERY_OWNER != 0 {
