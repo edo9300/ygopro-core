@@ -1381,3 +1381,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Damage Step step 26 (`damage_calculation`) now asks `card_is_affected_by_effect_for(card, EFFECT_INDESTRUCTABLE_BATTLE, opponent)`; a hit emits `MSG_HINT(HINT_CARD)` for the effect owner and clears the battle result, as upstream `processor.cpp`.
 - Gate: code 42 accepted as a single/field effect and as an aura code. Oracle scenario `indestructable_by_battle_keeps_the_monster_on_the_field` (value callback runs in both cores).
 - Port still unfinished: codes 15, 17, 22, 43, 65 and the other open items above remain.
+
+## Slice 29: release restrictions
+
+- Ported `field::is_player_can_release` (`EFFECT_CANNOT_RELEASE` target function), `card::is_releasable_by_summon` (`EFFECT_UNRELEASABLE_SUM`, `EFFECT_TRIBUTE_LIMIT`), `is_releasable_by_nonsummon` (`EFFECT_UNRELEASABLE_NONSUM`) and `is_releasable_by_effect` (`EFFECT_UNRELEASABLE_EFFECT`); the Release unit, the Lua `Card.IsReleasable(reason, player)` / `IsReleasableByEffect(effect, player)` and `Duel.IsPlayerCanRelease(player[, card, reason, effect])` use them. The release-list helpers pass the upstream reasons.
+- `Duel.IsPlayerCanX(player)` without a card is `is_player_can_action` (only a missing target function counts).
+- Gate: codes 43, 44, 48, 154 (single/field) and 46 (field, player target).
+- Oracle scenario `release_restrictions_agree_with_the_oracle` (real script output in both cores). Still refused: double/triple tribute, extra-release, `EFFECT_ADD_EXTRA_TRIBUTE`, `EFFECT_DECREASE_TRIBUTE`. Port unfinished.

@@ -6977,3 +6977,39 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn release_restrictions_agree_with_the_oracle() {
+    run(&Scenario {
+        name: "release restrictions",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_MZONE, LOCATION_MZONE)
+    local tc = g:GetFirst()
+    Debug.Message('before', tc:IsReleasable(), tc:IsReleasableByEffect(), Duel.IsPlayerCanRelease(0, tc), Duel.IsPlayerCanRelease(0))
+    local e1 = Effect.CreateEffect(tc)
+    e1:SetType(EFFECT_TYPE_SINGLE) e1:SetCode(EFFECT_UNRELEASABLE_EFFECT)
+    e1:SetValue(function(e, re, rp, c) Debug.Message('unrel eff', rp, c:GetCode()) return true end)
+    tc:RegisterEffect(e1)
+    Debug.Message('after effect', tc:IsReleasable(), tc:IsReleasableByEffect(), tc:IsReleasableByEffect(e, 1))
+    local e3 = Effect.CreateEffect(tc)
+    e3:SetType(EFFECT_TYPE_FIELD) e3:SetCode(EFFECT_CANNOT_RELEASE)
+    e3:SetProperty(EFFECT_FLAG_PLAYER_TARGET) e3:SetTargetRange(1, 0)
+    e3:SetTarget(function(e, c, p, r, re) Debug.Message('cannot release', c:GetCode(), p, r, re ~= nil) return r == REASON_COST end)
+    Duel.RegisterEffect(e3, 0)
+    Debug.Message('player', tc:IsReleasable(), tc:IsReleasable(REASON_EFFECT), Duel.IsPlayerCanRelease(0, tc), Duel.IsPlayerCanRelease(0, tc, REASON_EFFECT), Duel.IsPlayerCanRelease(0))
+    local e4 = Effect.CreateEffect(tc)
+    e4:SetType(EFFECT_TYPE_SINGLE) e4:SetCode(EFFECT_UNRELEASABLE_NONSUM)
+    tc:RegisterEffect(e4)
+    Debug.Message('nonsum', tc:IsReleasable(REASON_EFFECT), Duel.Release(tc, REASON_EFFECT))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}

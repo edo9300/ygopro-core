@@ -355,16 +355,24 @@ fn is_able_to_deck_or_extra_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError
 }
 /// `Card:IsReleasable([reason, player])` and `Card:IsReleasableByEffect([effect, player])`.
 fn is_releasable_native(cx: &mut Cx<'_>, by_effect: bool) -> Result<Flow, ScriptError> {
+    use crate::types::constants as k;
     let id = CardId::from_lua(cx, 1)?;
     let player = <Option<u8>>::from_lua(cx, 3)?;
     let player = match player {
         Some(p) => p,
         None => duel_of(cx)?.reason_player_value(),
     };
-    match duel_of(cx)?.card_releasable_lua(id, player, by_effect) {
-        Some(b) => cx.push_boolean(b),
-        None => return Err(ScriptError::new("release restriction effects are not ported yet")),
-    }
+    let (reason, effect) = if by_effect {
+        let re = <Option<crate::ids::EffectId>>::from_lua(cx, 2)?;
+        (k::REASON_EFFECT as u32, Some(match re {
+            Some(e) => Some(e),
+            None => duel_of(cx)?.reason_effect_value(),
+        }))
+    } else {
+        (<Option<u32>>::from_lua(cx, 2)?.unwrap_or(k::REASON_COST as u32), None)
+    };
+    let b = duel_of(cx)?.card_releasable_lua(id, player, reason, effect);
+    cx.push_boolean(b);
     Ok(Flow::Return)
 }
 fn is_releasable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {

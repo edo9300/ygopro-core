@@ -575,23 +575,22 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.core.reason_player
     }
 
-    fn card_releasable_lua(&mut self, card: CardId, player: u8, by_effect: bool) -> Option<bool> {
-        use crate::types::constants as c;
-        let k = &self.cards[card.0 as usize];
-        let loc = u64::from(k.location);
-        if u64::from(k.status) & c::STATUS_SUMMONING != 0 || loc & (c::LOCATION_GRAVE | c::LOCATION_REMOVED) != 0 || loc == c::LOCATION_OVERLAY {
-            return Some(false);
+    fn player_can_release_lua(&mut self, player: u8, card: CardId, reason: u32, effect: Option<crate::ids::EffectId>) -> bool {
+        self.player_can_release(player, card, reason, effect)
+    }
+
+    fn reason_effect_value(&self) -> Option<crate::ids::EffectId> {
+        self.core.reason_effect
+    }
+
+    fn card_releasable_lua(&mut self, card: CardId, player: u8, reason: u32, by_effect: Option<Option<crate::ids::EffectId>>) -> bool {
+        if !self.card_is_releasable_by_nonsummon(card, player, reason) {
+            return false;
         }
-        if loc == c::LOCATION_HAND && u64::from(k.data.card_type) & (c::TYPE_SPELL | c::TYPE_TRAP) != 0 {
-            return Some(false);
+        match by_effect {
+            Some(e) => self.card_is_releasable_by_effect(card, player, e),
+            None => true,
         }
-        let blocked = !self.filter_player_effect(player, c::EFFECT_CANNOT_RELEASE).is_empty()
-            || self.card_is_affected_by_effect(card, c::EFFECT_UNRELEASABLE_NONSUM as u32).is_some()
-            || (by_effect && !self.card_filter_effect(card, c::EFFECT_UNRELEASABLE_EFFECT as u32, false).is_empty());
-        if blocked {
-            return None;
-        }
-        Some(true)
     }
 
     fn card_summon_tribute_count(&mut self, card: CardId) -> Option<(u32, u32)> {
@@ -616,13 +615,13 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             mine.extend(self.field.players[p].hand.iter().copied());
         }
         for id in mine {
-            if self.card_releasable_lua(id, player, false)? {
+            if self.card_releasable_lua(id, player, crate::types::constants::REASON_COST as u32, None) {
                 out.push(id);
             }
         }
         let theirs: Vec<CardId> = self.field.players[1 - p].mzone.iter().flatten().copied().collect();
         for id in theirs {
-            if !self.card_releasable_lua(id, player, false)? {
+            if !self.card_releasable_lua(id, player, crate::types::constants::REASON_COST as u32, None) {
                 continue;
             }
             if use_oppo {
@@ -637,7 +636,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     fn summon_release_list_lua(&mut self, target: CardId, mg: Option<Vec<CardId>>, ex: bool) -> Option<Vec<CardId>> {
         use crate::types::constants as c;
         let p = self.cards[target.0 as usize].controller.map_or(0, |p| usize::from(p.id()));
-        for code in [c::EFFECT_ADD_EXTRA_TRIBUTE, c::EFFECT_TRIBUTE_LIMIT] {
+        for code in [c::EFFECT_ADD_EXTRA_TRIBUTE] {
             if !self.card_filter_effect(target, code as u32, false).is_empty() {
                 return None;
             }
@@ -653,10 +652,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             if u64::from(k.status) & c::STATUS_SUMMONING != 0 || loc & (c::LOCATION_GRAVE | c::LOCATION_REMOVED) != 0 {
                 continue;
             }
-            if !self.filter_player_effect(p as u8, c::EFFECT_CANNOT_RELEASE).is_empty() {
-                return None;
+            if !self.card_is_releasable_by_summon(id, p as u8, Some(target)) {
+                continue;
             }
-            for code in [c::EFFECT_UNRELEASABLE_SUM, c::EFFECT_TRIPLE_TRIBUTE, c::EFFECT_DOUBLE_TRIBUTE, c::EFFECT_EXTRA_RELEASE, c::EFFECT_EXTRA_RELEASE_SUM] {
+            for code in [c::EFFECT_TRIPLE_TRIBUTE, c::EFFECT_DOUBLE_TRIBUTE, c::EFFECT_EXTRA_RELEASE, c::EFFECT_EXTRA_RELEASE_SUM] {
                 if self.card_is_affected_by_effect(id, code as u32).is_some() {
                     return None;
                 }
@@ -884,7 +883,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let mut out: Vec<CardId> = Vec::new();
         let mine: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
         for id in mine {
-            if (!check_level || self.card_get_level(id) > 0) && self.card_is_affected_by(id, reason_effect) && self.card_releasable_lua(id, player, true)? {
+            if (!check_level || self.card_get_level(id) > 0) && self.card_is_affected_by(id, reason_effect) && self.card_releasable_lua(id, player, crate::types::constants::REASON_EFFECT as u32, Some(reason_effect)) {
                 out.push(id);
             }
         }
@@ -894,14 +893,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             if faceup
                 && (!check_level || self.card_get_level(id) > 0)
                 && self.card_is_affected_by(id, reason_effect)
-                && self.card_releasable_lua(id, player, true)?
+                && self.card_releasable_lua(id, player, crate::types::constants::REASON_EFFECT as u32, Some(reason_effect))
                 && self.card_is_affected_by_effect(id, k::EFFECT_EXTRA_RELEASE as u32).is_some()
             {
                 out.push(id);
             }
         }
         for id in self.field.players[p].hand.clone() {
-            if u64::from(self.cards[id.0 as usize].data.card_type) & k::TYPE_MONSTER != 0 && self.card_releasable_lua(id, player, false)? {
+            if u64::from(self.cards[id.0 as usize].data.card_type) & k::TYPE_MONSTER != 0 && self.card_releasable_lua(id, player, crate::types::constants::REASON_EFFECT as u32, None) {
                 out.push(id);
             }
         }
@@ -1227,7 +1226,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
         let mut out = Vec::new();
         for id in mine {
-            if !exclude.contains(&id) && self.card_releasable_lua(id, player, false)? {
+            if !exclude.contains(&id) && self.card_releasable_lua(id, player, crate::types::constants::REASON_EFFECT as u32, None) {
                 out.push((id, false));
             }
         }
@@ -1236,7 +1235,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             if exclude.contains(&id) || (self.cards[id.0 as usize].position as u64 & c::POS_FACEUP == 0 && filtered) {
                 continue;
             }
-            if !self.card_releasable_lua(id, player, false)? {
+            if !self.card_releasable_lua(id, player, crate::types::constants::REASON_EFFECT as u32, None) {
                 continue;
             }
             let extra = !use_oppo && (self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_RELEASE as u32).is_some() || self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_RELEASE_NONSUM as u32).is_some());
@@ -1446,6 +1445,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             if self.effects[e.0 as usize].target == 0 {
                 return Some(false);
             }
+        }
+        if card.is_none() {
+            // the player-only form is `field::is_player_can_action`: only the missing targets count
+            return Some(true);
         }
         if !effs.is_empty() {
             // `check_condition(peff->target, ...)` runs a Lua function; not ported here
@@ -4825,7 +4828,7 @@ mod tests {
             fn load_script(&mut self, name: &str) -> Option<Cow<'_, [u8]>> {
                 match name {
                     "c1000.lua" => Some(Cow::Borrowed(
-                        b"local s = c1000\nfunction s.initial_effect(c)\n local e = Effect.CreateEffect(c)\n e:SetType(1)\n e:SetCode(43)\n c:RegisterEffect(e)\n Debug.Message(c:GetCode())\nend" as &[u8],
+                        b"local s = c1000\nfunction s.initial_effect(c)\n local e = Effect.CreateEffect(c)\n e:SetType(1)\n e:SetCode(15)\n c:RegisterEffect(e)\n Debug.Message(c:GetCode())\nend" as &[u8],
                     )),
                     "c2000.lua" => Some(Cow::Borrowed(b"x = 1\nfunction c2000.initial_effect(c) error('broken') end" as &[u8])),
                     _ => None,

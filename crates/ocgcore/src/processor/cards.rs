@@ -845,23 +845,82 @@ impl<H: Host> Duel<H> {
         self.proc.emplace(Unit::Release { targets, group: None, reason_effect, reason, reason_player });
     }
 
-    /// Upstream: `card::is_releasable_by_summon`, `card::is_releasable_by_nonsummon`. The effects they
-    /// consult (`EFFECT_CANNOT_RELEASE`, `EFFECT_UNRELEASABLE_SUM`/`_NONSUM`, `EFFECT_TRIBUTE_LIMIT`) are
-    /// refused by the support gate, so only the card state matters.
-    fn card_is_releasable(&mut self, id: CardId, player: u8, by_summon: bool) -> bool {
-        let card = &self.cards[id.0 as usize];
-        if card.status & c::STATUS_SUMMONING as u32 != 0 || card.location & (GRAVE | crate::field::REMOVED) != 0 {
-            return false;
+    /// Upstream: `field::is_player_can_release`.
+    pub(crate) fn player_can_release(&mut self, player: u8, card: CardId, reason: u32, reason_effect: Option<crate::ids::EffectId>) -> bool {
+        use crate::effects::CArg;
+        for eff in self.filter_player_effect(player, c::EFFECT_CANNOT_RELEASE) {
+            let target = self.effects[eff.0 as usize].target;
+            if target == 0 {
+                return false;
+            }
+            let args = [CArg::Effect(Some(eff)), CArg::Card(card), CArg::Int(i64::from(player)), CArg::Int(i64::from(reason)), CArg::Effect(reason_effect)];
+            if self.check_condition_args(target, &args) {
+                return false;
+            }
         }
-        if !by_summon && card.location == HAND && u64::from(card.data.card_type) & (c::TYPE_SPELL | c::TYPE_TRAP) != 0 {
-            return false;
-        }
-        assert!(
-            self.filter_player_effect(player, c::EFFECT_CANNOT_RELEASE).is_empty()
-                && self.card_is_affected_by_effect(id, if by_summon { c::EFFECT_UNRELEASABLE_SUM } else { c::EFFECT_UNRELEASABLE_NONSUM } as u32).is_none(),
-            "release restrictions are not ported yet"
-        );
         true
+    }
+
+    /// The card-state checks shared by `is_releasable_by_summon` and `is_releasable_by_nonsummon`.
+    fn card_release_state_ok(&self, id: CardId) -> bool {
+        let card = &self.cards[id.0 as usize];
+        card.status & c::STATUS_SUMMONING as u32 == 0 && card.overlay_target.is_none() && card.location & (GRAVE | crate::field::REMOVED) == 0
+    }
+
+    /// Upstream: `card::is_releasable_by_summon`.
+    pub(crate) fn card_is_releasable_by_summon(&mut self, id: CardId, player: u8, pcard: Option<CardId>) -> bool {
+        if !self.card_release_state_ok(id) {
+            return false;
+        }
+        let reason_effect = self.core.reason_effect;
+        if !self.player_can_release(player, id, c::REASON_SUMMON as u32, reason_effect) {
+            return false;
+        }
+        let blocked = match pcard {
+            Some(p) => self.card_is_affected_by_effect_for(id, c::EFFECT_UNRELEASABLE_SUM as u32, p).is_some(),
+            None => self.card_is_affected_by_effect(id, c::EFFECT_UNRELEASABLE_SUM as u32).is_some(),
+        };
+        if blocked {
+            return false;
+        }
+        match pcard {
+            Some(p) => self.card_is_affected_by_effect_for(p, c::EFFECT_TRIBUTE_LIMIT as u32, id).is_none(),
+            None => true,
+        }
+    }
+
+    /// Upstream: `card::is_releasable_by_nonsummon`.
+    pub(crate) fn card_is_releasable_by_nonsummon(&mut self, id: CardId, player: u8, reason: u32) -> bool {
+        if !self.card_release_state_ok(id) {
+            return false;
+        }
+        let card = &self.cards[id.0 as usize];
+        if card.location == HAND && u64::from(card.data.card_type) & (c::TYPE_SPELL | c::TYPE_TRAP) != 0 {
+            return false;
+        }
+        let reason_effect = self.core.reason_effect;
+        self.player_can_release(player, id, reason, reason_effect) && self.card_is_affected_by_effect(id, c::EFFECT_UNRELEASABLE_NONSUM as u32).is_none()
+    }
+
+    /// Upstream: `card::is_releasable_by_effect`.
+    pub(crate) fn card_is_releasable_by_effect(&mut self, id: CardId, player: u8, effect: Option<crate::ids::EffectId>) -> bool {
+        use crate::effects::CArg;
+        let Some(effect) = effect else { return true };
+        for peff in self.card_filter_effect(id, c::EFFECT_UNRELEASABLE_EFFECT as u32, false) {
+            if self.effect_check_value_condition(peff, &[CArg::Effect(Some(effect)), CArg::Int(i64::from(player)), CArg::Card(id)]) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn card_is_releasable(&mut self, id: CardId, player: u8, by_summon: bool, reason: u32) -> bool {
+        if by_summon {
+            let pcard = self.cards[id.0 as usize].reason_card;
+            self.card_is_releasable_by_summon(id, player, pcard)
+        } else {
+            self.card_is_releasable_by_nonsummon(id, player, reason)
+        }
     }
 
     /// Upstream: `field::process(Processors::Release&)`. `EFFECT_RELEASE_REPLACE` and `EFFECT_SEND_REPLACE`
@@ -880,9 +939,9 @@ impl<H: Host> Duel<H> {
                 for &id in targets.iter() {
                     let (status, cur_reason) = (self.cards[id.0 as usize].status, self.cards[id.0 as usize].reason);
                     let blocked = status & (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) as u32 != 0
-                        || (reason & c::REASON_SUMMON as u32 != 0 && !self.card_is_releasable(id, rp_id, true))
+                        || (reason & c::REASON_SUMMON as u32 != 0 && !self.card_is_releasable(id, rp_id, true, reason))
                         || (cur_reason & (c::REASON_RULE | c::REASON_SUMMON | c::REASON_COST) as u32 == 0
-                            && (!self.card_is_affected_by(id, self.cards[id.0 as usize].reason_effect) || !self.card_is_releasable(id, rp_id, false)));
+                            && (!self.card_is_affected_by(id, self.cards[id.0 as usize].reason_effect) || !self.card_is_releasable(id, rp_id, false, reason)));
                     if blocked {
                         let card = &mut self.cards[id.0 as usize];
                         (card.reason, card.reason_effect, card.reason_player) = card.temp_reason;

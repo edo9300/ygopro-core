@@ -1614,7 +1614,20 @@ fn player_can_do(cx: &mut Cx<'_>, code: u64, name: &str) -> Result<Flow, ScriptE
 }
 
 fn is_player_can_release(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    player_can_do(cx, crate::types::constants::EFFECT_CANNOT_RELEASE, "EFFECT_CANNOT_RELEASE")
+    if cx.arg_count() <= 1 {
+        return player_can_do(cx, crate::types::constants::EFFECT_CANNOT_RELEASE, "EFFECT_CANNOT_RELEASE");
+    }
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        cx.push_boolean(false);
+        return Ok(Flow::Return);
+    }
+    let card = crate::ids::CardId::from_lua(cx, 2)?;
+    let reason = <Option<u32>>::from_lua(cx, 3)?.unwrap_or(crate::types::constants::REASON_COST as u32);
+    let effect = <Option<crate::ids::EffectId>>::from_lua(cx, 4)?;
+    let b = duel(cx)?.player_can_release_lua(player, card, reason, effect);
+    cx.push_boolean(b);
+    Ok(Flow::Return)
 }
 
 fn is_player_can_remove(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {

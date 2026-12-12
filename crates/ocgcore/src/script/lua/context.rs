@@ -629,7 +629,9 @@ pub trait DuelAccess {
     fn field_linked_cards_lua(&mut self, player: u8, location1: u8, location2: u8) -> Vec<crate::ids::CardId>;
     fn card_able_to_cost_zone(&mut self, card: crate::ids::CardId, kind: u8, player: Option<u8>) -> Option<bool>;
     fn reason_player_value(&self) -> u8;
-    fn card_releasable_lua(&mut self, card: crate::ids::CardId, player: u8, by_effect: bool) -> Option<bool>;
+    fn player_can_release_lua(&mut self, player: u8, card: crate::ids::CardId, reason: u32, effect: Option<crate::ids::EffectId>) -> bool;
+    fn reason_effect_value(&self) -> Option<crate::ids::EffectId>;
+    fn card_releasable_lua(&mut self, card: crate::ids::CardId, player: u8, reason: u32, by_effect: Option<Option<crate::ids::EffectId>>) -> bool;
     fn card_summon_tribute_count(&mut self, card: crate::ids::CardId) -> Option<(u32, u32)>;
     fn release_list_lua(&mut self, player: u8, use_hand: bool, use_oppo: bool) -> Option<Vec<crate::ids::CardId>>;
     fn summon_release_list_lua(&mut self, target: crate::ids::CardId, mg: Option<Vec<crate::ids::CardId>>, ex: bool) -> Option<Vec<crate::ids::CardId>>;
