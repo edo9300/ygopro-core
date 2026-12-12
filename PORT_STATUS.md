@@ -1375,3 +1375,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Added `DIFF_BYTES=1` to the real-card probe (hex dump of a differing message).
 - Added scenarios for a CARD_TARGET trap on EVENT_SUMMON_SUCCESS, and for the real Chain Destruction (1248895) after a summon; both agree with the oracle and the chain prompt is really offered (frame 0x10 in both).
 - Open: the probe still diverges for 1248895 at call 31 (oracle offers one chain option, Rust none). The script's opponent branch calls `Duel.GetCardTypeFromCode`, which neither the C++ core nor `utility.lua` in this tree defines, so the two cores differ in how they treat an undefined-function error inside a filter during the activation check. Not yet reproduced in a hand-built scenario; the port is unfinished.
+
+## Slice 28: EFFECT_INDESTRUCTABLE_BATTLE
+
+- Damage Step step 26 (`damage_calculation`) now asks `card_is_affected_by_effect_for(card, EFFECT_INDESTRUCTABLE_BATTLE, opponent)`; a hit emits `MSG_HINT(HINT_CARD)` for the effect owner and clears the battle result, as upstream `processor.cpp`.
+- Gate: code 42 accepted as a single/field effect and as an aura code. Oracle scenario `indestructable_by_battle_keeps_the_monster_on_the_field` (value callback runs in both cores).
+- Port still unfinished: codes 15, 17, 22, 43, 65 and the other open items above remain.

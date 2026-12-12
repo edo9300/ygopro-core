@@ -1681,6 +1681,15 @@ impl<H: Host> Duel<H> {
             // the step-24 preview only fills `battle_damage`; the statuses and MSG_BATTLE come at step 26
             return;
         }
+        // EFFECT_INDESTRUCTABLE_BATTLE: the card survives and the effect's owner is hinted
+        for (i, id) in [Some(attacker), target].into_iter().enumerate() {
+            if let (true, Some(id), Some(other)) = (destroyed[i], id, [target, Some(attacker)][i]) {
+                if let Some(e) = self.card_is_affected_by_effect_for(id, c::EFFECT_INDESTRUCTABLE_BATTLE as u32, other) {
+                    self.hint_card_of_effect(e);
+                    destroyed[i] = false;
+                }
+            }
+        }
         for (i, id) in [Some(attacker), target].into_iter().enumerate() {
             if let Some(id) = id {
                 let card = &mut self.cards[id.0 as usize];

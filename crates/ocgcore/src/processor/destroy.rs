@@ -33,7 +33,7 @@ impl<H: Host> Duel<H> {
         (k.reason, k.reason_effect, k.reason_player) = k.temp_reason;
     }
 
-    fn hint_card_of_effect(&mut self, e: EffectId) {
+    pub(super) fn hint_card_of_effect(&mut self, e: EffectId) {
         let owner = self.effects[e.0 as usize].owner.expect("an effect has an owner");
         let code = u64::from(self.cards[owner.0 as usize].data.code);
         emit(&mut self.out, |w| {
