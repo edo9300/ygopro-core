@@ -1450,3 +1450,5 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `is_chain_negatable` / `is_chain_disablable` now run the global field-effect value loops (`field_effect_blocks_chain`) instead of asserting; both codes are admitted as `Duel.RegisterEffect` auras.
 - Bug fixed: the Lua native `Duel.IsChainNegatable` is an always-true stub upstream; the Rust native called the real check. Found by the new oracle scenario `global_cannot_inactivate_blocks_the_negation` (both value functions fire and agree with the oracle; the negation is correctly blocked).
 - Not ported: card-registered field effects with code 12 (probe still panics on card 18973184); the 3 Field Spell "log lines differ" refusals remain.
+
+Slice 41b: card-registered (single/field) `EFFECT_CANNOT_INACTIVATE` / `EFFECT_CANNOT_DISEFFECT` admitted to the gate; probe card 18973184 now matches the oracle. Masks 131074, 131076, 262146 show no divergence lines; workspace tests green. No dedicated scenario beyond the global one in slice 41.
