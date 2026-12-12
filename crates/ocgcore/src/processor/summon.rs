@@ -137,6 +137,9 @@ impl<H: Host> Duel<H> {
                 Flow::Jump(11)
             }
             12 => {
+                if let Some(controller) = self.cards[target.0 as usize].controller {
+                    self.set_control(target, controller.id(), 0, 0);
+                }
                 self.core.phase_action = true;
                 // upstream sets `summon.location = MZONE` and `summon.sequence` only in the Gemini step (10), which this path skips
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
@@ -272,6 +275,9 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             10 => {
+                if let Some(controller) = self.cards[target.0 as usize].controller {
+                    self.set_control(target, controller.id(), 0, 0);
+                }
                 self.core.phase_action = true;
                 self.core.activity[p][super::ACT_NORMALSUMMON] += 1;
                 self.check_card_counter(target, 2, p as u8);

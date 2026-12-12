@@ -660,7 +660,9 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::reset_phase(phase)`.
     pub(crate) fn reset_phase(&mut self, phase: u32) {
-        let list = self.field.effects.pheff.clone();
+        // upstream's `pheff` is an `unordered_set<effect*>`: libstdc++ iterates distinct buckets newest first
+        let mut list = self.field.effects.pheff.clone();
+        list.reverse();
         for e in list {
             if self.effect_reset(e, phase, u32::try_from(c::RESET_PHASE).unwrap()) {
                 self.remove_swept_effect(e);

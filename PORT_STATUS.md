@@ -1569,8 +1569,7 @@ Ported `core.flip_delayed` with `new_fchain_b` / `new_ochain_b`: flip triggers r
 ## Open probe divergences (400-card runs, found after slice 60)
 
 - Equip Spell mask: card 71453557 was fixed in slice 61 (see below).
-- Spell/Trap masks 2/4: cards 33017964, 31036355, 9032529, 26357901 (these predate the disable subsystem; checked against a stashed baseline).
-- Effect-monster mask: 5244497 (agrees alone, differs in the 400-card run).
+- Spell/Trap mask 4: card 26357901 and effect-monster card 5244497 agree alone but differ in the 400-card run (see slice 63).
 
 ## Slice 61: control is pinned on special summon
 
@@ -1582,3 +1581,9 @@ Ported `core.flip_delayed` with `new_fchain_b` / `new_ochain_b`: flip triggers r
 - `Card.AssumeProperty` values were never restored (only by `Duel.AssumeReset`). Upstream restores them when the outermost Lua call returns (`call_depth == 0`); `with_lua` now does this at its top-level entry. Card 67331360 agrees.
 - The Normal Summon step reached by a plain summon set `summon_location = MZONE` and `summon_sequence`; upstream does that only in the Gemini step (10), so a plain Normal Summon keeps `summon.location = HAND`. This changed `Card.IsSummonLocation(LOCATION_HAND)` results (card 37654623 agrees).
 - Probe masks (`DIFF_LIMIT=400`): Quick-Play and Continuous Spell have no frame differences; Field Spell has none. Open: 31036355, 9032529, 26357901 (masks 2/4) and 5244497 (mask 33). Probe-verified only; workspace tests pass.
+
+## Slice 63: set_control on Normal Summon / Set, phase-reset order
+
+- `MonsterSet` step 10 and `SummonRule` step 12 skipped upstream's `set_control(target, current.controler, 0, 0)`; a card summoned to a field other than its owner's was handed back on the next adjust (card 9032529 agrees).
+- `reset_phase` walks `pheff` newest-first (`unordered_set<effect*>`, same approximation as `cheff`); card 31036355 agrees.
+- Probe (`DIFF_LIMIT=400`): Normal Spell (1153) and Field Spell (761) have no frame differences, Normal Trap 1142 agree. The only frame differences left are 26357901 (mask 4) and 5244497 (mask 33); both agree when run alone and differ only inside a 400-card run, which points at an unordered-container ordering in the oracle that depends on earlier duels in the process, not at a Rust divergence (not proven).
