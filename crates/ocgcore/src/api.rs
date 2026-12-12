@@ -2695,6 +2695,12 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.cards[card.0 as usize].cover = cover;
     }
 
+    fn card_attackable_targets(&mut self, card: CardId) -> (Vec<CardId>, bool) {
+        let chain_attack = self.core.chain_attacker_id == self.cards[card.0 as usize].fieldid;
+        let (_, targets) = self.get_attack_target(card, chain_attack, false);
+        (targets, self.cards[card.0 as usize].direct_attackable)
+    }
+
     fn negate_summon(&mut self, cards: Vec<CardId>) -> Result<(), String> {
         use crate::types::constants as c;
         let mut sumplayer = crate::chain::PLAYER_NONE;

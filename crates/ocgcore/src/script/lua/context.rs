@@ -350,6 +350,7 @@ pub trait DuelAccess {
     fn set_spsummon_code(&mut self, card: crate::ids::CardId, code: u32);
     fn set_card_setcodes(&mut self, card: crate::ids::CardId, setcodes: Vec<u16>);
     fn set_card_cover(&mut self, card: crate::ids::CardId, cover: u32);
+    fn card_attackable_targets(&mut self, card: crate::ids::CardId) -> (Vec<crate::ids::CardId>, bool);
     fn negate_summon(&mut self, cards: Vec<crate::ids::CardId>) -> Result<(), String>;
     fn swap_control(&mut self, cards1: Vec<crate::ids::CardId>, cards2: Vec<crate::ids::CardId>, reset_phase: u16, reset_count: u8);
     fn get_control(&mut self, cards: Vec<crate::ids::CardId>, player: u8, reset_phase: u16, reset_count: u8, zone: u32, chose_player: Option<u8>);

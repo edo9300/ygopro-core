@@ -1987,6 +1987,15 @@ fn cover(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:GetAttackableTarget()`: the group of cards it could attack and whether it could attack directly.
+fn get_attackable_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (targets, direct) = duel_of(cx)?.card_attackable_targets(id);
+    push_cards_group(cx, targets)?;
+    cx.push_boolean(direct);
+    Ok(Flow::Return)
+}
+
 /// `Card:SetSPSummonOnce(code)`: ignored while the card is copying an effect.
 fn set_spsummon_once(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -2237,6 +2246,7 @@ pub fn register(state: &mut State) {
             ("ResetNegateEffect", reset_negate_effect),
             ("SetSPSummonOnce", set_spsummon_once),
             ("Setcode", setcode),
+            ("GetAttackableTarget", get_attackable_target),
             ("Cover", cover),
             ("IsHasEffect", is_has_effect),
             ("IsRelateToEffect", is_relate_to_effect),

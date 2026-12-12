@@ -4479,6 +4479,27 @@ end",
 }
 
 #[test]
+fn get_attackable_target_lists_defenders_or_allows_a_direct_attack() {
+    run(&Scenario {
+        name: "attackable target",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local g, d = e:GetHandler():GetAttackableTarget()
+    Debug.Message('att', g:GetCount(), d)
+    return false
+  end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(0), draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {

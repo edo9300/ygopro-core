@@ -971,3 +971,7 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - Getter and setter forms ported; set codes are stored sorted and de-duplicated like upstream's `std::set`.
 - Oracle scenario: `setcode_and_cover_read_and_write_printed_values`. The port is unfinished (see the earlier lists of remaining work).
+
+## Slice: Card.GetAttackableTarget
+
+- Uses the plain-case `get_attack_target` (restriction effects still refused loudly). Oracle scenario `get_attackable_target_lists_defenders_or_allows_a_direct_attack`. The port is unfinished.
