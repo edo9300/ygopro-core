@@ -448,7 +448,11 @@ impl<H: Host> Duel<H> {
                 let mut kept = Vec::with_capacity(targets.len());
                 for &id in targets.iter() {
                     let card = &self.cards[id.0 as usize];
-                    let blocked = reason & c::REASON_RULE as u32 == 0
+                    let to_extra = card.sendto.location == crate::field::EXTRA && reason & c::REASON_RULE as u32 == 0;
+                    let extra_refused = to_extra && crate::script::lua::DuelAccess::card_able_to_deck(self, id, true).expect("EFFECT_CANNOT_TO_DECK on a send to the Extra Deck is not ported") == false;
+                    let card = &self.cards[id.0 as usize];
+                    let blocked = extra_refused
+                        || reason & c::REASON_RULE as u32 == 0
                         && (card.status & (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) as u32 != 0
                             || (card.reason & (c::REASON_COST | c::REASON_SUMMON | c::REASON_MATERIAL) as u32 == 0 && !self.card_is_affected_by(id, card.reason_effect)));
                     if blocked {

@@ -3218,6 +3218,21 @@ fn sendto_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.SendtoExtraP(cards, player, reason[, reason_player])`.
+fn sendto_extra_p(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let player = Option::<u8>::from_lua(cx, 2)?.unwrap_or(2);
+    if player > 2 {
+        return Ok(Flow::Return);
+    }
+    let reason = u32::from_lua(cx, 3)?;
+    let reason_player = Option::<u8>::from_lua(cx, 4)?;
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.send_to(cards, crate::field::EXTRA, reason, player, 0, crate::types::constants::POS_FACEUP as u32, reason_player);
+    Ok(Flow::YieldThen(draw_done))
+}
+
 /// `Duel.Remove(cards, position, reason[, player[, reason_player]])`.
 fn remove(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -3845,6 +3860,7 @@ pub fn register(state: &mut State) {
             ("Destroy", destroy),
             ("SendtoHand", sendto_hand),
             ("SendtoDeck", sendto_deck),
+            ("SendtoExtraP", sendto_extra_p),
             ("Remove", remove),
             ("BreakEffect", break_effect),
             ("ConfirmCards", confirm_cards),

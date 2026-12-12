@@ -1149,3 +1149,13 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Still unported: `GetRitualMaterial`, `ReleaseRitualMaterial`, `SelectFusionMaterial`, `RDComplete`,
   `SendtoExtraP`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`, tag/relay duels, plan phases 9-10.
   The port is not complete.
+
+## Duel.SendtoExtraP (slice)
+
+- `Duel.SendtoExtraP` ported over `send_to`; send step 0 now applies upstream's
+  `is_capable_send_to_extra` check (only Extra Deck monsters and Pendulum monsters may go).
+  `EFFECT_CANNOT_TO_DECK` on such a send panics (not ported).
+- Oracle scenario `sendto_extra_p_sends_a_monster_to_the_extra_deck` covers the refusal of a
+  non-Pendulum monster; the success path for a Pendulum card is not exercised by a scenario yet.
+- Still unported: `GetRitualMaterial`, `ReleaseRitualMaterial`, `SelectFusionMaterial`, `RDComplete`,
+  `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`, tag/relay duels, plan phases 9-10.

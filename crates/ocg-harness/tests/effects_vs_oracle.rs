@@ -5320,6 +5320,27 @@ end",
 }
 
 #[test]
+fn sendto_extra_p_sends_a_monster_to_the_extra_deck() {
+    run(&Scenario {
+        name: "sendto extra p",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_MZONE, 0)
+    local n = Duel.SendtoExtraP(g, 0, REASON_EFFECT)
+    Debug.Message('sent', n, Duel.GetFieldGroupCount(0, LOCATION_EXTRA, 0), Duel.GetFieldGroupCount(0, LOCATION_MZONE, 0))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x8 }],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",
