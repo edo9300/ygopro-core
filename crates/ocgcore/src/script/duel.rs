@@ -182,6 +182,19 @@ fn is_chain_disablable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     chain_native(cx, |d, n| d.is_chain_disablable(n))
 }
 
+/// `Duel.PayLPCost(player, cost)`.
+fn pay_lp_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let cost = u32::from_lua(cx, 2)?;
+    duel(cx)?.pay_lp_cost(p, cost);
+    Ok(Flow::YieldThen(draw_done))
+}
+
 /// `Duel.CheckLPCost(player, cost)`: nothing for a player other than 0 or 1.
 fn check_lp_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -1523,6 +1536,7 @@ pub fn register(state: &mut State) {
             ("IsPlayerAffectedByEffect", is_player_affected_by_effect),
             ("GetPlayerEffect", get_player_effect),
             ("Damage", damage),
+            ("PayLPCost", pay_lp_cost),
             ("Recover", recover),
             ("IsAbleToEnterBP", is_able_to_enter_bp),
             ("GetActivityCount", get_activity_count),

@@ -557,3 +557,6 @@ PHASE_BATTLE, hand/deck-range field triggers, `Duel.SwapControl`, `ControlAdjust
 `Card:IsAbleToGraveAsCost` and `Card:IsAbleToRemoveAsCost` are registered (token, pendulum-on-field, same-location checks, then the
 `IsAbleTo*` restriction path). A `EFFECT_CANNOT_USE_AS_COST`, `CANNOT_TO_GRAVE_AS_COST` or redirect effect makes them raise an
 explicit not-supported error. Oracle scenario `able_to_cost_checks_gate_an_activation` matches. Card is now 92/265 registered.
+
+`Duel.PayLPCost` (`Unit::PayLpCost`: `MSG_PAY_LPCOST`, `EVENT_PAY_LPCOST`; `EFFECT_LPCOST_CHANGE`/`REPLACE` assert as unported). Oracle scenario
+`pay_lp_cost_pays_and_refuses` (pay, too much, zero, bad player) matches. Duel is now 98/242.

@@ -291,6 +291,7 @@ pub trait DuelAccess {
     fn activity_count(&self, player: u8, activity: u8) -> Option<u32>;
     fn is_able_to_enter_bp(&mut self) -> bool;
     /// Queues `Duel.Damage` / `Duel.Recover`.
+    fn pay_lp_cost(&mut self, player: u8, cost: u32);
     fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>);
     /// `field::special_summon` (queued).
     #[allow(clippy::too_many_arguments)]

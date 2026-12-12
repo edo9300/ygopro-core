@@ -1403,6 +1403,34 @@ end",
 }
 
 #[test]
+fn pay_lp_cost_pays_and_refuses() {
+    run(&Scenario {
+        name: "pay lp cost",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCountLimit(1)
+  e:SetCost(function(e, tp, eg, ep, ev, re, r, rp, chk)
+    if chk == 0 then return Duel.CheckLPCost(tp, 1000) end
+    Duel.PayLPCost(tp, 1000)
+  end)
+  e:SetOperation(function(e, tp)
+    Debug.Message('lp', Duel.GetLP(tp))
+    Duel.PayLPCost(tp, 9000)
+    Debug.Message('lp after too much', Duel.GetLP(tp))
+    Duel.PayLPCost(tp, 0)
+    Duel.PayLPCost(5, 100)
+  end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(5), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x64],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn player_flag_effects_register_count_and_reset() {
     run(&Scenario {
         name: "player flags",

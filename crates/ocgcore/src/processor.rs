@@ -99,6 +99,8 @@ pub(crate) enum Unit {
     Damage { player: Player, amount: u32 },
     /// `Duel.Damage` / `Duel.Recover` (upstream `Processors::Damage` / `Recover`, not the battle path).
     LpChange { player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8 },
+    /// `Duel.PayLPCost` (upstream `Processors::PayLPCost`; `EFFECT_LPCOST_CHANGE`/`REPLACE` are not ported).
+    PayLpCost { player: Player, cost: u32 },
     Adjust,
     SelectBattleCmd { player: Player },
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
@@ -494,6 +496,7 @@ impl<H: Host> Duel<H> {
             Unit::BattleCommand { phase_to_change_to } => self.battle_command(phase_to_change_to, step),
             Unit::Destroy { targets, reason_effect, reason, reason_player } => self.destroy_unit(targets, *reason_effect, *reason, *reason_player, step),
             Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),
+            Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, *cost, step),
             Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player } => self.lp_change(*player, *amount, *recover, *reason, *reason_effect, *reason_player, step),
             Unit::Adjust => self.adjust_unit(step),
             Unit::SelectBattleCmd { player } => self.select_battle_cmd(*player, step),
@@ -832,6 +835,31 @@ impl<H: Host> Duel<H> {
                 Flow::Done
             }
         }
+    }
+
+    /// Upstream: `field::process(Processors::PayLPCost&)`, with no `EFFECT_LPCOST_CHANGE`/`REPLACE`
+    /// effect in play (their handling is not ported): pay when the cost fits in the life points.
+    fn pay_lp_cost(&mut self, player: Player, cost: u32, step: u16) -> Flow {
+        let p = usize::from(player.id());
+        if step != 0 {
+            return Flow::Done;
+        }
+        assert!(
+            self.filter_player_effect(player.id(), c::EFFECT_LPCOST_CHANGE).is_empty() && self.field.effects.continuous.range(c::EFFECT_LPCOST_REPLACE as u32).is_empty(),
+            "LP cost changing and replacing effects are not ported yet"
+        );
+        let val = cost as i32;
+        if val <= 0 || val > self.field.players[p].lp {
+            return Flow::Done;
+        }
+        self.field.players[p].lp -= val;
+        let reason_effect = self.core.reason_effect;
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_PAY_LPCOST as u8).u8(player.id()).u32(cost);
+        });
+        self.raise_event(None, c::EVENT_PAY_LPCOST as u32, reason_effect, 0, player.id(), player.id(), cost);
+        self.process_instant_event();
+        Flow::Done
     }
 
     /// Upstream: `field::process(Processors::Draw&)`.

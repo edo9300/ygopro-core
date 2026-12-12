@@ -487,6 +487,12 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn pay_lp_cost(&mut self, player: u8, cost: u32) {
+        if let Some(p) = crate::types::Player::from_id(player) {
+            self.proc.emplace(crate::processor::Unit::PayLpCost { player: p, cost });
+        }
+    }
+
     fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>) {
         let (effect, rp) = (self.core.reason_effect, reason_player.unwrap_or(self.core.reason_player));
         if let Some(p) = crate::types::Player::from_id(player) {
