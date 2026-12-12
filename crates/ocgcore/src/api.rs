@@ -2569,6 +2569,102 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         true
     }
 
+    fn card_can_be_material(&mut self, card: CardId, kind: u8, scard: Option<CardId>, player: u8, summon_type: u64, reason: u32) -> Option<bool> {
+        use crate::types::constants as c;
+        const FUSION: u64 = 0x4300_0000;
+        const SYNCHRO: u64 = 0x4600_0000;
+        const RITUAL: u64 = 0x4500_0000;
+        const XYZ: u64 = 0x4900_0000;
+        const LINK: u64 = 0x4c00_0000;
+        // kind: 0 generic (dispatch on `summon_type`), 1 fusion, 2 synchro, 3 ritual, 4 xyz, 5 link
+        let kind = if kind != 0 {
+            kind
+        } else if summon_type & FUSION != 0 {
+            1
+        } else if summon_type & SYNCHRO != 0 {
+            2
+        } else if summon_type & RITUAL != 0 {
+            3
+        } else if summon_type & XYZ != 0 {
+            4
+        } else if summon_type & LINK != 0 {
+            5
+        } else {
+            0
+        };
+        if Some(card) == scard {
+            return Some(false);
+        }
+        let restricted = [
+            c::EFFECT_CANNOT_BE_MATERIAL,
+            c::EFFECT_CANNOT_BE_FUSION_MATERIAL,
+            c::EFFECT_CANNOT_BE_SYNCHRO_MATERIAL,
+            c::EFFECT_CANNOT_BE_XYZ_MATERIAL,
+            c::EFFECT_CANNOT_BE_LINK_MATERIAL,
+            c::EFFECT_EXTRA_FUSION_MATERIAL,
+            c::EFFECT_EXTRA_RITUAL_MATERIAL,
+        ];
+        for code in restricted {
+            if !self.card_filter_effect(card, code as u32, false).is_empty() {
+                return None;
+            }
+        }
+        let forbidden = self.cards[card.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0;
+        let t = u64::from(self.cards[card.0 as usize].data.card_type);
+        let is_monster_now = |d: &mut Self| u64::from(d.card_get_type(card)) & c::TYPE_MONSTER != 0;
+        // global fusion/ritual extra-material effects live on players
+        Some(match kind {
+            1 => {
+                if forbidden {
+                    return Some(false);
+                }
+                let on_field = u64::from(self.cards[card.0 as usize].location) & c::LOCATION_ONFIELD != 0;
+                !(scard.is_none() && !on_field && t & c::TYPE_MONSTER == 0)
+            }
+            2 => {
+                if t & c::TYPE_XYZ != 0 && self.card_is_affected_by_effect(card, c::EFFECT_RANK_LEVEL as u32).is_none() && self.card_is_affected_by_effect(card, c::EFFECT_RANK_LEVEL_S as u32).is_none() {
+                    return Some(false);
+                }
+                if t & c::TYPE_LINK != 0 && self.card_is_affected_by_effect(card, c::EFFECT_SYNCHRO_LEVEL as u32).is_none() {
+                    return Some(false);
+                }
+                if !is_monster_now(self) {
+                    return Some(false);
+                }
+                if let Some(s) = scard {
+                    let (k, sk) = (&self.cards[card.0 as usize], &self.cards[s.0 as usize]);
+                    if u64::from(k.location) == c::LOCATION_MZONE && k.controller != sk.controller && self.card_is_affected_by_effect(card, c::EFFECT_SYNCHRO_MATERIAL as u32).is_none() {
+                        return Some(false);
+                    }
+                }
+                !forbidden
+            }
+            3 => {
+                if !is_monster_now(self) {
+                    return Some(false);
+                }
+                // a Graveyard card needs an `EFFECT_EXTRA_RITUAL_MATERIAL` effect, none exists here
+                self.cards[card.0 as usize].location != crate::field::GRAVE
+            }
+            4 => {
+                if t & c::TYPE_TOKEN != 0 {
+                    return Some(false);
+                }
+                let on_field = u64::from(self.cards[card.0 as usize].location) & c::LOCATION_ONFIELD != 0;
+                if (!on_field || reason as u64 & c::REASON_MATERIAL != 0) && forbidden {
+                    return Some(false);
+                }
+                if reason as u64 & c::REASON_EFFECT != 0 {
+                    let controller = self.cards[card.0 as usize].controller.map_or(crate::chain::PLAYER_NONE, |p| p.id());
+                    return Some(controller == player || self.card_is_capable_change_control(card));
+                }
+                is_monster_now(self)
+            }
+            5 => is_monster_now(self) && !forbidden,
+            _ => !forbidden,
+        })
+    }
+
     fn negate_summon(&mut self, cards: Vec<CardId>) -> Result<(), String> {
         use crate::types::constants as c;
         let mut sumplayer = crate::chain::PLAYER_NONE;

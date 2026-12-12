@@ -936,3 +936,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `Duel.ReturnToField` and the `ret == 1` / `LOCATION_REASON::RETURN_TOFIELD` variant of `MoveToField` (owner check on the temporary-removal effect, the Graveyard fallback when the card cannot return or is forbidden, `REASON_TEMPORARY` cleared, field effects enabled for face-up cards, non-monster cards graved, failure result 0).
 - Not ported: unique cards returning (assert), and the pendulum/trap-monster branches of `MoveToField`.
 - Oracle scenario `return_to_field_brings_back_a_temporarily_banished_monster` matches (no-op without the temporary reason, return to the old zone, second call a no-op). Workspace tests pass. Port unfinished.
+
+## Card.IsCanBe{Fusion,Synchro,Ritual,Xyz,Link,}Material
+
+- Six natives over one `card_can_be_material` (upstream `card::is_can_be_*_material`, `is_can_be_material`). A card carrying any `EFFECT_CANNOT_BE_*MATERIAL` / `EFFECT_EXTRA_*_MATERIAL` effect raises a "not ported yet" script error instead of guessing; player-level extra-material effects are likewise not consulted.
+- Oracle scenario `can_be_material_checks_without_restriction_effects` matches on all six checks (self-material, forbidden, non-monster, Xyz reason variants, generic dispatch by summon type). Workspace tests pass. Port unfinished.

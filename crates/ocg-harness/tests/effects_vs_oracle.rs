@@ -4111,6 +4111,34 @@ end",
 }
 
 #[test]
+fn can_be_material_checks_without_restriction_effects() {
+    run(&Scenario {
+        name: "can be material",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local h = e:GetHandler()
+    local tc = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local hd = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(Card.IsType, nil, TYPE_MONSTER):GetFirst()
+    Debug.Message('fus', tc:IsCanBeFusionMaterial(), tc:IsCanBeFusionMaterial(h), tc:IsCanBeFusionMaterial(tc), hd:IsCanBeFusionMaterial(), hd:IsCanBeFusionMaterial(h))
+    Debug.Message('syn', tc:IsCanBeSynchroMaterial(h), tc:IsCanBeSynchroMaterial(tc), h:IsCanBeSynchroMaterial(tc))
+    Debug.Message('rit', tc:IsCanBeRitualMaterial(h), tc:IsCanBeRitualMaterial(tc), hd:IsCanBeRitualMaterial(h))
+    Debug.Message('xyz', tc:IsCanBeXyzMaterial(h), tc:IsCanBeXyzMaterial(nil), tc:IsCanBeXyzMaterial(h, 1, REASON_EFFECT), tc:IsCanBeXyzMaterial(h, 1 - tp, REASON_EFFECT))
+    Debug.Message('lnk', tc:IsCanBeLinkMaterial(h), tc:IsCanBeLinkMaterial(tc), tc:IsCanBeLinkMaterial())
+    Debug.Message('gen', tc:IsCanBeMaterial(SUMMON_TYPE_FUSION, h), tc:IsCanBeMaterial(SUMMON_TYPE_XYZ, h), tc:IsCanBeMaterial(SUMMON_TYPE_SYNCHRO, h), tc:IsCanBeMaterial(SUMMON_TYPE_RITUAL, h), tc:IsCanBeMaterial(SUMMON_TYPE_LINK, h), tc:IsCanBeMaterial(SUMMON_TYPE_SPECIAL, h), tc:IsCanBeMaterial(SUMMON_TYPE_SPECIAL, tc))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn enter_bp_check_depends_on_the_turn() {
     run(&Scenario {
         name: "enter bp",

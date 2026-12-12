@@ -1156,6 +1156,78 @@ fn get_leave_field_dest(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Shared body of the `Card:IsCanBe*Material` natives: `kind` selects the check (0 = by summon type).
+fn can_be_material(cx: &mut Cx<'_>, kind: u8) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    let default_player = duel_of(cx)?.reason_player();
+    let (scard, summon_type, player, reason);
+    let xyz_reason = u32::try_from(crate::types::constants::REASON_XYZ | crate::types::constants::REASON_MATERIAL).expect("fits");
+    match kind {
+        0 => {
+            cx.check_count(2)?;
+            summon_type = u64::from_lua(cx, 2)?;
+            scard = if cx.arg_count() >= 3 { Some(CardId::from_lua(cx, 3)?) } else { None };
+            player = Option::<u8>::from_lua(cx, 4)?.unwrap_or(default_player);
+            reason = 0;
+        }
+        1 => {
+            scard = if cx.arg_count() >= 2 && !cx.is_nil(2) { Some(CardId::from_lua(cx, 2)?) } else { None };
+            summon_type = Option::<u64>::from_lua(cx, 3)?.unwrap_or(0x4300_0000);
+            player = Option::<u8>::from_lua(cx, 4)?.unwrap_or(default_player);
+            reason = 0;
+        }
+        2 => {
+            scard = if cx.arg_count() >= 2 { Some(CardId::from_lua(cx, 2)?) } else { None };
+            // the tuner argument is unused upstream
+            player = Option::<u8>::from_lua(cx, 4)?.unwrap_or(default_player);
+            summon_type = 0;
+            reason = 0;
+        }
+        4 => {
+            scard = if !cx.is_nil(2) { Some(CardId::from_lua(cx, 2)?) } else { None };
+            player = Option::<u8>::from_lua(cx, 3)?.unwrap_or(default_player);
+            reason = Option::<u32>::from_lua(cx, 4)?.unwrap_or(xyz_reason);
+            summon_type = 0;
+        }
+        5 => {
+            scard = if cx.arg_count() >= 2 { Some(CardId::from_lua(cx, 2)?) } else { None };
+            player = Option::<u8>::from_lua(cx, 3)?.unwrap_or(default_player);
+            summon_type = 0;
+            reason = 0;
+        }
+        _ => {
+            scard = if cx.arg_count() >= 2 && !cx.is_nil(2) { Some(CardId::from_lua(cx, 2)?) } else { None };
+            player = Option::<u8>::from_lua(cx, 3)?.unwrap_or(default_player);
+            summon_type = 0;
+            reason = 0;
+        }
+    }
+    match duel_of(cx)?.card_can_be_material(card, kind, scard, player, summon_type, reason) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("material restriction effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
+fn is_can_be_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    can_be_material(cx, 0)
+}
+fn is_can_be_fusion_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    can_be_material(cx, 1)
+}
+fn is_can_be_synchro_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    can_be_material(cx, 2)
+}
+fn is_can_be_ritual_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    can_be_material(cx, 3)
+}
+fn is_can_be_xyz_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    can_be_material(cx, 4)
+}
+fn is_can_be_link_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    can_be_material(cx, 5)
+}
+
 /// `Card:IsSSetable([ignore_field[, player]])`.
 fn is_ssetable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -2162,6 +2234,12 @@ pub fn register(state: &mut State) {
             ("AddCounter", add_counter),
             ("IsSSetable", is_ssetable),
             ("IsImmuneToEffect", is_immune_to_effect),
+            ("IsCanBeMaterial", is_can_be_material),
+            ("IsCanBeFusionMaterial", is_can_be_fusion_material),
+            ("IsCanBeSynchroMaterial", is_can_be_synchro_material),
+            ("IsCanBeRitualMaterial", is_can_be_ritual_material),
+            ("IsCanBeXyzMaterial", is_can_be_xyz_material),
+            ("IsCanBeLinkMaterial", is_can_be_link_material),
             ("GetLeaveFieldDest", get_leave_field_dest),
             ("IsCanBeDisabledByEffect", is_can_be_disabled_by_effect),
             ("IsCanBeBattleTarget", is_can_be_battle_target),
