@@ -691,6 +691,31 @@ fn is_player_can_discard_deck_impl(cx: &mut Cx<'_>, as_cost: bool) -> Result<Flo
     Ok(Flow::Return)
 }
 
+/// `Duel.GetOverlayCount(player, self, oppo[, group])`: no card holds Xyz materials yet.
+fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(3)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    cx.push_integer(0);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetOverlayGroup(player, self, oppo[, group])`.
+fn get_overlay_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(3)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let g = duel(cx)?.new_group(Vec::new());
+    let h = cx.register_object(crate::script::lua::ObjKind::Group, g.0, true);
+    duel(cx)?.set_group_handle(g, h.clone());
+    cx.push_object(&h);
+    Ok(Flow::Return)
+}
+
 /// `Duel.CheckEvent(code[, get_info])`.
 fn check_event(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -1943,6 +1968,8 @@ pub fn register(state: &mut State) {
             ("IsEnvironment", is_environment),
             ("SortDecktop", sort_decktop),
             ("CheckEvent", check_event),
+            ("GetOverlayCount", get_overlay_count),
+            ("GetOverlayGroup", get_overlay_group),
             ("RaiseEvent", raise_event),
             ("RaiseSingleEvent", raise_single_event),
             ("TossCoin", toss_coin),

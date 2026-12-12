@@ -646,3 +646,9 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 - `Duel.RaiseEvent` (card or group), `Duel.RaiseSingleEvent`, `Duel.CheckEvent` (plain and the seven-value info form). Oracle scenario `raise_event_and_check_event_reach_continuous_effects` matches (a global continuous effect on `EVENT_CUSTOM + 7` sees the group, players, value, reason effect, reason and reason player; `CheckEvent` is true only while the event is pending).
 - The support gate now admits single triggers, field triggers, field continuous and global continuous effects keyed by `EVENT_CUSTOM + n`, because every raise site of such a code is a Lua native that is ported. Quick effects on custom events are still outside the gate.
 - Duel is now 116/242; the port is still unfinished.
+
+## Overlay getters (no Xyz materials yet)
+
+- `Card.GetOverlayCount` / `GetOverlayGroup` / `GetOverlayTarget`, `Duel.GetOverlayCount` / `GetOverlayGroup`. They are exact only while no card can hold materials (`Duel.Overlay` and Xyz summon are unported, so none can). Oracle scenario `overlay_getters_without_xyz_materials` matches. Revisit when Xyz lands.
+- The harness prints both cores' logs on a frame mismatch when `OCG_SHOW_LOGS` is set.
+- Duel is now 118/242, Card 122/265; the port is still unfinished.

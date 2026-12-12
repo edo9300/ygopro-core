@@ -903,6 +903,30 @@ fn is_can_remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:GetOverlayCount()`: no card holds Xyz materials yet (`Duel.Overlay` is unported).
+fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let _ = CardId::from_lua(cx, 1)?;
+    cx.push_integer(0);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetOverlayGroup()`.
+fn get_overlay_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let _ = CardId::from_lua(cx, 1)?;
+    let g = duel_of(cx)?.new_group(Vec::new());
+    let h = cx.register_object(crate::script::lua::ObjKind::Group, g.0, true);
+    duel_of(cx)?.set_group_handle(g, h.clone());
+    cx.push_object(&h);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetOverlayTarget()`.
+fn get_overlay_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let _ = CardId::from_lua(cx, 1)?;
+    cx.push_nil();
+    Ok(Flow::Return)
+}
+
 /// `Card:IsCanTurnSet()`.
 fn is_can_turn_set(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1044,6 +1068,9 @@ pub fn register(state: &mut State) {
             ("GetCounter", get_counter),
             ("IsSummonLocation", is_summon_location),
             ("IsCanTurnSet", is_can_turn_set),
+            ("GetOverlayCount", get_overlay_count),
+            ("GetOverlayGroup", get_overlay_group),
+            ("GetOverlayTarget", get_overlay_target),
             ("IsCanChangePosition", is_can_change_position),
             ("IsDiscardable", is_discardable),
             ("IsSummonPlayer", is_summon_player),

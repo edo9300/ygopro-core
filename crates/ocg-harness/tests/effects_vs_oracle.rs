@@ -157,6 +157,9 @@ fn run_with(s: &Scenario, utility: bool, real: Option<u32>) {
         let (os, rs) = (oracle.process(), rust.process());
         let (ob, rb) = (oracle.messages(), rust.take_messages());
         let label = format!("{}: call {call}", s.name);
+        if ob != rb && std::env::var_os("OCG_SHOW_LOGS").is_some() {
+            eprintln!("{label}: oracle logs {:?}\n{label}: rust logs {:?}", oracle.logs(), log.borrow());
+        }
         if ob != rb {
             let at = ob.iter().zip(&rb).position(|(a, b)| a != b).unwrap_or(ob.len().min(rb.len()));
             panic!("{label}: messages differ at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", ob.len(), rb.len(), &ob[at.saturating_sub(8)..ob.len().min(at + 48)], &rb[at.saturating_sub(8)..rb.len().min(at + 48)]);
@@ -1532,6 +1535,29 @@ fn raise_event_and_check_event_reach_continuous_effects() {
 end",
         cards: &[SPELL_HAND],
         responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
+fn overlay_getters_without_xyz_materials() {
+    run(&Scenario {
+        name: "overlay getters",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('o', c:GetOverlayCount(), c:GetOverlayGroup():GetCount(), c:GetOverlayTarget() == nil)
+    Debug.Message('d', Duel.GetOverlayCount(tp, 1, 1), Duel.GetOverlayGroup(tp, 1, 1):GetCount(), Duel.GetOverlayCount(3, 1, 1))
+    return true
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
         expect: &[0x0b],
         activations: Some(1), draws: (0, 0),
     });
