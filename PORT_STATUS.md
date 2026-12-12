@@ -577,3 +577,7 @@ Oracle scenario `select_option_chooses_with_and_without_hint` matches. Duel is n
 `Duel.GetMZoneCount` (card or group excluded from the used-zone bitmap, then `useable_count_other`; the 3-column default bitmap is honoured). Oracle scenario
 `mzone_count_excludes_cards_and_groups` (plain, card, group, opponent, zone mask, nil exclusion with another player) matches. `GetLocationCountFromEx` is not ported: it
 needs `temp_card`, the EMZONE rule-4 count and the Extra Deck summon variants. Duel is now 101/242.
+
+`Duel.IsPlayerCanDiscardDeck` and `IsPlayerCanDiscardDeckAsCost` (deck size, `EFFECT_CANNOT_DISCARD_DECK`, the top-card cost check through the grave-as-cost path; any
+`EFFECT_TO_GRAVE_REDIRECT` field effect raises an explicit not-supported error). Oracle scenario `player_can_discard_deck_checks` matches. Duel is now 103/242.
+`IsPlayerCanSpecialSummonMonster` is next but needs the token/stat-override path of `is_player_can_spsummon_monster`.

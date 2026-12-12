@@ -404,6 +404,7 @@ pub trait DuelAccess {
     /// Queues a draw for the running effect. Upstream: `field::draw(core.reason_effect, reason, core.reason_player, ...)`.
     fn draw_cards(&mut self, player: u8, count: u32, reason: u32);
     /// `Duel.IsPlayerCanDraw`: no `EFFECT_CANNOT_DRAW` applies and the deck holds `count` cards.
+    fn player_can_discard_deck(&mut self, player: u8, count: u32, as_cost: bool) -> Option<bool>;
     fn player_can_draw(&mut self, player: u8, count: u32) -> bool;
     /// `core.reason_player`.
     fn reason_player(&self) -> u8;

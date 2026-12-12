@@ -1525,6 +1525,28 @@ end",
 }
 
 #[test]
+fn player_can_discard_deck_checks() {
+    run(&Scenario {
+        name: "can discard deck",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    Debug.Message('a', Duel.IsPlayerCanDiscardDeck(tp, 0), Duel.IsPlayerCanDiscardDeck(tp, 2), Duel.IsPlayerCanDiscardDeck(tp, 3), Duel.IsPlayerCanDiscardDeck(1 - tp, 1), Duel.IsPlayerCanDiscardDeck(5, 1))
+    Debug.Message('b', Duel.IsPlayerCanDiscardDeckAsCost(tp, 0), Duel.IsPlayerCanDiscardDeckAsCost(tp, 1), Duel.IsPlayerCanDiscardDeckAsCost(tp, 2), Duel.IsPlayerCanDiscardDeckAsCost(tp, 3), Duel.IsPlayerCanDiscardDeckAsCost(1 - tp, 1))
+    return true
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0, DECK0, DECK1],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn pay_lp_cost_pays_and_refuses() {
     run(&Scenario {
         name: "pay lp cost",

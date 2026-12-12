@@ -296,6 +296,29 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.card_add_effect(card, effect)
     }
 
+    /// `field::is_player_can_discard_deck[_as_cost]`; `None` when a Graveyard redirect field effect
+    /// would have to be evaluated (not ported).
+    fn player_can_discard_deck(&mut self, player: u8, count: u32, as_cost: bool) -> Option<bool> {
+        use crate::types::constants as c;
+        let p = usize::from(player);
+        if self.field.players[p].main.len() < count as usize || !self.filter_player_effect(player, c::EFFECT_CANNOT_DISCARD_DECK).is_empty() {
+            return Some(false);
+        }
+        if !as_cost {
+            return Some(true);
+        }
+        let Some(&top) = self.field.players[p].main.last() else { return Some(true) };
+        if count == 1 && u64::from(self.cards[top.0 as usize].position) & c::POS_FACEUP != 0 {
+            return self.card_able_to_cost(top, crate::script::lua::SendTo::Grave, Some(self.core.reason_player), 1);
+        }
+        for q in 0..2u8 {
+            if !self.filter_player_effect(q, c::EFFECT_TO_GRAVE_REDIRECT).is_empty() {
+                return None;
+            }
+        }
+        Some(true)
+    }
+
     fn player_can_draw(&mut self, player: u8, count: u32) -> bool {
         let affected = !self.filter_player_effect(player, crate::types::constants::EFFECT_CANNOT_DRAW).is_empty();
         !affected && self.field.players[usize::from(player)].main.len() >= count as usize

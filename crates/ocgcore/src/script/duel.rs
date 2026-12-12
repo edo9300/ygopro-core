@@ -586,6 +586,31 @@ fn is_player_can_draw(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+fn is_player_can_discard_deck_impl(cx: &mut Cx<'_>, as_cost: bool) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    let count = u32::from_lua(cx, 2)?;
+    if player > 1 {
+        cx.push_boolean(false);
+        return Ok(Flow::Return);
+    }
+    match duel(cx)?.player_can_discard_deck(player, count, as_cost) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("Graveyard redirect effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
+/// `Duel.IsPlayerCanDiscardDeck(player, count)`.
+fn is_player_can_discard_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_player_can_discard_deck_impl(cx, false)
+}
+
+/// `Duel.IsPlayerCanDiscardDeckAsCost(player, count)`.
+fn is_player_can_discard_deck_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    is_player_can_discard_deck_impl(cx, true)
+}
+
 /// `Duel.IsDuelType(flags)`: true when all of the bits are set (upstream `is_flag`).
 fn is_duel_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -1663,6 +1688,8 @@ pub fn register(state: &mut State) {
             ("IsPhase", is_phase),
             ("IsDuelType", is_duel_type),
             ("IsPlayerCanDraw", is_player_can_draw),
+            ("IsPlayerCanDiscardDeck", is_player_can_discard_deck),
+            ("IsPlayerCanDiscardDeckAsCost", is_player_can_discard_deck_as_cost),
             ("RegisterEffect", register_effect),
             ("GetReasonEffect", get_reason_effect),
             ("GetDuelType", get_duel_type),
