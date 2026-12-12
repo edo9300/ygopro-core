@@ -181,14 +181,19 @@ fn is_exists(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// Reads the filter's per-card integer for every card of `g`; errors are logged and count as 0.
 fn operation_values(cx: &mut Cx<'_>, g: GroupId) -> Result<Vec<(CardId, i64)>, ScriptError> {
+    operation_values_from(cx, g, 3)
+}
+
+/// Like [`operation_values`], with the extra arguments starting at stack index `first_extra`.
+fn operation_values_from(cx: &mut Cx<'_>, g: GroupId, first_extra: i32) -> Result<Vec<(CardId, i64)>, ScriptError> {
     if !cx.is_function(2) {
         return Err(cx.param_error_for(2, "Function"));
     }
-    let extra = (cx.arg_count() - 2).max(0);
+    let extra = (cx.arg_count() - (first_extra - 1)).max(0);
     let mut out = Vec::new();
     for c in duel(cx)?.group_cards(g) {
         let h = duel(cx)?.card_handle(c);
-        let v = match cx.operation_value(2, &h, 3, extra) {
+        let v = match cx.operation_value(2, &h, first_extra, extra) {
             Ok(v) => v,
             Err(lines) => {
                 for m in lines {
@@ -227,6 +232,97 @@ fn get_bin_class_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
     let bits = operation_values(cx, g)?.into_iter().fold(0u64, |acc, (_, v)| acc | v as u64);
     cx.push_integer(i64::from(bits.count_ones()));
+    Ok(Flow::Return)
+}
+
+/// `field::check_with_sum_limit`.
+fn sum_limit(mats: &[u32], acc: i32, mut index: usize, count: i32, min: i32, max: i32, should_continue: &mut bool) -> bool {
+    if count > max {
+        return false;
+    }
+    while index < mats.len() {
+        let (op1, op2) = ((mats[index] & 0xffff) as i32, ((mats[index] >> 16) & 0xffff) as i32);
+        if (op1 == acc || op2 == acc) && count >= min {
+            return true;
+        }
+        index += 1;
+        if acc > op1 && sum_limit(mats, acc - op1, index, count + 1, min, max, should_continue) {
+            return true;
+        }
+        if op2 != 0 && acc > op2 && sum_limit(mats, acc - op2, index, count + 1, min, max, should_continue) {
+            return true;
+        }
+    }
+    if count + 1 < min {
+        *should_continue = false;
+    }
+    false
+}
+
+/// `field::check_with_sum_greater_limit`.
+fn sum_greater_limit(mats: &[u32], acc: i32, mut index: usize, opmin: i32) -> bool {
+    while index < mats.len() {
+        let (op1, op2) = ((mats[index] & 0xffff) as i32, ((mats[index] >> 16) & 0xffff) as i32);
+        if (acc <= op1 && acc + opmin > op1) || (op2 != 0 && acc <= op2 && acc + opmin > op2) {
+            return true;
+        }
+        index += 1;
+        if sum_greater_limit(mats, acc - op1, index, opmin.min(op1)) {
+            return true;
+        }
+        if op2 != 0 && sum_greater_limit(mats, acc - op2, index, opmin.min(op2)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The values of a sum check; a card whose value is 0 is an error. The "must select" cards of `Duel.SetSelectedCard`
+/// do not exist yet, so the list is only the group's cards.
+fn sum_values(cx: &mut Cx<'_>, g: GroupId, first_extra: i32) -> Result<Vec<u32>, ScriptError> {
+    let mut out = Vec::new();
+    for (_, v) in operation_values_from(cx, g, first_extra)? {
+        let v = v as u32;
+        if v == 0 {
+            return Err(ScriptError::new("Group contains a card for which the value function returned 0."));
+        }
+        out.push(v);
+    }
+    Ok(out)
+}
+
+/// `Group:CheckWithSumEqual(f, sum, min, max, ...)`.
+fn check_with_sum_equal(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(5)?;
+    let acc = u32::from_lua(cx, 3)? as i32;
+    let mut min = i32::from_lua(cx, 4)?;
+    let mut max = i32::from_lua(cx, 5)?;
+    if min < 0 {
+        min = 0;
+    }
+    if max < min {
+        max = min;
+    }
+    let mats = sum_values(cx, g, 6)?;
+    let mut should_continue = true;
+    // `check_with_sum_limit_m` with no must-select cards
+    let ok = if acc == 0 { 0 >= min && 0 <= max } else { sum_limit(&mats, acc, 0, 1, min, max, &mut should_continue) };
+    cx.push_boolean(ok);
+    cx.push_boolean(should_continue);
+    Ok(Flow::Return)
+}
+
+/// `Group:CheckWithSumGreater(f, sum, ...)`.
+fn check_with_sum_greater(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let acc = u32::from_lua(cx, 3)? as i32;
+    let mats = sum_values(cx, g, 4)?;
+    // `check_with_sum_greater_limit_m(.., opmin = 0xffff, must_count = 0)`
+    let ok = if acc <= 0 { 0xffff + acc > 0 && acc + 0xffff > 0 } else { sum_greater_limit(&mats, acc, 0, 0xffff) };
+    cx.push_boolean(ok);
+    cx.push_boolean(true);
     Ok(Flow::Return)
 }
 
@@ -638,6 +734,8 @@ pub fn register(state: &mut State) {
             ("FilterCount", filter_count),
             ("GetClassCount", get_class_count),
             ("GetClass", get_class),
+            ("CheckWithSumEqual", check_with_sum_equal),
+            ("CheckWithSumGreater", check_with_sum_greater),
             ("GetBinClassCount", get_bin_class_count),
             ("Select", select),
             ("FilterSelect", filter_select),

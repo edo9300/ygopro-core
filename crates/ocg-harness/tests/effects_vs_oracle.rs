@@ -1784,6 +1784,41 @@ end",
 }
 
 #[test]
+fn group_sum_checks() {
+    run(&Scenario {
+        name: "group sums",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND + LOCATION_MZONE, 0)
+    local f = function(c, m) local v = c:GetSequence() + 1 if c:IsLocation(LOCATION_HAND) then v = 4 end return v * (m or 1) end
+    local f2 = function(c) if c:IsLocation(LOCATION_HAND) then return 2 + (5 << 16) end return 1 end
+    Debug.Message('eq', g:CheckWithSumEqual(f, 3, 1, 2))
+    Debug.Message('eq2', g:CheckWithSumEqual(f, 7, 1, 3))
+    Debug.Message('eq3', g:CheckWithSumEqual(f, 8, 1, 3))
+    Debug.Message('eq4', g:CheckWithSumEqual(f, 100, 1, 3))
+    Debug.Message('eq5', g:CheckWithSumEqual(f, 0, 0, 0), g:CheckWithSumEqual(f, 0, 1, 1))
+    Debug.Message('eq6', g:CheckWithSumEqual(f, 6, 3, 1), g:CheckWithSumEqual(f, 6, -2, 1))
+    Debug.Message('eq7', g:CheckWithSumEqual(f, 6, 1, 3, 1), g:CheckWithSumEqual(f, 12, 1, 3, 2))
+    Debug.Message('eq8', g:CheckWithSumEqual(f2, 5, 1, 2), g:CheckWithSumEqual(f2, 7, 2, 2), g:CheckWithSumEqual(f2, 3, 3, 3))
+    Debug.Message('gt', g:CheckWithSumGreater(f, 5), g:CheckWithSumGreater(f, 8), g:CheckWithSumGreater(f, 20))
+    Debug.Message('gt2', g:CheckWithSumGreater(f, 0), g:CheckWithSumGreater(f2, 6), g:CheckWithSumGreater(f, 2, 3))
+    Debug.Message('zero', pcall(g.CheckWithSumEqual, g, function() return 0 end, 1, 1, 1))
+    Debug.Message('zero2', pcall(g.CheckWithSumGreater, g, function() return 0 end, 1))
+    return true
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0, MZONE1, HAND_MONSTER],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(2), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

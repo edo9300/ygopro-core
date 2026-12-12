@@ -698,3 +698,9 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 
 - `Group:GetClass(f, ...)` (ascending table of distinct values) and `Group:GetBinClassCount(f, ...)` (popcount of the ORed values), built on the existing operation-value helper. Oracle scenario `group_class_and_bin_class_count` matches (extra arguments, empty groups).
 - Group is now 40/51 natives registered by my count; the port is still unfinished.
+
+## Group.CheckWithSumEqual / CheckWithSumGreater
+
+- Ports of `field::check_with_sum_limit(_m)` and `check_with_sum_greater_limit(_m)` plus the two Lua checks (two-value cards in the high half of the value, `min`/`max` clamping, the "value function returned 0" error, extra arguments, the second `should_continue` result). Oracle scenario `group_sum_checks` matches across a dozen cases.
+- The "must select" list (`Duel.SetSelectedCard` / `GrabSelectedCard`) is always empty because those natives are unported; the `Select*` forms (`SelectWithSumEqual`, `SelectWithSumGreater`) need the `SelectSum` prompt and are still unported.
+- Group is now 42/51 natives registered; the port is still unfinished.
