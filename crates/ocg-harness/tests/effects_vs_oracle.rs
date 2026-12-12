@@ -6315,6 +6315,31 @@ fn global_cannot_inactivate_blocks_the_negation() {
     });
 }
 
+#[test]
+fn forced_triggers_on_chaining_and_chain_solved_agree_with_the_oracle() {
+    run(&Scenario {
+        name: "chaining trigger",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Debug.Message('resolved', tp) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_TRIGGER_F) e2:SetCode(EVENT_CHAINING) e2:SetRange(LOCATION_MZONE)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('chaining trigger', tp, ep, ev, rp) end)
+  c:RegisterEffect(e2)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_TRIGGER_F) e3:SetCode(EVENT_CHAIN_SOLVED) e3:SetRange(LOCATION_MZONE)
+  e3:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('solved trigger', tp, ep, ev, rp) end)
+  c:RegisterEffect(e3)
+end",
+        cards: &[MZONE0, OPP_MZONE],
+        responses: &[resp(5), resp(-1), resp(-1), resp(0), resp(0), resp(-1), resp(-1), resp(0), resp(0), resp(0), resp(0), resp(0), resp(0), resp(0)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
 fn negate_variant(name: &'static str, op: &'static str, e1_extra: &'static str, responses: &[Vec<u8>], expect: &'static [u8]) {
     let script: &'static str = Box::leak(
         format!(

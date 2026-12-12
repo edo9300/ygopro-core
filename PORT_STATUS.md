@@ -1479,3 +1479,7 @@ Slice 42c: scenario `field_battle_target_restrictions_change_the_attackable_targ
 ## Slice 46: field triggers on EVENT_ATTACK_ANNOUNCE
 - `EVENT_ATTACK_ANNOUNCE` admitted to the single/field trigger list (its raise site was already ported for continuous effects). Oracle scenario `a_forced_trigger_on_attack_announce_chains_and_resolves` (forced field trigger on a direct attack; fires and matches the oracle). Probe: mask 524290 219 agree (was 207), masks 2, 4, 65538, 131074 unchanged, no divergence.
 - Only the forced (`TRIGGER_F`) form is scenario-checked; an optional (`TRIGGER_O`) prompt on attack announce is covered by the probe only, which does not battle.
+
+## Slice 47: field triggers on EVENT_BE_BATTLE_TARGET, EVENT_CHAINING, EVENT_CHAIN_SOLVED
+- Admitted to the single/field trigger list. Oracle scenario `forced_triggers_on_chaining_and_chain_solved_agree_with_the_oracle`: forced field triggers on chaining and chain-solved fire for both players' copies and the full prompt sequence matches the oracle. Probe: masks 524290 (234), 131074 (216), 131076 (45) gained agreeing runs; 262146, 2, 4, 65538 unchanged; no divergence anywhere.
+- `EVENT_BE_BATTLE_TARGET` triggers are probe-only (the probe does not battle): unverified in combat.
