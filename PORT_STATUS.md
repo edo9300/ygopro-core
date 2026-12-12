@@ -796,3 +796,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Duel.AnnounceCard` ported with a new `Unit::AnnounceCard` and the opcode-stack `is_declarable` filter (cdb lookup, alias/token rules, retry on an invalid declaration, `HINT_CODE`). Oracle scenario covers type filter, default, `OPCODE_ISCODE`, a combined race expression and the invalid-parameter error.
 - Remaining unported natives and larger pieces are unchanged. The port is unfinished.
+
+## Slice: Duel.SelectCardsFromCodes
+
+- `Duel.SelectCardsFromCodes` ported with `Unit::SelectCardCodes`, `core.select_cards_codes` and `return_card_codes`; supports index tables, cancel (nil), the `max == 0` shortcut and upstream's lenient boolean check on argument 5. Oracle scenario matches.
+- Remaining unported natives and larger pieces are unchanged. The port is unfinished.

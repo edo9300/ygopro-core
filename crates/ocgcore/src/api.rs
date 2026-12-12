@@ -1042,6 +1042,16 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::AnnounceMask { player: p, count, available, attribute });
     }
 
+    fn start_select_card_codes(&mut self, player: u8, min: u16, max: u16, cancelable: bool, codes: Vec<u32>) {
+        let Some(p) = crate::types::Player::from_id(player) else { return };
+        self.core.select_cards_codes = codes.iter().enumerate().map(|(i, &c)| (c, i as u32 + 1)).collect();
+        self.proc.emplace(crate::processor::Unit::SelectCardCodes { player: p, cancelable, min, max });
+    }
+
+    fn return_card_codes(&self) -> (bool, Vec<(u32, u32)>) {
+        self.core.return_card_codes.clone()
+    }
+
     fn start_announce_card(&mut self, player: u8, options: Vec<u64>) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.core.select_options = options;

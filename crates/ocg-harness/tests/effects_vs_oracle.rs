@@ -1915,6 +1915,38 @@ end",
 }
 
 #[test]
+fn select_cards_from_codes_returns_codes_and_indices() {
+    run(&Scenario {
+        name: "select cards from codes",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a, b = Duel.SelectCardsFromCodes(tp, 2, 2, false, false, 10, 20, 30)
+    Debug.Message('plain', a, b)
+    local t = Duel.SelectCardsFromCodes(tp, 1, 1, false, true, {10, 20, 30})
+    Debug.Message('idx', t[1], t[2])
+    local n = Duel.SelectCardsFromCodes(tp, 1, 2, true, false, 7, 8)
+    Debug.Message('cancel', n)
+    Debug.Message('none', Duel.SelectCardsFromCodes(tp, 0, 0, false, false, 5))
+    Debug.Message('bad', pcall(Duel.SelectCardsFromCodes, tp, 1, 1, false, 1, 5))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[
+            resp(5), vec![0, 0x08, 0], resp(-1), resp(-1),
+            vec![2, 0, 0, 0, 2, 0, 0, 0, 0, 2],
+            vec![2, 0, 0, 0, 1, 0, 0, 0, 1],
+            resp(-1),
+        ],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn announce_card_filters_by_opcodes() {
     run(&Scenario {
         name: "announce card",

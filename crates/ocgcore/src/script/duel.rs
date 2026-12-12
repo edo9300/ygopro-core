@@ -1356,6 +1356,43 @@ fn announce_attribute_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.SelectCardsFromCodes(player, min, max, cancelable, return_index, ...)`.
+fn select_cards_from_codes(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(6)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let min = u16::from_lua(cx, 2)?;
+    let max = u16::from_lua(cx, 3)?;
+    let cancelable = bool::from_lua(cx, 4)?;
+    let mut codes: Vec<u32> = Vec::new();
+    cx.for_each_table_or_stack(6, |cx| {
+        codes.push(u32::from_lua(cx, -1)?);
+        Ok(())
+    })?;
+    duel(cx)?.start_select_card_codes(player, min, max, cancelable, codes);
+    Ok(Flow::YieldThen(select_cards_from_codes_done))
+}
+
+fn select_cards_from_codes_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let (canceled, list) = duel(cx)?.return_card_codes();
+    if canceled {
+        cx.push_nil();
+        return Ok(Flow::Return);
+    }
+    let ret_index = bool::from_lua(cx, 5)?;
+    for (code, index) in list {
+        if ret_index {
+            cx.push_integer_map(&[(1, i64::from(code)), (2, i64::from(index))]);
+        } else {
+            cx.push_integer(i64::from(code));
+        }
+    }
+    Ok(Flow::Return)
+}
+
 /// `Duel.AnnounceCard(player[, type | opcodes...])`.
 fn announce_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     use crate::types::constants as c;
@@ -3018,6 +3055,7 @@ pub fn register(state: &mut State) {
             ("AnnounceAttribute", announce_attribute),
             ("AnnounceNumber", announce_number),
             ("AnnounceCard", announce_card),
+            ("SelectCardsFromCodes", select_cards_from_codes),
             ("AnnounceNumberRange", announce_number_range),
             ("AnnounceLevel", announce_number_range),
             ("AnnounceType", announce_type),

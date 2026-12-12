@@ -91,6 +91,80 @@ impl<H: Host> Duel<H> {
         unique
     }
 
+    /// Upstream: `field::process(Processors::SelectCardCodes&)`.
+    pub(super) fn select_card_codes(&mut self, player: Player, cancelable: bool, min: &mut u16, max: &mut u16, step: u16) -> Flow {
+        if step == 0 {
+            self.core.return_card_codes = (false, Vec::new());
+            self.returns.clear();
+            if *max == 0 || self.core.select_cards_codes.is_empty() {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
+                });
+                return Flow::Done;
+            }
+            let n = self.core.select_cards_codes.len();
+            *max = (*max).min(u16::try_from(n).unwrap_or(u16::MAX));
+            *min = (*min).min(*max);
+            assert!(!(player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI)), "the simple AI is not ported yet");
+            let (mn, mx) = (u32::from(*min), u32::from(*max));
+            let codes = self.core.select_cards_codes.clone();
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_SELECT_CARD as u8).u8(player.id()).u8(u8::from(cancelable || mn == 0)).u32(mn).u32(mx).u32(codes.len() as u32);
+                for (code, _) in &codes {
+                    w.u32(*code).u8(player.id()).u8(0).u32(0).u32(0);
+                }
+            });
+            return Flow::Next;
+        }
+        let retry = |this: &mut Self| {
+            this.core.return_card_codes = (false, Vec::new());
+            emit(&mut this.out, |w| {
+                w.u8(c::MSG_RETRY as u8);
+            });
+            Flow::Next
+        };
+        let ty = self.returns_i32();
+        let n = self.core.select_cards_codes.len();
+        if (ty.wrapping_add(1) as u32) > 4 {
+            return retry(self);
+        }
+        let cancelable = cancelable || *min == 0;
+        if ty == -1 {
+            if cancelable {
+                self.core.return_card_codes = (true, Vec::new());
+                return Flow::Done;
+            }
+            return retry(self);
+        }
+        let mut list = Vec::new();
+        if ty == 3 {
+            for i in 0..n {
+                let bit = i + 32;
+                if self.returns.get(bit / 8).is_some_and(|b| b >> (bit % 8) & 1 != 0) {
+                    list.push(self.core.select_cards_codes[i]);
+                }
+            }
+        } else {
+            let size = u32::from_le_bytes([self.returns_byte(4), self.returns_byte(5), self.returns_byte(6), self.returns_byte(7)]);
+            for i in 0..size as usize {
+                let idx = match ty {
+                    0 => u32::from_le_bytes([0, 1, 2, 3].map(|k| self.returns_byte(8 + i * 4 + k))) as usize,
+                    1 => usize::from(u16::from_le_bytes([self.returns_byte(8 + i * 2), self.returns_byte(9 + i * 2)])),
+                    _ => usize::from(self.returns_byte(8 + i)),
+                };
+                if idx >= n {
+                    return retry(self);
+                }
+                list.push(self.core.select_cards_codes[idx]);
+            }
+        }
+        if list.len() < usize::from(*min) || list.len() > usize::from(*max) {
+            return retry(self);
+        }
+        self.core.return_card_codes = (false, list);
+        Flow::Done
+    }
+
     /// Upstream: `field::process(Processors::SelectCard&)`.
     pub(super) fn select_card(&mut self, player: Player, cancelable: bool, min: &mut u8, max: &mut u8, step: u16) -> Flow {
         if step == 0 {
