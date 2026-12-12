@@ -2030,7 +2030,6 @@ impl<H: Host> Duel<H> {
             .collect();
         let attackers = self.core.attackable.clone();
         let (to_m2, to_ep) = (self.core.to_m2, self.core.to_ep);
-        let opponent_monsters = self.field.players[usize::from(player.opponent().id())].mzone.iter().flatten().count();
         let cards = &self.cards;
         emit(&mut self.out, |w| {
             w.u8(c::MSG_SELECT_BATTLECMD as u8).u8(player.id());
@@ -2042,7 +2041,7 @@ impl<H: Host> Duel<H> {
             for &id in &attackers {
                 let card = &cards[id.0 as usize];
                 w.u32(card.data.code).u8(card.controller.map_or(2, Player::id)).u8(card.location).u8(card.sequence as u8);
-                w.u8(u8::from(opponent_monsters == 0));
+                w.u8(u8::from(card.direct_attackable));
             }
             w.u8(u8::from(to_m2)).u8(u8::from(to_ep));
         });

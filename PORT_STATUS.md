@@ -1557,3 +1557,7 @@ Findings from reading upstream and the current port:
 ## Phase 9 (started): decoder robustness test
 
 `message::tests::arbitrary_payloads_decode_without_panicking_and_round_trip` feeds 20,000 deterministic pseudo-random payloads to `Message::decode` and checks that nothing panics and every decodable payload re-encodes byte for byte. This is a stand-in for the planned `cargo-fuzz` target, which needs a nightly toolchain and is not set up. The million-duel run, response fuzzing at every request, sanitizer builds, benchmarks, coverage report and the move of the C++ into `oracle/` have not started.
+
+## Slice 59: MSG_SELECT_BATTLECMD direct-attack flag
+
+The battle command frame wrote `opponent_monsters == 0` as each attacker's direct flag; upstream writes `card->direct_attackable` (which `EFFECT_DIRECT_ATTACK` sets even when the opponent has monsters). Fixed. Effect-monster probe (`DIFF_ALL=33 DIFF_LIMIT=400`): 757 -> 761 agreeing, and the call-93 divergences (cards 402568, 2792265, 5901497) are gone. Remaining there: 5244497 (call 113) and 6116731 (flip trigger prompt). Probe-verified only.
