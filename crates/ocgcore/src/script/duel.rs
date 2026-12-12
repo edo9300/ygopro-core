@@ -1945,6 +1945,69 @@ fn get_card_setcode_from_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.IsCanAddCounter(player[, type, count, card])`.
+fn is_can_add_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        cx.push_boolean(false);
+        return Ok(Flow::Return);
+    }
+    if cx.arg_count() == 1 {
+        let b = duel(cx)?.player_can_action(p, crate::types::constants::EFFECT_CANNOT_PLACE_COUNTER);
+        cx.push_boolean(b);
+        return Ok(Flow::Return);
+    }
+    cx.check_count(4)?;
+    let kind = u16::from_lua(cx, 2)?;
+    let count = u32::from_lua(cx, 3)? as u16;
+    let card = crate::ids::CardId::from_lua(cx, 4)?;
+    match duel(cx)?.player_can_place_counter(p, kind, count, card) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("EFFECT_CANNOT_PLACE_COUNTER effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
+/// The shared arguments of `Duel.IsCanRemoveCounter` and `Duel.RemoveCounter`.
+fn counter_args(cx: &mut Cx<'_>) -> Result<Option<(u8, bool, bool, u16, u16, u32)>, ScriptError> {
+    cx.check_count(6)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(None);
+    }
+    let own = u8::from_lua(cx, 2)? != 0;
+    let opponent = u8::from_lua(cx, 3)? != 0;
+    let kind = u16::from_lua(cx, 4)?;
+    let count = u32::from_lua(cx, 5)? as u16;
+    let reason = u32::from_lua(cx, 6)?;
+    Ok(Some((p, own, opponent, kind, count, reason)))
+}
+
+/// `Duel.IsCanRemoveCounter(player, own, opponent, type, count, reason)`.
+fn is_can_remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let Some((p, own, opponent, kind, count, _reason)) = counter_args(cx)? else { return Ok(Flow::Return) };
+    match duel(cx)?.player_can_remove_counter(p, own, opponent, kind, count) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("EFFECT_RCOUNTER_REPLACE effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
+/// `Duel.RemoveCounter(player, own, opponent, type, count, reason)`.
+fn remove_field_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    let Some((p, own, opponent, kind, count, reason)) = counter_args(cx)? else { return Ok(Flow::Return) };
+    duel(cx)?.start_remove_field_counter(p, own, opponent, kind, count, reason);
+    Ok(Flow::YieldThen(yes_no_done_returns))
+}
+
+fn yes_no_done_returns(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let r = duel(cx)?.returns_i32();
+    cx.push_boolean(r != 0);
+    Ok(Flow::Return)
+}
+
 /// `Duel.Draw(player, count, reason)`: queues the draw, yields, and returns how many were drawn.
 fn draw(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -2780,6 +2843,9 @@ pub fn register(state: &mut State) {
             ("GetDrawCount", get_draw_count),
             ("IsSummonCancelable", is_summon_cancelable),
             ("GetCounter", get_field_counter),
+            ("IsCanAddCounter", is_can_add_counter),
+            ("IsCanRemoveCounter", is_can_remove_counter),
+            ("RemoveCounter", remove_field_counter),
             ("GetCardFromCardID", get_card_from_card_id),
             ("GetCardSetcodeFromCode", get_card_setcode_from_code),
             ("Summon", summon),

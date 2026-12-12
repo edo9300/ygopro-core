@@ -527,6 +527,11 @@ pub trait DuelAccess {
     fn field_counter(&self, player: u8, own: bool, opponent: bool, kind: u16) -> u32;
     /// The card whose creation order number (`Card:GetCardID`) is `id`.
     fn card_by_card_id(&self, id: u32) -> Option<crate::ids::CardId>;
+    /// `Duel.IsCanAddCounter` / `IsCanRemoveCounter`; `None` while the effects they consult exist.
+    fn player_can_place_counter(&mut self, player: u8, kind: u16, count: u16, card: crate::ids::CardId) -> Option<bool>;
+    fn player_can_remove_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16) -> Option<bool>;
+    /// `Duel.RemoveCounter`.
+    fn start_remove_field_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16, reason: u32);
     fn card_synchro_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_ritual_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_check_xyz_level(&mut self, card: crate::ids::CardId, xyz: Option<crate::ids::CardId>, lv: u32) -> bool;

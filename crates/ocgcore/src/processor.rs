@@ -118,7 +118,10 @@ pub(crate) enum Unit {
     /// `Duel.DiscardHand` after the candidates were stored in `select_cards`.
     DiscardHand { player: Player, min: u16, max: u16, reason: u32 },
     /// `Card:RemoveCounter` (upstream `Processors::RemoveCounter` with a card; replacement effects are not ported).
-    RemoveCounter { card: CardId, rplayer: u8, countertype: u16, count: u16 },
+    /// With `card: None` it removes from the field's cards (`Duel.RemoveCounter`) after a `SelectCounter`.
+    RemoveCounter { card: Option<CardId>, rplayer: u8, own: bool, opponent: bool, countertype: u16, count: u16, reason: u32 },
+    /// `Processors::SelectCounter`: which of the field's cards give up how many counters.
+    SelectCounter { player: Player, countertype: u16, count: u16, own: bool, opponent: bool },
     Adjust,
     SelectBattleCmd { player: Player },
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
@@ -180,6 +183,7 @@ impl Unit {
             | Self::SelectPosition { player, .. }
             | Self::SelectCard { player, .. }
             | Self::SelectSum { player, .. }
+            | Self::SelectCounter { player, .. }
             | Self::SelectBattleCmd { player }
             | Self::SelectTributeP { player, .. } => Some(*player),
             _ => None,
@@ -188,7 +192,7 @@ impl Unit {
 
     /// Upstream: `needs_answer`.
     fn needs_answer(&self) -> bool {
-        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SortCard { .. } | Self::AnnounceMask { .. } | Self::AnnounceNumber { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectSum { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SortCard { .. } | Self::AnnounceMask { .. } | Self::AnnounceNumber { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectSum { .. } | Self::SelectCounter { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
     }
 }
 
@@ -559,7 +563,8 @@ impl<H: Host> Duel<H> {
             Unit::Destroy { targets, reason_effect, reason, reason_player } => self.destroy_unit(targets, *reason_effect, *reason, *reason_player, step),
             Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),
             Unit::DiscardHand { player, min, max, reason } => self.discard_hand(*player, *min, *max, *reason, step),
-            Unit::RemoveCounter { card, rplayer, countertype, count } => self.remove_counter_unit(*card, *rplayer, *countertype, *count, step),
+            Unit::RemoveCounter { card, rplayer, own, opponent, countertype, count, reason } => self.remove_counter_unit(*card, *rplayer, (*own, *opponent), *countertype, *count, *reason, step),
+            Unit::SelectCounter { player, countertype, count, own, opponent } => self.select_counter(*player, *countertype, *count, (*own, *opponent), step),
             Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, *cost, step),
             Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player } => self.lp_change(*player, *amount, *recover, *reason, *reason_effect, *reason_player, step),
             Unit::Adjust => self.adjust_unit(step),
@@ -950,29 +955,128 @@ impl<H: Host> Duel<H> {
         true
     }
 
-    /// Upstream: `field::process(Processors::RemoveCounter&)` for a card, with no
-    /// `EFFECT_RCOUNTER_REPLACE` effect in play. Its step 3 (the `EVENT_REMOVE_COUNTER` event) is skipped on the card path.
-    fn remove_counter_unit(&mut self, card: CardId, rplayer: u8, countertype: u16, count: u16, step: u16) -> Flow {
+    /// Upstream: `field::process(Processors::RemoveCounter&)`, with no `EFFECT_RCOUNTER_REPLACE`
+    /// effect in play. The card path skips the `EVENT_REMOVE_COUNTER` step as upstream does.
+    #[allow(clippy::too_many_arguments)]
+    fn remove_counter_unit(&mut self, card: Option<CardId>, rplayer: u8, sides: (bool, bool), countertype: u16, count: u16, reason: u32, step: u16) -> Flow {
         match step {
             0 => {
                 assert!(self.field.effects.continuous.range(c::EFFECT_RCOUNTER_REPLACE as u32 + u32::from(countertype)).is_empty(), "EFFECT_RCOUNTER_REPLACE effects are not ported yet");
-                let _ = rplayer;
                 self.set_returns_i32(0);
-                if self.cards[card.0 as usize].counters.get(&countertype).map_or(0, |n| u32::from(n[0]) + u32::from(n[1])) < u32::from(count) {
-                    return Flow::Done;
+                let available = match card {
+                    Some(card) => self.card_counter_total(card, countertype) >= u32::from(count),
+                    None => self.field_counter_total(rplayer, sides.0, sides.1, countertype) != 0,
+                };
+                if available { Flow::Next } else { Flow::Done }
+            }
+            1 => {
+                match card {
+                    Some(card) => {
+                        let removed = self.card_remove_counter(card, countertype, count);
+                        self.set_returns_i32(i32::from(removed));
+                        Flow::Jump(3)
+                    }
+                    None => {
+                        self.proc.emplace(Unit::SelectCounter { player: Player::from_id(rplayer).expect("rplayer is 0 or 1"), countertype, count, own: sides.0, opponent: sides.1 });
+                        Flow::Next
+                    }
+                }
+            }
+            2 => {
+                for (i, id) in self.core.select_cards.clone().into_iter().enumerate() {
+                    let n = self.returns.get(2 * i..2 * i + 2).map_or(0, |b| i16::from_le_bytes([b[0], b[1]]));
+                    if n > 0 {
+                        self.card_remove_counter(id, countertype, n as u16);
+                    }
                 }
                 Flow::Next
             }
-            1 => {
-                let removed = self.card_remove_counter(card, countertype, count);
-                self.set_returns_i32(i32::from(removed));
-                Flow::Jump(3)
+            3 => {
+                let reason_effect = self.core.reason_effect;
+                self.raise_event(None, (c::EVENT_REMOVE_COUNTER as u32).wrapping_add(u32::from(countertype)), reason_effect, reason, rplayer, rplayer, u32::from(count));
+                self.process_instant_event();
+                Flow::Next
             }
             _ => {
                 self.set_returns_i32(1);
                 Flow::Done
             }
         }
+    }
+
+    fn card_counter_total(&self, card: CardId, kind: u16) -> u32 {
+        self.cards[card.0 as usize].counters.get(&kind).map_or(0, |n| u32::from(n[0]) + u32::from(n[1]))
+    }
+
+    /// Upstream: `field::get_field_counter`.
+    pub(crate) fn field_counter_total(&self, player: u8, own: bool, opponent: bool, kind: u16) -> u32 {
+        let mut total = 0;
+        for (i, wanted) in [(usize::from(player), own), (1 - usize::from(player), opponent)] {
+            if wanted {
+                let pf = &self.field.players[i];
+                total += pf.mzone.iter().chain(pf.szone.iter()).flatten().map(|&id| self.card_counter_total(id, kind)).sum::<u32>();
+            }
+        }
+        total
+    }
+
+    /// Upstream: `field::process(Processors::SelectCounter&)`.
+    fn select_counter(&mut self, player: Player, countertype: u16, count: u16, sides: (bool, bool), step: u16) -> Flow {
+        if step == 0 {
+            if count == 0 {
+                return Flow::Done;
+            }
+            let mut cards = Vec::new();
+            let mut total = 0u32;
+            for (i, wanted) in [(usize::from(player.id()), sides.0), (1 - usize::from(player.id()), sides.1)] {
+                if wanted {
+                    let pf = &self.field.players[i];
+                    for &id in pf.mzone.iter().chain(pf.szone.iter()).flatten() {
+                        let n = self.card_counter_total(id, countertype);
+                        if n != 0 {
+                            cards.push(id);
+                            total += n;
+                        }
+                    }
+                }
+            }
+            let count = u32::from(count).min(total) as u16;
+            if cards.len() == 1 {
+                self.core.select_cards = cards;
+                self.returns = (count as i16).to_le_bytes().to_vec();
+                return Flow::Done;
+            }
+            cards.sort_by(|&a, &b| self.card_operation_less(a, b));
+            let infos = &self.cards;
+            let counters = |id: CardId| infos[id.0 as usize].counters.get(&countertype).map_or(0, |n| n[0] + n[1]);
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_SELECT_COUNTER as u8).u8(player.id()).u16(countertype).u16(count).u32(cards.len() as u32);
+                for &id in &cards {
+                    let k = &infos[id.0 as usize];
+                    w.u32(k.data.code).u8(k.controller.map_or(2, Player::id)).u8(k.location).u8(k.sequence as u8).u16(counters(id));
+                }
+            });
+            self.core.select_cards = cards;
+            return Flow::Next;
+        }
+        let mut ct = 0u16;
+        for (i, &id) in self.core.select_cards.iter().enumerate() {
+            let n = self.returns.get(2 * i..2 * i + 2).map_or(0, |b| i16::from_le_bytes([b[0], b[1]]));
+            if self.card_counter_total(id, countertype) < n as u32 {
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_RETRY as u8);
+                });
+                return Flow::Next;
+            }
+            ct = ct.wrapping_add(n as u16);
+        }
+        if ct != count {
+            emit(&mut self.out, |w| {
+                w.u8(c::MSG_RETRY as u8);
+            });
+            return Flow::Next;
+        }
+        Flow::Done
     }
 
     /// Upstream: `field::process(Processors::PayLPCost&)`, with no `EFFECT_LPCOST_CHANGE`/`REPLACE`

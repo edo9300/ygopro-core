@@ -853,6 +853,22 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         (idx < self.cards.len() && self.core.temp_card != Some(CardId(idx as u32))).then_some(CardId(idx as u32))
     }
 
+    fn player_can_place_counter(&mut self, player: u8, _kind: u16, _count: u16, _card: CardId) -> Option<bool> {
+        self.filter_player_effect(player, crate::types::constants::EFFECT_CANNOT_PLACE_COUNTER).is_empty().then_some(true)
+    }
+
+    fn player_can_remove_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16) -> Option<bool> {
+        if self.field_counter_total(player, own, opponent, kind) >= u32::from(count) {
+            return Some(true);
+        }
+        let replace = crate::types::constants::EFFECT_RCOUNTER_REPLACE as u32 + u32::from(kind);
+        self.field.effects.continuous.range(replace).is_empty().then_some(false)
+    }
+
+    fn start_remove_field_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16, reason: u32) {
+        self.proc.emplace(crate::processor::Unit::RemoveCounter { card: None, rplayer: player, own, opponent, countertype: kind, count, reason });
+    }
+
     fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
         Duel::card_synchro_level(self, card, scard)
     }
@@ -2252,7 +2268,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn start_remove_counter(&mut self, card: CardId, rplayer: u8, kind: u16, count: u16) {
-        self.proc.emplace(crate::processor::Unit::RemoveCounter { card, rplayer, countertype: kind, count });
+        self.proc.emplace(crate::processor::Unit::RemoveCounter { card: Some(card), rplayer, own: false, opponent: false, countertype: kind, count, reason: 0 });
     }
 
     /// `Card:RemoveAllCounters`: the total removed.

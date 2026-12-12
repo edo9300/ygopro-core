@@ -2841,6 +2841,44 @@ end",
 }
 
 #[test]
+fn duel_remove_counter_selects_counters_and_checks() {
+    run(&Scenario {
+        name: "field counters",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldCard(tp, LOCATION_MZONE, 0)
+    local c2 = Duel.GetFieldCard(tp, LOCATION_MZONE, 1)
+    local b = Duel.GetFieldCard(1 - tp, LOCATION_MZONE, 0)
+    for _, card in ipairs({a, c2, b}) do card:EnableCounterPermit(0x1234) end
+    a:AddCounter(0x1234, 2)
+    c2:AddCounter(0x1234, 1)
+    b:AddCounter(0x1234, 3)
+    Debug.Message('can', Duel.IsCanRemoveCounter(tp, 1, 0, 0x1234, 3, REASON_EFFECT), Duel.IsCanRemoveCounter(tp, 1, 0, 0x1234, 4, REASON_EFFECT), Duel.IsCanRemoveCounter(tp, 1, 1, 0x1234, 6, REASON_EFFECT), Duel.IsCanRemoveCounter(tp, 0, 0, 0x1234, 1, REASON_EFFECT), Duel.IsCanRemoveCounter(2, 1, 1, 0x1234, 1, REASON_EFFECT))
+    Debug.Message('canadd', Duel.IsCanAddCounter(tp), Duel.IsCanAddCounter(tp, 0x1234, 1, a), Duel.IsCanAddCounter(2))
+    Debug.Message('rm0', Duel.RemoveCounter(tp, 0, 0, 0x1234, 1, REASON_EFFECT), Duel.RemoveCounter(tp, 1, 0, 0x5555, 1, REASON_EFFECT))
+    Debug.Message('rm1', Duel.RemoveCounter(tp, 1, 1, 0x1234, 4, REASON_EFFECT))
+    Debug.Message('left', a:GetCounter(0x1234), c2:GetCounter(0x1234), b:GetCounter(0x1234), Duel.GetCounter(tp, 1, 1, 0x1234))
+    Debug.Message('rm2', Duel.RemoveCounter(tp, 1, 0, 0x1234, 1, REASON_EFFECT))
+    Debug.Message('left2', a:GetCounter(0x1234), c2:GetCounter(0x1234), Duel.GetCounter(tp, 1, 1, 0x1234))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 },
+            Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![2, 0, 1, 0, 1, 0], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x16],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",
