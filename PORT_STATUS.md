@@ -590,3 +590,8 @@ needs `temp_card`, the EMZONE rule-4 count and the Extra Deck summon variants. D
 
 `Card:IsSSetable` (`is_setable_szone`: free Spell/Trap zone through `useable_count_other`, monster, forbidden status; `EFFECT_MONSTER_SSET`, `EFFECT_CANNOT_SSET` and
 `EFFECT_SSET_COST` raise explicit not-supported errors). Oracle scenario `ssetable_checks` matches over hand and field cards. Card is now 100/265.
+
+`Duel.SSet` (`Unit::SpellSetGroup`): the whole upstream flow for Spell/Trap cards, including a `SelectPlace` prompt per card, the lowest-used-zone placement quirk,
+`MSG_SET`, `MSG_CONFIRM_CARDS`, `MSG_SHUFFLE_SET_CARD` (old locations, then the chosen sequences are swapped in), `EVENT_SSET` over the group and the `PointEvent`. Monsters
+(`EFFECT_MONSTER_SSET`) and `EFFECT_CANNOT_SSET`/`SSET_COST` assert as unported. Oracle scenario `duel_sset_sets_a_group_with_place_prompts` (two hand cards, two prompts, repeat,
+empty group) matches frame for frame. Duel is now 104/242.

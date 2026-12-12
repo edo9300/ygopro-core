@@ -115,6 +115,9 @@ pub(crate) enum Unit {
     Release { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player> },
     SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId> },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
+    /// `Duel.SSet` (upstream `Processors::SpellSetGroup`); `pre_set`, `done`, `used_zones` and `seqs` are
+    /// upstream's `core.set_group_*`.
+    SpellSetGroup { setplayer: Player, toplayer: Player, targets: Vec<CardId>, confirm: bool, reason_effect: Option<crate::ids::EffectId>, set_cards: Vec<CardId>, pre_set: Vec<CardId>, done: Vec<CardId>, used_zones: u32, seqs: Vec<u8> },
     MoveToField { target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32 },
     SelectPlace { player: Player, flag: u32, count: u8, disable_field: bool },
     SelectPosition { player: Player, code: u32, positions: u32 },
@@ -522,6 +525,7 @@ impl<H: Host> Duel<H> {
             Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave } => {
                 self.send_to_unit(targets, *reason_effect, *reason, *reason_player, cv, cvit, leave_field, leave_grave, step)
             }
+            Unit::SpellSetGroup { setplayer, toplayer, targets, confirm, reason_effect, set_cards, pre_set, done, used_zones, seqs } => self.spell_set_group(*setplayer, *toplayer, targets, *confirm, *reason_effect, set_cards, pre_set, done, used_zones, seqs, step),
             Unit::SpellSet { setplayer, toplayer, target } => self.spell_set(*setplayer, *toplayer, *target, step),
             Unit::MoveToField { target, move_player, player, location, positions, enable, zone } => {
                 self.move_to_field_unit(*target, *move_player, *player, *location, *positions, *enable, *zone, step)

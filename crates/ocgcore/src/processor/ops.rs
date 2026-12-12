@@ -266,6 +266,180 @@ impl<H: Host> Duel<H> {
         }
     }
 
+    /// Upstream: `field::process(Processors::SpellSetGroup&)` for Spell and Trap cards with no
+    /// Set-restricting or Set-cost effect in play (those assert).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn spell_set_group(
+        &mut self,
+        setplayer: Player,
+        toplayer: Player,
+        targets: &[CardId],
+        confirm: bool,
+        reason_effect: Option<crate::ids::EffectId>,
+        set_cards: &mut Vec<CardId>,
+        pre_set: &mut Vec<CardId>,
+        done: &mut Vec<CardId>,
+        used_zones: &mut u32,
+        seqs: &mut Vec<u8>,
+        step: u16,
+    ) -> Flow {
+        match step {
+            0 => {
+                self.core.operated_set.clear();
+                assert!(self.filter_player_effect(setplayer.id(), c::EFFECT_CANNOT_SSET).is_empty(), "EFFECT_CANNOT_SSET player effects are not ported yet");
+                for &t in targets {
+                    for code in [c::EFFECT_MONSTER_SSET, c::EFFECT_CANNOT_SSET, c::EFFECT_SSET_COST] {
+                        assert!(self.card_filter_effect(t, code as u32, false).is_empty(), "set restriction, set cost and monster-set effects are not ported yet");
+                    }
+                    let (ty, location) = (u64::from(self.cards[t.0 as usize].data.card_type), self.cards[t.0 as usize].location);
+                    let no_room = ty & c::TYPE_FIELD == 0 && self.useable_count_other(Some(t), toplayer.id(), SZONE, setplayer.id(), crate::zones::LOCATION_REASON_TOFIELD, 0xff).0 <= 0;
+                    if no_room || ty & c::TYPE_MONSTER != 0 || location == SZONE {
+                        continue;
+                    }
+                    set_cards.push(t);
+                }
+                set_cards.sort_unstable();
+                set_cards.dedup();
+                if set_cards.is_empty() {
+                    self.set_returns_i32(0);
+                    return Flow::Done;
+                }
+                pre_set.clear();
+                done.clear();
+                *used_zones = 0;
+                seqs.clear();
+                self.core.phase_action = true;
+                Flow::Next
+            }
+            1 => {
+                let target = set_cards[0];
+                if u64::from(self.cards[target.0 as usize].data.card_type) & c::TYPE_FIELD != 0 {
+                    self.set_returns_byte(2, 5);
+                    return Flow::Next;
+                }
+                let (_, mut flag) = self.useable_count_other(Some(target), toplayer.id(), SZONE, setplayer.id(), crate::zones::LOCATION_REASON_TOFIELD, 0xff);
+                flag |= *used_zones;
+                let flag = if setplayer == toplayer { ((flag & 0xff) << 8) | 0xffff_00ff } else { ((flag & 0xff) << 24) | 0xff_ffff } | 0xe080_e080;
+                let code = self.cards[target.0 as usize].data.code;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(setplayer.id()).u64(u64::from(code));
+                });
+                self.proc.emplace(Unit::SelectPlace { player: setplayer, flag, count: 1, disable_field: false });
+                Flow::Next
+            }
+            2 => {
+                let target = set_cards.remove(0);
+                let seq = self.returns_byte(2);
+                seqs.push(seq);
+                pre_set.push(target);
+                *used_zones |= 1 << seq;
+                if !set_cards.is_empty() {
+                    return Flow::Jump(0);
+                }
+                Flow::Next
+            }
+            3 => {
+                let target = pre_set[0];
+                self.card_enable_field_effect(target, false);
+                let zone = if u64::from(self.cards[target.0 as usize].data.card_type) & c::TYPE_FIELD != 0 {
+                    1 << 5
+                } else {
+                    let mut zone = 0;
+                    for i in 0..7 {
+                        zone = 1 << i;
+                        if *used_zones & zone != 0 {
+                            *used_zones &= !zone;
+                            break;
+                        }
+                    }
+                    zone
+                };
+                self.move_to_field(target, setplayer, toplayer, SZONE, c::POS_FACEDOWN as u32, false, zone);
+                Flow::Next
+            }
+            4 => {
+                let target = pre_set.remove(0);
+                self.cards[target.0 as usize].status |= c::STATUS_SET_TURN as u32;
+                let card = &self.cards[target.0 as usize];
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_SET as u8).u32(card.data.code);
+                    card.write_info_location(w);
+                });
+                done.push(target);
+                if !pre_set.is_empty() {
+                    return Flow::Jump(2);
+                }
+                Flow::Next
+            }
+            5 => {
+                if confirm {
+                    let infos: Vec<(u32, u8, u8, u32)> = done
+                        .iter()
+                        .map(|&id| {
+                            let k = &self.cards[id.0 as usize];
+                            (k.data.code, k.controller.map_or(2, Player::id), k.location, k.sequence)
+                        })
+                        .collect();
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_CONFIRM_CARDS as u8).u8(toplayer.id()).u32(infos.len() as u32);
+                        for (code, controller, location, sequence) in infos {
+                            w.u32(code).u8(controller).u8(location).u32(sequence);
+                        }
+                    });
+                }
+                Flow::Next
+            }
+            6 => {
+                self.core.operated_set = done.clone();
+                let mut ct = done.len();
+                if *used_zones & (1 << 5) != 0 {
+                    ct -= 1;
+                }
+                if ct <= 1 {
+                    return Flow::Next;
+                }
+                let ids = done.clone();
+                // the message carries each card's location before the shuffle moves it
+                let mut infos: Vec<crate::card::Card> = Vec::new();
+                for (i, &id) in ids.iter().enumerate() {
+                    if u64::from(self.cards[id.0 as usize].data.card_type) & c::TYPE_FIELD != 0 {
+                        continue;
+                    }
+                    let seq = seqs[i];
+                    infos.push(self.cards[id.0 as usize].clone());
+                    self.field.players[usize::from(toplayer.id())].szone[usize::from(seq)] = Some(id);
+                    self.cards[id.0 as usize].sequence = u32::from(seq);
+                }
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_SHUFFLE_SET_CARD as u8).u8(c::LOCATION_SZONE as u8).u8(ct as u8);
+                    for k in &infos {
+                        k.write_info_location(w);
+                    }
+                    for _ in 0..ct {
+                        w.u8(0).u8(0).u32(0).u32(0);
+                    }
+                });
+                Flow::Next
+            }
+            7 => {
+                self.adjust_instant();
+                let cards = self.core.operated_set.clone();
+                self.raise_event_cards(Some(cards), c::EVENT_SSET as u32, reason_effect, 0, setplayer.id(), setplayer.id(), 0);
+                self.process_instant_event();
+                if self.core.current_chain.is_empty() {
+                    self.adjust_all();
+                    self.core.hint_timing[usize::from(setplayer.id())] |= timing::SSET;
+                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                }
+                Flow::Next
+            }
+            _ => {
+                self.set_returns_i32(self.core.operated_set.len() as i32);
+                Flow::Done
+            }
+        }
+    }
+
     /// Upstream: `field::process(Processors::MoveToField&)`, effect-free, a fresh card (`ret == 0`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn move_to_field_unit(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, step: u16) -> Flow {

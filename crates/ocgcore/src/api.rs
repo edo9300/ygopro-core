@@ -1132,6 +1132,12 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn spell_set_group(&mut self, setplayer: u8, toplayer: u8, cards: Vec<CardId>, confirm: bool) {
+        let (Some(sp), Some(tp)) = (crate::types::Player::from_id(setplayer), crate::types::Player::from_id(toplayer)) else { return };
+        let effect = self.core.reason_effect;
+        self.proc.emplace(crate::processor::Unit::SpellSetGroup { setplayer: sp, toplayer: tp, targets: cards, confirm, reason_effect: effect, set_cards: Vec::new(), pre_set: Vec::new(), done: Vec::new(), used_zones: 0, seqs: Vec::new() });
+    }
+
     fn card_relate_to_battle(&self, card: CardId) -> bool {
         let id = self.cards[card.0 as usize].fieldid_r;
         id == self.core.pre_field[0] || id == self.core.pre_field[1]

@@ -234,6 +234,29 @@ fn discard_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.SSet(player, cards[, toplayer[, confirm]])`.
+fn sset(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let mut toplayer: u8 = cx.int_or(3, player);
+    if toplayer > 1 {
+        toplayer = player;
+    }
+    let confirm = if cx.arg_count() >= 4 && !cx.is_nil(4) { bool::from_lua(cx, 4)? } else { true };
+    let cards = card_or_group(cx, 2)?;
+    if cards.is_empty() {
+        let n = duel(cx)?.returns_i32();
+        cx.push_integer(i64::from(n));
+        return Ok(Flow::Return);
+    }
+    duel(cx)?.spell_set_group(player, toplayer, cards, confirm);
+    Ok(Flow::YieldThen(draw_done))
+}
+
 /// `Duel.PayLPCost(player, cost)`.
 fn pay_lp_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1674,6 +1697,7 @@ pub fn register(state: &mut State) {
             ("GetPlayerEffect", get_player_effect),
             ("Damage", damage),
             ("PayLPCost", pay_lp_cost),
+            ("SSet", sset),
             ("GetMZoneCount", get_mzone_count),
             ("SelectOption", select_option),
             ("DiscardHand", discard_hand),
