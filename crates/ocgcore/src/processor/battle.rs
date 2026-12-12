@@ -108,6 +108,26 @@ impl<H: Host> Duel<H> {
             self.control_adjust();
             return Flow::Next;
         }
+        if step == 2 {
+            // equip check: an equip card whose target no longer satisfies its equip limit is destroyed
+            let tp = usize::from(self.infos.turn_player.id());
+            let mut destroy_set = Vec::new();
+            for p in [tp, 1 - tp] {
+                for i in 0..5 {
+                    let Some(id) = self.field.players[p].szone[i] else { continue };
+                    if let Some(t) = self.cards[id.0 as usize].equiping_target {
+                        if self.card_is_affected_by_effect_for(id, c::EFFECT_EQUIP_LIMIT as u32, t).is_none() {
+                            destroy_set.push(id);
+                        }
+                    }
+                }
+            }
+            if !destroy_set.is_empty() {
+                self.core.re_adjust = true;
+                self.destroy_cards(destroy_set, None, c::REASON_RULE as u32, crate::chain::PLAYER_NONE, 0);
+            }
+            return Flow::Next;
+        }
         // step 12: hand cards are face-down unless public; a face-up card that is not public
         // asks for a shuffle of that hand
         for p in 0..2usize {

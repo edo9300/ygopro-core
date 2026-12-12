@@ -48,6 +48,7 @@ pub(crate) mod timing {
     pub const DAMAGE_STEP: u32 = 0x2000;
     pub const DAMAGE_CAL: u32 = 0x4000;
     pub const SSET: u32 = 0x400;
+    pub const EQUIP: u32 = 0x200_0000;
     pub const TOGRAVE: u32 = 0x80_0000;
     pub const SUMMON: u32 = 0x40;
     pub const MSET: u32 = 0x200;
@@ -98,6 +99,7 @@ pub(crate) enum Unit {
     AnnounceCard { player: Player },
     /// `Duel.Overlay`: attaches `materials` to `target`.
     RemoveOverlay { reason: u32, group: Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16 },
+    Equip { equip_player: u8, equip_card: CardId, target: CardId, faceup: bool, is_step: bool },
     XyzOverlay { target: CardId, materials: Vec<CardId>, send_materials_to_grave: bool },
     /// One pick of a select-or-unselect prompt over `core.select_cards` and `core.unselect_cards`.
     SelectUnselectCard { player: Player, cancelable: bool, min: u16, max: u16, finishable: bool },
@@ -313,6 +315,8 @@ pub(crate) struct Core {
     pub(crate) temp_card: Option<CardId>,
     /// Upstream: `core.special_summoning`: cards of `Duel.SpecialSummonStep` waiting for `Complete`.
     pub(crate) special_summoning: Vec<CardId>,
+    /// Upstream: `core.equiping_cards`: cards equipped by `Duel.Equip(.., step = true)` and not yet completed.
+    pub(crate) equiping_cards: Vec<CardId>,
     /// Upstream: `core.ss_tograve_set`: cards that found no zone and go to the Graveyard.
     pub(crate) ss_tograve_set: Vec<CardId>,
     pub(crate) summon_count: [u32; 2],
@@ -578,6 +582,7 @@ impl<H: Host> Duel<H> {
             Unit::AnnounceNumber { player } => self.announce_number(*player, step),
             Unit::AnnounceCard { player } => self.announce_card(*player, step),
             Unit::RemoveOverlay { reason, group, rplayer, own, oppo, min, max } => self.remove_overlay(*reason, group, *rplayer, *own, *oppo, *min, *max, step),
+            Unit::Equip { equip_player, equip_card, target, faceup, is_step } => self.equip(*equip_player, *equip_card, *target, *faceup, *is_step, step),
             Unit::XyzOverlay { target, materials, send_materials_to_grave } => self.xyz_overlay(*target, materials, *send_materials_to_grave, step),
             Unit::SelectUnselectCard { player, cancelable, min, max, finishable } => self.select_unselect_card(*player, *cancelable, *min, *max, *finishable, step),
             Unit::SelectRelease { player, cancelable, min, max, check_field, to_check, toplayer, zone, must } => self.select_release(*player, *cancelable, *min, *max, *check_field, *to_check, *toplayer, *zone, must, step),

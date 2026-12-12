@@ -1109,7 +1109,9 @@ impl<H: Host> Duel<H> {
         let unique_marker = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_UNIQUE_CHECK && d.handler.is_some();
         // `EFFECT_EQUIP_LIMIT`/`EFFECT_UNION_LIMIT` on a card: read only by `Card:CheckEquipTarget`/`CheckUnionTarget` (equipping is unported).
         let equip_limit = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_EQUIP_LIMIT, c::EFFECT_UNION_LIMIT].contains(&u64::from(d.code)) && d.handler.is_some();
-        let shape = if equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        // The type-changing single effect `Duel.Equip` gives a non-equip card: read by `card_get_type`.
+        let equip_type = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_ADD_TYPE, c::EFFECT_CHANGE_TYPE].contains(&u64::from(d.code)) && d.handler.is_some() && d.condition == 0 && d.operation == 0 && d.flag[0] & 0x400 != 0 && d.flag[0] & 0x2 == 0;
+        let shape = if equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
@@ -1920,6 +1922,7 @@ impl<H: Host> Duel<H> {
             }
             4 => {
                 // `core.special_summoning.clear(); core.equiping_cards.clear();`
+                self.core.equiping_cards.clear();
                 if cait.backed_up_operation != 0 {
                     let replaced = std::mem::replace(&mut self.effects[e.0 as usize].operation, cait.backed_up_operation);
                     if replaced != 0 {
@@ -1957,6 +1960,13 @@ impl<H: Host> Duel<H> {
                     for card in self.groups[tg.0 as usize].container.clone() {
                         self.cards[card.0 as usize].relate_effect.remove(&(e, cait.chain_id));
                     }
+                }
+                if u64::from(self.cards[handler.0 as usize].data.card_type) & c::TYPE_EQUIP != 0
+                    && u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0
+                    && self.cards[handler.0 as usize].equiping_target.is_none()
+                    && self.cards[handler.0 as usize].relate_effect.contains(&(e, cait.chain_id))
+                {
+                    self.cards[handler.0 as usize].status |= c::STATUS_LEAVE_CONFIRMED as u32;
                 }
                 self.effects[e.0 as usize].active_type = 0;
                 self.cards[handler.0 as usize].relate_effect.remove(&(e, cait.chain_id));

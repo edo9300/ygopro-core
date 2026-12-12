@@ -645,6 +645,7 @@ impl<H: Host> Duel<H> {
                 let (mut tohand, mut todeck, mut tograve, mut remove) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
                 let (mut discard, mut released, mut destroyed) = (Vec::new(), Vec::new(), Vec::new());
                 for &id in targets.iter() {
+                    self.assert_no_equip_links(id, "SendTo");
                     self.card_clear_card_target(id);
                     let card = &self.cards[id.0 as usize];
                     let nloc = card.location;

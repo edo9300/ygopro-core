@@ -406,6 +406,42 @@ impl<H: Host> Duel<H> {
         Ok(())
     }
 
+    /// Upstream: `card::equip(target, send_msg)`.
+    pub(crate) fn card_equip(&mut self, card: CardId, target: CardId, send_msg: bool) {
+        if self.cards[card.0 as usize].equiping_target.is_some() {
+            return;
+        }
+        let list = &mut self.cards[target.0 as usize].equiping_cards;
+        if let Err(pos) = list.binary_search(&card) {
+            list.insert(pos, card);
+        }
+        self.cards[card.0 as usize].equiping_target = Some(target);
+        if send_msg {
+            let (a, b) = (&self.cards[card.0 as usize], &self.cards[target.0 as usize]);
+            crate::processor::emit(&mut self.out, |w| {
+                w.u8(c::MSG_EQUIP as u8);
+                a.write_info_location(w);
+                b.write_info_location(w);
+            });
+        }
+    }
+
+    /// Upstream: `card::unequip`.
+    pub(crate) fn card_unequip(&mut self, card: CardId) {
+        let Some(target) = self.cards[card.0 as usize].equiping_target else { return };
+        self.cards[target.0 as usize].equiping_cards.retain(|&x| x != card);
+        let k = &mut self.cards[card.0 as usize];
+        k.pre_equip_target = Some(target);
+        k.equiping_target = None;
+    }
+
+    /// A card that is equipped or carries equips cannot leave its zone yet: the unequip and
+    /// lost-target destroy paths of `SendTo`, `MoveToField`, `ChangePos` and `XyzOverlay` are not ported.
+    pub(crate) fn assert_no_equip_links(&self, card: CardId, site: &str) {
+        let k = &self.cards[card.0 as usize];
+        assert!(k.equiping_target.is_none() && k.equiping_cards.is_empty(), "equip relations at {site} are not ported yet");
+    }
+
     /// `MSG_CARD_HINT` for a card.
     pub(crate) fn emit_card_hint(&mut self, card_id: CardId, hint: u8, value: u64) {
         let card = &self.cards[card_id.0 as usize];

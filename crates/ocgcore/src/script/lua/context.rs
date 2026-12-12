@@ -404,6 +404,13 @@ pub trait DuelAccess {
     fn card_has_conditional_code_effect(&mut self, card: crate::ids::CardId) -> bool;
     /// `Card:CheckEquipTarget` / `CheckUnionTarget`: `limit_code` is `EFFECT_EQUIP_LIMIT` or `EFFECT_UNION_LIMIT`.
     fn card_check_equip_like(&mut self, card: crate::ids::CardId, target: crate::ids::CardId, limit_code: u32) -> bool;
+    fn start_equip(&mut self, player: u8, equip_card: crate::ids::CardId, target: crate::ids::CardId, faceup: bool, is_step: bool);
+    /// `Duel.EquipComplete`: returns whether anything was completed (a yield is then needed).
+    fn equip_complete(&mut self) -> bool;
+    /// `(equiping_target, pre_equip_target, equiping_cards)`.
+    fn card_equip_info(&self, card: crate::ids::CardId) -> (Option<crate::ids::CardId>, Option<crate::ids::CardId>, Vec<crate::ids::CardId>);
+    /// `(get_union_count, get_old_union_count)`.
+    fn card_union_counts(&mut self, card: crate::ids::CardId) -> (u32, u32);
     fn battle_cards(&self) -> (Option<crate::ids::CardId>, Option<crate::ids::CardId>);
     /// The controller of a card, if it is on the field or in a zone.
     fn card_controller(&self, card: crate::ids::CardId) -> u8;

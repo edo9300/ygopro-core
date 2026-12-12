@@ -337,6 +337,122 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::process(Processors::XyzOverlay&)`. Equips on the materials and the
     /// deck-top message for `GLOBALFLAG_DECK_REVERSE_CHECK` are not modelled.
+    /// Upstream: `field::process(Processors::Equip&)`. Cards that are already equipped and are
+    /// re-equipped, and equips that later leave play, rely on the unequip paths asserted elsewhere.
+    pub(super) fn equip(&mut self, equip_player: u8, equip_card: CardId, target: CardId, faceup: bool, is_step: bool, step: u16) -> Flow {
+        let (re, rp) = (self.core.reason_effect, self.core.reason_player);
+        match step {
+            0 => {
+                self.set_returns_i32(0);
+                if !self.card_is_affected_by(equip_card, re) || equip_card == target {
+                    return Flow::Done;
+                }
+                let mut to_grave = false;
+                let t = &self.cards[target.0 as usize];
+                if t.location != MZONE || t.position & c::POS_FACEDOWN as u32 != 0 {
+                    if self.field.is_flag(c::DUEL_EQUIP_NOT_SENT_IF_MISSING_TARGET) && self.cards[equip_card.0 as usize].location == MZONE {
+                        return Flow::Done;
+                    }
+                    to_grave = true;
+                }
+                if self.cards[equip_card.0 as usize].location != SZONE {
+                    let (count, _) = self.useable_count_other(Some(equip_card), equip_player, SZONE, equip_player, crate::zones::LOCATION_REASON_TOFIELD, 0xff);
+                    if count <= 0 {
+                        to_grave = true;
+                    }
+                }
+                if to_grave {
+                    if u64::from(self.cards[equip_card.0 as usize].location) != c::LOCATION_GRAVE {
+                        self.send_to_grave(vec![equip_card], c::REASON_RULE as u32, None, None);
+                    }
+                    return Flow::Jump(2);
+                }
+                if let Some(old) = self.cards[equip_card.0 as usize].equiping_target {
+                    self.cards[equip_card.0 as usize].target_cards.retain(|&x| x != old);
+                    self.cards[old.0 as usize].target_owner.retain(|&x| x != equip_card);
+                    self.card_unequip(equip_card);
+                    self.card_enable_field_effect(equip_card, false);
+                    return Flow::Next;
+                }
+                if self.cards[equip_card.0 as usize].location == SZONE {
+                    if faceup && self.cards[equip_card.0 as usize].position & c::POS_FACEDOWN as u32 != 0 {
+                        self.change_position_one(equip_card, c::POS_FACEUP as u32, equip_player, false);
+                    }
+                    return Flow::Next;
+                }
+                self.card_enable_field_effect(equip_card, false);
+                self.cards[equip_card.0 as usize].reason_player = Player::from_id(equip_player);
+                let up = faceup || self.cards[equip_card.0 as usize].position & c::POS_FACEUP as u32 != 0;
+                let pl = Player::from_id(equip_player).expect("a player");
+                self.move_to_field(equip_card, pl, pl, SZONE, if up { c::POS_FACEUP as u32 } else { c::POS_FACEDOWN as u32 }, false, 0xff);
+                Flow::Next
+            }
+            1 => {
+                self.card_equip(equip_card, target, true);
+                if u64::from(self.cards[equip_card.0 as usize].data.card_type) & c::TYPE_EQUIP == 0 {
+                    let data = u64::from(self.cards[equip_card.0 as usize].data.card_type);
+                    let (code, value) = if u64::from(self.card_get_type(equip_card)) & c::TYPE_TRAP != 0 {
+                        (c::EFFECT_ADD_TYPE, c::TYPE_EQUIP)
+                    } else if data & c::TYPE_UNION != 0 {
+                        (c::EFFECT_CHANGE_TYPE, c::TYPE_EQUIP + c::TYPE_SPELL + c::TYPE_UNION)
+                    } else if data & c::TYPE_TOKEN != 0 {
+                        (c::EFFECT_CHANGE_TYPE, c::TYPE_EQUIP + c::TYPE_SPELL + c::TYPE_TOKEN)
+                    } else {
+                        (c::EFFECT_CHANGE_TYPE, c::TYPE_EQUIP + c::TYPE_SPELL)
+                    };
+                    let mut fx = crate::script::effect::EffectData::new(Some(equip_card), self.core.reason_player);
+                    fx.kind = c::EFFECT_TYPE_SINGLE as u16;
+                    fx.code = code as u32;
+                    fx.value = value as i32;
+                    fx.flag[0] = 0x400;
+                    fx.reset_flag = (c::RESET_EVENT + 0x17e_0000) as u32;
+                    self.effects.push(fx);
+                    let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
+                    self.card_add_effect(equip_card, id).expect("the equip type effect is always registrable");
+                }
+                {
+                    let t = &mut self.cards[equip_card.0 as usize].target_cards;
+                    if let Err(at) = t.binary_search(&target) {
+                        t.insert(at, target);
+                    }
+                    let o = &mut self.cards[target.0 as usize].target_owner;
+                    if let Err(at) = o.binary_search(&equip_card) {
+                        o.insert(at, equip_card);
+                    }
+                }
+                if is_step {
+                    if !self.core.equiping_cards.contains(&equip_card) {
+                        self.core.equiping_cards.push(equip_card);
+                        self.core.equiping_cards.sort_unstable();
+                    }
+                    self.set_returns_i32(1);
+                    return Flow::Done;
+                }
+                if self.cards[equip_card.0 as usize].position & c::POS_FACEUP as u32 != 0 {
+                    self.card_enable_field_effect(equip_card, true);
+                }
+                self.raise_single_event(target, Some(vec![equip_card]), c::EVENT_EQUIP as u32, re, 0, rp, crate::chain::PLAYER_NONE, 0);
+                self.raise_event_cards(Some(vec![equip_card]), c::EVENT_EQUIP as u32, re, 0, rp, crate::chain::PLAYER_NONE, 0);
+                let k = &self.cards[target.0 as usize];
+                let ctl = k.overlay_target.map_or(k.controller, |h| self.cards[h.0 as usize].controller);
+                if let Some(p) = ctl {
+                    self.core.hint_timing[usize::from(p.id())] |= super::timing::EQUIP;
+                }
+                self.process_single_event();
+                self.process_instant_event();
+                Flow::Next
+            }
+            2 => {
+                self.set_returns_i32(1);
+                Flow::Done
+            }
+            _ => {
+                self.set_returns_i32(0);
+                Flow::Done
+            }
+        }
+    }
+
     /// Upstream: `field::process(Processors::RemoveOverlay&)` (no `EFFECT_OVERLAY_REMOVE_REPLACE`
     /// effects: the caller refuses to start the unit when one exists).
     #[allow(clippy::too_many_arguments)]
@@ -411,6 +527,7 @@ impl<H: Host> Duel<H> {
                 let mut from_grave = Vec::new();
                 let (re, rp) = (self.core.reason_effect, self.core.reason_player);
                 for id in cv {
+                    self.assert_no_equip_links(id, "XyzOverlay");
                     self.cards[id.0 as usize].reason = (c::REASON_XYZ | c::REASON_MATERIAL) as u32;
                     self.card_reset(id, (c::RESET_LEAVE | c::RESET_OVERLAY) as u32, c::RESET_EVENT as u32);
                     self.card_clear_card_target(id);
@@ -983,6 +1100,10 @@ impl<H: Host> Duel<H> {
                         resetflag |= c::RESET_MSCHANGE;
                     }
                     self.card_reset(target, resetflag as u32, c::RESET_EVENT as u32);
+                    {
+                        let k = &self.cards[target.0 as usize];
+                        assert!(k.equiping_target.is_none() && (k.equiping_cards.is_empty() || u64::from(location) == c::LOCATION_MZONE), "equip relations at MoveToField are not ported yet");
+                    }
                     self.card_clear_card_target(target);
                 }
                 if u64::from(self.cards[target.0 as usize].location) & c::LOCATION_ONFIELD == 0 {

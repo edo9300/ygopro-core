@@ -389,6 +389,9 @@ impl<H: Host> Duel<H> {
                         reason_effect.is_none() || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POS_E as u32).is_none(),
                         "EFFECT_CANNOT_CHANGE_POS_E is not ported yet"
                     );
+                    if faceup_to_down {
+                        self.assert_no_equip_links(id, "ChangePos");
+                    }
                     assert!(!(faceup_to_down && t & c::TYPE_TRAPMONSTER != 0), "turning trap monsters face-down is not ported yet");
                     kept.push((id, param));
                 }

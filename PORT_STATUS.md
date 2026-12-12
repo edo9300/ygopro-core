@@ -875,3 +875,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - Added `card_is_affected_by_effect_for` (upstream `is_affected_by_effect(code, target)`: single and aura sources; the equip, target and Xyz-material sources are not modelled) and `Card.CheckEquipTarget/CheckUnionTarget` on top of it. The union-count conditions are trivially true while equip relations do not exist. `EFFECT_EQUIP_LIMIT`/`EFFECT_UNION_LIMIT` single effects now pass the support gate (they are read only here). Oracle scenario `check_equip_target_reads_the_equip_limit` matches.
 - `Duel.Equip`/`EquipComplete` are still unported.
+
+## Slice: Duel.Equip / EquipComplete and the equip relation
+
+- Cards carry `equiping_target`, `pre_equip_target`, `equiping_cards`; the core carries `equiping_cards` (step-equipped cards). `Card::equip/unequip` (with `MSG_EQUIP`), the full `Equip` unit (target/zone checks, send-to-grave fallback, re-equip, move to the Spell/Trap Zone, the `EFFECT_ADD_TYPE`/`CHANGE_TYPE` type effect, `EVENT_EQUIP` raises), `Duel.Equip`, `Duel.EquipComplete`, `Card.GetEquipTarget/GetEquipGroup/GetEquipCount/GetPreviousEquipTarget`, real `GetUnionCount` and the union conditions of `CheckEquipTarget/CheckUnionTarget` are ported.
+- Queries now report `QUERY_EQUIP_CARD` and the equip-adjusted card type (only unconditional plain-valued type effects with `CANNOT_DISABLE`, which the support gate now admits). The Adjust equip check (destroy an equip whose target fails `EFFECT_EQUIP_LIMIT`) and the equip-spell `STATUS_LEAVE_CONFIRMED` rule at chain solve are ported.
+- Oracle scenario `equip_links_a_hand_card_to_a_monster` matches (frames, logs, queries).
+- Not ported (asserted, so they fail loudly): the unequip and lost-target destroy paths when an equipped card or its target leaves, is turned face-down, or becomes Xyz material (`SendTo`, `MoveToField`, `ChangePos`, `XyzOverlay`). Equip-type effects (`EFFECT_TYPE_EQUIP`) are still refused by the support gate, and `Duel.Equip` for TYPE_EQUIP spells activated through a chain is untested because Normal-Spell-only activation is all the gate admits.

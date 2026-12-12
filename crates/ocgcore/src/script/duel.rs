@@ -1180,6 +1180,33 @@ fn remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+fn equip_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let ok = duel(cx)?.returns_i32() != 0;
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+
+/// `Duel.Equip(player, equip_card, target[, up[, step]])`.
+fn equip(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let equip_card = crate::ids::CardId::from_lua(cx, 2)?;
+    let target = crate::ids::CardId::from_lua(cx, 3)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let up = Option::<bool>::from_lua(cx, 4)?.unwrap_or(true);
+    let step = Option::<bool>::from_lua(cx, 5)?.unwrap_or(false);
+    duel(cx)?.start_equip(player, equip_card, target, up, step);
+    Ok(Flow::YieldThen(equip_done))
+}
+
+/// `Duel.EquipComplete()`.
+fn equip_complete(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    Ok(if duel(cx)?.equip_complete() { Flow::Yield } else { Flow::Return })
+}
+
 /// `Duel.GetBattledCount(player)`.
 fn get_battled_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -3430,6 +3457,8 @@ pub fn register(state: &mut State) {
             ("Overlay", overlay),
             ("GetOverlayCount", get_overlay_count),
             ("GetBattledCount", get_battled_count),
+            ("Equip", equip),
+            ("EquipComplete", equip_complete),
             ("AttackCostPaid", attack_cost_paid),
             ("IsAttackCostPaid", is_attack_cost_paid),
             ("IsDamageCalculated", is_damage_calculated),

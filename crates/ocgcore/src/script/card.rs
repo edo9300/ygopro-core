@@ -1265,11 +1265,51 @@ fn empty_group_getter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Card:GetUnionCount()`: equip relations are never created yet, so both counts are zero.
+/// `Card:GetUnionCount()`.
 fn get_union_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let _ = CardId::from_lua(cx, 1)?;
-    cx.push_integer(0);
-    cx.push_integer(0);
+    let id = CardId::from_lua(cx, 1)?;
+    let (u, o) = duel_of(cx)?.card_union_counts(id);
+    cx.push_integer(i64::from(u));
+    cx.push_integer(i64::from(o));
+    Ok(Flow::Return)
+}
+
+fn push_opt_card(cx: &mut Cx<'_>, card: Option<CardId>) -> Result<(), ScriptError> {
+    match card {
+        Some(t) => {
+            let h = duel_of(cx)?.card_handle(t);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
+    Ok(())
+}
+
+fn get_equip_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (t, _, _) = duel_of(cx)?.card_equip_info(id);
+    push_opt_card(cx, t)?;
+    Ok(Flow::Return)
+}
+
+fn get_previous_equip_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (_, p, _) = duel_of(cx)?.card_equip_info(id);
+    push_opt_card(cx, p)?;
+    Ok(Flow::Return)
+}
+
+fn get_equip_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (_, _, cards) = duel_of(cx)?.card_equip_info(id);
+    push_cards_group(cx, cards)?;
+    Ok(Flow::Return)
+}
+
+fn get_equip_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (_, _, cards) = duel_of(cx)?.card_equip_info(id);
+    cx.push_integer(cards.len() as i64);
     Ok(Flow::Return)
 }
 
@@ -2046,8 +2086,8 @@ pub fn register(state: &mut State) {
             ("CheckUniqueOnField", check_unique_on_field),
             ("CheckRemoveOverlayCard", check_remove_overlay_card),
             ("RemoveOverlayCard", remove_overlay_card),
-            ("GetEquipTarget", nil_getter),
-            ("GetEquipGroup", empty_group_getter),
+            ("GetEquipTarget", get_equip_target),
+            ("GetEquipGroup", get_equip_group),
             ("GetUnionCount", get_union_count),
             ("GetCardTarget", get_card_target),
             ("GetFirstCardTarget", get_first_card_target),
@@ -2125,8 +2165,8 @@ pub fn register(state: &mut State) {
             ("GetTextAttack", get_text_attack),
             ("GetTextDefense", get_text_defense),
             ("GetDestination", get_destination),
-            ("GetEquipCount", zero_getter),
-            ("GetPreviousEquipTarget", nil_getter),
+            ("GetEquipCount", get_equip_count),
+            ("GetPreviousEquipTarget", get_previous_equip_target),
             ("GetPosition", get_position),
             ("GetPreviousPosition", get_previous_position),
             ("GetLocation", get_location),
