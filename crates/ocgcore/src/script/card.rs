@@ -246,6 +246,27 @@ fn is_able_to_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn is_able_to_extra(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     is_able_to_deck_or_extra(cx, true)
 }
+/// `Card:IsCanBeEffectTarget([effect])`.
+fn is_can_be_effect_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let effect = if cx.arg_count() > 1 { Some(crate::ids::EffectId::from_lua(cx, 2)?) } else { None };
+    let ok = match effect {
+        Some(e) => duel_of(cx)?.can_be_effect_target_by(id, Some(e)),
+        None => duel_of(cx)?.can_be_effect_target(id),
+    };
+    cx.push_boolean(ok);
+    Ok(Flow::Return)
+}
+/// `Card:IsDestructable([effect])`.
+fn is_destructable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let effect = if cx.arg_count() > 1 { Some(crate::ids::EffectId::from_lua(cx, 2)?) } else { None };
+    match duel_of(cx)?.card_destructable(id, effect) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("indestructibility effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
 /// `Card:IsAbleToGraveAsCost([player[, effect]])` and `Card:IsAbleToRemoveAsCost([pos[, player[, effect]]])`.
 fn is_able_to_cost(cx: &mut Cx<'_>, to: crate::script::lua::SendTo) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -789,6 +810,8 @@ pub fn register(state: &mut State) {
             ("IsAbleToGrave", is_able_to_grave),
             ("IsAbleToGraveAsCost", is_able_to_grave_as_cost),
             ("IsAbleToDeck", is_able_to_deck),
+            ("IsCanBeEffectTarget", is_can_be_effect_target),
+            ("IsDestructable", is_destructable),
             ("IsAbleToExtra", is_able_to_extra),
             ("IsAbleToRemoveAsCost", is_able_to_remove_as_cost),
             ("IsAbleToRemove", is_able_to_remove),

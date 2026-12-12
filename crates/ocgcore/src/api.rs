@@ -540,6 +540,30 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn can_be_effect_target_by(&mut self, card: CardId, effect: Option<crate::ids::EffectId>) -> bool {
+        Duel::card_can_be_effect_target_by(self, card, effect)
+    }
+
+    /// `card::is_destructable` (`effect` is `None`) / `is_destructable_by_effect`; `None` when an
+    /// indestructibility effect exists (their value functions are not ported).
+    fn card_destructable(&mut self, card: CardId, effect: Option<crate::ids::EffectId>) -> Option<bool> {
+        use crate::types::constants as c;
+        let Some(e) = effect else {
+            let k = &self.cards[card.0 as usize];
+            // no Xyz overlays exist yet, so `overlay_target` is always empty
+            return Some(u64::from(k.location) & (c::LOCATION_GRAVE | c::LOCATION_REMOVED) == 0);
+        };
+        if !self.card_is_affected_by(card, Some(e)) {
+            return Some(false);
+        }
+        for code in [c::EFFECT_INDESTRUCTABLE_EFFECT, c::EFFECT_INDESTRUCTABLE, c::EFFECT_INDESTRUCTABLE_COUNT] {
+            if !self.card_filter_effect(card, code as u32, false).is_empty() {
+                return None;
+            }
+        }
+        Some(true)
+    }
+
     fn can_be_effect_target(&mut self, card: CardId) -> bool {
         Duel::card_can_be_effect_target(self, card)
     }

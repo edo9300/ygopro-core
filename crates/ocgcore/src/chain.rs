@@ -917,6 +917,12 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `card::is_capable_be_effect_target(core.reason_effect, core.reason_player)`.
     pub(crate) fn card_can_be_effect_target(&mut self, card: CardId) -> bool {
+        let reason_effect = self.core.reason_effect;
+        self.card_can_be_effect_target_by(card, reason_effect)
+    }
+
+    /// Upstream: `card::is_capable_be_effect_target(peffect, ...)`.
+    pub(crate) fn card_can_be_effect_target_by(&mut self, card: CardId, effect: Option<crate::ids::EffectId>) -> bool {
         let k = &self.cards[card.0 as usize];
         if k.status & (c::STATUS_SUMMONING | c::STATUS_BATTLE_DESTROYED) as u32 != 0 {
             return false;
@@ -929,7 +935,7 @@ impl<H: Host> Duel<H> {
             return false;
         }
         assert!(self.card_filter_effect(card, c::EFFECT_CANNOT_BE_EFFECT_TARGET as u32, false).is_empty(), "EFFECT_CANNOT_BE_EFFECT_TARGET is not ported yet");
-        let handler = self.core.reason_effect.and_then(|e| self.effects[e.0 as usize].handler).expect("targeting needs a reason effect");
+        let handler = effect.and_then(|e| self.effects[e.0 as usize].handler).expect("targeting needs a reason effect");
         assert!(self.card_filter_effect(handler, c::EFFECT_CANNOT_SELECT_EFFECT_TARGET as u32, false).is_empty(), "EFFECT_CANNOT_SELECT_EFFECT_TARGET is not ported yet");
         true
     }

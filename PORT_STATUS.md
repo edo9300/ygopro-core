@@ -569,3 +569,7 @@ arguments follow `filter_matching_card`). Oracle scenario `discard_hand_selects_
 
 `Duel.SelectOption` (`Unit::SelectOption`, `core.select_options`, `MSG_SELECT_OPTION`, `HINT_OPSELECTED` unless the hint flag is false; table or argument-list options).
 Oracle scenario `select_option_chooses_with_and_without_hint` matches. Duel is now 100/242.
+
+`Card:IsCanBeEffectTarget([effect])` (the `chain.rs` check now takes the effect) and `Card:IsDestructable([effect])` (plain form complete; the effect form checks
+`is_affect_by_effect`, and any `EFFECT_INDESTRUCTABLE*` effect raises an explicit not-supported error; Xyz overlays are not modelled). Oracle scenario
+`destructable_and_effect_target_checks` matches over hand, deck and field cards. Card is now 96/265.

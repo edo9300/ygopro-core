@@ -421,6 +421,8 @@ pub trait DuelAccess {
     /// `get_chain(chain_count)->opinfos.clear()`.
     fn clear_operation_info(&mut self, chain_count: u32);
     /// Upstream: `card::is_capable_be_effect_target(core.reason_effect, core.reason_player)`.
+    fn can_be_effect_target_by(&mut self, card: crate::ids::CardId, effect: Option<crate::ids::EffectId>) -> bool;
+    fn card_destructable(&mut self, card: crate::ids::CardId, effect: Option<crate::ids::EffectId>) -> Option<bool>;
     fn can_be_effect_target(&mut self, card: crate::ids::CardId) -> bool;
     /// Queues `Processors::SelectCard` over `cards` (`core.select_cards`).
     fn start_select_cards(&mut self, player: u8, cancelable: bool, min: u16, max: u16, cards: Vec<crate::ids::CardId>);

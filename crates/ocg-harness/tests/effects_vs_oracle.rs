@@ -1472,6 +1472,31 @@ end",
 }
 
 #[test]
+fn destructable_and_effect_target_checks() {
+    run(&Scenario {
+        name: "destructable target",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('d', c:IsDestructable(), c:IsDestructable(e), c:IsCanBeEffectTarget(e))
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND + LOCATION_DECK + LOCATION_MZONE, 0)
+    local tc = g:GetFirst()
+    while tc do Debug.Message('t', tc:GetCode(), tc:IsDestructable(), tc:IsCanBeEffectTarget(e)) tc = g:GetNext() end
+    return true
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0, HAND_MONSTER, DECK0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn pay_lp_cost_pays_and_refuses() {
     run(&Scenario {
         name: "pay lp cost",
