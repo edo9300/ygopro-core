@@ -29,7 +29,8 @@ impl Responder {
         Self { rng: Xoshiro256StarStar::new([next(), next(), next(), next() | 1]) }
     }
 
-    fn below(&mut self, n: u32) -> u32 {
+    /// A uniform number below `n` from the responder's stream.
+    pub fn below(&mut self, n: u32) -> u32 {
         u32::try_from(self.rng.next_in_range(0, i32::try_from(n).unwrap_or(i32::MAX) - 1)).unwrap_or(0)
     }
 

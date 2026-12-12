@@ -1,0 +1,173 @@
+//! Phase 9 differential run over real card scripts: each card is put in hand with filler monsters on the
+//! field and in the decks, a seeded random player drives both cores in lockstep, and every `process` call
+//! must give the same status, message bytes and log lines. A worklist generator, so the test is ignored.
+//!
+//! `DIFF_ALL=<card type mask>` (2 Normal Spell, 4 Normal Trap, 0x21 Effect Monster...) runs every card whose type
+//! is exactly the mask, up to `DIFF_LIMIT` (default 100) after `DIFF_SKIP`; `DIFF_CODES=1,2` runs those codes.
+//! `DIFF_SEEDS` (default 3) seeds per card, `DIFF_RESPONSES` (default 60) responses per run.
+
+use ocg_harness::corpus::Corpus;
+use ocg_harness::driver::Responder;
+use ocg_harness::oracle::{OracleLib, Status as OStatus};
+use ocg_harness::prompt::{self, Prompt};
+use ocg_harness::rust_core::{CorpusHost, RecordingHost};
+use ocgcore::api::{Duel, NewCard, PlayerConfig};
+use ocgcore::types::{Location, Player, Position};
+use ocgcore::Status as RStatus;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+fn env_num(name: &str, default: usize) -> usize {
+    std::env::var(name).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
+}
+
+/// Biased towards using the card: activates when offered, chains half of the time.
+fn answer(r: &mut Responder, pick: &mut Responder, p: &Prompt) -> Vec<u8> {
+    match *p {
+        Prompt::Idle { activate, .. } if activate > 0 && pick.below(3) != 0 => prompt::command_response(5, pick.below(activate)),
+        Prompt::Chain { forced, options, .. } if options > 0 && (forced || pick.below(2) == 0) => i32::try_from(pick.below(options)).unwrap().to_le_bytes().to_vec(),
+        _ => r.answer(p),
+    }
+}
+
+/// One card, one seed. `Ok(frames_seen)` when both cores agreed to the end of the run.
+fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses: usize) -> Result<usize, String> {
+    let mut monsters: Vec<u32> = base.codes().filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ == 0x21 && r.level == 4 && r.attack == 1000)).collect();
+    monsters.sort_unstable();
+    let filler = monsters[1];
+    let text = base.script(&format!("c{code}.lua")).ok_or("no script")?;
+    let text = String::from_utf8_lossy(&text).into_owned();
+    let corpus = base.clone().with_card_scripts_hidden().with_script(&format!("c{code}.lua"), &text);
+    let duel_seed = [seed, 2, 3, 4];
+    let (status, duel) = lib.create_duel_with(&corpus, duel_seed, 0x100_0000, [(8000, 0, 1); 2]);
+    if status != 0 {
+        return Err("oracle duel creation failed".into());
+    }
+    let mut oracle = duel.unwrap();
+    let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let cfg = PlayerConfig { life_points: 8000, starting_draw: 0, draw_per_turn: 1 };
+    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(&corpus), log: log.clone() }).seed(duel_seed).flags(0x100_0000).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    for name in ["constant.lua", "utility.lua"] {
+        if !(oracle.load_script(name) && rust.load_script(name, &corpus.script(name).unwrap())) {
+            return Err("startup scripts failed".into());
+        }
+    }
+    let mut cards: Vec<(u8, u32, u32, u32, u32)> = vec![(0, code, 0x02, 0, 0x8), (0, filler, 0x04, 0, 0x1), (1, filler, 0x04, 0, 0x1)];
+    for team in 0..2u8 {
+        for _ in 0..10 {
+            cards.push((team, filler, 0x01, 0, 0x8));
+        }
+    }
+    for (team, code, loc, seq, pos) in cards {
+        oracle.new_card(team, code, team, loc, seq, pos);
+        let t = Player::from_id(team).unwrap();
+        let Ok(_) = rust.new_card(NewCard { team: t, duelist: 0, controller: t, code, location: Location::from_bits_truncate(loc as u8), sequence: seq, position: Position::from_bits_truncate(pos as u8) }) else {
+            return Err("rust new_card failed".into());
+        };
+    }
+    oracle.start();
+    rust.start();
+    let (mut responder, mut pick) = (Responder::new(seed), Responder::new(seed ^ 0xABCD));
+    let mut responses = 0;
+    let mut frames_seen = std::collections::BTreeSet::new();
+    for call in 0..2000 {
+        let os = oracle.process();
+        let rs = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rust.process())) {
+            Ok(s) => s,
+            Err(e) => return Err(format!("rust panicked: {}", e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| (*s).to_owned())).unwrap_or_default())),
+        };
+        let (ob, rb) = (oracle.messages(), rust.take_messages());
+        if ob != rb {
+            let at = ob.iter().zip(&rb).position(|(a, b)| a != b).unwrap_or(ob.len().min(rb.len()));
+            let ids = |b: &[u8]| ocgcore::wire::frames(b).map(|f| f.iter().map(|x| x[0]).collect::<Vec<_>>()).unwrap_or_default();
+            return Err(format!("messages differ (call {call}, byte {at}); oracle frames {:02x?} rust frames {:02x?}", ids(&ob), ids(&rb)));
+        }
+        if oracle.logs() != *log.borrow() {
+            let (o, r) = (oracle.logs(), log.borrow().clone());
+            let first = o.iter().zip(&r).position(|(a, b)| a != b).unwrap_or(o.len().min(r.len()));
+            return Err(format!("log lines differ at {first}: oracle {:?} rust {:?} (call {call}; rust tail {:?}; oracle tail {:?})", o.get(first), r.get(first), &r[first..r.len().min(first + 3)], &o[o.len().saturating_sub(2)..]));
+        }
+        let rname = match rs {
+            RStatus::End => OStatus::End,
+            RStatus::Awaiting => OStatus::Awaiting,
+            RStatus::Continue => OStatus::Continue,
+        };
+        if os != rname {
+            return Err(format!("status differs at call {call}: oracle {os:?} rust {rname:?}"));
+        }
+        let frames = ocgcore::wire::frames(&ob).unwrap();
+        for f in &frames {
+            frames_seen.insert(f[0]);
+            if f[0] == 0x01 {
+                return Err("oracle sent MSG_RETRY (harness responder bug)".into());
+            }
+            if f[0] == 0x05 {
+                return Ok(frames_seen.len());
+            }
+        }
+        match os {
+            OStatus::End => return Ok(frames_seen.len()),
+            OStatus::Continue => {}
+            OStatus::Awaiting => {
+                if responses >= max_responses {
+                    return Ok(frames_seen.len());
+                }
+                let frame = frames.iter().rev().find(|f| prompt::is_select(f[0])).ok_or("awaiting without a prompt")?;
+                if frame[0] == 0x0e {
+                    // MSG_SELECT_OPTION: player, count, then the options; the answer is an option index
+                    let resp = i32::try_from(pick.below(u32::from(frame[2]).max(1))).unwrap().to_le_bytes().to_vec();
+                    oracle.set_response(&resp);
+                    rust.respond(&resp);
+                    responses += 1;
+                    continue;
+                }
+                let p = prompt::decode(frame).map_err(|_| "undecodable prompt")?;
+                if let Prompt::Other { id } = p {
+                    return Err(format!("harness does not answer prompt {id:#x}"));
+                }
+                let resp = answer(&mut responder, &mut pick, &p);
+                oracle.set_response(&resp);
+                rust.respond(&resp);
+                responses += 1;
+            }
+        }
+    }
+    Ok(frames_seen.len())
+}
+
+#[test]
+#[ignore = "probe"]
+fn real_cards_diff() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let r = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (lib, cs, cdb) = (r.join("oracle/build/libocgcore.so"), r.join("corpus/CardScripts"), r.join("corpus/BabelCDB/cards.cdb"));
+    let base = Corpus::load(&[&cdb], vec![cs.clone(), cs.join("official"), cs.join("unofficial")]).unwrap();
+    let lib = OracleLib::load(&lib).unwrap();
+    let codes: Vec<u32> = if let Ok(list) = std::env::var("DIFF_CODES") {
+        list.split(',').filter_map(|s| s.parse().ok()).collect()
+    } else {
+        let mask: u32 = std::env::var("DIFF_ALL").ok().and_then(|s| s.parse().ok()).unwrap_or(2);
+        let mut v: Vec<u32> = base.codes().filter(|x| *x > 100_000 && base.card(*x).is_some_and(|r| r.typ == mask) && base.script(&format!("c{x}.lua")).is_some()).collect();
+        v.sort_unstable();
+        v.into_iter().skip(env_num("DIFF_SKIP", 0)).take(env_num("DIFF_LIMIT", 100)).collect()
+    };
+    let seeds = env_num("DIFF_SEEDS", 3);
+    let max = env_num("DIFF_RESPONSES", 60);
+    let mut histogram: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+    for code in codes {
+        for seed in 0..seeds as u64 {
+            let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_card(&lib, &base, code, seed + 1, max)));
+            let verdict = match run {
+                Ok(Ok(_)) => "agree".to_owned(),
+                Ok(Err(e)) => e.chars().take(900).collect(),
+                Err(e) => format!("harness/oracle panicked: {}", e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| (*s).to_owned())).unwrap_or_default()).chars().take(300).collect(),
+            };
+            histogram.entry(verdict).or_default().push(code);
+        }
+    }
+    let mut rows: Vec<_> = histogram.into_iter().collect();
+    rows.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
+    for (verdict, cards) in rows {
+        eprintln!("{:4} x {verdict}   e.g. {:?}", cards.len(), &cards[..cards.len().min(3)]);
+    }
+}

@@ -56,7 +56,7 @@ impl CardRow {
 }
 
 /// Loaded databases and script directories.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Corpus {
     cards: HashMap<u32, CardRow>,
     script_dirs: Vec<PathBuf>,
