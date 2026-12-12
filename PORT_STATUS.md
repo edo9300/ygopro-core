@@ -584,3 +584,6 @@ needs `temp_card`, the EMZONE rule-4 count and the Extra Deck summon variants. D
 
 `Card:IsRelateToBattle` (reads `core.pre_field`, a new field nothing sets until the attack-replay state is ported, so it is only correct outside battle) and
 `Card:GetBattleTarget` (`core.attacker`/`attack_target`). Oracle scenario `battle_relation_natives_without_a_battle` matches (no attack in progress). Card is now 98/265.
+
+`Card:IsImmuneToEffect` (`!is_affect_by_effect`: the summoning-status rule; an `EFFECT_IMMUNE_EFFECT` effect raises an explicit not-supported error because the
+`immune_effect` list is not modelled). Oracle scenario `immune_to_effect_without_immunity_effects` matches. Card is now 99/265.

@@ -1093,6 +1093,16 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.core.phase_action
     }
 
+    /// `!card::is_affect_by_effect(effect)`; `None` when an `EFFECT_IMMUNE_EFFECT` effect exists
+    /// (the `immune_effect` list is not modelled).
+    fn card_immune_to_effect(&mut self, card: CardId, effect: crate::ids::EffectId) -> Option<bool> {
+        use crate::types::constants as c;
+        if !self.card_filter_effect(card, c::EFFECT_IMMUNE_EFFECT as u32, false).is_empty() {
+            return None;
+        }
+        Some(!self.card_is_affected_by(card, Some(effect)))
+    }
+
     fn card_relate_to_battle(&self, card: CardId) -> bool {
         let id = self.cards[card.0 as usize].fieldid_r;
         id == self.core.pre_field[0] || id == self.core.pre_field[1]

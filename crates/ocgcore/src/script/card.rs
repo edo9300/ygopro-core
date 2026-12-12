@@ -743,6 +743,18 @@ fn is_has_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:IsImmuneToEffect(effect)`.
+fn is_immune_to_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let e = crate::ids::EffectId::from_lua(cx, 2)?;
+    match duel_of(cx)?.card_immune_to_effect(card, e) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new("EFFECT_IMMUNE_EFFECT effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
 /// `Card:IsRelateToBattle()`.
 fn is_relate_to_battle(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -812,6 +824,7 @@ pub fn register(state: &mut State) {
             ("IsHasEffect", is_has_effect),
             ("IsRelateToEffect", is_relate_to_effect),
             ("IsRelateToBattle", is_relate_to_battle),
+            ("IsImmuneToEffect", is_immune_to_effect),
             ("GetBattleTarget", get_battle_target),
             ("IsRelateToChain", is_relate_to_chain),
             ("GetCode", get_code),
