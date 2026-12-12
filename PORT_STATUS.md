@@ -1598,3 +1598,11 @@ Ported `core.flip_delayed` with `new_fchain_b` / `new_ochain_b`: flip triggers r
 ## Slice 65: summon-limit effects with a range
 
 `EFFECT_SPSUMMON_CONDITION` / `EFFECT_REVIVE_LIMIT` / `EFFECT_UNSUMMONABLE_CARD` with `EFFECT_FLAG_SINGLE_RANGE` (the usual form on Extra Deck and Ritual monsters) are now accepted by the gate. Effect-monster probe: 786 -> 789 agreeing, no regressions in the other masks; workspace tests pass. Probe-verified only.
+
+## Slice 66: EVENT_BATTLE_CONFIRM, battle position, attack-cancel checks
+
+- The battle step now raises `EVENT_BATTLE_CONFIRM` (single events on attacker and target, then the global event) before the damage-step hint 41, and records `core.attack_target_was_facedown` for the facedown pre-field id.
+- `Card.GetBattlePosition` returns the new `Card::temp_position`, which step 21 sets for attacker and target before a facedown target is flipped (it was a stub returning `UINT32_MAX`).
+- Steps 21, 23 and 25 of the attack unit honour `STATUS_ATTACK_CANCELED` as upstream does (jump to step 33; step 25 also resets `PHASE_DAMAGE_CAL`). `Duel.CalculateDamage` from a `BATTLE_CONFIRM` trigger now follows the oracle (card 8687195).
+- `EVENT_BATTLE_CONFIRM`, `EVENT_DAMAGE` and `EVENT_RECOVER` are accepted as trigger events (32 in `SINGLE_TRIGGER_EVENTS`).
+- Effect-monster probe (`DIFF_LIMIT=400`): 789 -> 816 agreeing and no frame differences remain there (5244497 now agrees too). Other masks unchanged. Cards that register a `RESET_PHASE | PHASE_DAMAGE` flag effect (e.g. 2851070) still stop at the reset gate, as designed. Probe-verified only; workspace tests pass.

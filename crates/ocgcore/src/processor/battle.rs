@@ -1418,8 +1418,16 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             21 => {
+                if self.core.attacker.is_some_and(|a| self.cards[a.0 as usize].status & c::STATUS_ATTACK_CANCELED as u32 != 0) {
+                    return Flow::Jump(33);
+                }
                 if let Some(target) = self.core.attack_target {
+                    if let Some(a) = self.core.attacker {
+                        self.cards[a.0 as usize].temp_position = self.cards[a.0 as usize].position;
+                    }
+                    self.cards[target.0 as usize].temp_position = self.cards[target.0 as usize].position;
                     let pos = self.cards[target.0 as usize].position;
+                    self.core.attack_target_was_facedown = pos & c::POS_FACEDOWN as u32 != 0;
                     if pos & c::POS_FACEDOWN as u32 != 0 {
                         self.change_position_one(target, pos >> 1, crate::chain::PLAYER_NONE, true);
                         self.adjust_all();
@@ -1428,12 +1436,27 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             22 => {
+                if let Some(a) = self.core.attacker {
+                    self.raise_single_event(a, None, c::EVENT_BATTLE_CONFIRM as u32, None, 0, 0, 0, 0);
+                }
+                if let Some(t) = self.core.attack_target {
+                    if self.core.attack_target_was_facedown {
+                        self.core.pre_field[1] = self.cards[t.0 as usize].fieldid_r;
+                    }
+                    self.raise_single_event(t, None, c::EVENT_BATTLE_CONFIRM as u32, None, 0, 0, 0, 1);
+                }
+                self.raise_event(None, c::EVENT_BATTLE_CONFIRM as u32, None, 0, 0, 0, 0);
+                self.process_single_event();
+                self.process_instant_event();
                 self.hint_event(41);
                 self.core.hint_timing[ti] = timing::DAMAGE_STEP;
                 self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                 Flow::Next
             }
             23 => {
+                if self.core.attacker.is_some_and(|a| self.cards[a.0 as usize].status & c::STATUS_ATTACK_CANCELED as u32 != 0) {
+                    return Flow::Jump(33);
+                }
                 self.infos.phase = c::PHASE_DAMAGE_CAL as u32;
                 self.adjust_all();
                 Flow::Next
@@ -1452,6 +1475,15 @@ impl<H: Host> Duel<H> {
                 self.hint_event(42);
                 self.core.hint_timing[ti] = timing::DAMAGE_CAL;
                 self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                Flow::Next
+            }
+            25 => {
+                if self.core.attacker.is_some_and(|a| self.cards[a.0 as usize].status & c::STATUS_ATTACK_CANCELED as u32 != 0) {
+                    self.reset_phase(c::PHASE_DAMAGE_CAL as u32);
+                    self.adjust_all();
+                    self.infos.phase = c::PHASE_DAMAGE as u32;
+                    return Flow::Jump(33);
+                }
                 Flow::Next
             }
             26 => {

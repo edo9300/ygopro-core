@@ -552,6 +552,8 @@ pub(crate) struct Core {
     pub(crate) new_ochain_b: Vec<crate::chain::Chain>,
     /// Upstream: `core.flip_delayed`.
     pub(crate) flip_delayed: bool,
+    /// Upstream: `core.attack_target->temp.position & POS_FACEDOWN` as recorded when the battle step starts.
+    pub(crate) attack_target_was_facedown: bool,
     pub(crate) new_fchain_s: Vec<crate::chain::Chain>,
     pub(crate) new_ochain_s: Vec<crate::chain::Chain>,
     pub(crate) new_ochain_h: Vec<crate::chain::Chain>,

@@ -186,8 +186,7 @@ getter!(get_previous_sequence, |k| i64::from(k.previous.sequence));
 getter!(get_field_id, |k| i64::from(k.fieldid));
 getter!(get_turn_id, |k| i64::from(k.turnid));
 getter!(get_turn_counter, |k| i64::from(k.turn_counter));
-// `temp.position` starts as `UINT32_MAX` and is only set by the attack procedure, which is not ported.
-getter!(get_battle_position, |_k| i64::from(u32::MAX));
+getter!(get_battle_position, |k| i64::from(k.temp_position));
 getter!(get_real_field_id, |k| i64::from(k.fieldid_r));
 getter!(get_location, |k| {
     let hidden = c::STATUS_SUMMONING | c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED | c::STATUS_SPSUMMON_STEP;
