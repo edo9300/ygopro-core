@@ -724,7 +724,7 @@ impl<H: Host> Duel<H> {
                 });
                 // upstream raises EVENT_DAMAGE with the reason card (the attacker) and then
                 // EVENT_PRE/BATTLE_DAMAGE, which no admitted effect can listen to yet
-                let attacker = self.core.attacker;
+                let attacker = self.core.battle_reason_card.or(self.core.attacker);
                 let rp = attacker.and_then(|a| self.cards[a.0 as usize].controller).map_or(crate::chain::PLAYER_NONE, |pl| pl.id());
                 self.raise_event(attacker, c::EVENT_DAMAGE as u32, None, c::REASON_BATTLE as u32, rp, player.id(), amount);
                 if let Some(a) = attacker {
@@ -1853,6 +1853,7 @@ impl<H: Host> Duel<H> {
             }
         }
         self.core.battle_damage = dmg;
+        self.core.battle_reason_card = reason_card;
         bd
     }
 

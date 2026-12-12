@@ -446,6 +446,8 @@ pub(crate) struct Core {
     pub(crate) attack_cancelable: bool,
     /// Upstream: `core.battle_damage`.
     pub(crate) battle_damage: [u32; 2],
+    /// The card `calculate_battle_damage` blames for the damage (upstream `Processors::BattleCommand::reason_card`).
+    pub(crate) battle_reason_card: Option<crate::ids::CardId>,
     /// Upstream: `core.attack_cost_paid`, `core.damage_calculated`.
     pub(crate) attack_cost_paid: u8,
     pub(crate) damage_calculated: bool,

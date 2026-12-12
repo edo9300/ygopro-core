@@ -1540,3 +1540,7 @@ Admitted `EFFECT_CANNOT_SPECIAL_SUMMON` as a single effect (its consumers in the
 ## Slice 57: field triggers with a hand range
 
 The `new_ochain_h` path (hand triggers: `check_spself_from_hand_trigger`, the hand-chain bookkeeping in the trigger step) was already ported, but the gate still refused field triggers whose range includes `LOCATION_HAND`. Admitted them (deck and extra ranges stay refused). Effect-monster probe (`DIFF_ALL=33 DIFF_LIMIT=400`): 721 -> 755 agreeing runs, and the set of divergences is identical before and after (7 pre-existing "messages differ" entries, e.g. cards 402568, 5244497, 6967870, 6116731, 1371589: not yet investigated). Probe-verified only.
+
+## Slice 58: battle damage is raised on the reason card
+
+`Processors::Damage` takes the reason card from `calculate_battle_damage` (the stronger side: the target when the attacker is weaker), not always the attacker. The Rust damage unit used `core.attacker`, so `EVENT_DAMAGE` / `EVENT_BATTLE_DAMAGE` (single and global) went to the wrong card and `reason_player` was wrong. `core.battle_reason_card` now carries it. Effect-monster probe (`DIFF_ALL=33 DIFF_LIMIT=400`): 755 -> 757 agreeing, three divergences resolved (cards 6967870, 1371589 and one more). Still open there: cards 402568 / 2792265 / 5901497 (call 93), 5244497, 6116731 (Rust asks a yes/no where the oracle opens a chain window). `arg.reason_player`-based `EVENT_PRE_BATTLE_DAMAGE` and the `damchange` (`REASON_EFFECT`) damage form are still not ported. Probe-verified only.
