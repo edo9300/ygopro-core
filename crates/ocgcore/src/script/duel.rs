@@ -462,6 +462,57 @@ fn register_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.SkipPhase(player, phase, reset, count[, value])`: draw, standby, battle and end phases only.
+fn skip_phase(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::script::lua::ObjKind;
+    use crate::types::constants as c;
+    cx.check_count(4)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let phase = u16::from_lua(cx, 2)?;
+    let reset = u32::from_lua(cx, 3)?;
+    let mut count = u16::from_lua(cx, 4)?;
+    let value = Option::<i32>::from_lua(cx, 5)?.unwrap_or(0);
+    if count == 0 {
+        count = 1;
+    }
+    let code = match u64::from(phase) {
+        c::PHASE_DRAW => c::EFFECT_SKIP_DP,
+        c::PHASE_STANDBY => c::EFFECT_SKIP_SP,
+        c::PHASE_BATTLE => c::EFFECT_SKIP_BP,
+        c::PHASE_END => c::EFFECT_SKIP_EP,
+        c::PHASE_MAIN1 | c::PHASE_MAIN2 => return Err(ScriptError::new("skipping a main phase is not ported yet")),
+        _ => return Ok(Flow::Return),
+    };
+    let temp = match duel(cx)?.temp_card() {
+        Some(id) => id,
+        None => {
+            let next = duel(cx)?.next_card_id();
+            let h = cx.register_object(ObjKind::Card, next.0, false);
+            duel(cx)?.add_temp_card(h)
+        }
+    };
+    let id = duel(cx)?.new_effect(temp);
+    let handle = cx.register_object(ObjKind::Effect, id.0, false);
+    let d = duel(cx)?;
+    let e = d.effect_mut(id).ok_or_else(|| ScriptError::new("Attempting to access deleted object."))?;
+    e.lua = handle;
+    e.effect_owner = player;
+    e.kind = u16::try_from(c::EFFECT_TYPE_FIELD).unwrap();
+    e.code = u32::try_from(code).unwrap();
+    e.reset_flag = (reset & 0x3ff) | u32::try_from(c::RESET_PHASE | c::RESET_SELF_TURN).unwrap();
+    // CANNOT_DISABLE | PLAYER_TARGET | FIELD_ONLY
+    e.flag[0] = 0x0400 | 0x0800 | 0x0008;
+    e.s_range = 1;
+    e.o_range = 0;
+    e.reset_count = count;
+    e.value = value;
+    d.register_global_effect(id, player).map_err(ScriptError::new)?;
+    Ok(Flow::Return)
+}
+
 /// `Duel.GetFlagEffect(player, code)`.
 fn get_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
@@ -3465,6 +3516,7 @@ pub fn register(state: &mut State) {
             ("GetBattledCount", get_battled_count),
             ("Equip", equip),
             ("NegateAttack", negate_attack),
+            ("SkipPhase", skip_phase),
             ("EquipComplete", equip_complete),
             ("AttackCostPaid", attack_cost_paid),
             ("IsAttackCostPaid", is_attack_cost_paid),

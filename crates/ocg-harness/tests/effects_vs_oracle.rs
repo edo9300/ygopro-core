@@ -1363,7 +1363,7 @@ fn phase_and_lp_cost_checks_gate_an_activation() {
   c:RegisterEffect(e)
 end",
         cards: &[MZONE0],
-        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a],
         activations: Some(1), draws: (0, 0),
     });
@@ -3974,7 +3974,7 @@ fn activity_counts_follow_summons() {
   c:RegisterEffect(e)
 end",
         cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }, Card { team: 0, code: 0, location: 0x02, sequence: 1, position: 0x8 }],
-        responses: &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
+        responses: &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
         expect: &[0x0b, 0x32],
         activations: None, draws: (0, 0),
     });
@@ -4047,7 +4047,7 @@ fn player_effect_queries_see_registered_flag_effects() {
   c:RegisterEffect(e2)
 end",
         cards: &[MZONE0],
-        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
         expect: &[0x0b, 0x46],
         activations: Some(1), draws: (0, 0),
     });
@@ -4215,6 +4215,41 @@ end",
         cards: &[SPELL_HAND, Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 }],
         responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 0], resp(-1), resp(-1)],
         expect: &[0x0b, 0x3e, 0x3f],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn skip_phase_skips_the_end_phase_once() {
+    run(&Scenario {
+        name: "skip phase",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    Duel.SkipPhase(tp, PHASE_END, RESET_PHASE+PHASE_END, 1)
+    Duel.SkipPhase(1 - tp, PHASE_DRAW, RESET_PHASE+PHASE_DRAW, 1)
+    Duel.SkipPhase(1 - tp, PHASE_STANDBY, RESET_PHASE+PHASE_STANDBY, 2)
+    Debug.Message('skipped', Duel.GetCurrentPhase())
+  end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_END)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('end phase start') end)
+  Duel.RegisterEffect(e2, 0)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_PHASE_START+PHASE_STANDBY)
+  e3:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('standby start') end)
+  Duel.RegisterEffect(e3, 0)
+  local e4 = Effect.CreateEffect(c)
+  e4:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e4:SetCode(EVENT_PHASE_START+PHASE_DRAW)
+  e4:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('draw start') end)
+  Duel.RegisterEffect(e4, 0)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
+        expect: &[0x0b],
         activations: None, draws: (0, 0),
     });
 }

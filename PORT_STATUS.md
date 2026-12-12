@@ -904,3 +904,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 ## Card.GetLeaveFieldDest
 
 - Returns 0 for tokens and for cards with no leave-field redirect effects; with an `EFFECT_LEAVE_FIELD_REDIRECT` effect it raises a "not ported yet" script error (redirect effects are not ported anywhere). Covered by the existing `can_be_disabled_and_battle_target_checks` scenario. Port unfinished.
+
+## Duel.SkipPhase (draw, standby, battle, end)
+
+- `Duel.SkipPhase` creates the player-target `EFFECT_SKIP_DP/SP/BP/EP` effect (upstream `libduel.cpp`); the turn skips the phase and consumes the effect through `reset_phase` (draw: step 2, standby: step 5, end: step 16), and `PhaseEvent` step 0 skips its window. The effects were added to the gate's aura list.
+- Main phases (`EFFECT_SKIP_M1/M2`, which need the idle-command option prompt), `EFFECT_SKIP_TURN` and `force_turn_end` are not ported: `SkipPhase` on a main phase raises a script error.
+- Oracle scenario `skip_phase_skips_the_end_phase_once` matches on frames and logs. The port is unfinished.

@@ -713,6 +713,11 @@ impl<H: Host> Duel<H> {
             }
             2 => {
                 self.clear_pending_triggers();
+                if !self.filter_player_effect(turn_player.id(), c::EFFECT_SKIP_DP).is_empty() {
+                    self.reset_phase(c::PHASE_DRAW as u32);
+                    self.adjust_all();
+                    return Flow::Jump(3);
+                }
                 let phase = self.infos.phase as u16;
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
@@ -747,7 +752,7 @@ impl<H: Host> Duel<H> {
                 self.infos.phase = c::PHASE_STANDBY as u32;
                 self.core.phase_action = false;
                 self.clear_pending_triggers();
-                if self.field.is_flag(c::DUEL_NO_STANDBY_PHASE) {
+                if self.field.is_flag(c::DUEL_NO_STANDBY_PHASE) || !self.filter_player_effect(turn_player.id(), c::EFFECT_SKIP_SP).is_empty() {
                     self.reset_phase(c::PHASE_STANDBY as u32);
                     self.adjust_all();
                     return Flow::Jump(6);
@@ -851,6 +856,11 @@ impl<H: Host> Duel<H> {
             16 => {
                 self.infos.phase = c::PHASE_END as u32;
                 self.core.phase_action = false;
+                if !self.filter_player_effect(turn_player.id(), c::EFFECT_SKIP_EP).is_empty() {
+                    self.reset_phase(c::PHASE_END as u32);
+                    self.adjust_all();
+                    return Flow::Jump(18);
+                }
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_END as u16);
                 });
@@ -1483,6 +1493,16 @@ impl<H: Host> Duel<H> {
     fn phase_event(&mut self, phase: u32, is_opponent: &mut bool, priority_passed: &mut bool, step: u16) -> Flow {
         match step {
             0 => {
+                let skip_code = match phase as u64 {
+                    c::PHASE_DRAW => Some(c::EFFECT_SKIP_DP),
+                    c::PHASE_STANDBY => Some(c::EFFECT_SKIP_SP),
+                    c::PHASE_BATTLE_START | c::PHASE_BATTLE => Some(c::EFFECT_SKIP_BP),
+                    c::PHASE_END => Some(c::EFFECT_SKIP_EP),
+                    _ => None,
+                };
+                if skip_code.is_some_and(|code| !self.filter_player_effect(self.infos.turn_player.id(), code).is_empty()) {
+                    return Flow::Jump(24);
+                }
                 self.core.nil_event.event_code = c::EVENT_PHASE as u32 + phase;
                 self.core.nil_event.event_player = self.infos.turn_player.id();
                 if !self.core.hand_adjusted {
