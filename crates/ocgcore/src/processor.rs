@@ -141,6 +141,8 @@ pub(crate) enum Unit {
     Adjust,
     /// `Processors::SelfDestroy`: destroys the cards of `core.self_destroy_set` one by one.
     SelfDestroy,
+    /// `Processors::SelfToGrave`.
+    SelfToGrave,
     SelectBattleCmd { player: Player },
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
     /// `Processors::SelectSum` over `core.select_cards` with the values in `core.sum_params`.
@@ -438,6 +440,9 @@ pub(crate) struct Core {
     pub(crate) selfdes_disabled: bool,
     /// Upstream: `core.self_destroy_set`.
     pub(crate) self_destroy_set: std::collections::BTreeSet<CardId>,
+    /// Upstream: `core.self_tograve_set` and `GLOBALFLAG_SELF_TOGRAVE`.
+    pub(crate) self_tograve_set: std::collections::BTreeSet<CardId>,
+    pub(crate) self_tograve_flag: bool,
     pub(crate) shuffle_check_was_disabled: Vec<bool>,
     /// Upstream: `field::nil_event`, a persistent event the idle and phase code mutate.
     pub(crate) nil_event: crate::chain::TEvent,
@@ -630,6 +635,7 @@ impl<H: Host> Duel<H> {
             Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player } => self.lp_change(*player, *amount, *recover, *reason, *reason_effect, *reason_player, step),
             Unit::Adjust => self.adjust_unit(step),
             Unit::SelfDestroy => self.self_destroy_unit(step),
+            Unit::SelfToGrave => self.self_to_grave_unit(step),
             Unit::SelectBattleCmd { player } => self.select_battle_cmd(*player, step),
             Unit::SelectTribute { player, cancelable, min, max, zone, target, toplayer, from_release_cards, must } => self.select_tribute(*player, *cancelable, *min, *max, *zone, *target, *toplayer, *from_release_cards, must, step),
             Unit::SelectTributeP { player, cancelable, min, max } => self.select_tribute_p(*player, *cancelable, min, max, step),

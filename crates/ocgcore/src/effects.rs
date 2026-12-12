@@ -126,7 +126,10 @@ impl<H: Host> Duel<H> {
             return unsupported("a copy-inheriting effect");
         }
         let code64 = u64::from(code);
-        if code64 == c::EFFECT_SELF_TOGRAVE || code64 == c::EVENT_DETACH_MATERIAL || kind & ty(c::EFFECT_TYPE_GRANT) != 0 {
+        if code64 == c::EFFECT_SELF_TOGRAVE {
+            self.core.self_tograve_flag = true;
+        }
+        if code64 == c::EVENT_DETACH_MATERIAL || kind & ty(c::EFFECT_TYPE_GRANT) != 0 {
             return unsupported("an effect that sets a global flag or grants effects");
         }
         let single = kind & ty(c::EFFECT_TYPE_SINGLE) != 0;

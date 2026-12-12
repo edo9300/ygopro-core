@@ -983,3 +983,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `EFFECT_SELF_DESTROY` single effects and `EVENT_DESTROYED` global listeners are admitted by the support gate.
 - Still unported: `EFFECT_SELF_TOGRAVE`, `SelfDestroyUnique` and the `unique_cards` set (cards with `SetUniqueOnField` still cannot enter the field).
 - Oracle scenario: `self_destroy_effect_destroys_the_card_when_its_condition_holds`. The port is unfinished.
+
+## Slice: EFFECT_SELF_TOGRAVE
+
+- Registering `EFFECT_SELF_TOGRAVE` sets the global flag; `adjust_self_destroy_set` now also fills `self_tograve_set` and runs `Unit::SelfToGrave`. `EVENT_TO_GRAVE` global listeners are admitted by the gate.
+- Oracle scenario: `self_to_grave_effect_sends_the_card_to_the_graveyard_when_its_condition_holds`. Still unported: `SelfDestroyUnique`/`unique_cards`. The port is unfinished.
