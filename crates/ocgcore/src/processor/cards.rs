@@ -582,6 +582,7 @@ impl<H: Host> Duel<H> {
                     self.cards[id.0 as usize].previous.location = 0;
                 } else if u64::from(oloc) & c::LOCATION_ONFIELD != 0 {
                     self.card_reset(id, c::RESET_LEAVE as u32, c::RESET_EVENT as u32);
+                    self.card_clear_card_target(id);
                     leave_field.push(id);
                 } else if oloc == GRAVE {
                     leave_grave.push(id);
@@ -632,6 +633,7 @@ impl<H: Host> Duel<H> {
                 let (mut tohand, mut todeck, mut tograve, mut remove) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
                 let (mut discard, mut released, mut destroyed) = (Vec::new(), Vec::new(), Vec::new());
                 for &id in targets.iter() {
+                    self.card_clear_card_target(id);
                     let card = &self.cards[id.0 as usize];
                     let nloc = card.location;
                     let token_removed = u64::from(card.data.card_type) & c::TYPE_TOKEN != 0 && card.sendto.location == crate::field::REMOVED;

@@ -1258,14 +1258,10 @@ fn is_can_remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// Equip and card-target relations are never created yet (`Duel.Equip` and `Card.SetCardTarget` are
-/// unported), so these getters all see empty relations.
+/// The equip getters still see empty relations: `Duel.Equip` is unported.
 fn empty_group_getter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let _ = CardId::from_lua(cx, 1)?;
-    let g = duel_of(cx)?.new_group(Vec::new());
-    let h = cx.register_object(crate::script::lua::ObjKind::Group, g.0, true);
-    duel_of(cx)?.set_group_handle(g, h.clone());
-    cx.push_object(&h);
+    push_cards_group(cx, Vec::new())?;
     Ok(Flow::Return)
 }
 
@@ -1281,12 +1277,71 @@ fn zero_getter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+fn get_card_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let cards = duel_of(cx)?.card_target_cards(id);
+    push_cards_group(cx, cards)?;
+    Ok(Flow::Return)
+}
+
+fn get_first_card_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    match duel_of(cx)?.card_target_cards(id).first().copied() {
+        Some(t) => {
+            let h = duel_of(cx)?.card_handle(t);
+            cx.push_object(&h);
+        }
+        None => cx.push_nil(),
+    }
+    Ok(Flow::Return)
+}
+
+fn get_card_target_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let n = duel_of(cx)?.card_target_cards(id).len();
+    cx.push_integer(n as i64);
+    Ok(Flow::Return)
+}
+
+fn get_owner_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let cards = duel_of(cx)?.card_target_owners(id);
+    push_cards_group(cx, cards)?;
+    Ok(Flow::Return)
+}
+
+fn get_owner_target_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let n = duel_of(cx)?.card_target_owners(id).len();
+    cx.push_integer(n as i64);
+    Ok(Flow::Return)
+}
+
 /// `Card:IsHasCardTarget(card)`.
 fn is_has_card_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let _ = CardId::from_lua(cx, 1)?;
+    let id = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    let _ = CardId::from_lua(cx, 2)?;
-    cx.push_boolean(false);
+    let other = CardId::from_lua(cx, 2)?;
+    let has = duel_of(cx)?.card_target_cards(id).contains(&other);
+    cx.push_boolean(has);
+    Ok(Flow::Return)
+}
+
+/// `Card:SetCardTarget(card)`.
+fn set_card_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let other = CardId::from_lua(cx, 2)?;
+    duel_of(cx)?.card_set_card_target(id, other);
+    Ok(Flow::Return)
+}
+
+/// `Card:CancelCardTarget(card)`.
+fn cancel_card_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let other = CardId::from_lua(cx, 2)?;
+    duel_of(cx)?.card_cancel_target(id, other);
     Ok(Flow::Return)
 }
 
@@ -1784,12 +1839,14 @@ pub fn register(state: &mut State) {
             ("GetOverlayCount", get_overlay_count),
             ("GetEquipTarget", nil_getter),
             ("GetEquipGroup", empty_group_getter),
-            ("GetCardTarget", empty_group_getter),
-            ("GetFirstCardTarget", nil_getter),
-            ("GetCardTargetCount", zero_getter),
+            ("GetCardTarget", get_card_target),
+            ("GetFirstCardTarget", get_first_card_target),
+            ("GetCardTargetCount", get_card_target_count),
             ("IsHasCardTarget", is_has_card_target),
-            ("GetOwnerTarget", empty_group_getter),
-            ("GetOwnerTargetCount", zero_getter),
+            ("GetOwnerTarget", get_owner_target),
+            ("GetOwnerTargetCount", get_owner_target_count),
+            ("SetCardTarget", set_card_target),
+            ("CancelCardTarget", cancel_card_target),
             ("GetOverlayGroup", get_overlay_group),
             ("GetOverlayTarget", get_overlay_target),
             ("IsCanChangePosition", is_can_change_position),

@@ -1915,6 +1915,44 @@ end",
 }
 
 #[test]
+fn set_and_cancel_card_target_relations() {
+    let m3 = Card { team: 0, code: 1, location: 0x04, sequence: 3, position: 0x1 };
+    run(&Scenario {
+        name: "card target",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local a = g:GetFirst()
+    local b = g:GetNext()
+    local c = g:GetNext()
+    a:SetCardTarget(b)
+    a:SetCardTarget(c)
+    a:SetCardTarget(c)
+    Debug.Message('t1', a:GetCardTargetCount(), a:IsHasCardTarget(b), a:GetFirstCardTarget():GetSequence(), b:GetOwnerTargetCount(), c:GetOwnerTarget():GetCount())
+    a:CancelCardTarget(c)
+    a:CancelCardTarget(c)
+    Debug.Message('t2', a:GetCardTarget():GetCount(), c:GetOwnerTargetCount(), a:IsHasCardTarget(c))
+    Duel.SendtoGrave(b, REASON_EFFECT)
+    Debug.Message('t3', a:GetCardTargetCount(), b:GetOwnerTargetCount())
+    c:SetCardTarget(a)
+    a:SetCardTarget(c)
+    Debug.Message('t4', c:GetCardTargetCount(), a:GetCardTargetCount(), a:GetOwnerTargetCount())
+    Duel.ChangePosition(c, POS_FACEDOWN_DEFENSE)
+    Debug.Message('t5', c:GetCardTargetCount(), a:GetCardTargetCount(), a:GetOwnerTargetCount())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE0, MZONE1, m3],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x60, 0x61],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_tribute_with_a_full_field() {
     let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
     let bewd = Card { team: 0, code: 89631139, location: 0x02, sequence: 1, position: 0x1 };

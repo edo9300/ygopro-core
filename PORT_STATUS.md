@@ -821,3 +821,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Processors::SelectTribute` steps 1-3 (must-free-a-zone flow over `SelectUnselectCard`) ported for the Lua `Duel.SelectTribute` path; the old "not ported" error is gone. Oracle scenario (five own monsters, level-8 target, cancel) matches frames and logs. The Summon rule still uses its own simplified first step.
 - Extra-release and double/triple-tribute effects remain unported. The port is unfinished.
+
+## Slice: card-target relations
+
+- `Card.SetCardTarget`/`CancelCardTarget` and the real `GetCardTarget`, `GetFirstCardTarget`, `GetCardTargetCount`, `IsHasCardTarget`, `GetOwnerTarget`, `GetOwnerTargetCount`. `Card` gains `target_cards`/`target_owner`; `MSG_CARD_TARGET`/`MSG_CANCEL_TARGET` emitted; `QUERY_TARGET_CARD` now encodes the real list; `clear_card_target` runs where upstream calls it (leaving the field in SendTo steps 4 and 10, `MoveToField`, turning face-down), including removing owner-related single effects. Oracle scenario matches frames and logs.
+- Equip relations (`Duel.Equip`, `EquipComplete`, unequip on leave, `GetEquip*`) are still unported, as are the xyz-material call site of `clear_card_target` and target-effect disable bookkeeping. The port is unfinished.

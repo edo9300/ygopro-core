@@ -447,6 +447,7 @@ impl<H: Host> Duel<H> {
                     }
                     if opos & c::POS_FACEUP as u32 != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
                         self.card_reset(id, c::RESET_TURN_SET as u32, c::RESET_EVENT as u32);
+                        self.card_clear_card_target(id);
                         self.cards[id.0 as usize].status |= c::STATUS_SET_TURN as u32;
                         self.card_enable_field_effect(id, false);
                         self.cards[id.0 as usize].previous.location = 0;

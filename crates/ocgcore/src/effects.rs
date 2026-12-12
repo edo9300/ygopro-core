@@ -232,6 +232,67 @@ impl<H: Host> Duel<H> {
         Ok(id)
     }
 
+    /// Upstream: `card::add_card_target`.
+    pub(crate) fn card_add_card_target(&mut self, card: CardId, target: CardId) {
+        let t = &mut self.cards[card.0 as usize].target_cards;
+        if let Err(at) = t.binary_search(&target) {
+            t.insert(at, target);
+        }
+        let o = &mut self.cards[target.0 as usize].target_owner;
+        if let Err(at) = o.binary_search(&card) {
+            o.insert(at, card);
+        }
+        let (a, b) = (self.cards[card.0 as usize].clone(), self.cards[target.0 as usize].clone());
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(c::MSG_CARD_TARGET as u8);
+            a.write_info_location(w);
+            b.write_info_location(w);
+        });
+    }
+
+    /// Upstream: `card::cancel_card_target`.
+    pub(crate) fn card_cancel_card_target(&mut self, card: CardId, target: CardId) {
+        let t = &mut self.cards[card.0 as usize].target_cards;
+        let Ok(at) = t.binary_search(&target) else { return };
+        t.remove(at);
+        let o = &mut self.cards[target.0 as usize].target_owner;
+        if let Ok(at) = o.binary_search(&card) {
+            o.remove(at);
+        }
+        let (a, b) = (self.cards[card.0 as usize].clone(), self.cards[target.0 as usize].clone());
+        crate::processor::emit(&mut self.out, |w| {
+            w.u8(c::MSG_CANCEL_TARGET as u8);
+            a.write_info_location(w);
+            b.write_info_location(w);
+        });
+    }
+
+    /// Upstream: `card::clear_card_target`.
+    pub(crate) fn card_clear_card_target(&mut self, card: CardId) {
+        let owners = std::mem::take(&mut self.cards[card.0 as usize].target_owner);
+        for o in owners {
+            self.cards[o.0 as usize].target_cards.retain(|&x| x != card);
+        }
+        let targets = std::mem::take(&mut self.cards[card.0 as usize].target_cards);
+        for t in targets {
+            self.cards[t.0 as usize].target_owner.retain(|&x| x != card);
+            let doomed: Vec<EffectId> = self.cards[t.0 as usize]
+                .effects
+                .single
+                .0
+                .iter()
+                .map(|&(_, e)| e)
+                .filter(|&e| {
+                    let d = &self.effects[e.0 as usize];
+                    d.owner == Some(card) && d.flag[0] & 0x0100_0000 /* EFFECT_FLAG_OWNER_RELATE */ != 0
+                })
+                .collect();
+            for e in doomed {
+                let _ = self.card_remove_effect(t, e);
+            }
+        }
+    }
+
     /// Upstream: `card::remove_effect`. Counter-permit and unique-check codes (which need more
     /// state) are refused. The disable-check bookkeeping is skipped: no admitted effect can
     /// disable anything.

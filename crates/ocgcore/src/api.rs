@@ -1159,6 +1159,22 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::SelectUnselectCard { player: p, cancelable, min, max, finishable });
     }
 
+    fn card_set_card_target(&mut self, card: CardId, target: CardId) {
+        self.card_add_card_target(card, target);
+    }
+
+    fn card_cancel_target(&mut self, card: CardId, target: CardId) {
+        self.card_cancel_card_target(card, target);
+    }
+
+    fn card_target_cards(&self, card: CardId) -> Vec<CardId> {
+        self.cards[card.0 as usize].target_cards.clone()
+    }
+
+    fn card_target_owners(&self, card: CardId) -> Vec<CardId> {
+        self.cards[card.0 as usize].target_owner.clone()
+    }
+
     fn start_announce_card(&mut self, player: u8, options: Vec<u64>) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.core.select_options = options;
@@ -3136,7 +3152,7 @@ impl<H: Host> Duel<H> {
         let id = self.field_card(player, u8::try_from(location).ok()?, sequence)?;
         let mut w = Writer::new();
         let related = self.is_related_to_chains(id);
-        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), &mut w);
+        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &mut w);
         Some(w.finish())
     }
 
@@ -3179,7 +3195,7 @@ impl<H: Host> Duel<H> {
         } else if let Ok(loc) = u8::try_from(location) {
             let pf = &self.field.players[usize::from(player.id())];
             let mut one = |slot: Option<CardId>| match slot {
-                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), &mut body),
+                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &mut body),
                 None => {
                     body.i16(0);
                 }

@@ -128,6 +128,10 @@ pub struct Card {
     /// Upstream: `material_cards`, in card order.
     pub(crate) material_cards: Vec<crate::ids::CardId>,
     pub(crate) relations: std::collections::HashMap<crate::ids::CardId, u32>,
+    /// Upstream: `effect_target_cards`, in card order.
+    pub(crate) target_cards: Vec<crate::ids::CardId>,
+    /// Upstream: `effect_target_owner`, in card order.
+    pub(crate) target_owner: Vec<crate::ids::CardId>,
 }
 
 /// Upstream: the printed-value half of `previous` (`card_state::code`, `code2`, `setcodes`, `type`, ...).
@@ -164,7 +168,7 @@ impl Default for Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
     }
 
     /// The card's printed data.
@@ -293,7 +297,7 @@ impl Card {
     ///
     /// Each requested field is `u16 size, u32 flag, value`; `IS_PUBLIC` and the terminating
     /// `QUERY_END` are always written.
-    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, w: &mut Writer) {
+    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, targets: &[&Card], w: &mut Writer) {
         let field32 = |w: &mut Writer, flag: u32, v: u32| {
             if flags & flag != 0 {
                 w.u16(8).u32(flag).u32(v);
@@ -331,11 +335,15 @@ impl Card {
                 w.u16(14).u32(flag).u16(0).u64(0);
             }
         }
-        // Target cards, overlay materials, counters: all empty.
-        for flag in [QUERY_TARGET_CARD, QUERY_OVERLAY_CARD] {
-            if flags & flag != 0 {
-                w.u16(8).u32(flag).u32(0);
+        if flags & QUERY_TARGET_CARD != 0 {
+            w.u16((8 + targets.len() * 10) as u16).u32(QUERY_TARGET_CARD).u32(targets.len() as u32);
+            for t in targets {
+                t.write_info_location(w);
             }
+        }
+        // Overlay materials: always empty.
+        if flags & QUERY_OVERLAY_CARD != 0 {
+            w.u16(8).u32(QUERY_OVERLAY_CARD).u32(0);
         }
         if flags & QUERY_COUNTERS != 0 {
             w.u16((8 + self.counters.len() * 4) as u16).u32(QUERY_COUNTERS).u32(self.counters.len() as u32);
@@ -442,7 +450,7 @@ mod tests {
     #[test]
     fn query_always_ends_with_public_and_end_markers() {
         let mut w = Writer::new();
-        card(TYPE_MONSTER, 4).write_infos(0, false, None, &mut w);
+        card(TYPE_MONSTER, 4).write_infos(0, false, None, &[], &mut w);
         // IS_PUBLIC (u16 5, u32 flag, u8) then QUERY_END (u16 4, u32 flag)
         assert_eq!(w.finish().len(), 7 + 6);
     }

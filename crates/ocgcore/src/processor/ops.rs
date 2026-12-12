@@ -871,6 +871,7 @@ impl<H: Host> Duel<H> {
                         resetflag |= c::RESET_MSCHANGE;
                     }
                     self.card_reset(target, resetflag as u32, c::RESET_EVENT as u32);
+                    self.card_clear_card_target(target);
                 }
                 if u64::from(self.cards[target.0 as usize].location) & c::LOCATION_ONFIELD == 0 {
                     self.cards[target.0 as usize].relate_effect.clear();

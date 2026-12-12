@@ -564,6 +564,10 @@ pub trait DuelAccess {
     fn tribute_room(&mut self, target: crate::ids::CardId, player: u8, toplayer: u8, zone: u32) -> i32;
     fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: crate::ids::CardId, cards: Vec<crate::ids::CardId>);
     fn start_select_unselect(&mut self, player: u8, cancelable: bool, min: u16, max: u16, finishable: bool, select: Vec<crate::ids::CardId>, unselect: Vec<crate::ids::CardId>);
+    fn card_set_card_target(&mut self, card: crate::ids::CardId, target: crate::ids::CardId);
+    fn card_cancel_target(&mut self, card: crate::ids::CardId, target: crate::ids::CardId);
+    fn card_target_cards(&self, card: crate::ids::CardId) -> Vec<crate::ids::CardId>;
+    fn card_target_owners(&self, card: crate::ids::CardId) -> Vec<crate::ids::CardId>;
     fn start_announce_card(&mut self, player: u8, options: Vec<u64>);
     fn start_announce_number(&mut self, player: u8, options: Vec<u64>);
     fn last_return_u64(&self) -> u64;
