@@ -6729,3 +6729,28 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn a_destroy_replace_effect_saves_a_card_from_battle_destruction() {
+    run(&Scenario {
+        name: "battle destroy replace",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS) e:SetCode(EFFECT_DESTROY_REPLACE) e:SetRange(LOCATION_MZONE)
+  e:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+    if chk == 0 then Debug.Message('rep chk0', eg:GetCount(), r) return true end
+    Debug.Message('rep chk1') return true
+  end)
+  e:SetOperation(function(e, tp) Debug.Message('rep op', e:GetHandler():GetLocation()) end)
+  c:RegisterEffect(e)
+  local d = Effect.CreateEffect(c)
+  d:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F) d:SetCode(EVENT_DESTROYED)
+  d:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('destroyed', tp, r) end)
+  c:RegisterEffect(d)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}

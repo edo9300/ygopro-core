@@ -1467,10 +1467,29 @@ impl<H: Host> Duel<H> {
                 for id in [Some(attacker), target].into_iter().flatten() {
                     self.cards[id.0 as usize].status &= !(c::STATUS_BATTLE_RESULT as u32);
                 }
-                self.core.battle_destroyed = des;
+                self.core.battle_destroy_rep.clear();
+                self.core.desrep_chain.clear();
+                self.core.battle_destroyed = des.clone();
+                self.core.battle_destroyed_group = None;
+                if !des.is_empty() {
+                    let g = self.new_event_group(des.clone());
+                    self.core.battle_destroyed_group = Some(g);
+                    self.proc.emplace_at(Unit::Destroy { targets: des, group: Some(g), reason_effect: None, reason: c::REASON_BATTLE as u32, reason_player: crate::chain::PLAYER_NONE }, 10);
+                }
                 Flow::Next
             }
             29 => {
+                // `Destroy` step 10 removed the cards an effect kept on the field
+                if let Some(g) = self.core.battle_destroyed_group.take() {
+                    self.core.battle_destroyed = self.groups[g.0 as usize].container.clone();
+                }
+                let rep = std::mem::take(&mut self.core.battle_destroy_rep);
+                if !rep.is_empty() {
+                    self.destroy_cards(rep, None, (c::REASON_EFFECT | c::REASON_REPLACE) as u32, crate::chain::PLAYER_NONE, 0);
+                }
+                if !self.core.desrep_chain.is_empty() {
+                    self.proc.emplace_at(Unit::OperationReplace { effect: None, group: None, target: None, is_destroy: false }, 15);
+                }
                 self.adjust_all();
                 Flow::Next
             }
@@ -1518,7 +1537,6 @@ impl<H: Host> Duel<H> {
                     .filter(|&id| self.cards[id.0 as usize].location == MZONE)
                     .collect();
                 if !des.is_empty() {
-                    self.assert_no_destroy_effects(&des);
                     self.proc.subunits.push(Frame { unit: Unit::Destroy { targets: des, group: None, reason_effect: None, reason: c::REASON_BATTLE as u32, reason_player: crate::chain::PLAYER_NONE }, step: 3 });
                 }
                 self.adjust_all();

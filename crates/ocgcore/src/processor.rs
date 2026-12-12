@@ -142,9 +142,9 @@ pub(crate) enum Unit {
     DamageStep { attacker: Option<CardId>, attack_target: Option<CardId>, new_attack: bool, backup_phase: u32 },
     Destroy { targets: Vec<CardId>, group: Option<crate::ids::GroupId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8 },
     /// Upstream: `Processors::DestroyReplace` (the non-battle form).
-    DestroyReplace { group: crate::ids::GroupId, target: CardId },
+    DestroyReplace { group: crate::ids::GroupId, target: CardId, battle: bool },
     /// Upstream: `Processors::OperationReplace`: `target` is `None` for the group form (steps 5 to 8).
-    OperationReplace { effect: crate::ids::EffectId, group: crate::ids::GroupId, target: Option<CardId>, is_destroy: bool },
+    OperationReplace { effect: Option<crate::ids::EffectId>, group: Option<crate::ids::GroupId>, target: Option<CardId>, is_destroy: bool },
     Damage { player: Player, amount: u32 },
     /// `Duel.Damage` / `Duel.Recover` (upstream `Processors::Damage` / `Recover`, not the battle path).
     LpChange { player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, is_step: bool },
@@ -485,6 +485,10 @@ pub(crate) struct Core {
     pub(crate) continuous_chain: Vec<crate::chain::Chain>,
     /// Upstream: `core.destroy_canceled`.
     pub(crate) destroy_canceled: Vec<CardId>,
+    /// Upstream: `core.desrep_chain`, `core.battle_destroy_rep`, and `cards_destroyed_by_battle` of the Damage Step.
+    pub(crate) desrep_chain: Vec<crate::chain::Chain>,
+    pub(crate) battle_destroy_rep: Vec<CardId>,
+    pub(crate) battle_destroyed_group: Option<crate::ids::GroupId>,
     pub(crate) delayed_continuous_tp: Vec<crate::chain::Chain>,
     pub(crate) delayed_continuous_ntp: Vec<crate::chain::Chain>,
     pub(crate) conti_solving: bool,
@@ -724,7 +728,7 @@ impl<H: Host> Duel<H> {
             Unit::ForcedBattle { backup_phase } => self.forced_battle(backup_phase, step),
             Unit::DamageStep { attacker, attack_target, new_attack, backup_phase } => self.damage_step(attacker, attack_target, *new_attack, backup_phase, step),
             Unit::Destroy { targets, group, reason_effect, reason, reason_player } => self.destroy_unit(targets, group, *reason_effect, *reason, *reason_player, step),
-            Unit::DestroyReplace { group, target } => self.destroy_replace_unit(*group, *target),
+            Unit::DestroyReplace { group, target, battle } => self.destroy_replace_unit(*group, *target, *battle),
             Unit::OperationReplace { effect, group, target, is_destroy } => self.operation_replace_unit(*effect, *group, *target, *is_destroy, step),
             Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),
             Unit::DiscardHand { player, min, max, reason } => self.discard_hand(*player, *min, *max, *reason, step),

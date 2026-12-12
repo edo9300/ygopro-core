@@ -1345,3 +1345,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Gate admits single/field indestructible and substitute effects and single/field continuous `EFFECT_DESTROY_REPLACE`.
 - The battle variant (`Destroy` step 10, `DestroyReplace` battle form, `desrep_chain`, `OperationReplace` steps 10+) is not ported: battle destruction asserts none of these effects exist. Send-replace is still asserted absent.
 - Oracle scenario `destroy_honours_indestructible_count_and_destroy_replace_effects` (indestructible-by-effect, count limit, replace with target and operation, `IsDestructable`) matches logs and frames. 363 tests pass. The port is not finished.
+
+## Slice 22: battle destroy variant
+
+- `Destroy` steps 10–12, `DestroyReplace` (battle form), `OperationReplace` steps 10–13, 15, 16 with `core.desrep_chain` and `core.battle_destroy_rep`; the Damage Step (28, 29) now runs them, and the cards a replacement kept are dropped before the destroyed statuses are set. The battle-destruction assertion is gone.
+- Oracle scenario `a_destroy_replace_effect_saves_a_card_from_battle_destruction` matches. Not covered: `EFFECT_BATTLE_DESTROY_REDIRECT`, send-replace. The port is not finished.

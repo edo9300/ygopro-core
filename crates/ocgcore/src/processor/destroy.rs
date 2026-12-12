@@ -89,16 +89,6 @@ impl<H: Host> Duel<H> {
         true
     }
 
-    /// The battle variant of `Destroy` (step 10, `DestroyReplace` with `battle`, `desrep_chain`) is not ported.
-    pub(super) fn assert_no_destroy_effects(&mut self, cards: &[CardId]) {
-        assert!(self.field.effects.continuous.range(c::EFFECT_DESTROY_REPLACE as u32).is_empty(), "destroy-replace effects during battle destruction are not ported yet");
-        for &card in cards {
-            for code in [c::EFFECT_INDESTRUCTABLE, c::EFFECT_INDESTRUCTABLE_COUNT, c::EFFECT_DESTROY_SUBSTITUTE, c::EFFECT_DESTROY_REPLACE] {
-                assert!(self.card_filter_effect(card, code as u32, false).is_empty(), "destruction-related effects during battle destruction are not ported yet");
-            }
-        }
-    }
-
     /// Upstream: `field::operation_replace(type, step, targets)`.
     pub(crate) fn operation_replace(&mut self, code: u64, step: u16, group: GroupId) {
         let is_destroy = code == c::EFFECT_DESTROY_REPLACE;
@@ -106,13 +96,13 @@ impl<H: Host> Duel<H> {
         let mut opponents = Vec::new();
         for e in self.field.effects.continuous.range(u32::try_from(code).unwrap_or(0)) {
             if self.effect_handler_player(e) == tp {
-                self.proc.emplace_at(Unit::OperationReplace { effect: e, group, target: None, is_destroy }, step);
+                self.proc.emplace_at(Unit::OperationReplace { effect: Some(e), group: Some(group), target: None, is_destroy }, step);
             } else {
                 opponents.push(e);
             }
         }
         for e in opponents {
-            self.proc.emplace_at(Unit::OperationReplace { effect: e, group, target: None, is_destroy }, step);
+            self.proc.emplace_at(Unit::OperationReplace { effect: Some(e), group: Some(group), target: None, is_destroy }, step);
         }
     }
 
@@ -139,9 +129,88 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::OperationReplace&)`, steps 0 to 3 (one card) and 5 to 8 (the group).
-    pub(super) fn operation_replace_unit(&mut self, replace_effect: EffectId, group: GroupId, target: Option<CardId>, is_destroy: bool, step: u16) -> Flow {
+    pub(super) fn operation_replace_unit(&mut self, replace_effect: Option<EffectId>, group: Option<GroupId>, target: Option<CardId>, is_destroy: bool, step: u16) -> Flow {
+        // step 15 and 16 (`replace_effect` is null) run the operations the battle variant deferred
+        if step == 15 || step == 16 {
+            if step == 16 {
+                self.core.continuous_chain.pop();
+                return Flow::Jump(14);
+            }
+            if self.core.desrep_chain.is_empty() {
+                return Flow::Done;
+            }
+            let chain = self.core.desrep_chain.remove(0);
+            let (reffect, evt) = (chain.triggering_effect, chain.evt.clone());
+            self.core.continuous_chain.push(chain);
+            if self.effects[reffect.0 as usize].operation == 0 {
+                return Flow::Next;
+            }
+            self.events.sub_solving_event.push(evt);
+            let player = self.effect_handler_player(reffect);
+            self.proc.emplace(Unit::ExecuteOperation { effect: reffect, player });
+            return Flow::Next;
+        }
+        let replace_effect = replace_effect.expect("steps below 15 have an effect");
+        let group = group.expect("steps below 15 have a group");
         let hp = self.effect_handler_player(replace_effect);
         match step {
+            10 | 12 => {
+                let evt = if step == 10 {
+                    let target = target.expect("the per-card form has a target");
+                    if self.returns_i32() != 0 || self.effects[replace_effect.0 as usize].target == 0 {
+                        return Flow::Done;
+                    }
+                    let (reason_effect, reason, reason_player) = self.card_reason_triple(target);
+                    crate::chain::TEvent { event_cards: Some(group), event_player: hp, event_value: 0, reason, reason_effect, reason_player, ..Default::default() }
+                } else {
+                    let cards = self.group_cards_of(group);
+                    let Some(&pc) = cards.first() else {
+                        return Flow::Done;
+                    };
+                    let (reason_effect, reason, reason_player) = self.card_reason_triple(pc);
+                    crate::chain::TEvent { event_cards: Some(group), event_player: hp, event_value: 0, reason, reason_effect, reason_player, ..Default::default() }
+                };
+                if !self.effect_is_activateable(replace_effect, hp, &evt, [false; 5]) || (step == 12 && self.effects[replace_effect.0 as usize].value == 0) {
+                    return Flow::Done;
+                }
+                let mut chain = crate::chain::Chain::new(replace_effect);
+                chain.triggering_player = evt.event_player;
+                chain.evt = evt.clone();
+                self.core.continuous_chain.push(chain);
+                self.events.sub_solving_event.push(evt);
+                self.proc.emplace(Unit::ExecuteTarget { effect: replace_effect, player: hp });
+                Flow::Next
+            }
+            11 | 13 => {
+                if self.returns_i32() != 0 {
+                    if step == 11 {
+                        let target = target.expect("the per-card form has a target");
+                        self.group_remove(group, target);
+                        self.restore_temp_reason(target);
+                        if is_destroy {
+                            self.core.destroy_canceled.push(target);
+                        }
+                    } else {
+                        for card in self.group_cards_of(group) {
+                            if self.effect_get_value(replace_effect, Some(card), &[]) != 0 {
+                                self.restore_temp_reason(card);
+                                if is_destroy {
+                                    self.core.destroy_canceled.push(card);
+                                }
+                                self.group_remove(group, card);
+                            }
+                        }
+                    }
+                    self.effect_dec_count(replace_effect, hp);
+                    if let Some(front) = self.core.continuous_chain.first().cloned() {
+                        self.core.desrep_chain.push(front);
+                    }
+                }
+                if !self.core.continuous_chain.is_empty() {
+                    self.core.continuous_chain.remove(0);
+                }
+                Flow::Done
+            }
             0 => {
                 let target = target.expect("the per-card form has a target");
                 if self.returns_i32() != 0 || self.effects[replace_effect.0 as usize].target == 0 {
@@ -224,7 +293,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::DestroyReplace&)` with `battle == false`.
-    pub(super) fn destroy_replace_unit(&mut self, group: GroupId, target: CardId) -> Flow {
+    pub(super) fn destroy_replace_unit(&mut self, group: GroupId, target: CardId, battle: bool) -> Flow {
         let location = u64::from(self.cards[target.0 as usize].location);
         if location & (c::LOCATION_GRAVE | c::LOCATION_REMOVED) != 0 {
             self.restore_temp_reason(target);
@@ -238,7 +307,12 @@ impl<H: Host> Duel<H> {
         self.set_returns_i32(0);
         let effects: Vec<EffectId> = self.cards[target.0 as usize].effects.single.range(c::EFFECT_DESTROY_REPLACE as u32).into_iter().collect();
         for peff in effects {
-            self.proc.emplace(Unit::OperationReplace { effect: peff, group, target: Some(target), is_destroy: true });
+            let unit = Unit::OperationReplace { effect: Some(peff), group: Some(group), target: Some(target), is_destroy: true };
+            if battle {
+                self.proc.emplace_at(unit, 10);
+            } else {
+                self.proc.emplace(unit);
+            }
         }
         Flow::Done
     }
@@ -391,7 +465,7 @@ impl<H: Host> Duel<H> {
             1 => {
                 let g = group.expect("step 0 made the group");
                 for pcard in targets.clone() {
-                    self.proc.emplace(Unit::DestroyReplace { group: g, target: pcard });
+                    self.proc.emplace(Unit::DestroyReplace { group: g, target: pcard, battle: false });
                 }
                 Flow::Next
             }
@@ -451,6 +525,99 @@ impl<H: Host> Duel<H> {
                 }
                 self.proc.emplace_at(unit, 1);
                 Flow::Next
+            }
+            10 => {
+                let g = group.expect("the battle code made the group");
+                let mut substituted: Vec<CardId> = Vec::new();
+                let mut gone: Vec<CardId> = Vec::new();
+                for pcard in targets.clone() {
+                    let (card_location, overlay) = {
+                        let k = &self.cards[pcard.0 as usize];
+                        (u64::from(k.location), k.overlay_target.is_some())
+                    };
+                    if overlay || card_location & (c::LOCATION_GRAVE | c::LOCATION_REMOVED) != 0 {
+                        self.restore_temp_reason(pcard);
+                        self.cards[pcard.0 as usize].status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
+                        gone.push(pcard);
+                        continue;
+                    }
+                    let (c_re, c_reason, c_rp) = self.card_reason_triple(pcard);
+                    let args = [CArg::Effect(c_re), CArg::Int(i64::from(c_reason)), CArg::Int(i64::from(c_rp))];
+                    let mut indes = false;
+                    for peff in self.card_filter_effect(pcard, c::EFFECT_INDESTRUCTABLE as u32, true) {
+                        if self.effect_check_value_condition(peff, &args) {
+                            self.hint_card_of_effect(peff);
+                            indes = true;
+                            break;
+                        }
+                    }
+                    if !indes {
+                        for peff in self.card_filter_effect(pcard, c::EFFECT_INDESTRUCTABLE_COUNT as u32, true) {
+                            let d = &self.effects[peff.0 as usize];
+                            if d.flag[0] & COUNT_LIMIT != 0 {
+                                if d.count_limit == 0 {
+                                    continue;
+                                }
+                                if self.effect_check_value_condition(peff, &args) {
+                                    self.effect_dec_count(peff, PLAYER_NONE);
+                                    self.hint_card_of_effect(peff);
+                                    indes = true;
+                                }
+                            } else {
+                                let ct = self.effect_get_value_args(peff, &args);
+                                if ct != 0 {
+                                    let id = self.effects[peff.0 as usize].id;
+                                    let used = self.cards[pcard.0 as usize].indestructable_effects.entry(id).or_insert(0);
+                                    *used += 1;
+                                    if i64::from(*used) <= ct {
+                                        self.hint_card_of_effect(peff);
+                                        indes = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if indes {
+                        self.restore_temp_reason(pcard);
+                        self.cards[pcard.0 as usize].status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
+                        gone.push(pcard);
+                        continue;
+                    }
+                    let mut sub = false;
+                    for peff in self.card_filter_effect(pcard, c::EFFECT_DESTROY_SUBSTITUTE as u32, true) {
+                        if self.effect_check_value_condition(peff, &args) {
+                            let handler = self.effects[peff.0 as usize].handler.expect("a substitute effect has a handler");
+                            if !self.core.battle_destroy_rep.contains(&handler) {
+                                self.core.battle_destroy_rep.push(handler);
+                            }
+                            sub = true;
+                        }
+                    }
+                    if sub {
+                        self.restore_temp_reason(pcard);
+                        self.core.destroy_canceled.push(pcard);
+                        substituted.push(pcard);
+                    }
+                }
+                targets.retain(|k| !gone.contains(k) && !substituted.contains(k));
+                self.groups[g.0 as usize].container = targets.clone();
+                if !targets.is_empty() {
+                    self.operation_replace(c::EFFECT_DESTROY_REPLACE, 12, g);
+                }
+                Flow::Next
+            }
+            11 => {
+                let g = group.expect("the battle code made the group");
+                for pcard in targets.clone() {
+                    self.proc.emplace(Unit::DestroyReplace { group: g, target: pcard, battle: true });
+                }
+                Flow::Next
+            }
+            12 => {
+                for pcard in std::mem::take(&mut self.core.destroy_canceled) {
+                    self.cards[pcard.0 as usize].status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
+                }
+                Flow::Done
             }
             _ => {
                 self.core.operated_set = targets.iter().copied().filter(|&id| self.cards[id.0 as usize].reason & c::REASON_REPLACE as u32 == 0).collect();
