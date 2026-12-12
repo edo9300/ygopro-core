@@ -180,6 +180,7 @@ impl<H: Host> DuelBuilder<H> {
                 players: [PlayerField::new(self.players[0].life_points), PlayerField::new(self.players[1].life_points)],
                 options: self.flags,
                 field_id: 1,
+                turn_id: 0,
                 effects: crate::effects::FieldEffects::default(),
             },
             started: false,
@@ -677,6 +678,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn lua_adjust_instantly(&mut self) {
         self.adjust_instant();
+    }
+
+    fn card_set_turn_counter(&mut self, card: CardId, count: u16) {
+        self.cards[card.0 as usize].turn_counter = u32::from(count);
+        self.emit_card_hint(card, crate::types::constants::CHINT_TURN as u8, u64::from(count));
     }
 
     fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {

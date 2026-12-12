@@ -2507,6 +2507,38 @@ end",
 }
 
 #[test]
+fn card_id_turn_id_and_turn_counter() {
+    run(&Scenario {
+        name: "card ids",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldCard(tp, LOCATION_MZONE, 0)
+    local b = Duel.GetFieldCard(tp, LOCATION_MZONE, 1)
+    local h = e:GetHandler()
+    Debug.Message('ids', a:GetCardID(), b:GetCardID(), h:GetCardID())
+    Debug.Message('turn', a:GetTurnID(), b:GetTurnID(), h:GetTurnID(), a:GetBattlePosition())
+    Debug.Message('counter', a:GetTurnCounter())
+    a:SetTurnCounter(3)
+    b:SetTurnCounter(65540)
+    Debug.Message('counter2', a:GetTurnCounter(), b:GetTurnCounter())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0xa0],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

@@ -144,6 +144,10 @@ getter!(get_previous_location, |k| i64::from(k.previous.location));
 getter!(get_sequence, |k| i64::from(k.sequence));
 getter!(get_previous_sequence, |k| i64::from(k.previous.sequence));
 getter!(get_field_id, |k| i64::from(k.fieldid));
+getter!(get_turn_id, |k| i64::from(k.turnid));
+getter!(get_turn_counter, |k| i64::from(k.turn_counter));
+// `temp.position` starts as `UINT32_MAX` and is only set by the attack procedure, which is not ported.
+getter!(get_battle_position, |_k| i64::from(u32::MAX));
 getter!(get_real_field_id, |k| i64::from(k.fieldid_r));
 getter!(get_location, |k| {
     let hidden = c::STATUS_SUMMONING | c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED | c::STATUS_SPSUMMON_STEP;
@@ -1307,6 +1311,25 @@ fn is_xyz_level(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `infos.card_id` starts at 1 and the temporary card (created with the duel) takes the first id.
+const CARD_ID_OFFSET: i64 = 2;
+
+/// `Card:GetCardID()`: the card's creation order. Upstream: `cardid`, from `infos.card_id++` starting at 1.
+fn get_card_id(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.push_integer(i64::from(id.0) + CARD_ID_OFFSET);
+    Ok(Flow::Return)
+}
+
+/// `Card:SetTurnCounter(count)`.
+fn set_turn_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let count = u16::from_lua(cx, 2)?;
+    duel_of(cx)?.card_set_turn_counter(id, count);
+    Ok(Flow::Return)
+}
+
 /// `Card:GetOriginalCodeRule()`.
 fn get_original_code_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1678,6 +1701,11 @@ pub fn register(state: &mut State) {
             ("IsPreviousLocation", is_previous_location),
             ("GetPreviousLocation", get_previous_location),
             ("GetFieldID", get_field_id),
+            ("GetTurnID", get_turn_id),
+            ("GetTurnCounter", get_turn_counter),
+            ("SetTurnCounter", set_turn_counter),
+            ("GetBattlePosition", get_battle_position),
+            ("GetCardID", get_card_id),
             ("GetRealFieldID", get_real_field_id),
             ("GetSequence", get_sequence),
             ("GetPreviousSequence", get_previous_sequence),

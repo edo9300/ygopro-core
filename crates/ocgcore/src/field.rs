@@ -74,6 +74,8 @@ pub(crate) struct Field {
     pub(crate) options: u64,
     /// The id counter shared by cards, effects and chains. Upstream: `infos.field_id`.
     pub(crate) field_id: u32,
+    /// Upstream: `infos.turn_id`, copied into `card::turnid` when a card is placed.
+    pub(crate) turn_id: u32,
     /// The effects active on the field. Upstream: `field::effects`.
     pub(crate) effects: crate::effects::FieldEffects,
 }
@@ -282,6 +284,7 @@ impl Field {
         let card = &mut cards[id.0 as usize];
         card.fieldid = fieldid;
         card.fieldid_r = fieldid;
+        card.turnid = self.turn_id;
         true
     }
 }
@@ -292,7 +295,7 @@ mod tests {
     use crate::api::CardData;
 
     fn setup(n: u32) -> (Field, Vec<Card>) {
-        let f = Field { players: [PlayerField::new(8000), PlayerField::new(8000)], options: 0, field_id: 1, effects: crate::effects::FieldEffects::default() };
+        let f = Field { players: [PlayerField::new(8000), PlayerField::new(8000)], options: 0, field_id: 1, turn_id: 0, effects: crate::effects::FieldEffects::default() };
         let cards = (0..n).map(|i| Card::new(CardData { code: 100 + i, card_type: 0x11, ..CardData::default() }, Player::One)).collect();
         (f, cards)
     }

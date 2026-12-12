@@ -294,7 +294,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// `MSG_CARD_HINT` for a card.
-    fn emit_card_hint(&mut self, card_id: CardId, hint: u8, value: u64) {
+    pub(crate) fn emit_card_hint(&mut self, card_id: CardId, hint: u8, value: u64) {
         let card = &self.cards[card_id.0 as usize];
         crate::processor::emit(&mut self.out, |w| {
             w.u8(c::MSG_CARD_HINT as u8);

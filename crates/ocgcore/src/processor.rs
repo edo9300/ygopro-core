@@ -637,6 +637,7 @@ impl<H: Host> Duel<H> {
                 self.recharge_effects();
                 self.core.hand_adjusted = false;
                 self.infos.turn_id += 1;
+                self.field.turn_id = self.infos.turn_id;
                 self.infos.turn_player = turn_player;
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_TURN as u8).u8(turn_player.id());
