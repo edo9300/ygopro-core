@@ -1166,6 +1166,11 @@ impl<H: Host> Duel<H> {
             && kind & c::EFFECT_TYPE_SINGLE != 0
             && (SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || custom_event)
             && d.handler.is_some();
+        // The activation-timing and field-residence markers on a card: read by `is_can_be_activated` / `can_activate_effect`
+        // (`EFFECT_TRAP_ACT_IN_HAND`, `EFFECT_QP_ACT_IN_NTPHAND`, the set-turn pair, `EFFECT_BECOME_QUICK`) and by chain resolution (`EFFECT_REMAIN_FIELD`).
+        let timing_marker = kind == c::EFFECT_TYPE_SINGLE
+            && [c::EFFECT_TRAP_ACT_IN_HAND, c::EFFECT_QP_ACT_IN_NTPHAND, c::EFFECT_TRAP_ACT_IN_SET_TURN, c::EFFECT_QP_ACT_IN_SET_TURN, c::EFFECT_BECOME_QUICK, c::EFFECT_REMAIN_FIELD].contains(&u64::from(d.code))
+            && d.handler.is_some();
         // The mark `Duel.NegateRelatedChain` puts on a card; read only by `is_chain_disabled` and removed by `RESET_CHAIN`.
         let chain_mark = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_DISABLE_CHAIN && d.handler.is_some();
         // The summon restrictions `Card:EnableReviveLimit` and the script's own `EFFECT_SPSUMMON_CONDITION` add; read only by
@@ -1246,7 +1251,7 @@ impl<H: Host> Duel<H> {
                 }
                 _ => false,
             };
-        let shape = if destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        let shape = if timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so

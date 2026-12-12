@@ -1388,3 +1388,7 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `Duel.IsPlayerCanX(player)` without a card is `is_player_can_action` (only a missing target function counts).
 - Gate: codes 43, 44, 48, 154 (single/field) and 46 (field, player target).
 - Oracle scenario `release_restrictions_agree_with_the_oracle` (real script output in both cores). Still refused: double/triple tribute, extra-release, `EFFECT_ADD_EXTRA_TRIBUTE`, `EFFECT_DECREASE_TRIBUTE`. Port unfinished.
+
+## Slice 30: activation-timing markers and EFFECT_REMAIN_FIELD
+
+- Gate: single effects `EFFECT_TRAP_ACT_IN_HAND`, `EFFECT_QP_ACT_IN_NTPHAND`, the two `_ACT_IN_SET_TURN` codes, `EFFECT_BECOME_QUICK` and `EFFECT_REMAIN_FIELD`; their readers were already ported (`can_activate_effect`, chain resolution). Oracle scenario `remain_field_keeps_a_resolved_spell_on_the_field`. Port unfinished.

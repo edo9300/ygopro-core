@@ -7013,3 +7013,25 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn remain_field_keeps_a_resolved_spell_on_the_field() {
+    run(&Scenario {
+        name: "remain field",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp) Debug.Message('operation', tp, e:GetHandler():GetLocation()) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_SINGLE)
+  e2:SetCode(EFFECT_REMAIN_FIELD)
+  c:RegisterEffect(e2)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32, 0x46, 0x47, 0x49, 0x4a],
+        activations: Some(1), draws: (0, 0),
+    });
+}
