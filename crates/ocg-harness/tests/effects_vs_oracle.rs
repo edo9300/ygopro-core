@@ -7100,6 +7100,37 @@ end",
 }
 
 #[test]
+fn field_race_and_attribute_changes_agree_with_the_oracle() {
+    run(&Scenario {
+        name: "field race change",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(0, LOCATION_MZONE, 0):GetFirst()
+    Debug.Message('before', tc:GetRace(), tc:GetAttribute())
+    local e1 = Effect.CreateEffect(tc)
+    e1:SetType(EFFECT_TYPE_FIELD) e1:SetCode(EFFECT_CHANGE_RACE) e1:SetRange(LOCATION_MZONE)
+    e1:SetTargetRange(LOCATION_MZONE, 0) e1:SetValue(RACE_PYRO)
+    e1:SetCondition(function(e) Debug.Message('cond') return true end)
+    e1:SetTarget(function(e, c) Debug.Message('tgt', c:GetCode()) return true end)
+    tc:RegisterEffect(e1)
+    local e3 = Effect.CreateEffect(tc)
+    e3:SetType(EFFECT_TYPE_FIELD) e3:SetCode(EFFECT_CHANGE_ATTRIBUTE) e3:SetRange(LOCATION_MZONE)
+    e3:SetTargetRange(LOCATION_MZONE, 0) e3:SetValue(ATTRIBUTE_FIRE)
+    tc:RegisterEffect(e3)
+    Debug.Message('after', tc:GetRace(), tc:GetAttribute(), tc:IsRace(RACE_PYRO))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn cannot_change_position_agrees_with_the_oracle() {
     run(&Scenario {
         name: "cannot change position",

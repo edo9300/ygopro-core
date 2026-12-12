@@ -4219,19 +4219,9 @@ impl<H: Host> Duel<H> {
         out
     }
 
-    /// `card::get_attribute` and `card::get_race` for a query: the printed values with the plain
-    /// `EFFECT_ADD_*` values of `Card:AddMonsterAttribute` applied (the gate admits no other kind).
-    fn query_props(&self, id: CardId) -> (u32, u64) {
-        use crate::types::constants as c;
-        let k = &self.cards[id.0 as usize];
-        let pre_monster = !k.effects.single.range(c::EFFECT_PRE_MONSTER as u32).is_empty();
-        if !pre_monster {
-            return (k.attribute(), k.race());
-        }
-        let add = |code: u64, base: u64| {
-            k.effects.single.range(code as u32).into_iter().fold(base, |v, e| v | u64::from(self.effects[e.0 as usize].value as u32))
-        };
-        (add(c::EFFECT_ADD_ATTRIBUTE, u64::from(k.data.attribute)) as u32, add(c::EFFECT_ADD_RACE, k.data.race))
+    /// `card::get_attribute` and `card::get_race` for a query: the live getters, as upstream calls them.
+    fn query_props(&mut self, id: CardId) -> (u32, u64) {
+        (self.card_get_attribute(id) as u32, self.card_get_race(id))
     }
 
     /// `card::get_type` for a query: the unconditional, plain-valued type effects (`Duel.Equip`'s
@@ -4297,7 +4287,8 @@ impl<H: Host> Duel<H> {
         let mut w = Writer::new();
         let related = self.is_related_to_chains(id);
         let stats = self.query_stats(id);
-        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), self.query_props(id), stats, &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
+        let props = self.query_props(id);
+        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), props, stats, &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
         Some(w.finish())
     }
 
@@ -4346,10 +4337,11 @@ impl<H: Host> Duel<H> {
                     _ => pf.list(loc).map(|l| l.to_vec()).unwrap_or_default(),
                 }
             };
+            let props: std::collections::HashMap<CardId, (u32, u64)> = ids.iter().map(|&id| (id, self.query_props(id))).collect();
             let stats: std::collections::HashMap<CardId, [i32; 6]> = ids.into_iter().filter_map(|id| self.query_stats(id).map(|s| (id, s))).collect();
             let pf = &self.field.players[usize::from(player.id())];
             let mut one = |slot: Option<CardId>| match slot {
-                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), self.query_props(id), stats.get(&id).copied(), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
+                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), props[&id], stats.get(&id).copied(), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
                 None => {
                     body.i16(0);
                 }

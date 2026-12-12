@@ -1452,3 +1452,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Not ported: card-registered field effects with code 12 (probe still panics on card 18973184); the 3 Field Spell "log lines differ" refusals remain.
 
 Slice 41b: card-registered (single/field) `EFFECT_CANNOT_INACTIVATE` / `EFFECT_CANNOT_DISEFFECT` admitted to the gate; probe card 18973184 now matches the oracle. Masks 131074, 131076, 262146 show no divergence lines; workspace tests green. No dedicated scenario beyond the global one in slice 41.
+
+## Slice 42: field-type race/attribute/code changes; live query properties
+- `monster_props` gate shape now also admits field-type effects (and, for field kind, conditions), so `EFFECT_CHANGE_RACE`/attribute/code auras on cards are accepted.
+- Bug fixed: query race/attribute came from an approximation reading only single `ADD_*` effects; queries now use the live `card_get_race`/`card_get_attribute` as upstream does. Found by the new scenario `field_race_and_attribute_changes_agree_with_the_oracle` (query bytes differed).
+- Probe card 3055018 (Field Spell) now stops on the separate, loud "Field and Pendulum activation not ported" refusal. All seven masks show no divergence except the 3 known Field Spell log refusals.
