@@ -4943,6 +4943,69 @@ end",
 }
 
 #[test]
+fn replace_effect_swaps_initial_effects_and_restores_them_on_reset() {
+    run(&Scenario {
+        name: "replace effect",
+        script: "local n = 0
+local function add(c, code)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_SINGLE) e:SetCode(code)
+  c:RegisterEffect(e)
+end
+function s.initial_effect(c)
+  n = n + 1
+  if n == 1 then
+    add(c, EFFECT_CANNOT_DIRECT_ATTACK)
+    local e1 = Effect.CreateEffect(c)
+    e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+    e1:SetOperation(function(e)
+      local tc = Duel.GetFieldCard(0, LOCATION_MZONE, 0)
+      local function show(tag) Debug.Message(tag, n, tc:IsHasEffect(EFFECT_CANNOT_DIRECT_ATTACK) ~= nil, tc:IsHasEffect(EFFECT_EXTRA_ATTACK) ~= nil) end
+      show('before')
+      local cid = tc:ReplaceEffect(209710, RESET_EVENT+RESETS_STANDARD)
+      show('replaced ' .. cid)
+      tc:ResetEffect(cid, RESET_COPY)
+      show('restored')
+    end)
+    Duel.RegisterEffect(e1, 0)
+  elseif n == 2 then
+    add(c, EFFECT_EXTRA_ATTACK)
+  else
+    add(c, EFFECT_CANNOT_DIRECT_ATTACK)
+  end
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn recreate_replaces_the_printed_card_data() {
+    run(&Scenario {
+        name: "recreate",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    local tc = Duel.GetFieldCard(0, LOCATION_MZONE, 0)
+    Debug.Message('before', tc:GetOriginalCode(), tc:GetAttack(), tc:GetLevel(), tc:GetOriginalType())
+    tc:Recreate(7777, 0, {0x1, 0x2}, TYPE_MONSTER+TYPE_EFFECT, 4, ATTRIBUTE_DARK, RACE_FIEND, 1800, 1200)
+    Debug.Message('after', tc:GetOriginalCode(), tc:GetAttack(), tc:GetDefense(), tc:GetLevel(), tc:GetOriginalType(), tc:GetOriginalAttribute(), tc:GetOriginalRace(), tc:IsSetCard(0x2))
+    tc:Recreate(0, 1)
+    Debug.Message('zero', tc:GetOriginalCode())
+  end)
+  Duel.RegisterEffect(e1, 0)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {

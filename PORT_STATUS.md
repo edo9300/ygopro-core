@@ -1060,3 +1060,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `Card.CopyEffect(code, reset[, count])` runs `c<code>.initial_effect(card)` through a new `LuaRef::call_code_function` (also adds EFFECT_ADD_TYPE for non-effect monsters). Limitation: the copied code's script class must already be loaded (a script error otherwise); upstream would load it on demand.
 - Oracle scenario `copy_effect_registers_copies_that_reset_by_copy_id` (copies, uncopyable effect dropped, reset by copy id). Workspace: 332 passed, 0 failed.
 - Still missing: `Card.ReplaceEffect` / `Card.Recreate`, which also need the `STATUS_EFFECT_REPLACED` handling at effect removal.
+
+## Slice: Card.ReplaceEffect and Card.Recreate
+
+- `Card.ReplaceEffect` (removes the card's initial and copy-inherit effects, re-runs `c<code>.initial_effect`, marks the card `STATUS_EFFECT_REPLACED`) and the restore step in `card_remove_effect`: removing the replacement's initial effect re-runs the card's own `initial_effect` (skipped for Normal non-Pendulum monsters). `Card.Recreate` overwrites printed data (alias, setcodes, type, level, attribute, race, ATK/DEF, scales, link marker) and optionally replaces effects.
+- Same limitation as `CopyEffect`: the script class of `code` must already be loaded.
+- Oracle scenarios `replace_effect_swaps_initial_effects_and_restores_them_on_reset` and `recreate_replaces_the_printed_card_data`. Workspace result below.

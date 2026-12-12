@@ -925,6 +925,60 @@ fn copy_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:ReplaceEffect(code, reset[, count = 0])`: like `CopyEffect`, but first removes the card's own effects.
+fn replace_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let code = u32::from_lua(cx, 2)?;
+    let mut reset = u32::from_lua(cx, 3)?;
+    let mut count = Option::<u8>::from_lua(cx, 4)?.unwrap_or(0);
+    if count == 0 {
+        count = 1;
+    }
+    let phase = c::RESET_PHASE as u32;
+    if reset & phase != 0 && reset & (c::RESET_SELF_TURN | c::RESET_OPPO_TURN) as u32 == 0 {
+        reset |= (c::RESET_SELF_TURN | c::RESET_OPPO_TURN) as u32;
+    }
+    let id = duel_of(cx)?.replace_effect(card, code, reset, count, false).map_err(|m| ScriptError::new(&m))?;
+    cx.push_integer(i64::from(id));
+    Ok(Flow::Return)
+}
+
+/// `Card:Recreate(code[, alias[, setcodes[, type[, level[, attribute[, race[, atk[, def[, lscale[, rscale[, link_marker[, replace_effects]]]]]]]]]]]])`.
+fn recreate(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let code = u32::from_lua(cx, 2)?;
+    if !duel_of(cx)?.recreate_card_data(card, code) {
+        return Ok(Flow::Return);
+    }
+    let mut patch = crate::script::lua::CardDataPatch {
+        alias: Option::<u32>::from_lua(cx, 3)?,
+        ..Default::default()
+    };
+    if cx.arg_count() > 3 && !cx.is_nil(4) {
+        cx.for_each_table_or_stack(4, |cx| {
+            patch.setcodes.push(u16::from_lua(cx, -1)?);
+            Ok(())
+        })?;
+    }
+    patch.card_type = Option::<u32>::from_lua(cx, 5)?;
+    patch.level = Option::<u32>::from_lua(cx, 6)?;
+    patch.attribute = Option::<u32>::from_lua(cx, 7)?;
+    patch.race = Option::<u64>::from_lua(cx, 8)?;
+    patch.attack = Option::<i32>::from_lua(cx, 9)?;
+    patch.defense = Option::<i32>::from_lua(cx, 10)?;
+    patch.left_scale = Option::<u32>::from_lua(cx, 11)?;
+    patch.right_scale = Option::<u32>::from_lua(cx, 12)?;
+    patch.link_marker = Option::<u32>::from_lua(cx, 13)?;
+    let replace = Option::<bool>::from_lua(cx, 14)?.unwrap_or(false);
+    duel_of(cx)?.overwrite_card_data(card, patch);
+    if replace {
+        duel_of(cx)?.replace_effect(card, code, 0, 0, true).map_err(|m| ScriptError::new(&m))?;
+    }
+    Ok(Flow::Return)
+}
+
 /// `Card:RegisterEffect(effect, forced = false)`: returns the effect's id, or -1 when the effect
 /// is already registered. `forced` only matters while another effect is being resolved, which
 /// cannot happen yet.
@@ -2270,6 +2324,8 @@ pub fn register(state: &mut State) {
         &[
             ("RegisterEffect", register_effect),
             ("CopyEffect", copy_effect),
+            ("ReplaceEffect", replace_effect),
+            ("Recreate", recreate),
             ("RegisterFlagEffect", register_flag_effect),
             ("GetFlagEffect", get_flag_effect),
             ("ResetFlagEffect", reset_flag_effect),

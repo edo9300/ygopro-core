@@ -231,6 +231,22 @@ pub enum SendTo {
     Remove,
 }
 
+/// The optional printed-data overrides of `Card.Recreate`.
+#[derive(Debug, Default, Clone)]
+pub struct CardDataPatch {
+    pub alias: Option<u32>,
+    pub setcodes: Vec<u16>,
+    pub card_type: Option<u32>,
+    pub level: Option<u32>,
+    pub attribute: Option<u32>,
+    pub race: Option<u64>,
+    pub attack: Option<i32>,
+    pub defense: Option<i32>,
+    pub left_scale: Option<u32>,
+    pub right_scale: Option<u32>,
+    pub link_marker: Option<u32>,
+}
+
 pub trait DuelAccess {
     /// Sends a line to the host log. Upstream: `duel::handle_message`.
     fn log_from_script(&mut self, message: &str);
@@ -362,6 +378,12 @@ pub trait DuelAccess {
     fn activate_effect(&mut self, effect: crate::ids::EffectId);
     /// `Card.CopyEffect(code, reset, count)`.
     fn copy_effect(&mut self, card: crate::ids::CardId, code: u32, reset: u32, count: u8) -> Result<i32, String>;
+    /// `Card.ReplaceEffect(code, reset[, count])` (and `Card.Recreate`'s effect replacement when `recreating`).
+    fn replace_effect(&mut self, card: crate::ids::CardId, code: u32, reset: u32, count: u8, recreating: bool) -> Result<i32, String>;
+    /// `card::recreate(code)`: reads the printed data of `code` into the card. False for code 0.
+    fn recreate_card_data(&mut self, card: crate::ids::CardId, code: u32) -> bool;
+    /// Overwrites printed data fields (`None` keeps the field).
+    fn overwrite_card_data(&mut self, card: crate::ids::CardId, patch: CardDataPatch);
     fn debug_pre_summon(&mut self, card: crate::ids::CardId, summon_type: u32, location: u8, sequence: u32);
     fn debug_pre_add_counter(&mut self, card: crate::ids::CardId, countertype: u16, count: u16);
     fn debug_string_message(&mut self, message: u8, text: &[u8]);

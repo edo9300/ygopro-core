@@ -401,6 +401,24 @@ impl<H: Host> Duel<H> {
         if is_field && self.registers_on_field(effect_id, card_id) {
             self.field_remove_effect(effect_id);
         }
+        // Removing an initial effect that a `Card.ReplaceEffect` copy replaced restores the card's own effects.
+        let replaced = c::STATUS_EFFECT_REPLACED as u32;
+        if flag & FLAG_INITIAL != 0 && self.effects[effect_id.0 as usize].copy_id != 0 && self.cards[card_id.0 as usize].status & replaced != 0 {
+            self.cards[card_id.0 as usize].status &= !replaced;
+            let card_type = u64::from(self.cards[card_id.0 as usize].data.card_type);
+            if card_type & c::TYPE_NORMAL == 0 || card_type & c::TYPE_PENDULUM != 0 {
+                let initializing = c::STATUS_INITIALIZING as u32;
+                self.cards[card_id.0 as usize].status |= initializing;
+                let script = crate::card::script_code(&self.cards[card_id.0 as usize].data);
+                let handle = self.cards[card_id.0 as usize].lua.clone();
+                let mut errors = Vec::new();
+                self.with_lua(|lua| lua.call_code_function(script, "initial_effect", &[crate::script::lua::Param::Object(&handle)], &mut |m| errors.push(m.to_owned())));
+                for e in errors {
+                    self.host_mut().log(crate::api::LogKind::Error, &e);
+                }
+                self.cards[card_id.0 as usize].status &= !initializing;
+            }
+        }
         let fe = &mut self.field.effects;
         if flag & FLAG_OATH != 0 {
             fe.oath.retain(|&(e, _)| e != effect_id);

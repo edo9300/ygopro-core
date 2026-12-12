@@ -2835,6 +2835,94 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Ok(i32::from(self.infos.copy_id) - 1)
     }
 
+    fn replace_effect(&mut self, card: CardId, code: u32, reset: u32, count: u8, recreating: bool) -> Result<i32, String> {
+        use crate::types::constants as c;
+        let data = self.host.card_data(code).unwrap_or(CardData { code, ..CardData::default() });
+        if u64::from(data.card_type) & c::TYPE_NORMAL != 0 {
+            return Ok(-1);
+        }
+        let status_of = |d: &Self| d.cards[card.0 as usize].status;
+        if status_of(self) & c::STATUS_EFFECT_REPLACED as u32 != 0 {
+            self.cards[card.0 as usize].status &= !(c::STATUS_EFFECT_REPLACED as u32);
+        }
+        let fx = &self.cards[card.0 as usize].effects;
+        let mut all: Vec<crate::ids::EffectId> = [&fx.single, &fx.equip, &fx.target, &fx.xmaterial, &fx.field].iter().flat_map(|k| k.0.iter().map(|&(_, e)| e)).collect();
+        all.sort_by_key(|e| e.0);
+        for e in all {
+            if self.effects[e.0 as usize].flag[0] & (0x0001 | 0x2000) != 0 {
+                self.card_remove_effect(card, e)?;
+            }
+        }
+        let (cr, crc) = (self.core.copy_reset, self.core.copy_reset_count);
+        self.core.copy_reset = reset;
+        self.core.copy_reset_count = u16::from(count);
+        let initializing = c::STATUS_INITIALIZING as u32;
+        let copying = c::STATUS_COPYING_EFFECT as u32;
+        self.cards[card.0 as usize].status |= initializing;
+        if !recreating {
+            self.cards[card.0 as usize].status |= copying;
+        }
+        let handle = self.cards[card.0 as usize].lua.clone();
+        let mut errors = Vec::new();
+        let called = self.with_lua(|lua| lua.call_code_function(code, "initial_effect", &[crate::script::lua::Param::Object(&handle)], &mut |m| errors.push(m.to_owned())));
+        for e in errors {
+            self.host.log(LogKind::Error, &e);
+        }
+        self.cards[card.0 as usize].status &= !(initializing | copying);
+        self.core.copy_reset = cr;
+        self.core.copy_reset_count = crc;
+        if called.is_none() {
+            return Err("ReplaceEffect with a card whose script is not loaded is not ported yet".to_owned());
+        }
+        self.infos.copy_id += 1;
+        self.cards[card.0 as usize].status |= c::STATUS_EFFECT_REPLACED as u32;
+        self.core.uncopy.clear();
+        let card_type = u64::from(self.cards[card.0 as usize].data.card_type);
+        if card_type & c::TYPE_MONSTER != 0 && card_type & c::TYPE_EFFECT == 0 {
+            let owner = self.core.reason_effect.and_then(|r| self.effects[r.0 as usize].handler).unwrap_or(card);
+            let mut e = crate::script::effect::EffectData::new(Some(owner), 0);
+            e.kind = c::EFFECT_TYPE_SINGLE as u16;
+            e.code = c::EFFECT_ADD_TYPE as u32;
+            e.value = c::TYPE_EFFECT as i32;
+            e.flag[0] = 0x0400;
+            e.reset_flag = reset;
+            e.reset_count = u16::from(count);
+            let id = crate::ids::EffectId(u32::try_from(self.effects.len()).expect("effect count fits u32"));
+            e.lua = self.lua_mut().register_object(crate::script::lua::ObjKind::Effect, id.0, false);
+            self.effects.push(e);
+            self.card_add_effect(card, id)?;
+        }
+        Ok(i32::from(self.infos.copy_id) - 1)
+    }
+
+    fn recreate_card_data(&mut self, card: CardId, code: u32) -> bool {
+        if code == 0 {
+            return false;
+        }
+        self.cards[card.0 as usize].data = self.host.card_data(code).unwrap_or(CardData { code, ..CardData::default() });
+        true
+    }
+
+    fn overwrite_card_data(&mut self, card: CardId, patch: crate::script::lua::CardDataPatch) {
+        let d = &mut self.cards[card.0 as usize].data;
+        if let Some(v) = patch.alias { d.alias = v; }
+        for s in patch.setcodes {
+            if !d.setcodes.contains(&s) {
+                d.setcodes.push(s);
+            }
+        }
+        d.setcodes.sort_unstable();
+        if let Some(v) = patch.card_type { d.card_type = v; }
+        if let Some(v) = patch.level { d.level = v; }
+        if let Some(v) = patch.attribute { d.attribute = v; }
+        if let Some(v) = patch.race { d.race = v; }
+        if let Some(v) = patch.attack { d.attack = v; }
+        if let Some(v) = patch.defense { d.defense = v; }
+        if let Some(v) = patch.left_scale { d.left_scale = v; }
+        if let Some(v) = patch.right_scale { d.right_scale = v; }
+        if let Some(v) = patch.link_marker { d.link_marker = v; }
+    }
+
     fn debug_pre_summon(&mut self, card: CardId, summon_type: u32, location: u8, sequence: u32) {
         let k = &mut self.cards[card.0 as usize];
         k.summon_type = summon_type;
