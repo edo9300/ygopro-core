@@ -4037,6 +4037,34 @@ end",
 }
 
 #[test]
+fn negate_summon_sends_a_normal_summoned_monster_to_the_grave() {
+    run(&Scenario {
+        name: "negate summon",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_SUMMON)
+  e1:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    Debug.Message('summon', eg:GetCount(), ep)
+    Duel.NegateSummon(eg)
+  end)
+  Duel.RegisterEffect(e1, 0)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_SUMMON_NEGATED)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('negated', eg:GetCount(), ep, r, rp) end)
+  Duel.RegisterEffect(e2, 0)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_SUMMON_SUCCESS)
+  e3:SetOperation(function() Debug.Message('success') end)
+  Duel.RegisterEffect(e3, 0)
+end",
+        cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }],
+        responses: &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn enter_bp_check_depends_on_the_turn() {
     run(&Scenario {
         name: "enter bp",

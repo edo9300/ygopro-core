@@ -920,3 +920,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 ## Card.ResetNegateEffect
 
 - `Card:ResetNegateEffect(code, ...)` (arguments or table) calls the existing `reset(code, RESET_CARD)`. Oracle scenario `reset_negate_effect_removes_effects_owned_by_a_card_code` matches (logs show the effect count dropping to 0 only for the owning card's code). Workspace tests pass. Port unfinished.
+
+## Duel.NegateSummon (Normal Summon)
+
+- `Duel.NegateSummon` sets/clears the summoning statuses and raises `EVENT_SUMMON_NEGATED`; Summon steps 13 and 15 now implement the upstream negation path (`EFFECT_CANNOT_DISABLE_SUMMON` is honoured; a negated monster is sent to the Graveyard). `EVENT_SUMMON_NEGATED` joins the global continuous-event list.
+- Not ported: negating a Flip Summon or Special Summon (the native errors out when it sees those events).
+- Oracle scenario `negate_summon_sends_a_normal_summoned_monster_to_the_grave` matches: `EVENT_SUMMON_SUCCESS` never fires, the negation event reports reason `REASON_EFFECT` (64). Workspace tests all pass. Port unfinished.

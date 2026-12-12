@@ -2551,6 +2551,32 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn negate_summon(&mut self, cards: Vec<CardId>) -> Result<(), String> {
+        use crate::types::constants as c;
+        let mut sumplayer = crate::chain::PLAYER_NONE;
+        for &card in &cards {
+            let k = &mut self.cards[card.0 as usize];
+            sumplayer = k.summon_player.map_or(crate::chain::PLAYER_NONE, |p| p.id());
+            k.status &= !(c::STATUS_SUMMONING as u32);
+            k.status |= c::STATUS_SUMMON_DISABLED as u32;
+            const SUMMON_TYPE_PENDULUM: u32 = 0x4a00_0000;
+            if k.summon_type & SUMMON_TYPE_PENDULUM != SUMMON_TYPE_PENDULUM {
+                k.status &= !(c::STATUS_PROC_COMPLETE as u32);
+            }
+        }
+        let code = if self.check_event(c::EVENT_SUMMON as u32).is_some() {
+            c::EVENT_SUMMON_NEGATED
+        } else if self.check_event(c::EVENT_FLIP_SUMMON as u32).is_some() || self.check_event(c::EVENT_SPSUMMON as u32).is_some() {
+            return Err("negating Flip Summons and Special Summons is not ported yet".into());
+        } else {
+            0
+        };
+        let (re, rp) = (self.core.reason_effect, self.core.reason_player);
+        self.raise_event_cards(Some(cards), code as u32, re, c::REASON_EFFECT as u32, rp, sumplayer, 0);
+        self.process_instant_event();
+        Ok(())
+    }
+
     fn swap_control(&mut self, cards1: Vec<CardId>, cards2: Vec<CardId>, reset_phase: u16, reset_count: u8) {
         let (re, rp) = (self.core.reason_effect, self.core.reason_player);
         Duel::swap_control(self, re, rp, cards1, cards2, reset_phase, reset_count);

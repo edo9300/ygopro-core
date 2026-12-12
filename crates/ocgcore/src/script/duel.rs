@@ -3249,6 +3249,14 @@ fn get_control(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.NegateSummon(card_or_group)`: Normal Summons only.
+fn negate_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let cards = card_or_group(cx, 1)?;
+    duel(cx)?.negate_summon(cards).map_err(ScriptError::new)?;
+    Ok(Flow::Return)
+}
+
 /// `Duel.SwapControl(card_or_group1, card_or_group2[, reset_phase[, reset_count]])`.
 fn swap_control(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     use crate::script::lua::{ObjKind, ObjRef};
@@ -3541,6 +3549,7 @@ pub fn register(state: &mut State) {
             ("NegateAttack", negate_attack),
             ("SkipPhase", skip_phase),
             ("SwapControl", swap_control),
+            ("NegateSummon", negate_summon),
             ("EquipComplete", equip_complete),
             ("AttackCostPaid", attack_cost_paid),
             ("IsAttackCostPaid", is_attack_cost_paid),

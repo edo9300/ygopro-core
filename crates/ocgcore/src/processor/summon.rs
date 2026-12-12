@@ -101,7 +101,16 @@ impl<H: Host> Duel<H> {
                 self.core.tributes = self.return_cards.list.clone();
                 Flow::Next
             }
-            13 => Flow::Next,
+            13 => {
+                if self.core.current_chain.is_empty() {
+                    if self.card_is_affected_by_effect(target, c::EFFECT_CANNOT_DISABLE_SUMMON as u32).is_some() {
+                        return Flow::Jump(15);
+                    }
+                    Flow::Next
+                } else {
+                    Flow::Jump(15)
+                }
+            }
             6 => {
                 let tributes = std::mem::take(&mut self.core.tributes);
                 if !tributes.is_empty() {
@@ -163,7 +172,18 @@ impl<H: Host> Duel<H> {
                 self.proc.emplace(Unit::PointEvent { skip_trigger: true, skip_freechain: true, skip_new: true });
                 Flow::Next
             }
-            15 => Flow::Jump(15), // still summoning: nothing negated it
+            15 => {
+                if self.cards[target.0 as usize].status & c::STATUS_SUMMONING as u32 != 0 {
+                    return Flow::Jump(15); // still summoning: nothing negated it
+                }
+                // negated (`Duel.NegateSummon`): the monster goes to the Graveyard
+                if self.cards[target.0 as usize].location == MZONE {
+                    self.send_to_grave(vec![target], c::REASON_RULE as u32, Some(player), Some(player));
+                }
+                self.adjust_instant();
+                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                Flow::Done
+            }
             16 => {
                 let card = &mut self.cards[target.0 as usize];
                 card.status &= !(c::STATUS_SUMMONING as u32);
