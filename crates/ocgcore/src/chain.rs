@@ -69,7 +69,7 @@ fn phase_event_code(code: u64) -> bool {
 /// Global aura effects whose consumers are all ported or sit behind an unported native.
 /// `EFFECT_FORCE_SPSUMMON_POSITION` is read only by the unported special-summon functions;
 /// `EFFECT_FORCE_MZONE` (= `EFFECT_MUST_USE_MZONE`) by `forced_zones`, which is ported.
-const AURA_CODES: [u64; 7] = [c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
+const AURA_CODES: [u64; 8] = [c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
 
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {
@@ -1123,7 +1123,16 @@ impl<H: Host> Duel<H> {
         let attack_disabled = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_ATTACK_DISABLED && d.handler.is_some();
         // `EFFECT_SELF_DESTROY` on a card: read only by `adjust_self_destroy_set`.
         let self_destroy = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_SELF_DESTROY, c::EFFECT_SELF_TOGRAVE].contains(&u64::from(d.code)) && d.handler.is_some();
-        let shape = if self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        // The single effects `get_attack_target` and the battle command read.
+        let battle_restriction = kind == c::EFFECT_TYPE_SINGLE
+            && [
+                c::EFFECT_ONLY_BE_ATTACKED, c::EFFECT_ONLY_ATTACK_MONSTER, c::EFFECT_MUST_ATTACK_MONSTER, c::EFFECT_EXTRA_ATTACK, c::EFFECT_EXTRA_ATTACK_MONSTER,
+                c::EFFECT_ATTACK_ALL, c::EFFECT_DIRECT_ATTACK, c::EFFECT_CANNOT_DIRECT_ATTACK, c::EFFECT_IGNORE_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET,
+                c::EFFECT_CANNOT_SELECT_BATTLE_TARGET,
+            ]
+            .contains(&u64::from(d.code))
+            && d.handler.is_some();
+        let shape = if battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so

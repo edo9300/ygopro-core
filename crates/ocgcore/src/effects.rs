@@ -510,6 +510,7 @@ impl<H: Host> Duel<H> {
                 k.attacked_count = 0;
                 k.attacked_cards.clear();
                 k.announced_cards.clear();
+                k.attack_all_target = true;
             }
             if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_LEAVE | c::RESET_TOFIELD | c::RESET_TURN_SET) {
                 self.cards[card_id.0 as usize].battled_cards.clear();

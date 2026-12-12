@@ -7,6 +7,7 @@
 use super::{emit, timing, Flow, Frame, Unit};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
+use crate::ids::EffectId;
 use crate::field::{GRAVE, MZONE};
 use crate::types::constants as c;
 use crate::types::Player;
@@ -410,57 +411,128 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `field::get_attack_target` for monsters that are affected by none of the attack-target
-    /// restriction effects (the support gate refuses those): the monsters the attacker may attack and
-    /// whether it may attack directly (`direct_attackable`). Returns `(atype, targets)`; `atype` is always 4.
+    /// Upstream: `field::get_attack_target` (the attack-target restriction effects; `select_target` also applies
+    /// the battle-target restrictions). Returns `(atype, targets)`: 1 `EFFECT_ONLY_BE_ATTACKED`, 2 `EFFECT_ONLY_ATTACK_MONSTER`,
+    /// 3 `EFFECT_MUST_ATTACK_MONSTER`, 4 free choice. Sets `direct_attackable` and `core.must_attack_map`.
     pub(crate) fn get_attack_target(&mut self, pcard: CardId, chain_attack: bool, select_target: bool) -> (u8, Vec<CardId>) {
         self.cards[pcard.0 as usize].direct_attackable = false;
+        self.core.must_attack_map.clear();
         let Some(p) = self.cards[pcard.0 as usize].controller else { return (4, Vec::new()) };
         let opp: Vec<CardId> = self.field.players[usize::from(p.opponent().id())].mzone.iter().flatten().copied().collect();
-        for code in [c::EFFECT_ONLY_BE_ATTACKED] {
-            for &t in &opp {
-                assert!(self.card_is_affected_by_effect(t, code as u32).is_none(), "attack-target restriction effects are not ported yet");
+        let (mut auto_attack, mut only_attack, mut must_attack) = (Vec::new(), Vec::new(), Vec::new());
+        for &t in &opp {
+            if self.card_is_affected_by_effect(t, c::EFFECT_ONLY_BE_ATTACKED as u32).is_some() {
+                auto_attack.push(t);
+            }
+            if self.card_is_affected_by_effect_for(pcard, c::EFFECT_ONLY_ATTACK_MONSTER as u32, t).is_some() {
+                only_attack.push(t);
+            }
+            if let Some(e) = self.card_is_affected_by_effect_for(pcard, c::EFFECT_MUST_ATTACK_MONSTER as u32, t) {
+                must_attack.push(t);
+                self.core.must_attack_map.push((e, t));
             }
         }
-        for code in [
-            c::EFFECT_ONLY_ATTACK_MONSTER,
-            c::EFFECT_MUST_ATTACK_MONSTER,
-            c::EFFECT_EXTRA_ATTACK,
-            c::EFFECT_EXTRA_ATTACK_MONSTER,
-            c::EFFECT_ATTACK_ALL,
-            c::EFFECT_DIRECT_ATTACK,
-            c::EFFECT_CANNOT_DIRECT_ATTACK,
-        ] {
-            assert!(self.card_is_affected_by_effect(pcard, code as u32).is_none(), "attack-target restriction effects are not ported yet");
-        }
-        assert!(self.filter_player_effect(p.id(), c::EFFECT_SELF_ATTACK).is_empty(), "EFFECT_SELF_ATTACK is not ported yet");
         let attacker = self.core.attacker;
-        let attack_tg: Vec<CardId> = opp.iter().copied().filter(|&t| Some(t) != attacker).collect();
-        let k = &self.cards[pcard.0 as usize];
-        if !chain_attack && k.announce_count > 0 {
-            return (4, Vec::new());
+        let (atype, pv) = if !auto_attack.is_empty() {
+            if auto_attack.len() != 1 {
+                return (1, Vec::new());
+            }
+            (1, auto_attack)
+        } else if self.card_is_affected_by_effect(pcard, c::EFFECT_ONLY_ATTACK_MONSTER as u32).is_some() {
+            if only_attack.len() != 1 {
+                return (2, Vec::new());
+            }
+            (2, only_attack)
+        } else if self.card_is_affected_by_effect(pcard, c::EFFECT_MUST_ATTACK_MONSTER as u32).is_some() {
+            if must_attack.is_empty() {
+                return (3, Vec::new());
+            }
+            (3, must_attack)
+        } else {
+            let mut tg: Vec<CardId> = opp.iter().copied().filter(|&t| Some(t) != attacker).collect();
+            if !self.filter_player_effect(p.id(), c::EFFECT_SELF_ATTACK).is_empty()
+                && (self.card_is_affected_by_effect(pcard, c::EFFECT_ATTACK_ALL as u32).is_none() || tg.is_empty())
+            {
+                tg.extend(self.field.players[usize::from(p.id())].mzone.iter().flatten().copied().filter(|&t| Some(t) != attacker));
+            }
+            (4, tg)
+        };
+        let mut extra_count = 0;
+        for e in self.card_filter_effect(pcard, c::EFFECT_EXTRA_ATTACK as u32, false) {
+            extra_count = extra_count.max(self.effect_get_value(e, Some(pcard), &[]) as i32);
+        }
+        let mut extra_count_m = 0;
+        for e in self.card_filter_effect(pcard, c::EFFECT_EXTRA_ATTACK_MONSTER as u32, false) {
+            extra_count_m = extra_count_m.max(self.effect_get_value(e, Some(pcard), &[]) as i32);
         }
         let mut v = Vec::new();
+        let announce_count = self.cards[pcard.0 as usize].announce_count as i32;
+        if !chain_attack && announce_count > extra_count && (extra_count_m == 0 || announce_count > extra_count_m || self.cards[pcard.0 as usize].announced_cards.has_direct()) {
+            if let Some(e) = self.card_is_affected_by_effect(pcard, c::EFFECT_ATTACK_ALL as u32).filter(|_| self.cards[pcard.0 as usize].attack_all_target) {
+                for &t in &pv {
+                    if !self.effect_check_value_condition(e, &[crate::effects::CArg::Card(t)]) {
+                        continue;
+                    }
+                    let fid = self.cards[t.0 as usize].fieldid_r;
+                    if i64::from(self.cards[pcard.0 as usize].announced_cards.find(fid)) >= self.effect_get_value(e, Some(t), &[]) {
+                        continue;
+                    }
+                    if atype >= 2 && self.card_is_affected_by_effect_for(t, c::EFFECT_IGNORE_BATTLE_TARGET as u32, pcard).is_some() {
+                        continue;
+                    }
+                    if select_target && (atype == 2 || atype == 4) && self.battle_target_restricted(pcard, t) {
+                        continue;
+                    }
+                    v.push(t);
+                }
+            }
+            return (atype, v);
+        }
+        // chain attack or the announce count check passed
         let mut mcount = 0;
-        for &t in &attack_tg {
+        for &t in &pv {
+            if atype >= 2 && self.card_is_affected_by_effect_for(t, c::EFFECT_IGNORE_BATTLE_TARGET as u32, pcard).is_some() {
+                continue;
+            }
             if self.cards[t.0 as usize].controller != Some(p) {
                 mcount += 1;
             }
             if chain_attack && self.core.chain_attack_target.is_some_and(|ct| ct != t) {
                 continue;
             }
-            if select_target {
-                assert!(
-                    self.card_is_affected_by_effect_for(t, c::EFFECT_CANNOT_BE_BATTLE_TARGET as u32, pcard).is_none() && self.card_is_affected_by_effect_for(pcard, c::EFFECT_CANNOT_SELECT_BATTLE_TARGET as u32, t).is_none(),
-                    "battle-target restriction effects are not ported yet"
-                );
+            if select_target && (atype == 2 || atype == 4) && self.battle_target_restricted(pcard, t) {
+                continue;
             }
             v.push(t);
         }
-        if (mcount == 0 || self.core.attack_player) && !(chain_attack && self.core.chain_attack_target.is_some()) {
+        if atype <= 3 {
+            return (atype, v);
+        }
+        if (mcount == 0 || self.card_is_affected_by_effect(pcard, c::EFFECT_DIRECT_ATTACK as u32).is_some() || self.core.attack_player)
+            && self.card_is_affected_by_effect(pcard, c::EFFECT_CANNOT_DIRECT_ATTACK as u32).is_none()
+            && !(!chain_attack && extra_count_m != 0 && announce_count > extra_count)
+            && !(chain_attack && self.core.chain_attack_target.is_some())
+        {
             self.cards[pcard.0 as usize].direct_attackable = true;
         }
         (4, v)
+    }
+
+    fn battle_target_restricted(&mut self, attacker: CardId, target: CardId) -> bool {
+        self.card_is_affected_by_effect_for(target, c::EFFECT_CANNOT_BE_BATTLE_TARGET as u32, attacker).is_some() || self.card_is_affected_by_effect_for(attacker, c::EFFECT_CANNOT_SELECT_BATTLE_TARGET as u32, target).is_some()
+    }
+
+    /// Upstream: `field::attack_all_target_check` (update the validity for `EFFECT_ATTACK_ALL`).
+    pub(crate) fn attack_all_target_check(&mut self) {
+        let Some(attacker) = self.core.attacker else { return };
+        let Some(target) = self.core.attack_target else {
+            self.cards[attacker.0 as usize].attack_all_target = false;
+            return;
+        };
+        let Some(e) = self.card_is_affected_by_effect(attacker, c::EFFECT_ATTACK_ALL as u32) else { return };
+        if self.effect_get_value(e, Some(target), &[]) == 0 {
+            self.cards[attacker.0 as usize].attack_all_target = false;
+        }
     }
 
     /// Upstream: `card::is_capable_attack_announce` (attack costs are refused by the support gate).
@@ -485,6 +557,7 @@ impl<H: Host> Duel<H> {
         let k = &mut self.cards[attacker.0 as usize];
         k.announce_count += 1;
         k.announced_cards.add(target);
+        self.attack_all_target_check();
         self.core.attacker = Some(new_attacker);
         let k = &mut self.cards[new_attacker.0 as usize];
         k.attack_controler = k.controller;
@@ -776,9 +849,6 @@ impl<H: Host> Duel<H> {
                         continue;
                     }
                     let chain_attack = self.core.chain_attack && self.core.chain_attacker_id == self.cards[id.0 as usize].fieldid;
-                    if self.cards[id.0 as usize].announce_count > 0 && !chain_attack {
-                        continue;
-                    }
                     let (_, targets) = self.get_attack_target(id, chain_attack, false);
                     if targets.is_empty() && !self.cards[id.0 as usize].direct_attackable {
                         continue;
@@ -874,7 +944,8 @@ impl<H: Host> Duel<H> {
                 self.return_cards = super::cards::ReturnCards::default();
                 let attacker = self.core.attacker.expect("attacking");
                 let (atype, targets) = self.get_attack_target(attacker, self.core.chain_attack, true);
-                assert!(atype == 4 && self.filter_player_effect(tp.id(), c::EFFECT_PATRICIAN_OF_DARKNESS).is_empty(), "attack-target restriction effects are not ported yet");
+                let different_must: std::collections::BTreeSet<EffectId> = self.core.must_attack_map.iter().map(|&(e, _)| e).collect();
+                assert!(self.filter_player_effect(tp.id(), c::EFFECT_PATRICIAN_OF_DARKNESS).is_empty() && !(atype == 3 && different_must.len() != 1), "EFFECT_PATRICIAN_OF_DARKNESS and several MUST_ATTACK_MONSTER effects are not ported yet");
                 self.core.select_cards = targets;
                 if self.cards[attacker.0 as usize].direct_attackable {
                     if self.core.select_cards.is_empty() {
@@ -1000,7 +1071,7 @@ impl<H: Host> Duel<H> {
                     let k = &mut self.cards[attacker.0 as usize];
                     k.announce_count += 1;
                     k.announced_cards.add(target);
-                    // `attack_all_target_check` only matters with `EFFECT_ATTACK_ALL`, which is refused
+                    self.attack_all_target_check();
                     return Flow::Jump(18);
                 }
                 let (_, cv) = self.get_attack_target(attacker, self.core.chain_attack, false);
@@ -1034,6 +1105,7 @@ impl<H: Host> Duel<H> {
                     let k = &mut self.cards[attacker.0 as usize];
                     k.announce_count += 1;
                     k.announced_cards.add(target);
+                    self.attack_all_target_check();
                 }
                 self.core.chain_attack = false;
                 self.reset_phase(c::PHASE_DAMAGE as u32);

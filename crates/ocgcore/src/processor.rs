@@ -447,6 +447,8 @@ pub(crate) struct Core {
     pub(crate) self_tograve_flag: bool,
     /// Upstream: `core.unique_cards` and `core.unique_destroy_set`.
     pub(crate) unique_cards: [std::collections::BTreeSet<CardId>; 2],
+    /// Upstream: the `must_attack_map` of `get_attack_target`.
+    pub(crate) must_attack_map: Vec<(crate::ids::EffectId, CardId)>,
     pub(crate) assumes: std::collections::BTreeSet<CardId>,
     pub(crate) unique_destroy_set: std::collections::BTreeSet<CardId>,
     pub(crate) shuffle_check_was_disabled: Vec<bool>,
@@ -728,6 +730,7 @@ impl<H: Host> Duel<H> {
                         card.attacked_cards.clear();
                         card.announced_cards.clear();
                         card.battled_cards.clear();
+                        card.attack_all_target = true;
                     }
                 }
                 Flow::Next

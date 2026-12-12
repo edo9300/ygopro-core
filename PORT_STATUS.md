@@ -1004,3 +1004,11 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `Debug.SetPlayerInfo`, `PreSummon`, `PreAddCounter`, `SetAIName`, `ShowHint` ported (`script/debug.rs`). Not ported: `AddCard`, `PreEquip`, `PreSetTarget`, `ReloadFieldBegin/End`, `PrintStacktrace`, `CardToStringWrapper` (they build or rebuild the field and need the loader/xyz-material paths).
 - Oracle scenario: `debug_helpers_set_summon_info_counters_and_messages` (frames and logs compared). The port is unfinished.
+
+## Slice: attack-target restriction effects (get_attack_target in full)
+
+- `get_attack_target` now follows upstream: `EFFECT_ONLY_BE_ATTACKED`, `ONLY_ATTACK_MONSTER`, `MUST_ATTACK_MONSTER` (atype 1-3), `EXTRA_ATTACK`/`EXTRA_ATTACK_MONSTER`, `ATTACK_ALL` (with `attack_all_target` and `attack_all_target_check`, called where upstream calls it), `DIRECT_ATTACK`, `CANNOT_DIRECT_ATTACK`, `IGNORE_BATTLE_TARGET`, `CANNOT_BE_BATTLE_TARGET`, `CANNOT_SELECT_BATTLE_TARGET` and `EFFECT_SELF_ATTACK` (global aura).
+- The battle command's attackable filter no longer pre-filters on `announce_count` (that is `get_attack_target`'s job); this was needed for extra attacks.
+- The gate admits these as single effects on a card (field-type card auras are still not supported); the harness now prints the battle command frame bytes under `OCG_TRACE_FRAMES`.
+- Still refused: `EFFECT_PATRICIAN_OF_DARKNESS` and several distinct `MUST_ATTACK_MONSTER` effects at once (the opponent chooses; upstream step 15), `EFFECT_FIRST_ATTACK`, `EFFECT_MUST_ATTACK`, attack costs.
+- Oracle scenarios: `only_be_attacked_limits_the_attack_targets`, `extra_attack_allows_a_second_attack_declaration`. `ATTACK_ALL`, `MUST_ATTACK_MONSTER` and the direct-attack effects are ported but not yet covered by a scenario. The port is unfinished.

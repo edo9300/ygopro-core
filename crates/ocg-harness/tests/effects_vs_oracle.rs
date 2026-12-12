@@ -184,6 +184,9 @@ fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
             seen.insert(f[0]);
             if std::env::var_os("OCG_TRACE_FRAMES").is_some() {
                 eprintln!("{label}: frame {:#04x}", f[0]);
+                if f[0] == 0x0a {
+                    eprintln!("{label}: battle cmd bytes {f:02x?}");
+                }
             }
             if f[0] == 0x0b && std::env::var_os("OCG_SHOW_LOGS").is_some() {
                 eprintln!("{label}: idle prompt offers {} activations", idle_activations(f));
@@ -4618,6 +4621,66 @@ end",
         responses: &[resp(7)],
         expect: &[0x0b],
         activations: Some(0), draws: (0, 0),
+    });
+}
+
+#[test]
+fn only_be_attacked_limits_the_attack_targets() {
+    run(&Scenario {
+        name: "only be attacked",
+        script: "function s.initial_effect(c)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e0:SetCode(EVENT_ATTACK_ANNOUNCE)
+  e0:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    Debug.Message('announce', Duel.GetAttackTarget():GetSequence())
+  end)
+  Duel.RegisterEffect(e0, 0)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    local second = Duel.GetFieldCard(1, LOCATION_MZONE, 1)
+    local ea = Effect.CreateEffect(second)
+    ea:SetType(EFFECT_TYPE_SINGLE) ea:SetCode(EFFECT_ONLY_BE_ATTACKED)
+    second:RegisterEffect(ea)
+    local g2, d = Duel.GetFieldCard(0, LOCATION_MZONE, 0):GetAttackableTarget()
+    Debug.Message('targets', g2:GetCount(), d, g2:GetFirst():GetSequence())
+  end)
+  Duel.RegisterEffect(e1, 0)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn extra_attack_allows_a_second_attack_declaration() {
+    run(&Scenario {
+        name: "extra attack",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    local mine = Duel.GetFieldCard(0, LOCATION_MZONE, 0)
+    local ea = Effect.CreateEffect(mine)
+    ea:SetType(EFFECT_TYPE_SINGLE) ea:SetCode(EFFECT_EXTRA_ATTACK) ea:SetValue(1)
+    mine:RegisterEffect(ea)
+  end)
+  Duel.RegisterEffect(e1, 0)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e0:SetCode(EVENT_ATTACK_ANNOUNCE)
+  e0:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    local a = Duel.GetAttacker()
+    local g, d = a:GetAttackableTarget()
+    Debug.Message('announce', Duel.GetAttackTarget():GetSequence(), a:GetAttackAnnouncedCount(), g:GetCount(), d, a:IsHasEffect(EFFECT_EXTRA_ATTACK) ~= nil)
+  end)
+  Duel.RegisterEffect(e0, 0)
+end",
+        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x4 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x4 }],
+        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
     });
 }
 
