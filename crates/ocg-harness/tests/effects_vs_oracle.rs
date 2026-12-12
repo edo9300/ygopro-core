@@ -1656,6 +1656,29 @@ end",
 }
 
 #[test]
+fn equip_and_target_getters_without_relations() {
+    run(&Scenario {
+        name: "relation getters",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('eq', c:GetEquipTarget() == nil, c:GetEquipGroup():GetCount(), c:GetFirstCardTarget() == nil)
+    Debug.Message('tg', c:GetCardTarget():GetCount(), c:GetCardTargetCount(), c:IsHasCardTarget(c), c:GetOwnerTarget():GetCount(), c:GetOwnerTargetCount())
+    return true
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

@@ -671,3 +671,8 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 
 - `Duel.SwapSequence(card1, card2)` for two cards of one controller in the same Monster or Spell/Trap Zone: swaps the slots, records the previous place, writes `MSG_SWAP`, and raises `EVENT_MOVE` for each card and for the pair. Oracle scenario `swap_sequence_swaps_two_monsters` matches (cross-controller, cross-location and self swaps are no-ops).
 - Duel is now 121/242; the port is still unfinished.
+
+## Equip / card-target getters (no relations yet)
+
+- `Card.GetEquipTarget`, `GetEquipGroup`, `GetCardTarget`, `GetFirstCardTarget`, `GetCardTargetCount`, `IsHasCardTarget`, `GetOwnerTarget`, `GetOwnerTargetCount`. They are exact only while no equip or card-target relation can exist: `Duel.Equip` and `Card.SetCardTarget` are unported, so none can. Oracle scenario `equip_and_target_getters_without_relations` matches. Revisit when either lands.
+- Card is now 130/265; the port is still unfinished.

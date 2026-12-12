@@ -903,6 +903,38 @@ fn is_can_remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Equip and card-target relations are never created yet (`Duel.Equip` and `Card.SetCardTarget` are
+/// unported), so these getters all see empty relations.
+fn empty_group_getter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let _ = CardId::from_lua(cx, 1)?;
+    let g = duel_of(cx)?.new_group(Vec::new());
+    let h = cx.register_object(crate::script::lua::ObjKind::Group, g.0, true);
+    duel_of(cx)?.set_group_handle(g, h.clone());
+    cx.push_object(&h);
+    Ok(Flow::Return)
+}
+
+fn nil_getter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let _ = CardId::from_lua(cx, 1)?;
+    cx.push_nil();
+    Ok(Flow::Return)
+}
+
+fn zero_getter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let _ = CardId::from_lua(cx, 1)?;
+    cx.push_integer(0);
+    Ok(Flow::Return)
+}
+
+/// `Card:IsHasCardTarget(card)`.
+fn is_has_card_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let _ = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let _ = CardId::from_lua(cx, 2)?;
+    cx.push_boolean(false);
+    Ok(Flow::Return)
+}
+
 /// `Card:GetOverlayCount()`: no card holds Xyz materials yet (`Duel.Overlay` is unported).
 fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let _ = CardId::from_lua(cx, 1)?;
@@ -1069,6 +1101,14 @@ pub fn register(state: &mut State) {
             ("IsSummonLocation", is_summon_location),
             ("IsCanTurnSet", is_can_turn_set),
             ("GetOverlayCount", get_overlay_count),
+            ("GetEquipTarget", nil_getter),
+            ("GetEquipGroup", empty_group_getter),
+            ("GetCardTarget", empty_group_getter),
+            ("GetFirstCardTarget", nil_getter),
+            ("GetCardTargetCount", zero_getter),
+            ("IsHasCardTarget", is_has_card_target),
+            ("GetOwnerTarget", empty_group_getter),
+            ("GetOwnerTargetCount", zero_getter),
             ("GetOverlayGroup", get_overlay_group),
             ("GetOverlayTarget", get_overlay_target),
             ("IsCanChangePosition", is_can_change_position),
