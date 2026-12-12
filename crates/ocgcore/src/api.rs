@@ -2600,6 +2600,17 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             && self.card_is_affected_by_effect_for(card, c::EFFECT_IGNORE_BATTLE_TARGET as u32, attacker).is_none()
     }
 
+    fn card_leave_field_dest(&mut self, card: CardId) -> Option<u32> {
+        use crate::types::constants as c;
+        if u64::from(self.cards[card.0 as usize].data.card_type) & c::TYPE_TOKEN != 0 {
+            return Some(0);
+        }
+        if !self.card_filter_effect(card, c::EFFECT_LEAVE_FIELD_REDIRECT as u32, false).is_empty() {
+            return None;
+        }
+        Some(0)
+    }
+
     fn card_immune_to_effect(&mut self, card: CardId, effect: crate::ids::EffectId) -> Option<bool> {
         use crate::types::constants as c;
         if !self.card_filter_effect(card, c::EFFECT_IMMUNE_EFFECT as u32, false).is_empty() {

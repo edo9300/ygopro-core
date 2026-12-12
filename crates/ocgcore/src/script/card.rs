@@ -1134,6 +1134,16 @@ fn is_can_be_battle_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:GetLeaveFieldDest()`.
+fn get_leave_field_dest(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    match duel_of(cx)?.card_leave_field_dest(card) {
+        Some(v) => cx.push_integer(i64::from(v)),
+        None => return Err(ScriptError::new("EFFECT_LEAVE_FIELD_REDIRECT effects are not ported yet")),
+    }
+    Ok(Flow::Return)
+}
+
 /// `Card:IsSSetable([ignore_field[, player]])`.
 fn is_ssetable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -2139,6 +2149,7 @@ pub fn register(state: &mut State) {
             ("AddCounter", add_counter),
             ("IsSSetable", is_ssetable),
             ("IsImmuneToEffect", is_immune_to_effect),
+            ("GetLeaveFieldDest", get_leave_field_dest),
             ("IsCanBeDisabledByEffect", is_can_be_disabled_by_effect),
             ("IsCanBeBattleTarget", is_can_be_battle_target),
             ("GetBattleTarget", get_battle_target),

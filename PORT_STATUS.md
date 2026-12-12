@@ -900,3 +900,7 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - Both natives ported (`card_can_be_disabled_by_effect`, `card_can_be_battle_target`); an `EFFECT_IMMUNE_EFFECT` effect makes the first fail loudly, as for `IsImmuneToEffect`.
 - Oracle scenario `can_be_disabled_and_battle_target_checks` covers the default case only (no `CANNOT_DISABLE` / battle-target effects, as the support gate does not admit those shapes yet). The port is unfinished.
+
+## Card.GetLeaveFieldDest
+
+- Returns 0 for tokens and for cards with no leave-field redirect effects; with an `EFFECT_LEAVE_FIELD_REDIRECT` effect it raises a "not ported yet" script error (redirect effects are not ported anywhere). Covered by the existing `can_be_disabled_and_battle_target_checks` scenario. Port unfinished.

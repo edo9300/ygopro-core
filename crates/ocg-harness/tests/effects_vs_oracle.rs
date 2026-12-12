@@ -4151,7 +4151,7 @@ fn can_be_disabled_and_battle_target_checks() {
   e:SetCondition(function(e, tp)
     local tc = e:GetHandler()
     Debug.Message('dis', tc:IsCanBeDisabledByEffect(e, true), tc:IsCanBeDisabledByEffect(e, false), tc:IsCanBeDisabledByEffect(e))
-    Debug.Message('bt', tc:IsCanBeBattleTarget(tc))
+    Debug.Message('bt', tc:IsCanBeBattleTarget(tc), tc:GetLeaveFieldDest())
     return false
   end)
   c:RegisterEffect(e)
