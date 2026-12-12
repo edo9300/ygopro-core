@@ -683,3 +683,8 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 - Oracle finding: an untouched card's reason player is 0 upstream (zero-initialised), not `PLAYER_NONE`.
 - Scale getters return the printed scale (no pendulum zone, no scale effects yet).
 - Card is now 139/265; the port is still unfinished.
+
+## Player-level "can do" checks
+
+- `Duel.IsPlayerCanRelease`, `IsPlayerCanRemove`, `IsPlayerCanSendtoHand`, `IsPlayerCanSendtoGrave`, `IsPlayerCanSendtoDeck`, `CanPlayerSetSpellTrap` in the player-only and per-card forms (an Extra Deck monster sent to hand also checks the deck restriction). Oracle scenario `player_can_do_checks_without_restrictions` matches. A restriction effect without a target function makes the answer false as upstream; one with a target function raises "not ported yet" (its condition would have to run).
+- Duel is now 127/242; the port is still unfinished.

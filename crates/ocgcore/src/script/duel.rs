@@ -905,6 +905,52 @@ fn sort_deckbottom(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     sort_deck_native(cx, true)
 }
 
+/// The shared shape of `Duel.IsPlayerCanRelease` / `Remove` / `SendtoHand` / `SendtoGrave` / `SendtoDeck` and
+/// `Duel.CanPlayerSetSpellTrap`: with one argument the player-level check, with a card the per-card check.
+fn player_can_do(cx: &mut Cx<'_>, code: u64, name: &str) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        cx.push_boolean(false);
+        return Ok(Flow::Return);
+    }
+    let card = if cx.arg_count() == 1 {
+        None
+    } else {
+        cx.check_count(2)?;
+        Some(crate::ids::CardId::from_lua(cx, 2)?)
+    };
+    match duel(cx)?.player_can_do(player, code, card) {
+        Some(b) => cx.push_boolean(b),
+        None => return Err(ScriptError::new(format!("{name} effects with a target function are not ported yet"))),
+    }
+    Ok(Flow::Return)
+}
+
+fn is_player_can_release(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    player_can_do(cx, crate::types::constants::EFFECT_CANNOT_RELEASE, "EFFECT_CANNOT_RELEASE")
+}
+
+fn is_player_can_remove(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    player_can_do(cx, crate::types::constants::EFFECT_CANNOT_REMOVE, "EFFECT_CANNOT_REMOVE")
+}
+
+fn is_player_can_sendto_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    player_can_do(cx, crate::types::constants::EFFECT_CANNOT_TO_HAND, "EFFECT_CANNOT_TO_HAND")
+}
+
+fn is_player_can_sendto_grave(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    player_can_do(cx, crate::types::constants::EFFECT_CANNOT_TO_GRAVE, "EFFECT_CANNOT_TO_GRAVE")
+}
+
+fn is_player_can_sendto_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    player_can_do(cx, crate::types::constants::EFFECT_CANNOT_TO_DECK, "EFFECT_CANNOT_TO_DECK")
+}
+
+fn can_player_set_spell_trap(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    player_can_do(cx, crate::types::constants::EFFECT_CANNOT_SSET, "EFFECT_CANNOT_SSET")
+}
+
 /// `Duel.IsEnvironment(code[, player[, location]])`.
 fn is_environment(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -2012,6 +2058,12 @@ pub fn register(state: &mut State) {
             ("IsDuelType", is_duel_type),
             ("IsPlayerCanDraw", is_player_can_draw),
             ("IsEnvironment", is_environment),
+            ("IsPlayerCanRelease", is_player_can_release),
+            ("IsPlayerCanRemove", is_player_can_remove),
+            ("IsPlayerCanSendtoHand", is_player_can_sendto_hand),
+            ("IsPlayerCanSendtoGrave", is_player_can_sendto_grave),
+            ("IsPlayerCanSendtoDeck", is_player_can_sendto_deck),
+            ("CanPlayerSetSpellTrap", can_player_set_spell_trap),
             ("SortDecktop", sort_decktop),
             ("CheckEvent", check_event),
             ("MoveSequence", move_sequence),

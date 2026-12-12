@@ -1709,6 +1709,30 @@ end",
 }
 
 #[test]
+fn player_can_do_checks_without_restrictions() {
+    run(&Scenario {
+        name: "player can",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('a', Duel.IsPlayerCanRelease(tp), Duel.IsPlayerCanRemove(tp), Duel.IsPlayerCanSendtoHand(tp), Duel.IsPlayerCanSendtoGrave(tp), Duel.IsPlayerCanSendtoDeck(tp), Duel.CanPlayerSetSpellTrap(tp))
+    Debug.Message('b', Duel.IsPlayerCanRelease(tp, c), Duel.IsPlayerCanRemove(1 - tp, c, REASON_COST), Duel.IsPlayerCanSendtoHand(tp, c), Duel.IsPlayerCanSendtoGrave(tp, c), Duel.IsPlayerCanSendtoDeck(tp, c), Duel.CanPlayerSetSpellTrap(tp, c))
+    Debug.Message('c', Duel.IsPlayerCanRelease(2), Duel.IsPlayerCanSendtoHand(3, c), Duel.CanPlayerSetSpellTrap(2, c))
+    return true
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

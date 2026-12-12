@@ -319,6 +319,29 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn player_can_do(&mut self, player: u8, code: u64, card: Option<CardId>) -> Option<bool> {
+        use crate::types::constants as c;
+        let effs = self.filter_player_effect(player, code);
+        for e in &effs {
+            if self.effects[e.0 as usize].target == 0 {
+                return Some(false);
+            }
+        }
+        if !effs.is_empty() {
+            // `check_condition(peff->target, ...)` runs a Lua function; not ported here
+            return None;
+        }
+        if let Some(card) = card {
+            if code == c::EFFECT_CANNOT_TO_HAND {
+                let ed = self.field.extra_deck_types();
+                if self.cards[card.0 as usize].is_extra_deck_monster(ed) {
+                    return self.player_can_do(player, c::EFFECT_CANNOT_TO_DECK, Some(card));
+                }
+            }
+        }
+        Some(true)
+    }
+
     fn player_can_draw(&mut self, player: u8, count: u32) -> bool {
         let affected = !self.filter_player_effect(player, crate::types::constants::EFFECT_CANNOT_DRAW).is_empty();
         !affected && self.field.players[usize::from(player)].main.len() >= count as usize
