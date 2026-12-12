@@ -1178,3 +1178,17 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Extra-material effects (`EFFECT_EXTRA_RITUAL_MATERIAL` on grave/deck/extra/overlay cards) are implemented but not exercised by a scenario.
 - Still unported: `SelectFusionMaterial`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`
   (needs a full duel `clear()`), `CardToStringWrapper`, tag/relay duels, plan phases 9-10.
+
+## EFFECT_SPSUMMON_COST (slice)
+
+- A single `EFFECT_SPSUMMON_COST` effect on a card is now accepted by the support gate and handled by
+  the special summon units: the cost function is checked (`check_spsummon_cost_condition`, with the summon
+  type as 4th argument) in `is_player_can_spsummon`, `is_can_be_special_summoned` and `is_special_summonable`;
+  the operation runs in `SpSummonStep` (step 0), `SpSummonRule` (step 2) and the group procedure (step 21);
+  oath relations are released on completion and removed on cancellation.
+- The effects list lives on `Core.spsummon_cost_effects` (upstream keeps it per unit), overwritten per
+  card as upstream does in the group procedure; a nested summon started from a cost operation could clobber it.
+- Player-level `EFFECT_SPSUMMON_COST` effects are only checked for the cost condition, not run.
+- Oracle scenario `spsummon_cost_effect_runs_its_operation_on_a_special_summon` (both cores agree on cost check, operation and result).
+- Still unported: `SelectFusionMaterial`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`,
+  `CardToStringWrapper`, tag/relay duels, plan phases 9-10.

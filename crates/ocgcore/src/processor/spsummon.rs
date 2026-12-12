@@ -55,7 +55,9 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let sumtype = sumtype | SUMMON_TYPE_SPECIAL;
-        assert!(self.card_filter_effect(card, t(c::EFFECT_SPSUMMON_COST), false).is_empty(), "EFFECT_SPSUMMON_COST is not ported yet");
+        if !self.check_spsummon_cost_condition(card, playerid, sumtype) {
+            return false;
+        }
         assert!(self.filter_player_effect(playerid, c::EFFECT_DEVINE_LIGHT).is_empty(), "EFFECT_DEVINE_LIGHT is not ported yet");
         for eff in self.filter_player_effect(playerid, c::EFFECT_CANNOT_SPECIAL_SUMMON) {
             let target = self.effects[eff.0 as usize].target;
@@ -140,7 +142,9 @@ impl<H: Host> Duel<H> {
         if zone != 0xff && self.useable_count_other(Some(card), toplayer, MZONE, sumplayer, crate::zones::LOCATION_REASON_TOFIELD, zone).0 <= 0 {
             return false;
         }
-        assert!(self.card_filter_effect(card, t(c::EFFECT_SPSUMMON_COST), false).is_empty(), "EFFECT_SPSUMMON_COST is not ported yet");
+        if !self.check_spsummon_cost_condition(card, sumplayer, sumtype) {
+            return false;
+        }
         if !nocheck {
             if u64::from(self.cards[card.0 as usize].data.card_type) & c::TYPE_MONSTER == 0 {
                 return false;
@@ -257,10 +261,14 @@ impl<H: Host> Duel<H> {
                         }
                     }
                 }
-                assert!(self.card_filter_effect(target, t(c::EFFECT_SPSUMMON_COST), false).is_empty(), "EFFECT_SPSUMMON_COST is not ported yet");
+                let sp = self.cards[target.0 as usize].summon_player.expect("a summoned card has a summon player").id();
+                self.run_spsummon_cost_operations(target, sp);
                 Flow::Next
             }
             1 => {
+                for e in std::mem::take(&mut self.core.spsummon_cost_effects) {
+                    self.release_oath_relation(e);
+                }
                 if targets.is_none() {
                     self.core.special_summoning.push(target);
                 }
@@ -296,6 +304,33 @@ impl<H: Host> Duel<H> {
                 Flow::Done
             }
             _ => Flow::Done,
+        }
+    }
+
+    /// `card::check_cost_condition(EFFECT_SPSUMMON_COST, player, sumtype)`: the effect's cost function is its condition.
+    pub(crate) fn check_spsummon_cost_condition(&mut self, card: CardId, player: u8, sumtype: u32) -> bool {
+        let code = t(c::EFFECT_SPSUMMON_COST);
+        let mut eset = self.filter_player_effect(player, u64::from(code));
+        eset.extend(self.card_filter_effect(card, code, false));
+        for e in eset {
+            let f = self.effects[e.0 as usize].cost;
+            let args = [CArg::Effect(Some(e)), CArg::Card(card), CArg::Int(i64::from(player)), CArg::Int(i64::from(sumtype))];
+            if !self.check_condition_args(f, &args) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The `arg.spsummon_cost_effects` bookkeeping of the summon units: the card's `EFFECT_SPSUMMON_COST` effects are
+    /// remembered (here on the core, overwritten per card as upstream's per-unit list is) and their operations run.
+    fn run_spsummon_cost_operations(&mut self, card: CardId, player: u8) {
+        self.core.spsummon_cost_effects = self.card_filter_effect(card, t(c::EFFECT_SPSUMMON_COST), false);
+        for e in self.core.spsummon_cost_effects.clone() {
+            if self.effects[e.0 as usize].operation != 0 {
+                self.events.sub_solving_event.push(crate::chain::TEvent::default());
+                self.proc.emplace(Unit::ExecuteOperation { effect: e, player });
+            }
         }
     }
 
@@ -473,7 +508,7 @@ impl<H: Host> Duel<H> {
         if self.card_is_affected_by_effect(card, t(c::EFFECT_CANNOT_SPECIAL_SUMMON)).is_some() || self.cards[card.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0 {
             return false;
         }
-        if !self.check_cost_condition(card, t(c::EFFECT_SPSUMMON_COST), player) {
+        if !self.check_spsummon_cost_condition(card, player, summon_type) {
             return false;
         }
         !self.card_filter_spsummon_procedure(card, player, summon_type).is_empty()
@@ -563,7 +598,7 @@ impl<H: Host> Duel<H> {
                 if self.returns_i32() == 0 {
                     return Flow::Done;
                 }
-                assert!(self.card_filter_effect(target, t(c::EFFECT_SPSUMMON_COST), false).is_empty(), "EFFECT_SPSUMMON_COST is not ported yet");
+                self.run_spsummon_cost_operations(target, sumplayer);
                 Flow::Next
             }
             3 => {
@@ -689,6 +724,9 @@ impl<H: Host> Duel<H> {
                     return Flow::Jump(14);
                 }
                 // negated (`Duel.NegateSummon`)
+                for e in self.core.spsummon_cost_effects.clone() {
+                    self.remove_oath_effect(e);
+                }
                 if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                     self.remove_oath_effect(proc);
                     let d = &self.effects[proc.0 as usize];
@@ -704,6 +742,9 @@ impl<H: Host> Duel<H> {
             15 => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 self.release_oath_relation(proc);
+                for e in std::mem::take(&mut self.core.spsummon_cost_effects) {
+                    self.release_oath_relation(e);
+                }
                 let k = &mut self.cards[target.0 as usize];
                 k.status &= !(c::STATUS_SUMMONING as u32);
                 k.status |= (c::STATUS_PROC_COMPLETE | c::STATUS_SPSUMMON_TURN) as u32;
@@ -773,7 +814,7 @@ impl<H: Host> Duel<H> {
                         self.groups[g.0 as usize].container.retain(|&x| x != pcard);
                         continue;
                     }
-                    assert!(self.card_filter_effect(pcard, t(c::EFFECT_SPSUMMON_COST), false).is_empty(), "EFFECT_SPSUMMON_COST is not ported yet");
+                    self.run_spsummon_cost_operations(pcard, sumplayer);
                 }
                 Flow::Next
             }
@@ -913,6 +954,9 @@ impl<H: Host> Duel<H> {
                         let d = &self.effects[proc.0 as usize];
                         assert!(!(d.flag[0] & crate::chain::eflag::COUNT_LIMIT != 0 && u64::from(d.count_flag) & c::EFFECT_COUNT_CODE_OATH != 0), "oath count codes on a procedure are not ported yet");
                     }
+                    for e in self.core.spsummon_cost_effects.clone() {
+                        self.remove_oath_effect(e);
+                    }
                     self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                     return Flow::Done;
                 }
@@ -922,6 +966,9 @@ impl<H: Host> Duel<H> {
                 let proc = proc_effect.expect("a procedure was chosen");
                 let g = group.expect("the group was created at step 20");
                 self.release_oath_relation(proc);
+                for e in std::mem::take(&mut self.core.spsummon_cost_effects) {
+                    self.release_oath_relation(e);
+                }
                 for pcard in self.groups[g.0 as usize].container.clone() {
                     let k = &mut self.cards[pcard.0 as usize];
                     k.status &= !(c::STATUS_SUMMONING as u32);

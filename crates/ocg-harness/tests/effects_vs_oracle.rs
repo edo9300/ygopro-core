@@ -5388,6 +5388,31 @@ end",
 }
 
 #[test]
+fn spsummon_cost_effect_runs_its_operation_on_a_special_summon() {
+    run(&Scenario {
+        name: "spsummon cost",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_SINGLE) e1:SetCode(EFFECT_SPSUMMON_COST)
+  e1:SetCost(function(e, cc, tp, st) Debug.Message('cost?', tp, st) return true end)
+  e1:SetOperation(function(e, cc, tp, st) Debug.Message('pay', tp) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    Debug.Message('can', c:IsCanBeSpecialSummoned(e, 0, tp, false, false))
+    Debug.Message('ss', Duel.SpecialSummon(c, 0, tp, tp, false, false, POS_FACEUP))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[vec![0, 0x04, 0], resp(1), resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

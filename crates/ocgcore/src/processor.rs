@@ -393,6 +393,8 @@ pub(crate) struct Core {
     pub(crate) spsummonable: Vec<CardId>,
     /// Upstream: `processor::recover_damage_reserve`: step-form damage/recover units awaiting `Duel.RDComplete`.
     pub(crate) recover_damage_reserve: Vec<Unit>,
+    /// Upstream: the `spsummon_cost_effects` of the summon units (`EFFECT_SPSUMMON_COST` effects of the card being summoned).
+    pub(crate) spsummon_cost_effects: Vec<crate::ids::EffectId>,
     /// Upstream: `core.coin_results` / `core.dice_results`.
     pub(crate) coin_results: Vec<bool>,
     pub(crate) dice_results: Vec<u8>,
