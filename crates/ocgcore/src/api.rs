@@ -715,6 +715,48 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(unit);
     }
 
+    fn swap_sequence(&mut self, card1: CardId, card2: CardId) {
+        use crate::types::constants as c;
+        let (k1, k2) = (&self.cards[card1.0 as usize], &self.cards[card2.0 as usize]);
+        let (Some(p1), Some(p2)) = (k1.controller, k2.controller) else { return };
+        let (l1, l2) = (k1.location, k2.location);
+        if p1 != p2 || u64::from(l1) != c::LOCATION_MZONE && u64::from(l1) != c::LOCATION_SZONE || l1 != l2 {
+            return;
+        }
+        let re = self.core.reason_effect;
+        if !self.card_is_affected_by(card1, re) || !self.card_is_affected_by(card2, re) {
+            return;
+        }
+        let (s1, s2) = (k1.sequence, k2.sequence);
+        // `field::swap_card` refuses a card swapped with itself
+        if s1 != s2 {
+            let (before1, before2) = (k1.clone(), k2.clone());
+            let pi = usize::from(p1.id());
+            let mzone = u64::from(l1) == c::LOCATION_MZONE;
+            {
+                let pf = &mut self.field.players[pi];
+                let slots: &mut [Option<CardId>] = if mzone { &mut pf.mzone } else { &mut pf.szone };
+                slots[s1 as usize] = Some(card2);
+                slots[s2 as usize] = Some(card1);
+            }
+            for (id, prev, seq) in [(card1, &before1, s2), (card2, &before2, s1)] {
+                let k = &mut self.cards[id.0 as usize];
+                k.previous.controller = prev.controller;
+                k.previous.location = prev.location;
+                k.previous.sequence = prev.sequence;
+                k.previous.position = prev.position;
+                k.sequence = seq;
+            }
+            emit_swap(self, &before1, &before2);
+        }
+        let rp = self.core.reason_player;
+        self.raise_single_event(card1, None, c::EVENT_MOVE as u32, re, 0, rp, p1.id(), 0);
+        self.raise_single_event(card2, None, c::EVENT_MOVE as u32, re, 0, rp, p1.id(), 0);
+        self.raise_event_cards(Some(vec![card1, card2]), c::EVENT_MOVE as u32, re, 0, rp, p1.id(), 0);
+        self.process_single_event();
+        self.process_instant_event();
+    }
+
     fn move_to_field_lua(&mut self, card: CardId, move_player: u8, player: u8, destination: u16, positions: u8, enable: bool, zone: u32) -> Result<(), String> {
         use crate::types::constants as c;
         let (Some(mp), Some(p)) = (crate::types::Player::from_id(move_player), crate::types::Player::from_id(player)) else { return Err("invalid player".into()) };
@@ -2738,4 +2780,14 @@ mod tests {
         assert_eq!(d.player_config(Player::Two).life_points, 4000);
         assert_eq!(d.player_config(Player::One).life_points, 8000);
     }
+}
+
+/// `MSG_SWAP` for two cards of one controller and location trading sequences.
+fn emit_swap<H: Host>(d: &mut Duel<H>, before1: &Card, before2: &Card) {
+    crate::processor::emit(&mut d.out, |w| {
+        w.u8(crate::types::constants::MSG_SWAP as u8).u32(before1.data.code);
+        before1.write_info_location(w);
+        w.u32(before2.data.code);
+        before2.write_info_location(w);
+    });
 }

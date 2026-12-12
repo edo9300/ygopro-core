@@ -666,3 +666,8 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 - Pendulum, main/extra monster zone destinations raise "not ported yet". `Duel.ReturnToField` is still unported.
 - Harness: a query mismatch now reports the first differing byte with context.
 - Duel is now 120/242; the port is still unfinished.
+
+## Duel.SwapSequence
+
+- `Duel.SwapSequence(card1, card2)` for two cards of one controller in the same Monster or Spell/Trap Zone: swaps the slots, records the previous place, writes `MSG_SWAP`, and raises `EVENT_MOVE` for each card and for the pair. Oracle scenario `swap_sequence_swaps_two_monsters` matches (cross-controller, cross-location and self swaps are no-ops).
+- Duel is now 121/242; the port is still unfinished.

@@ -740,6 +740,16 @@ fn move_to_field_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.SwapSequence(card1, card2)`.
+fn swap_sequence(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let a = crate::ids::CardId::from_lua(cx, 1)?;
+    let b = crate::ids::CardId::from_lua(cx, 2)?;
+    duel(cx)?.swap_sequence(a, b);
+    Ok(Flow::Return)
+}
+
 /// `Duel.MoveSequence(card, sequence[, location])`.
 fn move_sequence(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -2005,6 +2015,7 @@ pub fn register(state: &mut State) {
             ("SortDecktop", sort_decktop),
             ("CheckEvent", check_event),
             ("MoveSequence", move_sequence),
+            ("SwapSequence", swap_sequence),
             ("MoveToField", move_to_field),
             ("GetOverlayCount", get_overlay_count),
             ("GetOverlayGroup", get_overlay_group),

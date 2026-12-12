@@ -1624,6 +1624,38 @@ end",
 }
 
 #[test]
+fn swap_sequence_swaps_two_monsters() {
+    let m3 = Card { team: 0, code: 1, location: 0x04, sequence: 3, position: 0x1 };
+    let opp = Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 };
+    run(&Scenario {
+        name: "swap sequence",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local a = g:GetFirst()
+    local b = g:GetNext()
+    local o = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    Debug.Message('before', a:GetSequence(), b:GetSequence())
+    Duel.SwapSequence(a, b)
+    Debug.Message('after', a:GetSequence(), b:GetSequence(), a:GetPreviousSequence(), b:GetPreviousSequence())
+    Duel.SwapSequence(a, o)
+    Duel.SwapSequence(a, a)
+    Duel.SwapSequence(a, e:GetHandler())
+    Debug.Message('end', a:GetSequence(), b:GetSequence(), o:GetSequence())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE1, m3, opp],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1)],
+        expect: &[0x0b, 0x37],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",
