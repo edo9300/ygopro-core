@@ -212,6 +212,14 @@ fn reset_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// duplicated so both effects own theirs.
 fn clone_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
+    let (_, handle) = clone_effect_object(cx, id)?;
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
+/// Upstream: `effect::clone`. The `majestic` variant only differs in sharing the label object, which a fresh reference
+/// is indistinguishable from.
+pub(super) fn clone_effect_object(cx: &mut Cx<'_>, id: EffectId) -> Result<(EffectId, crate::script::lua::ObjHandle), ScriptError> {
     let src = effect(cx, id)?.clone();
     let owner = src.owner.ok_or_else(|| ScriptError::new("Effect has no owner."))?;
     let new_id = duel(cx)?.new_effect(owner);
@@ -224,8 +232,7 @@ fn clone_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let value = if src.flag[0] & FLAG_FUNC_VALUE != 0 { cx.clone_ref(src.value) } else { src.value };
     let e = effect(cx, new_id)?;
     *e = EffectData { handler: None, lua: handle.clone(), condition, cost, target, operation, label_object, value, ..src };
-    cx.push_object(&handle);
-    Ok(Flow::Return)
+    Ok((new_id, handle))
 }
 
 /// `Effect:SetCountLimit(count, code = 0 | {code, hopt_index}, flag = 0)`.

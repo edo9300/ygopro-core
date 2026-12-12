@@ -1270,3 +1270,14 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
   duelist is replaced at the next turn: deck 5 -> 2, life points back to 8000).
 - Not covered by a scenario: both players defeated in the same check, the `BattleCommand`/`BP_TWICE` forms of force_turn_end.
 - Still unported: `SelectFusionMaterial`, `MajesticCopy`, `Debug.ReloadField*`, `CardToStringWrapper`, plan phases 9-10.
+
+## Duel.MajesticCopy (slice)
+
+- `Duel.MajesticCopy(card, source[, reset, count])` ported: the source's initial effects (not plain flag/continuous
+  singles, unless `EFFECT_FLAG2_MAJESTIC_MUST_COPY`) are cloned (`clone_effect_object`, shared with `Effect:Clone`), re-owned,
+  recharged, with trigger/quick "F" types turned into "O", and registered on the target.
+- The "majestic" branch of `effect::clone` only shares the label object instead of cloning its reference; a fresh
+  reference is not observable, so it is not reproduced.
+- Oracle scenario `majestic_copy_gives_a_card_the_initial_effects_of_another`: the copied ignition effect activates from the
+  copy with owner = the copy; both cores agree.
+- Still unported: `SelectFusionMaterial`, `Debug.ReloadField*`, `CardToStringWrapper`, plan phases 9-10.

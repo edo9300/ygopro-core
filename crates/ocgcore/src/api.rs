@@ -1755,6 +1755,44 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.tag_swap(player);
     }
 
+    fn majestic_source_effects(&mut self, card: CardId) -> Vec<crate::ids::EffectId> {
+        const FLAG_INITIAL: u32 = 0x1;
+        const FLAG2_MAJESTIC_MUST_COPY: u32 = 0x8000_0000;
+        let k = &self.cards[card.0 as usize];
+        k.effects.single.0.iter().chain(k.effects.field.0.iter()).map(|&(_, e)| e)
+            .filter(|&e| {
+                let d = &self.effects[e.0 as usize];
+                (u64::from(d.kind) & 0x7c != 0 || d.flag[1] & FLAG2_MAJESTIC_MUST_COPY != 0) && d.flag[0] & FLAG_INITIAL != 0
+            })
+            .collect()
+    }
+
+    fn majestic_register(&mut self, card: CardId, effect: crate::ids::EffectId, reset: u32, reset_count: u16) -> Result<(), String> {
+        use crate::types::constants as c;
+        const FLAG_INITIAL: u32 = 0x1;
+        const FLAG_DELAY: u32 = 0x10;
+        {
+            let d = &mut self.effects[effect.0 as usize];
+            d.owner = Some(card);
+            d.flag[0] &= !FLAG_INITIAL;
+            d.effect_owner = crate::chain::PLAYER_NONE;
+            d.reset_flag = reset;
+            d.reset_count = reset_count;
+        }
+        self.effect_recharge(effect);
+        let d = &mut self.effects[effect.0 as usize];
+        if u64::from(d.kind) & c::EFFECT_TYPE_TRIGGER_F != 0 {
+            d.kind &= !(c::EFFECT_TYPE_TRIGGER_F as u16);
+            d.kind |= c::EFFECT_TYPE_TRIGGER_O as u16;
+            d.flag[0] |= FLAG_DELAY;
+        }
+        if u64::from(d.kind) & c::EFFECT_TYPE_QUICK_F != 0 {
+            d.kind &= !(c::EFFECT_TYPE_QUICK_F as u16);
+            d.kind |= c::EFFECT_TYPE_QUICK_O as u16;
+        }
+        self.card_add_effect(card, effect).map(|_| ())
+    }
+
     fn rd_complete(&mut self) {
         for unit in std::mem::take(&mut self.core.recover_damage_reserve) {
             self.proc.emplace_at(unit, 1);

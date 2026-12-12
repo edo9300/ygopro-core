@@ -1022,6 +1022,29 @@ fn lp_change_native(cx: &mut Cx<'_>, recover: bool) -> Result<Flow, ScriptError>
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.MajesticCopy(card, source[, reset, count])`: copies the source's initial effects onto the card.
+fn majestic_copy(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let target = crate::ids::CardId::from_lua(cx, 1)?;
+    let source = crate::ids::CardId::from_lua(cx, 2)?;
+    let (mut reset, count) = match Option::<u32>::from_lua(cx, 3)? {
+        Some(r) => (r, Option::<u16>::from_lua(cx, 4)?.unwrap_or(1)),
+        None => {
+            use crate::types::constants as k;
+            ((k::RESET_EVENT + 0x1fe_0000 + k::RESET_PHASE + k::PHASE_END + k::RESET_SELF_TURN + k::RESET_OPPO_TURN) as u32, 1)
+        }
+    };
+    let (rp, sot) = (crate::types::constants::RESET_PHASE as u32, (crate::types::constants::RESET_SELF_TURN | crate::types::constants::RESET_OPPO_TURN) as u32);
+    if reset & rp != 0 && reset & sot == 0 {
+        reset |= sot;
+    }
+    for e in duel(cx)?.majestic_source_effects(source) {
+        let (clone, _handle) = super::effect::clone_effect_object(cx, e)?;
+        duel(cx)?.majestic_register(target, clone, reset, count).map_err(ScriptError::new)?;
+    }
+    Ok(Flow::Return)
+}
+
 /// `Duel.RDComplete()`: runs the reserved step-form damage and recover units.
 fn rd_complete(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     duel(cx)?.rd_complete();
@@ -3908,6 +3931,7 @@ pub fn register(state: &mut State) {
             ("SendtoDeck", sendto_deck),
             ("SendtoExtraP", sendto_extra_p),
             ("RDComplete", rd_complete),
+            ("MajesticCopy", majestic_copy),
             ("GetRitualMaterial", get_ritual_material),
             ("ReleaseRitualMaterial", release_ritual_material),
             ("Remove", remove),

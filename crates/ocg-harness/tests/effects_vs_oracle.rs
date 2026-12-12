@@ -5614,6 +5614,33 @@ end",
 }
 
 #[test]
+fn majestic_copy_gives_a_card_the_initial_effects_of_another() {
+    run(&Scenario {
+        name: "majestic copy",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION) e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp) Debug.Message('ignition of', e:GetHandler():GetSequence(), e:GetOwner():GetSequence()) end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_MZONE, 0)
+    local a = g:GetFirst()
+    local b = g:GetNext()
+    Debug.Message('before', a:GetSequence(), b:GetSequence())
+    Duel.MajesticCopy(b, a)
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
+        responses: &[resp(5 + (1 << 16)), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

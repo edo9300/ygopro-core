@@ -314,6 +314,10 @@ pub trait DuelAccess {
     fn discard_hand(&mut self, player: u8, cards: Vec<crate::ids::CardId>, min: u16, max: u16, reason: u32);
     fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>, is_step: bool);
     fn rd_complete(&mut self);
+    /// The effects `Duel.MajesticCopy` copies from a card: its initial effects that are not plain single-card flag effects.
+    fn majestic_source_effects(&mut self, card: crate::ids::CardId) -> Vec<crate::ids::EffectId>;
+    /// Prepares a clone for `Duel.MajesticCopy` and registers it on `card`.
+    fn majestic_register(&mut self, card: crate::ids::CardId, effect: crate::ids::EffectId, reset: u32, reset_count: u16) -> Result<(), String>;
     /// `field::get_player_count`.
     fn players_count(&self, player: u8) -> u32;
     /// `field::tag_swap`.
