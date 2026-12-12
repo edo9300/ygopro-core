@@ -715,6 +715,58 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(unit);
     }
 
+    fn move_sequence(&mut self, card: CardId, seq: u8, location: Option<u16>) -> Result<bool, String> {
+        use crate::types::constants as c;
+        let k = &self.cards[card.0 as usize];
+        let cur_loc = u16::from(k.location);
+        let Some(player) = k.controller else { return Err("The new location doesn't match the current one".into()) };
+        let mut location = location.unwrap_or(cur_loc);
+        let (mut pzone, mut fzone) = (false, false);
+        if u64::from(location) == c::LOCATION_PZONE {
+            if !self.field.is_flag(c::DUEL_PZONE) {
+                return Err("LOCATION_PZONE passed with pendulum zones disabled".into());
+            }
+            pzone = true;
+            location = c::LOCATION_SZONE as u16;
+        } else if u64::from(location) == c::LOCATION_FZONE {
+            fzone = true;
+            location = c::LOCATION_SZONE as u16;
+        }
+        if location != cur_loc {
+            return Err("The new location doesn't match the current one".into());
+        }
+        let mut seq = u32::from(seq);
+        if pzone {
+            if seq > 1 {
+                return Err("Invalid sequence".into());
+            }
+            return Err("moving within the Pendulum Zone is not ported yet".into());
+        } else if fzone {
+            if seq != 0 {
+                return Err("Invalid sequence".into());
+            }
+            seq = 5;
+        } else if u64::from(location) == c::LOCATION_MZONE && self.field.is_flag(c::DUEL_EMZONE) {
+            if seq > 6 {
+                return Err("Invalid sequence".into());
+            }
+        } else if (u64::from(location) == c::LOCATION_MZONE || u64::from(location) == c::LOCATION_SZONE) && seq > 4 {
+            return Err("Invalid sequence".into());
+        }
+        let (re, rp) = (self.core.reason_effect, self.core.reason_player);
+        if !self.card_is_affected_by(card, re) {
+            return Ok(false);
+        }
+        if !self.move_card_public(player, card, location as u8, seq) {
+            return Ok(false);
+        }
+        self.raise_single_event(card, None, c::EVENT_MOVE as u32, re, 0, rp, player.id(), 0);
+        self.raise_event(Some(card), c::EVENT_MOVE as u32, re, 0, rp, player.id(), 0);
+        self.process_single_event();
+        self.process_instant_event();
+        Ok(true)
+    }
+
     fn raise_event_lua(&mut self, cards: Vec<CardId>, code: u32, effect: Option<crate::ids::EffectId>, reason: u32, rp: u8, ep: u8, ev: u32) {
         self.raise_event_cards(Some(cards), code, effect, reason, rp, ep, ev);
         self.process_instant_event();

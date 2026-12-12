@@ -1564,6 +1564,37 @@ end",
 }
 
 #[test]
+fn move_sequence_moves_within_a_zone() {
+    let m3 = Card { team: 0, code: 1, location: 0x04, sequence: 3, position: 0x1 };
+    run(&Scenario {
+        name: "move sequence",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local a = g:GetFirst()
+    local b = g:GetNext()
+    Debug.Message('m', a:GetSequence(), b:GetSequence())
+    Debug.Message('same', Duel.MoveSequence(a, a:GetSequence()))
+    Debug.Message('occupied', Duel.MoveSequence(a, b:GetSequence()))
+    Debug.Message('ok', Duel.MoveSequence(a, 1), a:GetSequence(), a:GetPreviousSequence())
+    Debug.Message('ok2', Duel.MoveSequence(a, 4, LOCATION_MZONE), a:GetSequence())
+    Debug.Message('bad', pcall(Duel.MoveSequence, a, 5))
+    Debug.Message('bad2', pcall(Duel.MoveSequence, a, 0, LOCATION_SZONE))
+    Debug.Message('bad3', pcall(Duel.MoveSequence, a, 1, LOCATION_FZONE))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, MZONE0, m3],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

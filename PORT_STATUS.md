@@ -652,3 +652,9 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 - `Card.GetOverlayCount` / `GetOverlayGroup` / `GetOverlayTarget`, `Duel.GetOverlayCount` / `GetOverlayGroup`. They are exact only while no card can hold materials (`Duel.Overlay` and Xyz summon are unported, so none can). Oracle scenario `overlay_getters_without_xyz_materials` matches. Revisit when Xyz lands.
 - The harness prints both cores' logs on a frame mismatch when `OCG_SHOW_LOGS` is set.
 - Duel is now 118/242, Card 122/265; the port is still unfinished.
+
+## Duel.MoveSequence
+
+- `Duel.MoveSequence(card, sequence[, location])` on top of the existing same-zone `move_card`: location/sequence validation errors, the `is_affect_by_effect` gate, then `EVENT_MOVE` as a single and a group event. Oracle scenario `move_sequence_moves_within_a_zone` matches (same slot, occupied slot, success with previous sequence, Field Zone, error paths).
+- Moving inside the Pendulum Zone (`LOCATION_PZONE`) raises "not ported yet"; the pzone flag is not tracked.
+- Duel is now 119/242; the port is still unfinished.

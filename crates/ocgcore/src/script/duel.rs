@@ -716,6 +716,18 @@ fn get_overlay_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.MoveSequence(card, sequence[, location])`.
+fn move_sequence(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let card = crate::ids::CardId::from_lua(cx, 1)?;
+    let seq = u8::from_lua(cx, 2)?;
+    let loc = <Option<u16>>::from_lua(cx, 3)?;
+    let r = duel(cx)?.move_sequence(card, seq, loc).map_err(ScriptError::new)?;
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
 /// `Duel.CheckEvent(code[, get_info])`.
 fn check_event(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -1968,6 +1980,7 @@ pub fn register(state: &mut State) {
             ("IsEnvironment", is_environment),
             ("SortDecktop", sort_decktop),
             ("CheckEvent", check_event),
+            ("MoveSequence", move_sequence),
             ("GetOverlayCount", get_overlay_count),
             ("GetOverlayGroup", get_overlay_group),
             ("RaiseEvent", raise_event),

@@ -65,7 +65,7 @@ impl<H: Host> Duel<H> {
         self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone });
     }
 
-    pub(super) fn move_card_public(&mut self, player: Player, id: CardId, location: u8, sequence: u32) -> bool {
+    pub(crate) fn move_card_public(&mut self, player: Player, id: CardId, location: u8, sequence: u32) -> bool {
         self.move_card(player, id, location, sequence)
     }
 
