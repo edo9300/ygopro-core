@@ -472,7 +472,14 @@ impl<H: Host> Duel<H> {
                 self.cards[card_id.0 as usize].relate_effect.clear();
             }
             if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_LEAVE | c::RESET_TOFIELD) {
-                self.cards[card_id.0 as usize].announce_count = 0;
+                let k = &mut self.cards[card_id.0 as usize];
+                k.announce_count = 0;
+                k.attack_announce_count = 0;
+                k.attacked_count = 0;
+                k.attacked_cards.clear();
+            }
+            if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_LEAVE | c::RESET_TOFIELD | c::RESET_TURN_SET) {
+                self.cards[card_id.0 as usize].battled_cards.clear();
             }
             if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_TOFIELD | c::RESET_TURN_SET) {
                 self.cards[card_id.0 as usize].counters.clear();

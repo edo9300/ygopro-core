@@ -316,6 +316,8 @@ pub(crate) struct Core {
     /// Upstream: `core.ss_tograve_set`: cards that found no zone and go to the Graveyard.
     pub(crate) ss_tograve_set: Vec<CardId>,
     pub(crate) summon_count: [u32; 2],
+    /// Upstream: `core.battled_count`.
+    pub(crate) battled_count: [u32; 2],
     /// Activity counters read by `Duel.GetActivityCount`: summon, normal summon, flip summon,
     /// special summon, attack, battle phase. Cleared at the start of each turn.
     pub(crate) activity: [[u32; 6]; 2],
@@ -661,6 +663,7 @@ impl<H: Host> Duel<H> {
                     self.lua_mut().delete_object(&mut handle);
                 }
                 self.core.summon_count = [0; 2];
+                self.core.battled_count = [0; 2];
                 self.core.activity = [[0; 6]; 2];
                 for counters in &mut self.core.custom_counters {
                     counters.iter_mut().for_each(|(_, v)| v.amount = [0; 2]);
@@ -673,6 +676,10 @@ impl<H: Host> Duel<H> {
                         let card = &mut self.cards[id.0 as usize];
                         card.status &= !(c::STATUS_SUMMON_TURN | c::STATUS_FLIP_SUMMON_TURN | c::STATUS_SPSUMMON_TURN | c::STATUS_SET_TURN | c::STATUS_FORM_CHANGED) as u32;
                         card.announce_count = 0;
+                        card.attack_announce_count = 0;
+                        card.attacked_count = 0;
+                        card.attacked_cards.clear();
+                        card.battled_cards.clear();
                     }
                 }
                 Flow::Next

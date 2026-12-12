@@ -1130,6 +1130,18 @@ fn remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.GetBattledCount(player)`.
+fn get_battled_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let player = u8::from_lua(cx, 1)?;
+    if player > 1 {
+        return Ok(Flow::Return);
+    }
+    let n = duel(cx)?.battled_count(player);
+    cx.push_integer(i64::from(n));
+    Ok(Flow::Return)
+}
+
 /// `Duel.GetOverlayCount(player, self, oppo[, group])`.
 fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let Some(cards) = overlay_args(cx)? else { return Ok(Flow::Return) };
@@ -3367,6 +3379,7 @@ pub fn register(state: &mut State) {
             ("MoveToField", move_to_field),
             ("Overlay", overlay),
             ("GetOverlayCount", get_overlay_count),
+            ("GetBattledCount", get_battled_count),
             ("CheckRemoveOverlayCard", check_remove_overlay_card),
             ("RemoveOverlayCard", remove_overlay_card),
             ("GetOverlayGroup", get_overlay_group),

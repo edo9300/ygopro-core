@@ -1671,6 +1671,60 @@ fn get_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+fn attack_info(cx: &mut Cx<'_>) -> Result<crate::script::lua::AttackInfo, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    Ok(duel_of(cx)?.card_attack_info(id))
+}
+
+/// `Card:GetAttackedGroup()`.
+fn get_attacked_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let i = attack_info(cx)?;
+    push_cards_group(cx, i.attacked)?;
+    Ok(Flow::Return)
+}
+
+/// `Card:GetAttackedGroupCount()`.
+fn get_attacked_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let i = attack_info(cx)?;
+    cx.push_integer(i.attacked_len as i64);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetAttackedCount()`.
+fn get_attacked_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let i = attack_info(cx)?;
+    cx.push_integer(i64::from(i.attacked_count));
+    Ok(Flow::Return)
+}
+
+/// `Card:GetBattledGroup()`.
+fn get_battled_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let i = attack_info(cx)?;
+    push_cards_group(cx, i.battled)?;
+    Ok(Flow::Return)
+}
+
+/// `Card:GetBattledGroupCount()`.
+fn get_battled_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let i = attack_info(cx)?;
+    cx.push_integer(i.battled_len as i64);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetAttackAnnouncedCount()`.
+fn get_attack_announced_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let i = attack_info(cx)?;
+    cx.push_integer(i64::from(i.announce));
+    Ok(Flow::Return)
+}
+
+/// `Card:IsDirectAttacked()`.
+fn is_direct_attacked(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let i = attack_info(cx)?;
+    cx.push_boolean(i.direct);
+    Ok(Flow::Return)
+}
+
 /// `Card:CheckRemoveOverlayCard(player, count, reason)`.
 fn check_remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(4)?;
@@ -1887,6 +1941,13 @@ pub fn register(state: &mut State) {
             ("IsSummonLocation", is_summon_location),
             ("IsCanTurnSet", is_can_turn_set),
             ("GetOverlayCount", get_overlay_count),
+            ("GetAttackedGroup", get_attacked_group),
+            ("GetAttackedGroupCount", get_attacked_group_count),
+            ("GetAttackedCount", get_attacked_count),
+            ("GetBattledGroup", get_battled_group),
+            ("GetBattledGroupCount", get_battled_group_count),
+            ("GetAttackAnnouncedCount", get_attack_announced_count),
+            ("IsDirectAttacked", is_direct_attacked),
             ("CheckRemoveOverlayCard", check_remove_overlay_card),
             ("RemoveOverlayCard", remove_overlay_card),
             ("GetEquipTarget", nil_getter),

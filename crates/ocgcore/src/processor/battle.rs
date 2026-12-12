@@ -428,6 +428,7 @@ impl<H: Host> Duel<H> {
                 self.core.activity[self.infos.turn_player as usize][super::ACT_ATTACK] += 1;
                 let attacker = self.core.attacker.expect("an attacker is selected");
                 self.check_card_counter(attacker, 5, self.infos.turn_player as u8);
+                self.cards[attacker.0 as usize].attack_announce_count += 1;
                 Flow::Next
             }
             8 => {
@@ -464,6 +465,12 @@ impl<H: Host> Duel<H> {
             }
             19 => {
                 self.infos.phase = c::PHASE_DAMAGE as u32;
+                let attacker = self.core.attacker.expect("attacking");
+                let target = self.core.attack_target.map(|t| (t, self.cards[t.0 as usize].fieldid_r));
+                let k = &mut self.cards[attacker.0 as usize];
+                k.attacked_count += 1;
+                k.attacked_cards.add(target);
+                self.core.battled_count[ti] += 1;
                 self.adjust_all();
                 Flow::Next
             }
@@ -509,6 +516,16 @@ impl<H: Host> Duel<H> {
             27 => {
                 self.infos.phase = c::PHASE_DAMAGE as u32;
                 self.core.hint_timing[ti] = 0;
+                {
+                    let attacker = self.core.attacker.expect("attacking");
+                    let target = self.core.attack_target;
+                    let fid_a = self.cards[attacker.0 as usize].fieldid_r;
+                    let t = target.map(|t| (t, self.cards[t.0 as usize].fieldid_r));
+                    self.cards[attacker.0 as usize].battled_cards.add(t);
+                    if let Some(t) = target {
+                        self.cards[t.0 as usize].battled_cards.add(Some((attacker, fid_a)));
+                    }
+                }
                 for p in 0..2u8 {
                     let amount = self.core.battle_damage[usize::from(p)];
                     if amount > 0 {

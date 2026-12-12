@@ -70,6 +70,12 @@ pub struct Card {
     pub(crate) temp_sequence: u32,
     /// Upstream: `announce_count`: attacks announced this turn.
     pub(crate) announce_count: u32,
+    /// Upstream: `attack_announce_count`, `attacked_count`.
+    pub(crate) attack_announce_count: u32,
+    pub(crate) attacked_count: u32,
+    /// Upstream: `attacked_cards`, `battled_cards`.
+    pub(crate) attacked_cards: AttackerMap,
+    pub(crate) battled_cards: AttackerMap,
     /// The effects registered on this card.
     pub(crate) effects: crate::effects::CardEffects,
     /// Upstream: `fieldid`, taken from the shared counter when the card enters the field.
@@ -174,7 +180,7 @@ impl Default for Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), xyz_materials: Vec::new(), overlay_target: None, pre_overlay_target: None, ov_loc: None, material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, attack_announce_count: 0, attacked_count: 0, attacked_cards: AttackerMap::default(), battled_cards: AttackerMap::default(), effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), xyz_materials: Vec::new(), overlay_target: None, pre_overlay_target: None, ov_loc: None, material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
     }
 
     /// The card's printed data.
@@ -466,5 +472,42 @@ mod tests {
         card(TYPE_MONSTER, 4).write_infos(0, false, None, &[], &[], &mut w);
         // IS_PUBLIC (u16 5, u32 flag, u8) then QUERY_END (u16 4, u32 flag)
         assert_eq!(w.finish().len(), 7 + 6);
+    }
+}
+
+/// Upstream: `card::attacker_map`: opponents a card attacked or battled, keyed by their `fieldid_r`
+/// (`0` for a direct attack), each with how many times.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AttackerMap {
+    entries: Vec<(u32, Option<crate::ids::CardId>, u32)>,
+}
+
+impl AttackerMap {
+    pub(crate) fn add(&mut self, card: Option<(crate::ids::CardId, u32)>) {
+        let fid = card.map_or(0, |(_, f)| f);
+        if let Some(e) = self.entries.iter_mut().find(|e| e.0 == fid) {
+            e.2 += 1;
+        } else {
+            self.entries.push((fid, card.map(|(c, _)| c), 1));
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Upstream: `findcard(nullptr)` as a boolean.
+    pub(crate) fn has_direct(&self) -> bool {
+        self.entries.iter().any(|e| e.0 == 0)
+    }
+
+    pub(crate) fn cards(&self) -> Vec<crate::ids::CardId> {
+        let mut v: Vec<_> = self.entries.iter().filter_map(|e| e.1).collect();
+        v.sort_unstable();
+        v
     }
 }

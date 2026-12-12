@@ -1163,6 +1163,23 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::XyzOverlay { target, materials, send_materials_to_grave });
     }
 
+    fn card_attack_info(&self, card: CardId) -> crate::script::lua::AttackInfo {
+        let k = &self.cards[card.0 as usize];
+        crate::script::lua::AttackInfo {
+            announce: k.attack_announce_count,
+            attacked_count: k.attacked_count,
+            attacked: k.attacked_cards.cards(),
+            attacked_len: k.attacked_cards.len(),
+            battled: k.battled_cards.cards(),
+            battled_len: k.battled_cards.len(),
+            direct: k.attacked_cards.has_direct(),
+        }
+    }
+
+    fn battled_count(&self, player: u8) -> u32 {
+        self.core.battled_count[usize::from(player)]
+    }
+
     fn card_overlay_cards(&self, card: CardId) -> Vec<CardId> {
         let mut v = self.cards[card.0 as usize].xyz_materials.clone();
         v.sort_unstable();

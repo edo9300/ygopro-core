@@ -569,6 +569,9 @@ pub trait DuelAccess {
     fn start_overlay(&mut self, target: crate::ids::CardId, materials: Vec<crate::ids::CardId>, send_materials_to_grave: bool);
     fn start_remove_overlay(&mut self, reason: u32, group: Option<Vec<crate::ids::CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16) -> bool;
     fn start_remove_overlay_would_be_replaced(&self) -> bool;
+    /// `(attack_announce_count, attacked_count, attacked, attacked_count_of_groups, battled, battled_len, direct)`.
+    fn card_attack_info(&self, card: crate::ids::CardId) -> AttackInfo;
+    fn battled_count(&self, player: u8) -> u32;
     fn card_overlay_cards(&self, card: crate::ids::CardId) -> Vec<crate::ids::CardId>;
     fn card_overlay_target(&self, card: crate::ids::CardId) -> Option<crate::ids::CardId>;
     fn overlay_cards(&self, player: u8, own: bool, oppo: bool, group: Option<Vec<crate::ids::CardId>>) -> Vec<crate::ids::CardId>;
@@ -669,4 +672,17 @@ impl DuelHandle {
         // `&mut`) rules out a second live reference.
         unsafe { &mut *self.0 }
     }
+}
+
+/// The attack bookkeeping of one card (`attack_announce_count`, `attacked_count`,
+/// `attacked_cards`, `battled_cards`).
+#[derive(Debug, Clone, Default)]
+pub struct AttackInfo {
+    pub announce: u32,
+    pub attacked_count: u32,
+    pub attacked: Vec<crate::ids::CardId>,
+    pub attacked_len: usize,
+    pub battled: Vec<crate::ids::CardId>,
+    pub battled_len: usize,
+    pub direct: bool,
 }
