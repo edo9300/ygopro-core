@@ -595,3 +595,7 @@ needs `temp_card`, the EMZONE rule-4 count and the Extra Deck summon variants. D
 `MSG_SET`, `MSG_CONFIRM_CARDS`, `MSG_SHUFFLE_SET_CARD` (old locations, then the chosen sequences are swapped in), `EVENT_SSET` over the group and the `PointEvent`. Monsters
 (`EFFECT_MONSTER_SSET`) and `EFFECT_CANNOT_SSET`/`SSET_COST` assert as unported. Oracle scenario `duel_sset_sets_a_group_with_place_prompts` (two hand cards, two prompts, repeat,
 empty group) matches frame for frame. Duel is now 104/242.
+
+`Duel.CreateToken` (`duel::new_card`: card data from the host, owner and controller set, no location, the Lua object registered and the script's `initial_effect` run when the
+code is non-zero, nested inside the running native). A missing forced `initial_effect` now logs the stack trace first as `ret_fail` does (empty outside a running native).
+Oracle scenario `create_token_makes_an_unplaced_card` matches frames and logs. Not ported: the shared `infos.card_id` counter (`cardid`), and the token's later summon. Duel is now 105/242.

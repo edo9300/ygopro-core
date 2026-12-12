@@ -314,7 +314,7 @@ unsafe fn data_traces(l: *mut ffi::lua_State) -> Vec<String> {
 
 /// The traceback of `l` from level 1, unless the stack is empty. Upstream:
 /// `interpreter::print_stacktrace` (which logs it as a debug message).
-unsafe fn traceback(l: *mut ffi::lua_State) -> Option<String> {
+pub(super) unsafe fn traceback(l: *mut ffi::lua_State) -> Option<String> {
     ffi::lua_checkstack(l, 10);
     ffi::luaL_traceback(l, l, std::ptr::null(), 1);
     let text = (ffi::lua_rawlen(l, -1) > "stack traceback:".len() as u64).then(|| top_string(l));

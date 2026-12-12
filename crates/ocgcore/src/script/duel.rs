@@ -257,6 +257,22 @@ fn sset(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::YieldThen(draw_done))
 }
 
+/// `Duel.CreateToken(player, code)`.
+fn create_token(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let player = u8::from_lua(cx, 1)?;
+    if u64::from(player) >= crate::types::constants::PLAYER_NONE {
+        cx.push_boolean(false);
+        return Ok(Flow::Return);
+    }
+    let code = u32::from_lua(cx, 2)?;
+    let id = duel(cx)?.create_token_card(player, code);
+    let handle = duel(cx)?.card_handle(id);
+    cx.push_object(&handle);
+    Ok(Flow::Return)
+}
+
 /// `Duel.PayLPCost(player, cost)`.
 fn pay_lp_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1697,6 +1713,7 @@ pub fn register(state: &mut State) {
             ("GetPlayerEffect", get_player_effect),
             ("Damage", damage),
             ("PayLPCost", pay_lp_cost),
+            ("CreateToken", create_token),
             ("SSet", sset),
             ("GetMZoneCount", get_mzone_count),
             ("SelectOption", select_option),

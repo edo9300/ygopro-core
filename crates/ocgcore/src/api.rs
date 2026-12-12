@@ -1138,6 +1138,25 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::SpellSetGroup { setplayer: sp, toplayer: tp, targets: cards, confirm, reason_effect: effect, set_cards: Vec::new(), pre_set: Vec::new(), done: Vec::new(), used_zones: 0, seqs: Vec::new() });
     }
 
+    /// `duel::new_card(code)` as `Duel.CreateToken` uses it: no script, owned and controlled by
+    /// `player`, in no location.
+    fn create_token_card(&mut self, player: u8, code: u32) -> CardId {
+        let owner = crate::types::Player::from_id(player).expect("a token player is 0 or 1");
+        let mut data = if code != 0 { self.host.card_data(code).unwrap_or_default() } else { CardData::default() };
+        data.code = code;
+        let id = CardId(u32::try_from(self.cards.len()).expect("card count fits u32"));
+        let script = crate::card::script_code(&data);
+        let mut card = Card::new(data, owner);
+        card.controller = Some(owner);
+        card.lua = self.lua_mut().register_object(crate::script::lua::ObjKind::Card, id.0, false);
+        self.cards.push(card);
+        // `interpreter::register_card` also runs the script's `initial_effect`
+        if code != 0 {
+            self.run_card_script(id, script);
+        }
+        id
+    }
+
     fn card_relate_to_battle(&self, card: CardId) -> bool {
         let id = self.cards[card.0 as usize].fieldid_r;
         id == self.core.pre_field[0] || id == self.core.pre_field[1]

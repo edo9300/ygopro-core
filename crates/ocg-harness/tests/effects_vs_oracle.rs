@@ -1641,6 +1641,29 @@ end",
 }
 
 #[test]
+fn create_token_makes_an_unplaced_card() {
+    run(&Scenario {
+        name: "create token",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetOperation(function(e, tp)
+    local t = Duel.CreateToken(tp, 1)
+    local t2 = Duel.CreateToken(1 - tp, 0)
+    Debug.Message('t', t:GetCode(), t:GetOwner(), t:GetControler(), t:GetLocation(), t:IsType(TYPE_MONSTER), t:GetLevel())
+    Debug.Message('t2', t2:GetCode(), t2:GetOwner(), t2:GetControler(), t2:GetLocation(), t2:GetType())
+    Debug.Message('bad', Duel.CreateToken(5, 1), Duel.CreateToken(2, 1))
+  end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(5), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x46],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn pay_lp_cost_pays_and_refuses() {
     run(&Scenario {
         name: "pay lp cost",

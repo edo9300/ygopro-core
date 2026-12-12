@@ -131,6 +131,10 @@ impl State {
             if ffi::lua_type(self.l, -1) != ffi::LUA_TFUNCTION {
                 self.pop(2);
                 if forced {
+                    // `ret_fail` prints the stack trace first (empty outside a running native)
+                    if let Some(trace) = super::handle::traceback(self.data.current.get().map_or(self.l, std::ptr::NonNull::as_ptr)) {
+                        log(&trace);
+                    }
                     log(&format!("\"CallCardFunction\"(c{code}.{name}): attempt to call an error function"));
                 }
                 return false;
