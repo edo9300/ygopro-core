@@ -1118,3 +1118,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - The idle command now lists special-summonable cards (message section and response type 1).
 - Gate: a field `EFFECT_SPSUMMON_PROC` on a card is admitted. Not ported: `EFFECT_SPSUMMON_PROC_G` (steps 18-30, `SpSummonRuleGroup`), `EFFECT_SPSUMMON_COST` (asserts), forced material groups (`must_use_mats`, `only_use_mats`, `forced_summon_minc/maxc` are passed as nil), oath count codes on a procedure (asserts).
 - Oracle scenarios: `special_summon_procedure_summons_from_the_idle_command`, `special_summon_rule_native_summons_by_the_card_procedure`.
+
+## Duel.SynchroSummon / XyzSummon / LinkSummon / ProcedureSummon
+
+- Thin wrappers over `SpSummonRule`, as upstream's `spsummon_rule`: the optional forced materials (`must`, `materials`: a card or a group, copied into read-only groups), `minc`/`maxc` go to `core.must_use_mats`, `only_use_mats`, `forced_summon_minc/maxc`. The procedure's condition, target and operation receive `(…, must, only[, minc, maxc])` (`CArg::Group`, `ProcParam`); step 0 restores them after the filter, step 3 clears minc/maxc, step 4 clears the groups.
+- Summon type constants (card.h): FUSION 0x43, RITUAL 0x45, SYNCHRO 0x46, XYZ 0x49, PENDULUM 0x4a, LINK 0x4c (high byte of `0x?X000000`).
+- Oracle scenario: `synchro_summon_native_passes_the_forced_materials_to_the_procedure` (a hand procedure with `SUMMON_TYPE_SYNCHRO`; real Extra Deck sources are not exercised because the corpus script card is not an Extra Deck monster).
+- Still missing: the group form (`Duel.PendulumSummon`, `ProcedureSummonGroup`, `EFFECT_SPSUMMON_PROC_G`, `SpSummonRuleGroup`), material/fusion natives, `Card.IsSynchroSummonable` and its siblings.

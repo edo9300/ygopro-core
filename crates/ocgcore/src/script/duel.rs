@@ -2445,6 +2445,56 @@ fn special_summon_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Yield)
 }
 
+/// The cards of a card-or-group argument at `idx` (nil or anything else: none).
+fn optional_cards(cx: &mut Cx<'_>, idx: i32) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    match cx.object(idx) {
+        Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(ObjKind::Card, id)) => Ok(Some(vec![crate::ids::CardId(id)])),
+        Some(ObjRef::Live(ObjKind::Group, id)) => Ok(Some(duel(cx)?.group_cards(crate::ids::GroupId(id)))),
+        _ => Ok(None),
+    }
+}
+
+/// `spsummon_rule`: `Duel.SynchroSummon(player, card[, must, materials, minc, maxc])` and its siblings.
+fn procedure_summon_native(cx: &mut Cx<'_>, summon_type: u32, offset: i32) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    if duel(cx)?.in_effect_damage_step() {
+        return Ok(Flow::Return);
+    }
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let card = crate::ids::CardId::from_lua(cx, 2)?;
+    let must = optional_cards(cx, 3 + offset)?;
+    let only = optional_cards(cx, 4 + offset)?;
+    let minc = cx.int_or::<u32>(5 + offset, 0) & 0xffff;
+    let maxc = cx.int_or::<u32>(6 + offset, 0) & 0xffff;
+    duel(cx)?.queue_procedure_summon(p, card, summon_type, must, only, minc, maxc);
+    Ok(Flow::Yield)
+}
+
+fn synchro_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    procedure_summon_native(cx, 0x4600_0000, 0)
+}
+
+fn xyz_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    procedure_summon_native(cx, 0x4900_0000, 0)
+}
+
+fn link_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    procedure_summon_native(cx, 0x4c00_0000, 0)
+}
+
+/// `Duel.ProcedureSummon(player, card, sumtype[, must, materials, minc, maxc])`.
+fn procedure_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(3)?;
+    let sumtype = u32::from_lua(cx, 3)?;
+    procedure_summon_native(cx, sumtype, 1)
+}
+
 fn summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     summon_native(cx, false)
 }
@@ -3579,6 +3629,10 @@ pub fn register(state: &mut State) {
             ("GetCardSetcodeFromCode", get_card_setcode_from_code),
             ("Summon", summon),
             ("SpecialSummonRule", special_summon_rule),
+            ("SynchroSummon", synchro_summon),
+            ("XyzSummon", xyz_summon),
+            ("LinkSummon", link_summon),
+            ("ProcedureSummon", procedure_summon),
             ("MSet", mset),
             ("GetUsableMZoneCount", get_usable_mzone_count),
             ("SelectOption", select_option),

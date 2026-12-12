@@ -667,7 +667,7 @@ impl<H: Host> Duel<H> {
         e.map(|e| self.effects[e.0 as usize].lua.clone()).unwrap_or_default()
     }
 
-    fn handle_of_group(&self, g: Option<GroupId>) -> ObjHandle {
+    pub(crate) fn handle_of_group(&self, g: Option<GroupId>) -> ObjHandle {
         g.and_then(|g| self.groups.get(g.0 as usize)).map(|g| g.lua.clone()).unwrap_or_default()
     }
 

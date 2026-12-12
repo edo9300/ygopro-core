@@ -407,7 +407,7 @@ impl<H: Host> Duel<H> {
     }
 }
 
-const SUMMON_TYPE_SYNCHRO: i32 = 0x4500_0000;
+const SUMMON_TYPE_SYNCHRO: i32 = 0x4600_0000;
 const SUMMON_TYPE_XYZ: i32 = 0x4900_0000;
 const SUMMON_TYPE_LINK: i32 = 0x4c00_0000;
 
@@ -418,8 +418,11 @@ impl<H: Host> Duel<H> {
         self.core.reason_effect = Some(proc_effect);
         self.core.reason_player = self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, Player::id);
         let condition = self.effects[proc_effect.0 as usize].condition;
-        // (effect, card, must_use_mats, only_use_mats): no forced materials are modelled
-        let args = [CArg::Effect(Some(proc_effect)), CArg::Card(card), CArg::Effect(None), CArg::Effect(None)];
+        let mut args = vec![CArg::Effect(Some(proc_effect)), CArg::Card(card), CArg::Group(self.core.must_use_mats), CArg::Group(self.core.only_use_mats)];
+        if self.core.forced_summon_minc != 0 {
+            args.push(CArg::Int(i64::from(self.core.forced_summon_minc)));
+            args.push(CArg::Int(i64::from(self.core.forced_summon_maxc)));
+        }
         let result = self.check_condition_args(condition, &args);
         self.core.reason_effect = oreason;
         self.core.reason_player = op;
@@ -503,7 +506,9 @@ impl<H: Host> Duel<H> {
         let sp = Player::from_id(sumplayer).expect("a summoning player is 0 or 1");
         match step {
             0 => {
+                let saved = (self.core.must_use_mats, self.core.only_use_mats, self.core.forced_summon_minc, self.core.forced_summon_maxc);
                 let eset = self.card_filter_spsummon_procedure(target, sumplayer, summon_type);
+                (self.core.must_use_mats, self.core.only_use_mats, self.core.forced_summon_minc, self.core.forced_summon_maxc) = saved;
                 if eset.is_empty() {
                     return Flow::Done;
                 }
@@ -522,7 +527,7 @@ impl<H: Host> Duel<H> {
                 *proc_effect = Some(peffect);
                 self.set_returns_i32(1);
                 if self.effects[peffect.0 as usize].target != 0 {
-                    self.core.proc_params = vec![super::ProcParam::Card(target), super::ProcParam::Group(None), super::ProcParam::Group(None)];
+                    self.core.proc_params = self.forced_material_params(target);
                     self.events.sub_solving_event.push(crate::chain::TEvent::default());
                     self.proc.emplace(Unit::ExecuteTarget { effect: peffect, player: sumplayer });
                 }
@@ -539,7 +544,9 @@ impl<H: Host> Duel<H> {
                 let proc = proc_effect.expect("a procedure was chosen");
                 self.cards[target.0 as usize].material_cards.clear();
                 if self.effects[proc.0 as usize].operation != 0 {
-                    self.core.proc_params = vec![super::ProcParam::Card(target), super::ProcParam::Group(None), super::ProcParam::Group(None)];
+                    self.core.proc_params = self.forced_material_params(target);
+                    self.core.forced_summon_minc = 0;
+                    self.core.forced_summon_maxc = 0;
                     self.events.sub_solving_event.push(crate::chain::TEvent::default());
                     self.proc.emplace(Unit::ExecuteOperation { effect: proc, player: sumplayer });
                 }
@@ -547,6 +554,8 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             4 => {
+                self.core.must_use_mats = None;
+                self.core.only_use_mats = None;
                 let proc = proc_effect.expect("a procedure was chosen");
                 let d = &self.effects[proc.0 as usize];
                 let (mut targetplayer, mut positions) = (sumplayer, c::POS_FACEUP as u32);
@@ -716,6 +725,16 @@ impl<H: Host> Duel<H> {
             }
             _ => Flow::Next,
         }
+    }
+
+    /// The parameters after the event ones for a procedure's target/operation: `(card, must_use_mats, only_use_mats[, minc, maxc])`.
+    fn forced_material_params(&self, target: CardId) -> Vec<super::ProcParam> {
+        let mut v = vec![super::ProcParam::Card(target), super::ProcParam::Group(self.core.must_use_mats), super::ProcParam::Group(self.core.only_use_mats)];
+        if self.core.forced_summon_minc != 0 {
+            v.push(super::ProcParam::Int(i64::from(self.core.forced_summon_minc)));
+            v.push(super::ProcParam::Int(i64::from(self.core.forced_summon_maxc)));
+        }
+        v
     }
 
     /// The material reason a procedure's `value` implies (`REASON_SPSUMMON` unless Synchro, Xyz or Link).

@@ -5186,6 +5186,43 @@ end",
 }
 
 #[test]
+fn synchro_summon_native_passes_the_forced_materials_to_the_procedure() {
+    run(&Scenario {
+        name: "synchro summon native",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD)
+  e1:SetCode(EFFECT_SPSUMMON_PROC)
+  e1:SetProperty(EFFECT_FLAG_UNCOPYABLE+EFFECT_FLAG_CANNOT_DISABLE)
+  e1:SetRange(LOCATION_HAND)
+  e1:SetValue(SUMMON_TYPE_SYNCHRO)
+  e1:SetCondition(function(e, c, must, only, minc, maxc)
+    if c == nil then return true end
+    Debug.Message('cond', must ~= nil, only ~= nil, minc, maxc, must and must:GetCount())
+    return true
+  end)
+  e1:SetOperation(function(e, tp, eg, ep, ev, re, r, rp, c, must, only, minc, maxc)
+    Debug.Message('op', must ~= nil, only ~= nil, minc, maxc, must and must:GetCount())
+  end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFieldGroup(0, LOCATION_HAND, 0):GetFirst()
+    Debug.Message('can', tc:IsSpecialSummonable(SUMMON_TYPE_SYNCHRO), tc:IsSpecialSummonable(SUMMON_TYPE_XYZ))
+    Duel.SynchroSummon(0, tc, tc, nil, 1, 2)
+    Debug.Message('queued')
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[vec![0, 0x04, 0], resp(1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

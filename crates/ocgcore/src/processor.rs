@@ -377,6 +377,12 @@ pub(crate) struct Core {
     pub(crate) must_select_cards: Vec<CardId>,
     /// Upstream: `core.select_options`.
     pub(crate) select_options: Vec<u64>,
+    /// Upstream: `core.must_use_mats`, `only_use_mats`: the forced materials of a procedure summon.
+    pub(crate) must_use_mats: Option<crate::ids::GroupId>,
+    pub(crate) only_use_mats: Option<crate::ids::GroupId>,
+    /// Upstream: `core.forced_summon_minc`, `forced_summon_maxc`.
+    pub(crate) forced_summon_minc: u32,
+    pub(crate) forced_summon_maxc: u32,
     /// Upstream: `core.select_effects`.
     pub(crate) select_effects: Vec<crate::ids::EffectId>,
     /// Upstream: `core.spsummonable_cards`.

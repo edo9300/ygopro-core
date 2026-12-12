@@ -827,6 +827,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn queue_procedure_summon(&mut self, player: u8, card: CardId, summon_type: u32, must: Option<Vec<CardId>>, only: Option<Vec<CardId>>, minc: u32, maxc: u32) {
+        self.core.must_use_mats = must.map(|m| self.new_event_group(m));
+        self.core.only_use_mats = only.map(|m| self.new_event_group(m));
+        self.core.forced_summon_minc = minc;
+        self.core.forced_summon_maxc = maxc;
+        self.queue_special_summon_rule(player, card, summon_type);
+    }
+
     fn card_is_special_summonable_by_rule(&mut self, card: CardId, summon_type: u32) -> bool {
         let player = self.core.reason_player;
         self.card_is_special_summonable(card, player, summon_type)

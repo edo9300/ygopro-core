@@ -464,6 +464,9 @@ pub trait DuelAccess {
     fn check_unique_onfield(&mut self, card: crate::ids::CardId, controller: u8, location: u32, ignore: Option<crate::ids::CardId>) -> bool;
     /// `Duel.SpecialSummonRule`: queues the procedure summon (resumed after the chain when one is open).
     fn queue_special_summon_rule(&mut self, player: u8, card: crate::ids::CardId, summon_type: u32);
+    /// `Duel.SynchroSummon`/`XyzSummon`/`LinkSummon`/`ProcedureSummon`: a procedure summon with forced materials.
+    #[allow(clippy::too_many_arguments)]
+    fn queue_procedure_summon(&mut self, player: u8, card: crate::ids::CardId, summon_type: u32, must: Option<Vec<crate::ids::CardId>>, only: Option<Vec<crate::ids::CardId>>, minc: u32, maxc: u32);
     /// `Card:IsSpecialSummonable(sumtype)` for the current reason player.
     fn card_is_special_summonable_by_rule(&mut self, card: crate::ids::CardId, summon_type: u32) -> bool;
     /// `Card:AddMonsterAttribute`: registers the pre-monster and property effects.

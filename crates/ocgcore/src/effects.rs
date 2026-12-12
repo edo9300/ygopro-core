@@ -1026,6 +1026,7 @@ impl<H: Host> Duel<H> {
                 CArg::Effect(Some(e)) => Some(self.effects[e.0 as usize].lua.clone()),
                 CArg::Card(c) => Some(self.cards[c.0 as usize].lua.clone()),
                 CArg::Effect(None) => Some(crate::script::lua::ObjHandle::default()),
+                CArg::Group(g) => Some(self.handle_of_group(g)),
                 CArg::Int(_) => None,
             })
             .collect();
@@ -1058,5 +1059,7 @@ pub(crate) enum CArg {
     Card(CardId),
     /// An integer.
     Int(i64),
+    /// A group, or nil.
+    Group(Option<crate::ids::GroupId>),
 }
 
