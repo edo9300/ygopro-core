@@ -476,6 +476,27 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::deck_list(self, player, extra)
     }
 
+    /// `Duel.GetMZoneCount`: the monster-zone count as if `exclude` had left the field.
+    fn mzone_count_excluding(&mut self, player: u8, exclude: Option<&[CardId]>, uplayer: u8, reason: u32, zone: u32) -> (i32, u32) {
+        let saved = [self.field.players[0].used_location, self.field.players[1].used_location];
+        if let Some(ex) = exclude {
+            let default_loc = if self.field.is_flag(crate::types::constants::DUEL_3_COLUMNS_FIELD) { 0x1111 } else { 0 };
+            for p in 0..2 {
+                let mut used = default_loc;
+                for (i, slot) in self.field.players[p].mzone.iter().enumerate() {
+                    if slot.is_some_and(|c| !ex.contains(&c)) {
+                        used |= 1 << i;
+                    }
+                }
+                self.field.players[p].used_location = used | (saved[p] & 0xff00);
+            }
+        }
+        let r = self.useable_count_other(None, player, crate::types::constants::LOCATION_MZONE as u8, uplayer, reason, zone);
+        self.field.players[0].used_location = saved[0];
+        self.field.players[1].used_location = saved[1];
+        r
+    }
+
     fn useable_count(&mut self, player: u8, location: u8, uplayer: u8, reason: u32, zone: u32) -> (i32, u32) {
         self.useable_count_other(None, player, location, uplayer, reason, zone)
     }

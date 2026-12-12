@@ -1497,6 +1497,34 @@ end",
 }
 
 #[test]
+fn mzone_count_excludes_cards_and_groups() {
+    run(&Scenario {
+        name: "mzone count",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    local c = e:GetHandler()
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    Debug.Message('n', Duel.GetMZoneCount(tp))
+    Debug.Message('c', Duel.GetMZoneCount(tp, c))
+    Debug.Message('g', Duel.GetMZoneCount(tp, g))
+    Debug.Message('o', Duel.GetMZoneCount(1 - tp, c))
+    Debug.Message('z', Duel.GetMZoneCount(tp, c, tp, LOCATION_REASON_TOFIELD, 0x3))
+    Debug.Message('nil', Duel.GetMZoneCount(tp, nil, 1 - tp))
+    return true
+  end)
+  e:SetOperation(function(e, tp) end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0, MZONE1, OPP_MZONE],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(2), draws: (0, 0),
+    });
+}
+
+#[test]
 fn pay_lp_cost_pays_and_refuses() {
     run(&Scenario {
         name: "pay lp cost",

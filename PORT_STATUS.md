@@ -573,3 +573,7 @@ Oracle scenario `select_option_chooses_with_and_without_hint` matches. Duel is n
 `Card:IsCanBeEffectTarget([effect])` (the `chain.rs` check now takes the effect) and `Card:IsDestructable([effect])` (plain form complete; the effect form checks
 `is_affect_by_effect`, and any `EFFECT_INDESTRUCTABLE*` effect raises an explicit not-supported error; Xyz overlays are not modelled). Oracle scenario
 `destructable_and_effect_target_checks` matches over hand, deck and field cards. Card is now 96/265.
+
+`Duel.GetMZoneCount` (card or group excluded from the used-zone bitmap, then `useable_count_other`; the 3-column default bitmap is honoured). Oracle scenario
+`mzone_count_excludes_cards_and_groups` (plain, card, group, opponent, zone mask, nil exclusion with another player) matches. `GetLocationCountFromEx` is not ported: it
+needs `temp_card`, the EMZONE rule-4 count and the Extra Deck summon variants. Duel is now 101/242.

@@ -798,6 +798,31 @@ fn get_location_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.GetMZoneCount(player[, excluded card or group[, uplayer[, reason[, zone]]]])`.
+fn get_mzone_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    let exclude: Option<Vec<crate::ids::CardId>> = match cx.object(2) {
+        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(ObjKind::Card, id)) => Some(vec![crate::ids::CardId(id)]),
+        Some(ObjRef::Live(ObjKind::Group, id)) => Some(duel(cx)?.group_cards(crate::ids::GroupId(id))),
+        _ if cx.is_nil(2) || cx.arg_count() < 2 => None,
+        _ => return Err(cx.param_error_for(2, "Card")),
+    };
+    let default_player = duel(cx)?.reason_player();
+    let uplayer: u8 = cx.int_or(3, default_player);
+    let reason: u32 = cx.int_or(4, crate::zones::LOCATION_REASON_TOFIELD);
+    let zone: u32 = cx.int_or(5, 0xff);
+    let (n, list) = duel(cx)?.mzone_count_excluding(p, exclude.as_deref(), uplayer, reason, zone);
+    cx.push_integer(i64::from(n));
+    cx.push_integer(i64::from(list));
+    Ok(Flow::Return)
+}
+
 /// `Duel.Draw(player, count, reason)`: queues the draw, yields, and returns how many were drawn.
 fn draw(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -1624,6 +1649,7 @@ pub fn register(state: &mut State) {
             ("GetPlayerEffect", get_player_effect),
             ("Damage", damage),
             ("PayLPCost", pay_lp_cost),
+            ("GetMZoneCount", get_mzone_count),
             ("SelectOption", select_option),
             ("DiscardHand", discard_hand),
             ("Recover", recover),
