@@ -3369,14 +3369,28 @@ fn check_location(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Duel.GetPlayersCount(player)`: one, as tag duels are not ported.
+/// `Duel.GetPlayersCount(player)`: the extra duelists of the team plus one.
 fn get_players_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
-    if u8::from_lua(cx, 1)? > 1 {
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
         return Ok(Flow::Return);
     }
-    cx.push_integer(1);
+    let n = duel(cx)?.players_count(p);
+    cx.push_integer(i64::from(n));
     Ok(Flow::Return)
+}
+
+/// `Duel.TagSwap(player)`.
+fn tag_swap(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    if p > 1 {
+        return Ok(Flow::Return);
+    }
+    duel(cx)?.tag_swap_native(p);
+    Ok(Flow::Yield)
 }
 
 /// `Duel.Sendto(cards, location, reason[, pos[, player[, sequence[, reason_player]]]])`.
@@ -3709,6 +3723,7 @@ pub fn register(state: &mut State) {
             ("GetRandomNumber", get_random_number),
             ("CheckLocation", check_location),
             ("GetPlayersCount", get_players_count),
+            ("TagSwap", tag_swap),
             ("RemoveCards", remove_cards),
             ("ShuffleDeck", shuffle_deck),
             ("ShuffleExtra", shuffle_extra),

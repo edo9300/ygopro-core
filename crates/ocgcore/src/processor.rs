@@ -811,6 +811,9 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_TURN as u8).u8(turn_player.id());
                 });
+                if !self.field.is_flag(c::DUEL_RELAY) && self.infos.turn_id != 1 {
+                    self.tag_swap(turn_player.id());
+                }
                 self.infos.phase = c::PHASE_DRAW as u32;
                 self.core.phase_action = false;
                 self.core.hand_adjusted = false;

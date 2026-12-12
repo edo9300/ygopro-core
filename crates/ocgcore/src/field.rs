@@ -35,6 +35,13 @@ pub(crate) struct PlayerField {
     pub(crate) grave: Vec<CardId>,
     pub(crate) removed: Vec<CardId>,
     pub(crate) extra: Vec<CardId>,
+    /// Upstream: `extra_lists_main` / `extra_lists_hand` / `extra_lists_extra` / `extra_extra_p_count` / `tag_index`:
+    /// the decks of the other duelists of a tag team.
+    pub(crate) extra_lists_main: Vec<Vec<CardId>>,
+    pub(crate) extra_lists_hand: Vec<Vec<CardId>>,
+    pub(crate) extra_lists_extra: Vec<Vec<CardId>>,
+    pub(crate) extra_extra_p_count: Vec<u32>,
+    pub(crate) tag_index: usize,
 }
 
 impl PlayerField {
@@ -51,6 +58,11 @@ impl PlayerField {
             grave: Vec::new(),
             removed: Vec::new(),
             extra: Vec::new(),
+            extra_lists_main: Vec::new(),
+            extra_lists_hand: Vec::new(),
+            extra_lists_extra: Vec::new(),
+            extra_extra_p_count: Vec::new(),
+            tag_index: 0,
         }
     }
 

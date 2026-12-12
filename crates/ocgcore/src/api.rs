@@ -1747,6 +1747,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn players_count(&self, player: u8) -> u32 {
+        u32::try_from(self.field.players[usize::from(player)].extra_lists_main.len() + 1).expect("fits")
+    }
+
+    fn tag_swap_native(&mut self, player: u8) {
+        self.tag_swap(player);
+    }
+
     fn rd_complete(&mut self) {
         for unit in std::mem::take(&mut self.core.recover_damage_reserve) {
             self.proc.emplace_at(unit, 1);
@@ -4012,7 +4020,34 @@ impl<H: Host> Duel<H> {
             return Ok(());
         }
         if info.duelist != 0 {
-            return Err(BuildError::Unsupported("tag/relay extra lists (duelist != 0)"));
+            // another duelist of a tag team: only its deck and Extra Deck exist until `tag_swap`
+            if !matches!(info.location.bits(), field::DECK | field::EXTRA) {
+                return Ok(());
+            }
+            let data = self.host.card_data(info.code).unwrap_or(CardData { code: info.code, ..CardData::default() });
+            let script = crate::card::script_code(&data);
+            let id = CardId(u32::try_from(self.cards.len()).expect("card count fits u32"));
+            let mut card = Card::new(data, info.team);
+            card.lua = self.lua_mut().register_object(crate::script::lua::ObjKind::Card, id.0, false);
+            card.location = info.location.bits();
+            card.controller = Some(info.team);
+            card.position = c::POS_FACEDOWN_DEFENSE as u32;
+            self.cards.push(card);
+            if info.code != 0 {
+                self.run_card_script(id, script);
+            }
+            let slot = usize::from(info.duelist);
+            let pf = &mut self.field.players[usize::from(info.team.id())];
+            if pf.extra_lists_main.len() < slot {
+                pf.extra_lists_main.resize(slot, Vec::new());
+                pf.extra_lists_extra.resize(slot, Vec::new());
+                pf.extra_lists_hand.resize(slot, Vec::new());
+                pf.extra_extra_p_count.resize(slot, 0);
+            }
+            let list = if info.location.bits() == field::DECK { &mut pf.extra_lists_main[slot - 1] } else { &mut pf.extra_lists_extra[slot - 1] };
+            list.push(id);
+            self.cards[id.0 as usize].sequence = u32::try_from(list.len() - 1).expect("fits");
+            return Ok(());
         }
         let loc = info.location.bits();
         if ![field::DECK, field::HAND, field::EXTRA, field::GRAVE, field::REMOVED, field::MZONE, field::SZONE].contains(&loc) {

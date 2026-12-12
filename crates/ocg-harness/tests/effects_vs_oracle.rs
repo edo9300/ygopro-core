@@ -116,10 +116,12 @@ fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
         }
     }
     for (team, code, loc, seq, pos) in all {
-        oracle.new_card(team, code, team, loc, seq, pos);
+        // bits 24-31 of a scenario location name the tag-team duelist (0 = the main one)
+        let (duelist, loc) = ((loc >> 24) as u8, loc & 0x00ff_ffff);
+        oracle.new_card_duelist(team, duelist, code, team, loc, seq, pos);
         let t = Player::from_id(team).unwrap();
         rust.new_card(NewCard {
-            team: t, duelist: 0, controller: t, code,
+            team: t, duelist, controller: t, code,
             location: Location::from_bits_truncate(loc as u8), sequence: seq, position: Position::from_bits_truncate(pos as u8),
         })
         .unwrap();
@@ -5557,6 +5559,29 @@ end",
         cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x4 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x4 }],
         responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 1], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x0a],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn tag_swap_exchanges_the_deck_hand_and_extra_deck() {
+    run(&Scenario {
+        name: "tag swap",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    Debug.Message('before', Duel.GetPlayersCount(0), Duel.GetPlayersCount(1), Duel.GetFieldGroupCount(0, LOCATION_DECK, 0), Duel.GetFieldGroupCount(0, LOCATION_HAND, 0))
+    Duel.TagSwap(0)
+    Debug.Message('after', Duel.GetFieldGroupCount(0, LOCATION_DECK, 0), Duel.GetFieldGroupCount(0, LOCATION_HAND, 0))
+    Duel.TagSwap(0)
+    Debug.Message('back', Duel.GetFieldGroupCount(0, LOCATION_DECK, 0), Duel.GetFieldGroupCount(0, LOCATION_HAND, 0))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x0100_0001, sequence: 0, position: 0x8 }, Card { team: 0, code: 1, location: 0x0100_0001, sequence: 1, position: 0x8 }, Card { team: 0, code: 1, location: 0x0100_0001, sequence: 2, position: 0x8 }],
+        responses: &[resp(7)],
+        expect: &[0x0b],
         activations: None, draws: (0, 0),
     });
 }

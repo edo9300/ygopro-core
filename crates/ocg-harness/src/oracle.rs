@@ -238,7 +238,13 @@ impl Duel<'_> {
     }
     /// Adds a card (`OCG_DuelNewCard`).
     pub fn new_card(&mut self, team: u8, code: u32, controller: u8, location: u32, sequence: u32, position: u32) {
-        let info = RawNewCard { team, duelist: 0, code, con: controller, loc: location, seq: sequence, pos: position };
+        self.new_card_duelist(team, 0, code, controller, location, sequence, position);
+    }
+
+    /// Adds a card of the given duelist of a tag team (`OCG_DuelNewCard` with `duelist` set).
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_card_duelist(&mut self, team: u8, duelist: u8, code: u32, controller: u8, location: u32, sequence: u32, position: u32) {
+        let info = RawNewCard { team, duelist, code, con: controller, loc: location, seq: sequence, pos: position };
         // SAFETY: valid duel pointer; `info` outlives the call.
         unsafe {
             let f: Symbol<unsafe extern "C" fn(*mut c_void, *const RawNewCard)> = self.lib.0.get(b"OCG_DuelNewCard").unwrap();

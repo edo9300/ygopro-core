@@ -887,6 +887,55 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
+    /// Upstream: `field::tag_swap`: the player's current team member swaps decks, hand and Extra Deck with the next one.
+    pub(crate) fn tag_swap(&mut self, player: u8) {
+        let p = usize::from(player);
+        if self.field.players[p].extra_lists_main.is_empty() {
+            return;
+        }
+        let idx = self.field.players[p].tag_index;
+        for kind in 0..3 {
+            let current: Vec<CardId> = match kind {
+                0 => self.field.players[p].main.clone(),
+                1 => self.field.players[p].hand.clone(),
+                _ => self.field.players[p].extra.clone(),
+            };
+            for &id in &current {
+                self.card_enable_field_effect(id, false);
+                self.card_cancel_field_effect(id);
+            }
+            let pf = &mut self.field.players[p];
+            match kind {
+                0 => std::mem::swap(&mut pf.main, &mut pf.extra_lists_main[idx]),
+                1 => std::mem::swap(&mut pf.hand, &mut pf.extra_lists_hand[idx]),
+                _ => {
+                    std::mem::swap(&mut pf.extra, &mut pf.extra_lists_extra[idx]);
+                    std::mem::swap(&mut pf.extra_p_count, &mut pf.extra_extra_p_count[idx]);
+                }
+            }
+            let new: Vec<CardId> = match kind {
+                0 => self.field.players[p].main.clone(),
+                1 => self.field.players[p].hand.clone(),
+                _ => self.field.players[p].extra.clone(),
+            };
+            for &id in &new {
+                self.card_apply_field_effect(id).expect("a deck card applies its field effects");
+                self.card_enable_field_effect(id, true);
+            }
+        }
+        let pf = &self.field.players[p];
+        let (main_len, extra_len, extra_p, hand_len) = (pf.main.len() as u32, pf.extra.len() as u32, pf.extra_p_count, pf.hand.len() as u32);
+        let cards: Vec<(u32, u32)> = pf.hand.iter().chain(pf.extra.iter()).map(|&id| (self.cards[id.0 as usize].data.code, self.cards[id.0 as usize].position)).collect();
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_TAG_SWAP as u8).u8(player).u32(main_len).u32(extra_len).u32(extra_p).u32(hand_len).u32(0);
+            for (code, pos) in cards {
+                w.u32(code).u32(pos);
+            }
+        });
+        let pf = &mut self.field.players[p];
+        pf.tag_index = (pf.tag_index + 1) % pf.extra_lists_main.len();
+    }
+
     /// Upstream: `field::process(Processors::SortChain&)`.
     pub(super) fn sort_chain(&mut self, player: Player, step: u16) -> Flow {
         let is_turn_player = player == self.infos.turn_player;

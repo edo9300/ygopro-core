@@ -1246,3 +1246,14 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Oracle scenario `must_attack_replays_without_asking` (the scenario drops the replay response the plain replay scenario needs).
 - Still unported: `SelectFusionMaterial`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`,
   `CardToStringWrapper`, tag/relay duels, plan phases 9-10.
+
+## Tag duels: duelist extra lists, TagSwap (slice)
+
+- `Duel::new_card` accepts `duelist != 0` (the other members of a tag team: deck and Extra Deck lists on
+  `PlayerField::extra_lists_*`), `field::tag_swap` (swap deck/hand/Extra Deck, cancel and re-apply field effects,
+  `MSG_TAG_SWAP`) and its turn-start call (not in relay mode), `Duel.TagSwap`, and a real `Duel.GetPlayersCount`.
+- The harness encodes the duelist of a scenario card in bits 24-31 of its location.
+  Oracle scenario `tag_swap_exchanges_the_deck_hand_and_extra_deck` matches frames and logs.
+- Not ported: relay mode (`relay_check`, `next_player`, `DUEL_RELAY` turn handling), `tag_swap` with a reversed deck, the
+  automatic turn-start swap is not exercised by a scenario.
+- Still unported: `SelectFusionMaterial`, `MajesticCopy`, `Debug.ReloadField*`, `CardToStringWrapper`, relay duels, plan phases 9-10.
