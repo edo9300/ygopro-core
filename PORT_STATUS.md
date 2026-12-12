@@ -1466,3 +1466,8 @@ Slice 42c: scenario `field_battle_target_restrictions_change_the_attackable_targ
 - New `sset_blocked` (card `CANNOT_SSET` plus `is_player_can_sset` target functions) applied in the idle Set list, `spell_set`, `SpellSetGroup` and `Card:IsSSetable`; code 24 admitted as a card/field effect and a global aura.
 - Oracle scenario `cannot_sset_agrees_with_the_oracle` (player-target effect with a target function; `IsSSetable` and `Duel.SSet` both blocked, agree with the oracle). All seven probe masks: no divergence (3 known Field Spell refusals remain). Workspace tests green.
 - Not ported: `EFFECT_MONSTER_SSET`, `EFFECT_SSET_COST`, the card-level `STATUS_FORBIDDEN` check in `is_setable_szone`.
+
+## Slice 44: EVENT_BATTLE_DAMAGE
+- The battle `Damage` unit now raises the single and group `EVENT_BATTLE_DAMAGE` (reason card = attacker) and runs `process_single_event`, as upstream does after `EVENT_DAMAGE`. The event is admitted as a single trigger and as a global continuous event.
+- Oracle scenario `battle_damage_event_reaches_global_and_single_listeners`: both listeners fire and match the oracle. All seven probe masks: no divergence (3 known Field Spell refusals remain); workspace tests green.
+- Loud refusal added: a lethal direct battle hit by a card with `EFFECT_MATCH_KILL` (MSG_MATCH_KILL) is not ported. The Damage unit is still battle-only (no `Duel.Damage` reflect/recover paths).
