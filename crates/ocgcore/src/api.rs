@@ -3900,8 +3900,9 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Self::disable_chain(self, chaincount)
     }
 
-    fn is_chain_negatable(&mut self, chaincount: u8) -> bool {
-        Self::is_chain_negatable(self, chaincount)
+    fn is_chain_negatable(&mut self, _chaincount: u8) -> bool {
+        // upstream's `Duel.IsChainNegatable` is a stub that always answers true
+        true
     }
 
     fn is_chain_disablable(&mut self, chaincount: u8) -> bool {

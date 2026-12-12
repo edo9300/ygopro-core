@@ -1445,3 +1445,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `is_capable_change_position` honours card and player `CANNOT_CHANGE_POSITION`; `is_can_be_flip_summoned` now checks the player flip-summon ban, card `CANNOT_FLIP_SUMMON` and `CANNOT_CHANGE_POSITION`. Both codes admitted to the gate.
 - Oracle scenario `cannot_change_position_agrees_with_the_oracle` passes, but its Lua-side `IsCanChangePosition` outputs were `true` in both cores before and after, so it only weakly exercises the new check.
 - Not ported: flip-summon `check_unique_onfield`, `STATUS_FORBIDDEN`.
+
+## Slice 41: global EFFECT_CANNOT_INACTIVATE / EFFECT_CANNOT_DISEFFECT
+- `is_chain_negatable` / `is_chain_disablable` now run the global field-effect value loops (`field_effect_blocks_chain`) instead of asserting; both codes are admitted as `Duel.RegisterEffect` auras.
+- Bug fixed: the Lua native `Duel.IsChainNegatable` is an always-true stub upstream; the Rust native called the real check. Found by the new oracle scenario `global_cannot_inactivate_blocks_the_negation` (both value functions fire and agree with the oracle; the negation is correctly blocked).
+- Not ported: card-registered field effects with code 12 (probe still panics on card 18973184); the 3 Field Spell "log lines differ" refusals remain.

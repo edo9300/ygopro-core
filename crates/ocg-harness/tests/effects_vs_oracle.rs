@@ -6211,6 +6211,27 @@ fn a_quick_effect_on_chaining_negates_the_activation() {
     });
 }
 
+#[test]
+fn global_cannot_inactivate_blocks_the_negation() {
+    let script: &'static str = Box::leak(
+        NEGATE_SCRIPT
+            .replace(
+                "  c:RegisterEffect(e2)\nend",
+                "  c:RegisterEffect(e2)\n  local e3 = Effect.CreateEffect(c)\n  e3:SetType(EFFECT_TYPE_FIELD) e3:SetCode(EFFECT_CANNOT_INACTIVATE)\n  e3:SetValue(function(e, ct) Debug.Message('inactivate value', ct) return ct == 1 end)\n  Duel.RegisterEffect(e3, 0)\n  local e4 = Effect.CreateEffect(c)\n  e4:SetType(EFFECT_TYPE_FIELD) e4:SetCode(EFFECT_CANNOT_DISEFFECT)\n  e4:SetValue(function(e, ct) Debug.Message('diseffect value', ct) return false end)\n  Duel.RegisterEffect(e4, 0)\nend",
+            )
+            .into_boxed_str(),
+    );
+    assert!(script.contains("inactivate value"));
+    run(&Scenario {
+        name: "cannot inactivate",
+        script,
+        cards: &[MZONE0, OPP_MZONE],
+        responses: &[resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
 fn negate_variant(name: &'static str, op: &'static str, e1_extra: &'static str, responses: &[Vec<u8>], expect: &'static [u8]) {
     let script: &'static str = Box::leak(
         format!(
