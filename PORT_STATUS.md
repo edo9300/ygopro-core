@@ -1404,3 +1404,8 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - Gate: `EVENT_DRAW` joins the single-trigger events (its raise site in `Draw` already existed); `EFFECT_CANNOT_SPECIAL_SUMMON` joins the global aura codes (a `Duel.RegisterEffect` player ban).
 - Scenario `a_global_summon_ban_and_a_draw_trigger_agree`: the ban is verified (`IsPlayerCanSpecialSummon` is false in both cores). The draw trigger's operation never ran in either core in this scenario, so the trigger path itself is not yet verified by script output. Port unfinished.
+
+## Slice 33: continuous effects on DRAW/TO_HAND/REMOVE/LEAVE_FIELD_P
+
+- Gate: `EVENT_LEAVE_FIELD_P` single triggers (both upstream raise sites, `SendTo` step 2, are ported); field continuous effects on `EVENT_DRAW`, `EVENT_TO_HAND`, `EVENT_REMOVE` and `EVENT_LEAVE_FIELD_P`.
+- Evidence is the real-card probe (no dedicated scenario): Normal Spell 293→296 agree, Normal Trap 290→292, Quick-Play 276→282, with no new divergences. Remaining probe panics: codes 208, 248, 71, 51476410, EVENT_CHAIN_DISABLED (no Rust raise site), EVENT_LEAVE_GRAVE (field), EVENT_FREE_CHAIN with a QUICK_F/activate shape, a code-0 field effect. Port unfinished.

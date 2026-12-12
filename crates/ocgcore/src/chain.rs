@@ -27,15 +27,16 @@ pub(crate) const CHAIN_HAND_TRIGGER: u32 = 0x20;
 /// Events a global continuous effect may listen to: each is raised at every site of the units this core
 /// runs. See the raise-site map in `PORT_STATUS.md`.
 /// Events raised on the card itself by a ported operation (`raise_single_event`), whose card triggers run.
-const SINGLE_TRIGGER_EVENTS: [u64; 14] = [
-    c::EVENT_DRAW,
+const SINGLE_TRIGGER_EVENTS: [u64; 15] = [
+    c::EVENT_DRAW, c::EVENT_LEAVE_FIELD_P,
     c::EVENT_BATTLE_DESTROYED,
     c::EVENT_SUMMON_SUCCESS, c::EVENT_FLIP_SUMMON_SUCCESS, c::EVENT_SPSUMMON_SUCCESS, c::EVENT_TO_GRAVE, c::EVENT_LEAVE_FIELD, c::EVENT_MOVE,
     c::EVENT_DESTROYED, c::EVENT_REMOVE, c::EVENT_TO_HAND, c::EVENT_TO_DECK, c::EVENT_CONTROL_CHANGED,
     c::EVENT_PRE_DAMAGE_CALCULATE,
 ];
 
-const CONTINUOUS_EVENTS: [u64; 31] = [
+const CONTINUOUS_EVENTS: [u64; 35] = [
+    c::EVENT_DRAW, c::EVENT_TO_HAND, c::EVENT_REMOVE, c::EVENT_LEAVE_FIELD_P,
     c::EVENT_BATTLE_DESTROYED,
     c::EVENT_TURN_END,
     c::EVENT_FLIP_SUMMON_SUCCESS,
