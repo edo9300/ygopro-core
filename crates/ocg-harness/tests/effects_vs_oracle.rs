@@ -5036,6 +5036,38 @@ end",
 }
 
 #[test]
+fn force_attack_runs_a_forced_battle_phase() {
+    run(&Scenario {
+        name: "force attack",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldCard(0, LOCATION_MZONE, 0)
+    local d = Duel.GetFieldCard(1, LOCATION_MZONE, 0)
+    Debug.Message('forcing', a:GetAttack(), d:GetDefense())
+    Duel.ForceAttack(a, d)
+    Debug.Message('queued')
+  end)
+  c:RegisterEffect(e1)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e0:SetCode(EVENT_ATTACK_ANNOUNCE)
+  e0:SetOperation(function(e, tp) Debug.Message('announce', Duel.GetAttacker():GetSequence(), Duel.GetAttackTarget():GetSequence(), Duel.GetCurrentPhase()) end)
+  Duel.RegisterEffect(e0, 0)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_BATTLED)
+  e3:SetOperation(function(e, tp) Debug.Message('battled', Duel.GetCurrentPhase()) end)
+  Duel.RegisterEffect(e3, 0)
+end",
+        cards: &[SPELL_HAND, Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x4 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x6e],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {

@@ -124,7 +124,9 @@ pub(crate) enum Unit {
     /// Upstream: `Processors::SpSummonStep`; `targets` is `None` for `Duel.SpecialSummonStep`.
     SpSummonStep { targets: Option<crate::ids::GroupId>, target: CardId, zone: u32 },
     MonsterSet { player: Player, target: CardId, zone: u32, ignore_count: bool },
-    BattleCommand { phase_to_change_to: u32, is_replaying_attack: bool, attack_announce_failed: bool },
+    BattleCommand { phase_to_change_to: u32, is_replaying_attack: bool, attack_announce_failed: bool, forced_attack: bool, forced_attack_done: bool },
+    /// `Duel.ForceAttack`: runs a forced attack as its own Battle Phase.
+    ForcedBattle { backup_phase: u32 },
     Destroy { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8 },
     Damage { player: Player, amount: u32 },
     /// `Duel.Damage` / `Duel.Recover` (upstream `Processors::Damage` / `Recover`, not the battle path).
@@ -453,6 +455,10 @@ pub(crate) struct Core {
     pub(crate) unique_cards: [std::collections::BTreeSet<CardId>; 2],
     /// Upstream: the `must_attack_map` of `get_attack_target`.
     pub(crate) must_attack_map: Vec<(crate::ids::EffectId, CardId)>,
+    /// Upstream: `core.set_forced_attack`, `forced_attacker`, `forced_attack_target` (`Duel.ForceAttack`).
+    pub(crate) set_forced_attack: bool,
+    pub(crate) forced_attacker: Option<CardId>,
+    pub(crate) forced_attack_target: Option<CardId>,
     /// Upstream: `core.copy_reset`, `core.copy_reset_count`.
     pub(crate) copy_reset: u32,
     pub(crate) copy_reset_count: u16,
@@ -643,7 +649,8 @@ impl<H: Host> Duel<H> {
             Unit::MonsterSet { player, target, zone, ignore_count } => self.monster_set(*player, *target, *zone, *ignore_count, step),
             Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
             Unit::SelectSum { player, acc, min, max } => self.select_sum(*player, *acc, *min, *max, step),
-            Unit::BattleCommand { phase_to_change_to, is_replaying_attack, attack_announce_failed } => self.battle_command(phase_to_change_to, is_replaying_attack, attack_announce_failed, step),
+            Unit::BattleCommand { phase_to_change_to, is_replaying_attack, attack_announce_failed, forced_attack, forced_attack_done } => self.battle_command(phase_to_change_to, is_replaying_attack, attack_announce_failed, *forced_attack, forced_attack_done, step),
+            Unit::ForcedBattle { backup_phase } => self.forced_battle(backup_phase, step),
             Unit::Destroy { targets, reason_effect, reason, reason_player } => self.destroy_unit(targets, *reason_effect, *reason, *reason_player, step),
             Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),
             Unit::DiscardHand { player, min, max, reason } => self.discard_hand(*player, *min, *max, *reason, step),
@@ -871,7 +878,7 @@ impl<H: Host> Duel<H> {
                 self.infos.phase = c::PHASE_BATTLE_STEP as u32;
                 self.clear_pending_triggers();
                 self.core.phase_action = false;
-                self.proc.emplace(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false });
+                self.proc.emplace(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: false, forced_attack_done: false });
                 Flow::Next
             }
             13 => {
@@ -956,6 +963,10 @@ impl<H: Host> Duel<H> {
     }
 
     /// The four clears that open and close the end phase's trigger window (`Turn` steps 18 and 20).
+    pub(crate) fn clear_pending_triggers_pub(&mut self) {
+        self.clear_pending_triggers();
+    }
+
     fn clear_pending_triggers(&mut self) {
         self.core.new_fchain.clear();
         self.core.new_ochain.clear();
@@ -1295,6 +1306,11 @@ impl<H: Host> Duel<H> {
         match step {
             0 => {
                 let tp = self.infos.turn_player;
+                if self.core.set_forced_attack {
+                    self.core.set_forced_attack = false;
+                    self.proc.emplace(Unit::ForcedBattle { backup_phase: 0 });
+                    return Flow::Restart;
+                }
                 self.core.to_bp = !(!self.field.is_flag(c::DUEL_ATTACK_FIRST_TURN) && self.infos.turn_id == 1 && self.filter_player_effect(tp.id(), c::EFFECT_BP_FIRST_TURN).is_empty()
                     || self.infos.phase == c::PHASE_MAIN2 as u32
                     || !self.filter_player_effect(tp.id(), c::EFFECT_CANNOT_BP).is_empty());

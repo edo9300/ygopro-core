@@ -199,6 +199,16 @@ fn chain_limit_native(cx: &mut Cx<'_>, till_chain_end: bool) -> Result<Flow, Scr
     Ok(Flow::Return)
 }
 
+/// `Duel.ForceAttack(attacker, target)`: the next point-event or idle window runs the attack as its own Battle Phase.
+fn force_attack(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let attacker = crate::ids::CardId::from_lua(cx, 1)?;
+    let target = crate::ids::CardId::from_lua(cx, 2)?;
+    duel(cx)?.force_attack(attacker, target);
+    Ok(Flow::Yield)
+}
+
 /// `Duel.Activate(effect)`.
 fn activate(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -3479,6 +3489,7 @@ pub fn register(state: &mut State) {
             ("IsChainDisablable", is_chain_disablable),
             ("ChangeChainOperation", change_chain_operation),
             ("Activate", activate),
+            ("ForceAttack", force_attack),
             ("SetChainLimit", set_chain_limit),
             ("IsChainSolving", is_chain_solving),
             ("Release", release),

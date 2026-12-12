@@ -431,6 +431,10 @@ impl<H: Host> Duel<H> {
                     }
                     self.proc.emplace(Unit::SolveChain { skip_trigger, skip_freechain, skip_new });
                 }
+                if self.core.set_forced_attack {
+                    self.core.set_forced_attack = false;
+                    self.proc.emplace(Unit::ForcedBattle { backup_phase: 0 });
+                }
                 Flow::Done
             }
             30 => Flow::Jump(31), // no continuous free-chain effects (`process` refuses them)

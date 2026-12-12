@@ -2935,6 +2935,12 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         None
     }
 
+    fn force_attack(&mut self, attacker: CardId, target: CardId) {
+        self.core.set_forced_attack = true;
+        self.core.forced_attacker = Some(attacker);
+        self.core.forced_attack_target = Some(target);
+    }
+
     fn debug_pre_summon(&mut self, card: CardId, summon_type: u32, location: u8, sequence: u32) {
         let k = &mut self.cards[card.0 as usize];
         k.summon_type = summon_type;

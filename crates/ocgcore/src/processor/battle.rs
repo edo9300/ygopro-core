@@ -825,8 +825,97 @@ impl<H: Host> Duel<H> {
         }
     }
 
+    /// Upstream: `field::process(Processors::ForcedBattle&)`.
+    pub(super) fn forced_battle(&mut self, backup_phase: &mut u32, step: u16) -> Flow {
+        let tp = self.infos.turn_player;
+        match step {
+            0 => {
+                if !self.filter_player_effect(tp.id(), c::EFFECT_CANNOT_BP).is_empty() {
+                    return Flow::Done;
+                }
+                self.core.activity[tp.id() as usize][super::ACT_BATTLE_PHASE] += 1;
+                if !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).is_empty() {
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_BATTLE_START as u16);
+                    });
+                    self.reset_phase(c::PHASE_BATTLE_START as u32);
+                    self.reset_phase(c::PHASE_BATTLE_STEP as u32);
+                    self.reset_phase(c::PHASE_BATTLE as u32);
+                    self.adjust_all();
+                    let phase = self.infos.phase as u16;
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
+                    });
+                    return Flow::Done;
+                }
+                *backup_phase = self.infos.phase;
+                let attacker = self.core.forced_attacker.expect("ForceAttack sets the attacker");
+                let target = self.core.forced_attack_target;
+                if !self.card_is_capable_attack_announce(attacker) {
+                    return Flow::Done;
+                }
+                let (_, cv) = self.get_attack_target(attacker, false, true);
+                if (cv.is_empty() && !self.cards[attacker.0 as usize].direct_attackable) || target.is_some_and(|t| !cv.contains(&t)) {
+                    return Flow::Done;
+                }
+                self.core.attacker = Some(attacker);
+                self.core.attack_target = target;
+                for p in 0..2 {
+                    let on_field: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
+                    for id in on_field {
+                        let k = &mut self.cards[id.0 as usize];
+                        k.attack_announce_count = 0;
+                        k.announce_count = 0;
+                        k.attacked_count = 0;
+                        k.announced_cards.clear();
+                        k.attacked_cards.clear();
+                        k.battled_cards.clear();
+                    }
+                }
+                self.core.attack_cancelable = true;
+                self.core.attack_cost_paid = 0;
+                self.core.chain_attacker_id = 0;
+                self.core.chain_attack_target = None;
+                self.set_returns_i32(1);
+                self.reset_phase(self.infos.phase);
+                self.reset_phase(c::PHASE_BATTLE_START as u32);
+                self.infos.phase = c::PHASE_BATTLE_STEP as u32;
+                self.clear_pending_triggers_pub();
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_BATTLE_START as u16);
+                });
+                self.proc.emplace_at(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: true, forced_attack_done: false }, 1);
+                Flow::Next
+            }
+            _ => {
+                self.reset_phase(self.infos.phase);
+                self.infos.phase = *backup_phase;
+                self.clear_pending_triggers_pub();
+                for p in 0..2 {
+                    let on_field: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
+                    for id in on_field {
+                        let k = &mut self.cards[id.0 as usize];
+                        k.attack_announce_count = 0;
+                        k.announce_count = 0;
+                        k.attacked_count = 0;
+                        k.announced_cards.clear();
+                        k.attacked_cards.clear();
+                        k.battled_cards.clear();
+                    }
+                }
+                self.core.attacker = None;
+                self.core.attack_target = None;
+                let phase = self.infos.phase as u16;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
+                });
+                Flow::Done
+            }
+        }
+    }
+
     /// Upstream: `field::process(Processors::BattleCommand&)`.
-    pub(super) fn battle_command(&mut self, phase_to_change_to: &mut u32, is_replaying_attack: &mut bool, attack_announce_failed: &mut bool, step: u16) -> Flow {
+    pub(super) fn battle_command(&mut self, phase_to_change_to: &mut u32, is_replaying_attack: &mut bool, attack_announce_failed: &mut bool, forced_attack: bool, forced_attack_done: &mut bool, step: u16) -> Flow {
         let tp = self.infos.turn_player;
         let ti = usize::from(tp.id());
         assert!(
@@ -901,9 +990,22 @@ impl<H: Host> Duel<H> {
             1 => {
                 let choice = self.returns_i32();
                 let ctype = choice & 0xffff;
+                if *forced_attack_done || (ctype != 0 && ctype != 1) {
+                    // the end of the Battle Phase; `phase_to_change_to` is ignored after a forced attack
+                    *phase_to_change_to = ctype as u32;
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(tp.opponent().id()).u64(29);
+                    });
+                    self.core.select_chains.clear();
+                    self.core.hint_timing[ti] = timing::BATTLE_STEP_END;
+                    self.proc.emplace(Unit::QuickEffect { skip_freechain: false, priority_player: tp.opponent(), is_opponent: false });
+                    self.core.priorities[ti] = true;
+                    self.core.priorities[usize::from(tp.opponent().id())] = false;
+                    return Flow::Jump(39);
+                }
                 if ctype == 1 {
                     let sel = ((choice as u32) >> 16) as usize;
-                    let attacker = self.core.attackable[sel];
+                    let attacker = if forced_attack { self.core.attacker.expect("a forced attacker") } else { self.core.attackable[sel] };
                     self.core.attacker = Some(attacker);
                     *attack_announce_failed = false;
                     let k = &mut self.cards[attacker.0 as usize];
@@ -980,7 +1082,14 @@ impl<H: Host> Duel<H> {
                 }
                 // cancel the attack cost
                 if self.core.attack_cost_paid != 1 && !self.core.attack_cancelable {
+                    if forced_attack {
+                        self.set_returns_i32(2);
+                        return Flow::Jump(0);
+                    }
                     return Flow::Restart;
+                }
+                if forced_attack {
+                    return Flow::Jump(6);
                 }
                 Flow::Next
             }
@@ -1034,6 +1143,10 @@ impl<H: Host> Duel<H> {
                     if *is_replaying_attack {
                         return Flow::Jump(12);
                     }
+                    if forced_attack {
+                        self.set_returns_i32(2);
+                        return Flow::Jump(0);
+                    }
                     return Flow::Restart;
                 }
                 self.core.attack_target = if self.returns_i32() == -2 { None } else { Some(self.return_cards.list[0]) };
@@ -1051,6 +1164,10 @@ impl<H: Host> Duel<H> {
                 if *attack_announce_failed {
                     self.cards[attacker.0 as usize].announce_count += 1;
                     self.core.chain_attack = false;
+                    if forced_attack {
+                        self.set_returns_i32(2);
+                        return Flow::Jump(0);
+                    }
                     return Flow::Restart;
                 }
                 Flow::Next
@@ -1156,6 +1273,10 @@ impl<H: Host> Duel<H> {
                 self.core.chain_attack = false;
                 self.reset_phase(c::PHASE_DAMAGE as u32);
                 self.adjust_all();
+                if forced_attack {
+                    self.set_returns_i32(2);
+                    return Flow::Jump(0);
+                }
                 Flow::Restart
             }
             19 => {
@@ -1369,6 +1490,10 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_DAMAGE_STEP_END as u8);
                 });
                 self.adjust_all();
+                if forced_attack {
+                    *forced_attack_done = true;
+                    return Flow::Jump(0);
+                }
                 Flow::Restart
             }
             40 => {

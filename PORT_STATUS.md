@@ -1070,3 +1070,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 ## Slice: Card.CheckActivateEffect
 
 - `field::check_event_c` (free-chain activation, then point and instant events) and `Card.CheckActivateEffect(neglect_con, neglect_cost, copy_info)`, returning the effect and, for event effects with `copy_info`, the event information (stored into the top chain link when actions are allowed). Oracle scenario `check_activate_effect_reports_the_ready_activation`.
+
+## Slice: Duel.ForceAttack and the forced Battle Phase
+
+- `Unit::ForcedBattle` (upstream `Processors::ForcedBattle`) runs a forced attack as its own Battle Phase: it resets the attack counters, starts `BattleCommand` at step 1 with `forced_attack`, and restores the phase afterwards. `BattleCommand` gained `forced_attack`/`forced_attack_done` and their upstream branches (attacker taken from the forced attacker, steps 3/6/7/13/39 loop back through the command window with answer 2, end-of-phase path after the forced attack). `core.set_forced_attack` is consumed by the idle command (restart) and at the end of `PointEvent` step 10, as upstream.
+- `Duel.ForceAttack(attacker, target)` sets the request and yields. Oracle scenario `force_attack_runs_a_forced_battle_phase` (activation from the idle command; announce in the Battle Step, `EVENT_BATTLED` in the Damage Step). Workspace: 336 passed, 0 failed.
+- Not ported: the `core.force_turn_end` branch (relay only), `SolveChain`'s forced-attack hooks are commented out upstream.
