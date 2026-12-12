@@ -76,7 +76,7 @@ fn phase_event_code(code: u64) -> bool {
 /// Global aura effects whose consumers are all ported or sit behind an unported native.
 /// `EFFECT_FORCE_SPSUMMON_POSITION` is read only by the unported special-summon functions;
 /// `EFFECT_FORCE_MZONE` (= `EFFECT_MUST_USE_MZONE`) by `forced_zones`, which is ported.
-const AURA_CODES: [u64; 19] = [c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_PATRICIAN_OF_DARKNESS, c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
+const AURA_CODES: [u64; 20] = [c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_PATRICIAN_OF_DARKNESS, c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
 
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {
@@ -791,9 +791,25 @@ impl<H: Host> Duel<H> {
     // ---- activation checks ----
 
     /// Upstream: `effect::is_action_check`: `EFFECT_CANNOT_ACTIVATE` and `EFFECT_ACTIVATE_COST`.
-    fn effect_is_action_check(&mut self, player: u8) -> bool {
-        assert!(self.filter_player_effect(player, c::EFFECT_CANNOT_ACTIVATE).is_empty(), "EFFECT_CANNOT_ACTIVATE effects are not ported yet");
-        assert!(self.filter_player_effect(player, c::EFFECT_ACTIVATE_COST).is_empty(), "EFFECT_ACTIVATE_COST effects are not ported yet");
+    fn effect_is_action_check(&mut self, e: EffectId, player: u8) -> bool {
+        for peff in self.filter_player_effect(player, c::EFFECT_CANNOT_ACTIVATE) {
+            if self.effect_check_value_condition(peff, &[crate::effects::CArg::Effect(Some(e)), crate::effects::CArg::Int(i64::from(player))]) {
+                return false;
+            }
+        }
+        for peff in self.filter_player_effect(player, c::EFFECT_ACTIVATE_COST) {
+            let (target, cost) = {
+                let d = &self.effects[peff.0 as usize];
+                (d.target, d.cost)
+            };
+            let args = [crate::effects::CArg::Effect(Some(peff)), crate::effects::CArg::Effect(Some(e)), crate::effects::CArg::Int(i64::from(player))];
+            if !self.check_condition_args(target, &args) {
+                continue;
+            }
+            if !self.check_condition_args(cost, &args) {
+                return false;
+            }
+        }
         true
     }
 
@@ -951,7 +967,7 @@ impl<H: Host> Duel<H> {
         self.core.reason_player = player;
         let mut result = true;
         if kind & c::EFFECT_TYPE_CONTINUOUS == 0 {
-            result = self.effect_is_action_check(player);
+            result = self.effect_is_action_check(e, player);
         }
         if result {
             result = self.effect_is_activate_ready(e, player, evt, neglect_cond, neglect_cost, neglect_target);
@@ -1205,7 +1221,7 @@ impl<H: Host> Duel<H> {
             .contains(&u64::from(d.code))
             && d.handler.is_some();
         // A field aura on a card whose consumers are ported: the hand limit (end phase) and `EFFECT_CANNOT_ATTACK` (`card_is_capable_attack`).
-        let card_aura = kind == c::EFFECT_TYPE_FIELD && [c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK].contains(&u64::from(d.code)) && d.handler.is_some();
+        let card_aura = kind == c::EFFECT_TYPE_FIELD && [c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_CANNOT_SPECIAL_SUMMON].contains(&u64::from(d.code)) && d.handler.is_some();
         // Single stat effects: read only by the stat and level getters of `card_props` (`stat_effects`, `level_or_rank`).
         let stat_effect = kind == c::EFFECT_TYPE_SINGLE
             && [

@@ -1325,3 +1325,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - End-phase discard now reads `EFFECT_HAND_LIMIT` (last effect's value) instead of a fixed 6.
 - Gate: field-type `EFFECT_HAND_LIMIT` / `EFFECT_CANNOT_ATTACK` on cards, and single stat/level effects (`UPDATE/SET_ATTACK/DEFENSE`, swap, `UPDATE_LEVEL/RANK`, `CHANGE_*_FINAL`), whose consumers (`card_props`, `card_is_capable_attack`) were already ported.
 - No dedicated oracle scenario yet; covered by the real-card probe (about 270 agreeing runs per sweep sample). The port is not finished: destroy-replace (50), cannot-activate (6), cannot-special-summon (22), events 1110/1140/1210 and codes 15/17/42/43/65/113/122 are still gated.
+
+## Slice 19: EFFECT_CANNOT_ACTIVATE / ACTIVATE_COST action check
+
+- `effect_is_action_check` now ports `effect::is_action_check` (cannot-activate value check, activate-cost target/cost check) instead of asserting.
+- Gate admits field-type `EFFECT_CANNOT_ACTIVATE` and `EFFECT_CANNOT_SPECIAL_SUMMON` on cards (its consumers were already ported). `EFFECT_ACTIVATE_COST` stays gated: the chain-activation cost path (`chain.rs`) still asserts.
+- Probe-covered only, no dedicated oracle scenario. 362 tests pass. The port is not finished (destroy-replace, events 1110/1140/1210, codes 15/17/42/113/122, phases 9/10).
