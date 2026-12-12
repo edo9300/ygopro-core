@@ -67,6 +67,67 @@ impl<H: Host> Duel<H> {
         if code != other { other } else { 0 }
     }
 
+    /// Upstream: the `previous.*` recording of `SendTo` (case 2), for a card that is on the field.
+    pub(crate) fn card_record_previous(&mut self, card: CardId) {
+        let i = card.0 as usize;
+        let mut prev = crate::card::PrevState::default();
+        let on_mzone = u64::from(self.cards[i].location) & c::LOCATION_MZONE != 0;
+        if u64::from(self.cards[i].position) & c::POS_FACEUP != 0 {
+            prev.code = self.card_get_code(card);
+            prev.code2 = self.card_get_another_code(card);
+            prev.card_type = self.card_get_type(card);
+            if on_mzone {
+                prev.level = self.card_get_level(card);
+                prev.rank = self.card_get_rank(card);
+                prev.attribute = self.card_get_attribute(card);
+                prev.race = self.card_get_race(card);
+                prev.attack = self.card_get_attack(card);
+                prev.defense = self.card_get_defense(card);
+            } else {
+                let old = &self.cards[i].prev_state;
+                (prev.level, prev.rank, prev.attribute, prev.race, prev.attack, prev.defense) = (old.level, old.rank, old.attribute, old.race, old.attack, old.defense);
+            }
+        } else {
+            let adds = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), true);
+            let d = &self.cards[i].data;
+            prev.code = if d.alias != 0 && adds.is_empty() { d.alias } else { d.code };
+            prev.card_type = d.card_type;
+            prev.level = d.level;
+            prev.rank = d.level;
+            prev.attribute = d.attribute;
+            prev.race = d.race;
+            prev.attack = d.attack;
+            prev.defense = d.defense;
+            if let Some(&last) = adds.last() {
+                prev.code2 = u32::try_from(self.effect_get_value(last, Some(card), &[])).unwrap_or(0);
+            }
+        }
+        for e in self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_SETCODE).unwrap(), true) {
+            prev.setcodes.push(self.effect_get_value(e, Some(card), &[]) as u16);
+        }
+        prev.setcodes.sort_unstable();
+        prev.setcodes.dedup();
+        self.cards[i].prev_state = prev;
+    }
+
+    /// Upstream: `card::get_pre_set_card`.
+    pub(crate) fn card_get_pre_set_card(&mut self, card: CardId) -> Vec<u16> {
+        let i = card.0 as usize;
+        let prev = self.cards[i].prev_state.clone();
+        let mut set: Vec<u16> = if prev.code != self.cards[i].data.code {
+            self.host_mut().card_data(prev.code).map(|d| d.setcodes).unwrap_or_default()
+        } else {
+            self.cards[i].data.setcodes.clone()
+        };
+        set.extend(prev.setcodes);
+        if prev.code2 != 0 {
+            if let Some(d) = self.host_mut().card_data(prev.code2) {
+                set.extend(d.setcodes);
+            }
+        }
+        set
+    }
+
     /// Upstream: `card::get_set_card`: the current archetype setcodes.
     pub(crate) fn card_get_set_card(&mut self, card: CardId) -> Vec<u16> {
         let code = self.card_get_code(card);

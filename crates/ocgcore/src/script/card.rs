@@ -428,6 +428,59 @@ fn get_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Card:GetPreviousSetCard()`.
+fn get_previous_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let sets = ordered_setcodes(duel_of(cx)?.card_get_pre_set_card(id));
+    if sets.is_empty() {
+        cx.push_nil();
+    }
+    for s in sets {
+        cx.push_integer(i64::from(s));
+    }
+    Ok(Flow::Return)
+}
+
+/// `Card:IsPreviousSetCard(...)`.
+fn is_previous_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let sets = duel_of(cx)?.card_get_pre_set_card(id);
+    let mut found = false;
+    cx.for_each_table_or_stack(2, |cx| {
+        if found || cx.is_nil(-1) {
+            return Ok(());
+        }
+        let want = u16::from_lua(cx, -1)?;
+        found = sets.iter().any(|&sc| (want & 0xfff) == (sc & 0xfff) && (want & sc) == want);
+        Ok(())
+    })?;
+    cx.push_boolean(found);
+    Ok(Flow::Return)
+}
+
+/// `Card:GetPreviousCodeOnField()`: the code, and the second code when there is one.
+fn get_previous_code_on_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (code, code2) = {
+        let p = &card_of(cx, id)?.prev_state;
+        (p.code, p.code2)
+    };
+    cx.push_integer(i64::from(code));
+    if code2 != 0 {
+        cx.push_integer(i64::from(code2));
+    }
+    Ok(Flow::Return)
+}
+
+getter!(get_previous_type_on_field, |k| i64::from(k.prev_state.card_type));
+getter!(get_previous_level_on_field, |k| i64::from(k.prev_state.level));
+getter!(get_previous_rank_on_field, |k| i64::from(k.prev_state.rank));
+getter!(get_previous_attribute_on_field, |k| i64::from(k.prev_state.attribute));
+getter!(get_previous_race_on_field, |k| i64::try_from(k.prev_state.race).unwrap_or(i64::MAX));
+getter!(get_previous_attack_on_field, |k| i64::from(k.prev_state.attack));
+getter!(get_previous_defense_on_field, |k| i64::from(k.prev_state.defense));
+
 /// `Card:GetOriginalSetCard()`.
 fn get_original_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1701,6 +1754,16 @@ pub fn register(state: &mut State) {
             ("IsPreviousLocation", is_previous_location),
             ("GetPreviousLocation", get_previous_location),
             ("GetFieldID", get_field_id),
+            ("GetPreviousSetCard", get_previous_set_card),
+            ("IsPreviousSetCard", is_previous_set_card),
+            ("GetPreviousCodeOnField", get_previous_code_on_field),
+            ("GetPreviousTypeOnField", get_previous_type_on_field),
+            ("GetPreviousLevelOnField", get_previous_level_on_field),
+            ("GetPreviousRankOnField", get_previous_rank_on_field),
+            ("GetPreviousAttributeOnField", get_previous_attribute_on_field),
+            ("GetPreviousRaceOnField", get_previous_race_on_field),
+            ("GetPreviousAttackOnField", get_previous_attack_on_field),
+            ("GetPreviousDefenseOnField", get_previous_defense_on_field),
             ("GetTurnID", get_turn_id),
             ("GetTurnCounter", get_turn_counter),
             ("SetTurnCounter", set_turn_counter),

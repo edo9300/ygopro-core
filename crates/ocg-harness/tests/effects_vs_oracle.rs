@@ -2539,6 +2539,46 @@ end",
 }
 
 #[test]
+fn previous_on_field_stats_and_setcodes() {
+    run(&Scenario {
+        name: "previous on field",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldCard(tp, LOCATION_MZONE, 0)
+    local b = Duel.GetFieldCard(tp, LOCATION_MZONE, 1)
+    local d = Duel.GetFieldCard(tp, LOCATION_MZONE, 2)
+    local ef = Effect.CreateEffect(e:GetHandler())
+    ef:SetType(EFFECT_TYPE_SINGLE)
+    ef:SetCode(EFFECT_ADD_SETCODE)
+    ef:SetValue(0x123)
+    a:RegisterEffect(ef)
+    Debug.Message('pre', a:GetPreviousCodeOnField(), a:GetPreviousTypeOnField(), a:GetPreviousAttackOnField(), a:GetPreviousSetCard())
+    Duel.SendtoGrave(Group.FromCards(a, b, d), REASON_EFFECT)
+    for _, c in ipairs({a, b, d}) do
+      Debug.Message('prev', c:GetPreviousCodeOnField())
+      Debug.Message('stats', c:GetPreviousTypeOnField(), c:GetPreviousLevelOnField(), c:GetPreviousRankOnField(), c:GetPreviousAttributeOnField(), c:GetPreviousRaceOnField(), c:GetPreviousAttackOnField(), c:GetPreviousDefenseOnField())
+      Debug.Message('sets', c:GetPreviousSetCard())
+      Debug.Message('isset', c:IsPreviousSetCard(0x123), c:IsPreviousSetCard(0x1), c:IsPreviousSetCard({0x123, 0x4}))
+    end
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[
+            SPELL_HAND,
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 98978921, location: 0x04, sequence: 1, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 2, position: 0x8 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

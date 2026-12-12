@@ -345,6 +345,9 @@ impl<H: Host> Duel<H> {
                         self.raise_single_event(id, None, c::EVENT_LEAVE_FIELD_P as u32, e, r, p, 0, 0);
                         leave_p.push(id);
                     }
+                    if u64::from(self.cards[id.0 as usize].location) & c::LOCATION_ONFIELD != 0 {
+                        self.card_record_previous(id);
+                    }
                 }
                 if !leave_p.is_empty() {
                     self.raise_event_cards(Some(leave_p), c::EVENT_LEAVE_FIELD_P as u32, reason_effect, reason, rp, 0, 0);

@@ -685,6 +685,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.emit_card_hint(card, crate::types::constants::CHINT_TURN as u8, u64::from(count));
     }
 
+    fn card_get_pre_set_card(&mut self, card: CardId) -> Vec<u16> {
+        Duel::card_get_pre_set_card(self, card)
+    }
+
     fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
         Duel::card_synchro_level(self, card, scard)
     }

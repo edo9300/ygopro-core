@@ -487,6 +487,7 @@ pub trait DuelAccess {
     fn lua_adjust_instantly(&mut self);
     /// `Card:SetTurnCounter`: stores the counter and emits `MSG_CARD_HINT` (`CHINT_TURN`).
     fn card_set_turn_counter(&mut self, card: crate::ids::CardId, count: u16);
+    fn card_get_pre_set_card(&mut self, card: crate::ids::CardId) -> Vec<u16>;
     fn card_synchro_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_ritual_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_check_xyz_level(&mut self, card: crate::ids::CardId, xyz: Option<crate::ids::CardId>, lv: u32) -> bool;
