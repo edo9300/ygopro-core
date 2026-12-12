@@ -1928,14 +1928,18 @@ impl<H: Host> Duel<H> {
                 }
                 let tp = self.infos.turn_player;
                 let hand = self.field.players[usize::from(tp.id())].hand.clone();
-                if hand.len() <= 6 || self.field.is_flag(c::DUEL_NO_HAND_LIMIT) {
+                let mut limit = 6usize;
+                if let Some(&last) = self.filter_player_effect(tp.id(), c::EFFECT_HAND_LIMIT).last() {
+                    limit = usize::try_from(self.effect_get_value(last, None, &[]).max(0)).unwrap_or(0);
+                }
+                if hand.len() <= limit || self.field.is_flag(c::DUEL_NO_HAND_LIMIT) {
                     return Flow::Jump(24);
                 }
                 self.core.select_cards = hand.clone();
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.id()).u64(501);
                 });
-                let to_discard = u8::try_from(hand.len() - 6).unwrap_or(u8::MAX);
+                let to_discard = u8::try_from(hand.len() - limit).unwrap_or(u8::MAX);
                 self.proc.emplace(Unit::SelectCard { player: tp, cancelable: false, min: to_discard, max: to_discard });
                 Flow::Next
             }

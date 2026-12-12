@@ -4802,7 +4802,7 @@ mod tests {
             fn load_script(&mut self, name: &str) -> Option<Cow<'_, [u8]>> {
                 match name {
                     "c1000.lua" => Some(Cow::Borrowed(
-                        b"local s = c1000\nfunction s.initial_effect(c)\n local e = Effect.CreateEffect(c)\n e:SetType(1)\n e:SetCode(100)\n c:RegisterEffect(e)\n Debug.Message(c:GetCode())\nend" as &[u8],
+                        b"local s = c1000\nfunction s.initial_effect(c)\n local e = Effect.CreateEffect(c)\n e:SetType(1)\n e:SetCode(43)\n c:RegisterEffect(e)\n Debug.Message(c:GetCode())\nend" as &[u8],
                     )),
                     "c2000.lua" => Some(Cow::Borrowed(b"x = 1\nfunction c2000.initial_effect(c) error('broken') end" as &[u8])),
                     _ => None,

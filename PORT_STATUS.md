@@ -1319,3 +1319,9 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `Effect.SetValue` with a number outside 32 bits becomes a constant function, as upstream stores it.
 - Removed the stale `EFFECT_UPDATE_LEVEL` registration refusal (`level_or_rank` already handles it).
 - 362 tests pass. Probe still shows a few select-chain content diffs and gate shapes (codes 85, 270, destroy-replace). The port is not finished.
+
+## Slice 18: hand limit, CANNOT_ATTACK auras, single stat effects through the gate
+
+- End-phase discard now reads `EFFECT_HAND_LIMIT` (last effect's value) instead of a fixed 6.
+- Gate: field-type `EFFECT_HAND_LIMIT` / `EFFECT_CANNOT_ATTACK` on cards, and single stat/level effects (`UPDATE/SET_ATTACK/DEFENSE`, swap, `UPDATE_LEVEL/RANK`, `CHANGE_*_FINAL`), whose consumers (`card_props`, `card_is_capable_attack`) were already ported.
+- No dedicated oracle scenario yet; covered by the real-card probe (about 270 agreeing runs per sweep sample). The port is not finished: destroy-replace (50), cannot-activate (6), cannot-special-summon (22), events 1110/1140/1210 and codes 15/17/42/43/65/113/122 are still gated.
