@@ -1168,6 +1168,16 @@ impl<H: Host> Duel<H> {
             && d.condition == 0
             && d.operation == 0
             && d.flag[0] & 0x2 == 0;
+        // A summon-conditional property effect (it carries an operation): read only by the summon-context getters of `card_props`.
+        let summon_property = kind == c::EFFECT_TYPE_SINGLE
+            && [
+                c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_REMOVE_ATTRIBUTE, c::EFFECT_CHANGE_ATTRIBUTE,
+                c::EFFECT_ADD_RACE, c::EFFECT_REMOVE_RACE, c::EFFECT_CHANGE_RACE, c::EFFECT_ADD_CODE, c::EFFECT_REMOVE_CODE, c::EFFECT_CHANGE_CODE, c::EFFECT_ADD_SETCODE, c::EFFECT_CHANGE_SETCODE,
+            ]
+            .contains(&u64::from(d.code))
+            && d.handler.is_some()
+            && d.operation != 0
+            && d.condition == 0;
         // The single effects `get_attack_target` and the battle command read.
         let battle_restriction = kind == c::EFFECT_TYPE_SINGLE
             && [
@@ -1177,7 +1187,7 @@ impl<H: Host> Duel<H> {
             ]
             .contains(&u64::from(d.code))
             && d.handler.is_some();
-        let shape = if fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        let shape = if summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so

@@ -6,6 +6,22 @@ use crate::ids::{CardId, EffectId};
 use crate::types::constants as c;
 
 const PLAYER_NONE: i64 = 2;
+
+/// The `(scard, sumtype, playerid)` summon context some property getters take.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SummonCtx {
+    /// The card being summoned, if any.
+    pub scard: Option<CardId>,
+    /// The summon type (0 for none).
+    pub sumtype: u64,
+    /// The summoning player (`PLAYER_NONE` for none).
+    pub player: u8,
+}
+
+impl SummonCtx {
+    /// No summon context: what the getters' default arguments give.
+    pub(crate) const NONE: Self = Self { scard: None, sumtype: 0, player: 2 };
+}
 const FLAG_SINGLE_RANGE: u32 = 0x0002_0000;
 const FLAG_DELAY: u32 = 0x0001_0000;
 const FLAG_REPEAT: u32 = 0x0020_0000;
@@ -158,8 +174,106 @@ impl<H: Host> Duel<H> {
         set
     }
 
-    /// Upstream: `card::get_type` without the summon-context arguments.
+    /// Upstream: `card::get_summon_code`: the codes the card has for the summon context.
+    pub(crate) fn card_get_summon_codes(&mut self, card: CardId, ctx: SummonCtx) -> Vec<u32> {
+        let mut effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), false);
+        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_REMOVE_CODE).unwrap(), false));
+        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_CHANGE_CODE).unwrap(), true));
+        let mut codes = std::collections::BTreeSet::new();
+        let mut changed = false;
+        for e in effects {
+            let (code, operation) = {
+                let d = &self.effects[e.0 as usize];
+                (u64::from(d.code), d.operation)
+            };
+            if operation == 0 || !self.summon_condition(operation, ctx) {
+                continue;
+            }
+            let value = u32::try_from(self.effect_get_value(e, Some(card), &[]) & 0xffff_ffff).unwrap_or(0);
+            if code == c::EFFECT_ADD_CODE {
+                codes.insert(value);
+            } else if code == c::EFFECT_REMOVE_CODE {
+                codes.remove(&value);
+            } else {
+                codes.clear();
+                codes.insert(value);
+                changed = true;
+            }
+        }
+        if !changed {
+            codes.insert(self.card_get_code(card));
+            let another = self.card_get_another_code(card);
+            if another != 0 {
+                codes.insert(another);
+            }
+        }
+        codes.into_iter().collect()
+    }
+
+    /// Upstream: `card::get_summon_set_card`.
+    pub(crate) fn card_get_summon_set_card(&mut self, card: CardId, ctx: SummonCtx) -> Vec<u16> {
+        let mut effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), false);
+        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_REMOVE_CODE).unwrap(), false));
+        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_CHANGE_CODE).unwrap(), true));
+        let mut codes = std::collections::BTreeSet::new();
+        let mut changed = false;
+        for e in effects {
+            let (code, operation) = {
+                let d = &self.effects[e.0 as usize];
+                (u64::from(d.code), d.operation)
+            };
+            if operation == 0 || !self.summon_condition(operation, ctx) {
+                continue;
+            }
+            let value = u32::try_from(self.effect_get_value(e, Some(card), &[]) & 0xffff_ffff).unwrap_or(0);
+            if code == c::EFFECT_ADD_CODE {
+                codes.insert(value);
+            } else if code == c::EFFECT_REMOVE_CODE {
+                codes.remove(&value);
+            } else {
+                codes.clear();
+                codes.insert(value);
+                changed = true;
+            }
+        }
+        let mut sets: Vec<u16> = Vec::new();
+        for code in codes {
+            if let Some(d) = self.host_mut().card_data(code) {
+                sets.extend(d.setcodes);
+            }
+        }
+        let mut effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_SETCODE).unwrap(), false);
+        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_CHANGE_SETCODE).unwrap(), true));
+        for e in effects {
+            let (code, operation) = {
+                let d = &self.effects[e.0 as usize];
+                (u64::from(d.code), d.operation)
+            };
+            if operation == 0 || !self.summon_condition(operation, ctx) {
+                continue;
+            }
+            let value = (self.effect_get_value(e, Some(card), &[]) & 0xffff) as u16;
+            if code == c::EFFECT_CHANGE_SETCODE {
+                sets.clear();
+                changed = true;
+            }
+            sets.push(value);
+        }
+        if !changed {
+            sets.extend(self.card_get_set_card(card));
+        }
+        sets.sort_unstable();
+        sets.dedup();
+        sets
+    }
+
+    /// Upstream: `card::get_type()` (no summon context).
     pub(crate) fn card_get_type(&mut self, card: CardId) -> u32 {
+        self.card_get_type_ctx(card, SummonCtx::NONE)
+    }
+
+    /// Upstream: `card::get_type(scard, sumtype, playerid)`.
+    pub(crate) fn card_get_type_ctx(&mut self, card: CardId, ctx: SummonCtx) -> u32 {
         let i = card.0 as usize;
         if let Some(v) = self.cards[i].assume.get(&2) {
             return *v as u32;
@@ -173,6 +287,8 @@ impl<H: Host> Duel<H> {
             return c_.temp_type;
         }
         let mut kind = c_.data.card_type;
+        let mut alt = if ctx.sumtype != 0 && c_.location == crate::field::SZONE { kind } else { 0 };
+        let mut changed = false;
         self.cards[i].temp_type = kind;
         let mut effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_TYPE).unwrap(), false);
         effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_REMOVE_TYPE).unwrap(), false));
@@ -182,11 +298,23 @@ impl<H: Host> Duel<H> {
                 let d = &self.effects[e.0 as usize];
                 (u64::from(d.code), d.operation)
             };
-            // with no summon type, effects that carry an operation (summon-conditional) are skipped
-            if operation != 0 {
+            // effects that carry an operation (summon-conditional) apply only with a summon type, and then
+            // only when their operation accepts the summon context
+            if operation != 0 && (ctx.sumtype == 0 || !self.summon_condition(operation, ctx)) {
                 continue;
             }
-            let value = u32::try_from(self.effect_get_value(e, Some(card), &[PLAYER_NONE]) & 0xffff_ffff).unwrap_or(0);
+            let value = u32::try_from(self.effect_get_value(e, Some(card), &[i64::from(ctx.player)]) & 0xffff_ffff).unwrap_or(0);
+            if operation != 0 {
+                if code == c::EFFECT_ADD_TYPE {
+                    alt |= value;
+                } else if code == c::EFFECT_REMOVE_TYPE {
+                    alt &= !value;
+                } else {
+                    alt = value;
+                    changed = true;
+                }
+                continue;
+            }
             if code == c::EFFECT_ADD_TYPE {
                 kind |= value;
             } else if code == c::EFFECT_REMOVE_TYPE {
@@ -197,7 +325,16 @@ impl<H: Host> Duel<H> {
             self.cards[i].temp_type = kind;
         }
         self.cards[i].temp_type = u32::MAX;
+        kind |= alt;
+        if changed {
+            kind = alt;
+        }
         kind
+    }
+
+    /// `check_condition(peffect->operation, 3)` with `(scard, sumtype, playerid)`.
+    fn summon_condition(&mut self, operation: i32, ctx: SummonCtx) -> bool {
+        self.check_condition_args(operation, &[crate::effects::CArg::OptCard(ctx.scard), crate::effects::CArg::Int(ctx.sumtype as i64), crate::effects::CArg::Int(i64::from(ctx.player))])
     }
 
     fn affected(&mut self, card: CardId, code: u64) -> bool {
@@ -211,22 +348,33 @@ impl<H: Host> Duel<H> {
     }
 
     /// The add / remove / change pattern shared by attribute and race (no summon context).
-    fn bitfield_property(&mut self, card: CardId, base: u64, codes: [u64; 3], temp: fn(&mut crate::card::Card) -> &mut u64) -> u64 {
+    fn bitfield_property(&mut self, card: CardId, base: u64, codes: [u64; 3], temp: fn(&mut crate::card::Card) -> &mut u64, ctx: SummonCtx) -> u64 {
         let i = card.0 as usize;
         *temp(&mut self.cards[i]) = base;
         let mut effects = self.card_filter_effect(card, u32::try_from(codes[0]).unwrap(), false);
         effects.extend(self.card_filter_effect(card, u32::try_from(codes[1]).unwrap(), false));
         effects.extend(self.card_filter_effect(card, u32::try_from(codes[2]).unwrap(), true));
-        let mut value = base;
+        let (mut value, mut alt, mut changed) = (base, 0u64, false);
         for e in effects {
             let (code, operation) = {
                 let d = &self.effects[e.0 as usize];
                 (u64::from(d.code), d.operation)
             };
-            if operation != 0 {
+            if operation != 0 && (ctx.sumtype == 0 || !self.summon_condition(operation, ctx)) {
                 continue;
             }
-            let v = self.effect_get_value(e, Some(card), &[PLAYER_NONE]).cast_unsigned();
+            let v = self.effect_get_value(e, Some(card), &[i64::from(ctx.player)]).cast_unsigned();
+            if operation != 0 {
+                if code == codes[0] {
+                    alt |= v;
+                } else if code == codes[1] {
+                    alt &= !v;
+                } else if code == codes[2] {
+                    alt = v;
+                    changed = true;
+                }
+                continue;
+            }
             if code == codes[0] {
                 value |= v;
             } else if code == codes[1] {
@@ -237,11 +385,20 @@ impl<H: Host> Duel<H> {
             *temp(&mut self.cards[i]) = value;
         }
         *temp(&mut self.cards[i]) = u64::MAX;
+        value |= alt;
+        if changed {
+            value = alt;
+        }
         value
     }
 
-    /// Upstream: `card::get_attribute` without the summon-context arguments.
+    /// Upstream: `card::get_attribute()` (no summon context).
     pub(crate) fn card_get_attribute(&mut self, card: CardId) -> u32 {
+        self.card_get_attribute_ctx(card, SummonCtx::NONE)
+    }
+
+    /// Upstream: `card::get_attribute(scard, sumtype, playerid)`.
+    pub(crate) fn card_get_attribute_ctx(&mut self, card: CardId, ctx: SummonCtx) -> u32 {
         let i = card.0 as usize;
         if let Some(v) = self.cards[i].assume.get(&5) {
             return *v as u32;
@@ -254,11 +411,16 @@ impl<H: Host> Duel<H> {
         }
         let base = u64::from(self.cards[i].data.attribute);
         let codes = [c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_REMOVE_ATTRIBUTE, c::EFFECT_CHANGE_ATTRIBUTE];
-        self.bitfield_property(card, base, codes, |k| &mut k.temp_attribute) as u32
+        self.bitfield_property(card, base, codes, |k| &mut k.temp_attribute, ctx) as u32
     }
 
-    /// Upstream: `card::get_race` without the summon-context arguments.
+    /// Upstream: `card::get_race()` (no summon context).
     pub(crate) fn card_get_race(&mut self, card: CardId) -> u64 {
+        self.card_get_race_ctx(card, SummonCtx::NONE)
+    }
+
+    /// Upstream: `card::get_race(scard, sumtype, playerid)`.
+    pub(crate) fn card_get_race_ctx(&mut self, card: CardId, ctx: SummonCtx) -> u64 {
         let i = card.0 as usize;
         if let Some(v) = self.cards[i].assume.get(&6) {
             return *v;
@@ -270,7 +432,7 @@ impl<H: Host> Duel<H> {
             return self.cards[i].temp_race;
         }
         let base = self.cards[i].data.race;
-        self.bitfield_property(card, base, [c::EFFECT_ADD_RACE, c::EFFECT_REMOVE_RACE, c::EFFECT_CHANGE_RACE], |k| &mut k.temp_race)
+        self.bitfield_property(card, base, [c::EFFECT_ADD_RACE, c::EFFECT_REMOVE_RACE, c::EFFECT_CHANGE_RACE], |k| &mut k.temp_race, ctx)
     }
 
     /// Level or rank: `rank` selects which of the two upstream functions runs.

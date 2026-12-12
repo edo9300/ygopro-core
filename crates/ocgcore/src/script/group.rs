@@ -875,6 +875,52 @@ fn sub_operator(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `get_binary_op_group_card_parameters`: the group operand, and the other operand as a group or a card.
+fn binary_operands(cx: &mut Cx<'_>) -> Result<(GroupId, CardOrGroup), ScriptError> {
+    let obj = |cx: &Cx<'_>, i| match cx.object(i) {
+        Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Live(kind, id)) => Ok(Some((kind, id))),
+        _ => Ok(None),
+    };
+    let (Some(mut a), Some(mut b)) = (obj(cx, 1)?, obj(cx, 2)?) else {
+        return Err(ScriptError::new("At least 1 parameter should be \"Group\"."));
+    };
+    if a.0 != ObjKind::Group {
+        std::mem::swap(&mut a, &mut b);
+    }
+    if a.0 != ObjKind::Group {
+        return Err(ScriptError::new("At least 1 parameter should be \"Group\"."));
+    }
+    match b.0 {
+        ObjKind::Group => Ok((GroupId(a.1), CardOrGroup::Group(GroupId(b.1)))),
+        ObjKind::Card => Ok((GroupId(a.1), CardOrGroup::Card(CardId(b.1)))),
+        _ => Err(ScriptError::new("A parameter isn't \"Group\" nor \"Card\".")),
+    }
+}
+
+/// `Group.__band` (`a & b`): the cards in both groups, or the card if the group has it.
+fn band_operator(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let (g, other) = binary_operands(cx)?;
+    let mut cards = duel(cx)?.group_cards(g);
+    let keep = cards_of(cx, &other)?;
+    cards.retain(|c| keep.contains(c));
+    let id = duel(cx)?.new_group(cards);
+    push_group(cx, id)?;
+    Ok(Flow::Return)
+}
+
+/// `Group.__add` (`a + b`): the union of the groups, or the group with the card added.
+fn add_operator(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let (g, other) = binary_operands(cx)?;
+    let mut cards = duel(cx)?.group_cards(g);
+    cards.extend(cards_of(cx, &other)?);
+    let id = duel(cx)?.new_group(cards);
+    push_group(cx, id)?;
+    Ok(Flow::Return)
+}
+
 /// Registers the `Group` table (the functions ported so far).
 pub fn register(state: &mut State) {
     state.register_library(
@@ -925,6 +971,8 @@ pub fn register(state: &mut State) {
             ("__lt", size_lt),
             ("__le", size_le),
             ("__sub", sub_operator),
+            ("__band", band_operator),
+            ("__add", add_operator),
         ],
     );
 }

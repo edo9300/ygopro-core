@@ -129,7 +129,17 @@ impl Cx<'_> {
     ///
     /// # Errors
     /// The first error `f` returns.
-    pub fn for_each_table_or_stack(&mut self, from: i32, mut f: impl FnMut(&mut Self) -> Result<(), ScriptError>) -> Result<(), ScriptError> {
+    pub fn for_each_table_or_stack(&mut self, from: i32, f: impl FnMut(&mut Self) -> Result<(), ScriptError>) -> Result<(), ScriptError> {
+        let max = self.arg_count();
+        self.for_each_table_or_stack_to(from, max, f)
+    }
+
+    /// [`Self::for_each_table_or_stack`] over the stack arguments `from..=max` only
+    /// (`lua_find_in_table_or_in_stack(L, from, max, ..)`).
+    ///
+    /// # Errors
+    /// The first error `f` returns.
+    pub fn for_each_table_or_stack_to(&mut self, from: i32, max: i32, mut f: impl FnMut(&mut Self) -> Result<(), ScriptError>) -> Result<(), ScriptError> {
         // SAFETY (all blocks): valid state; each step keeps the stack balanced, and `lua_next`
         // only fails on an invalid key, which cannot happen for keys it produced itself.
         if unsafe { ffi::lua_type(self.l, from) } == ffi::LUA_TTABLE {
@@ -143,7 +153,7 @@ impl Cx<'_> {
             }
             return Ok(());
         }
-        for idx in from..=self.arg_count() {
+        for idx in from..=max {
             if unsafe { ffi::lua_checkstack(self.l, 1) } == 0 {
                 return Err(ScriptError::new("stack overflow"));
             }

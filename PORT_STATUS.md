@@ -1294,3 +1294,20 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `is_can_be_flip_summoned` now checks `check_cost_condition(EFFECT_FLIPSUMMON_COST)`; flip summon step 0 runs the cost effects' operations; gate shape added in `chain.rs`.
 - Oracle scenario `flip_summon_cost_effect_gates_and_runs_at_the_flip_summon` (361 workspace tests pass).
 - Not ported: `check_unique_onfield` in flip summon step 0, `save_lp_cost`/`restore_lp_cost`.
+
+## Phase 9 start: real-card differential probe (slice 17)
+
+- `crates/ocg-harness/tests/real_cards_diff.rs` (ignored; `DIFF_ALL=<type mask>`, `DIFF_LIMIT`, `DIFF_SKIP`, `DIFF_SEEDS`,
+  `DIFF_CODES`, `DIFF_RESPONSES`): puts one real card in hand with fillers on the field and in the decks, drives both cores in
+  lockstep with a seeded random player biased to activate and chain, and compares every call's status, frames and log lines.
+  Result per verdict class is printed. First run over all 1,155 Normal Spells x 2 seeds: ~1,900 of ~2,300 runs agree, the rest
+  stop on effect shapes the processor does not port (listed by `(type, code)`), unanswered prompt ids, or real divergences.
+- Divergences it found and this slice fixed: `Card.IsAbleTo*` raised on non-number optional arguments (upstream's
+  `lua_get<T>(L, idx, default)` falls back to the default); `is_can_be_*_material` refused every card with a material
+  restriction effect (now ported with `get_value` calls); `Group.__add` / `Group.__band` missing; summon-context arguments
+  `(scard, sumtype, playerid)` of `GetType/GetRace/GetAttribute/GetCode/GetSetCard/IsType/IsExactType/IsRace/IsAttribute/IsSetCard`
+  (summon-conditional `EFFECT_ADD/REMOVE/CHANGE_*` effects with an operation); `Card.GetCode` now returns the second name;
+  `IsSetCard` iterates only argument 2.
+- Oracle scenario `summon_context_getters_group_operators_and_lenient_defaults_match`.
+- Still open: the per-shape processor gate (each `(type, code)` the probe lists), prompts 0x8c-0x8f and 0x19/0x1a in the harness
+  responder, `IsSummonable` procedures with min tributes or zone masks, level-changing `RegisterEffect`.

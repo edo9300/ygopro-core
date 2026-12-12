@@ -1627,6 +1627,26 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::card_get_type(self, card)
     }
 
+    fn card_get_type_ctx(&mut self, card: CardId, scard: Option<CardId>, sumtype: u64, player: u8) -> u32 {
+        Duel::card_get_type_ctx(self, card, crate::card_props::SummonCtx { scard, sumtype, player })
+    }
+
+    fn card_get_race_ctx(&mut self, card: CardId, scard: Option<CardId>, sumtype: u64, player: u8) -> u64 {
+        Duel::card_get_race_ctx(self, card, crate::card_props::SummonCtx { scard, sumtype, player })
+    }
+
+    fn card_get_attribute_ctx(&mut self, card: CardId, scard: Option<CardId>, sumtype: u64, player: u8) -> u32 {
+        Duel::card_get_attribute_ctx(self, card, crate::card_props::SummonCtx { scard, sumtype, player })
+    }
+
+    fn card_get_summon_set_card(&mut self, card: CardId, scard: Option<CardId>, sumtype: u64, player: u8) -> Vec<u16> {
+        Duel::card_get_summon_set_card(self, card, crate::card_props::SummonCtx { scard, sumtype, player })
+    }
+
+    fn card_get_summon_codes(&mut self, card: CardId, scard: Option<CardId>, sumtype: u64, player: u8) -> Vec<u32> {
+        Duel::card_get_summon_codes(self, card, crate::card_props::SummonCtx { scard, sumtype, player })
+    }
+
     fn matching_candidates(&self, player: u8, location1: u16, location2: u16) -> Vec<CardId> {
         Duel::matching_candidates(self, player, location1, location2)
     }
@@ -2847,31 +2867,34 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         if Some(card) == scard {
             return Some(false);
         }
-        let restricted = [
-            c::EFFECT_CANNOT_BE_MATERIAL,
-            c::EFFECT_CANNOT_BE_FUSION_MATERIAL,
-            c::EFFECT_CANNOT_BE_SYNCHRO_MATERIAL,
-            c::EFFECT_CANNOT_BE_XYZ_MATERIAL,
-            c::EFFECT_CANNOT_BE_LINK_MATERIAL,
-            c::EFFECT_EXTRA_FUSION_MATERIAL,
-            c::EFFECT_EXTRA_RITUAL_MATERIAL,
-        ];
-        for code in restricted {
-            if !self.card_filter_effect(card, code as u32, false).is_empty() {
-                return None;
-            }
-        }
         let forbidden = self.cards[card.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0;
         let t = u64::from(self.cards[card.0 as usize].data.card_type);
         let is_monster_now = |d: &mut Self| u64::from(d.card_get_type(card)) & c::TYPE_MONSTER != 0;
-        // global fusion/ritual extra-material effects live on players
+        let player_arg = i64::from(player);
+        // `peffect->get_value(scard, n)` over every effect of `code`: whether any value is non-zero
+        let any_value = |d: &mut Self, code: u64, extra: &[i64]| -> bool {
+            for e in d.card_filter_effect(card, code as u32, false) {
+                if d.effect_get_value(e, scard, extra) != 0 {
+                    return true;
+                }
+            }
+            false
+        };
         Some(match kind {
             1 => {
-                if forbidden {
+                if forbidden || any_value(self, c::EFFECT_CANNOT_BE_FUSION_MATERIAL, &[summon_type as i64]) || any_value(self, c::EFFECT_CANNOT_BE_MATERIAL, &[summon_type as i64, player_arg]) {
                     return Some(false);
                 }
-                let on_field = u64::from(self.cards[card.0 as usize].location) & c::LOCATION_ONFIELD != 0;
-                !(scard.is_none() && !on_field && t & c::TYPE_MONSTER == 0)
+                if scard.is_some() {
+                    let extra = self.card_filter_effect(card, c::EFFECT_EXTRA_FUSION_MATERIAL as u32, false);
+                    if !extra.is_empty() {
+                        return Some(extra.into_iter().any(|e| self.effect_get_value(e, scard, &[]) != 0));
+                    }
+                    true
+                } else {
+                    let on_field = u64::from(self.cards[card.0 as usize].location) & c::LOCATION_ONFIELD != 0;
+                    !(!on_field && t & c::TYPE_MONSTER == 0 && self.card_is_affected_by_effect(card, c::EFFECT_EXTRA_FUSION_MATERIAL as u32).is_none())
+                }
             }
             2 => {
                 if t & c::TYPE_XYZ != 0 && self.card_is_affected_by_effect(card, c::EFFECT_RANK_LEVEL as u32).is_none() && self.card_is_affected_by_effect(card, c::EFFECT_RANK_LEVEL_S as u32).is_none() {
@@ -2889,14 +2912,16 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
                         return Some(false);
                     }
                 }
-                !forbidden
+                !(forbidden || any_value(self, c::EFFECT_CANNOT_BE_SYNCHRO_MATERIAL, &[]) || any_value(self, c::EFFECT_CANNOT_BE_MATERIAL, &[SYNCHRO as i64, player_arg]))
             }
             3 => {
-                if !is_monster_now(self) {
+                if !is_monster_now(self) || any_value(self, c::EFFECT_CANNOT_BE_MATERIAL, &[RITUAL as i64, player_arg]) {
                     return Some(false);
                 }
-                // a Graveyard card needs an `EFFECT_EXTRA_RITUAL_MATERIAL` effect, none exists here
-                self.cards[card.0 as usize].location != crate::field::GRAVE
+                if self.cards[card.0 as usize].location == crate::field::GRAVE {
+                    return Some(self.card_filter_effect(card, c::EFFECT_EXTRA_RITUAL_MATERIAL as u32, false).into_iter().any(|e| self.effect_get_value(e, scard, &[]) != 0));
+                }
+                true
             }
             4 => {
                 if t & c::TYPE_TOKEN != 0 {
@@ -2910,10 +2935,13 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
                     let controller = self.cards[card.0 as usize].controller.map_or(crate::chain::PLAYER_NONE, |p| p.id());
                     return Some(controller == player || self.card_is_capable_change_control(card));
                 }
-                is_monster_now(self)
+                if !is_monster_now(self) {
+                    return Some(false);
+                }
+                !(reason as u64 & c::REASON_MATERIAL != 0 && (any_value(self, c::EFFECT_CANNOT_BE_XYZ_MATERIAL, &[]) || any_value(self, c::EFFECT_CANNOT_BE_MATERIAL, &[XYZ as i64, player_arg])))
             }
-            5 => is_monster_now(self) && !forbidden,
-            _ => !forbidden,
+            5 => !(!is_monster_now(self) || forbidden || any_value(self, c::EFFECT_CANNOT_BE_LINK_MATERIAL, &[]) || any_value(self, c::EFFECT_CANNOT_BE_MATERIAL, &[LINK as i64, player_arg])),
+            _ => !(forbidden || any_value(self, c::EFFECT_CANNOT_BE_MATERIAL, &[summon_type as i64, player_arg])),
         })
     }
 
@@ -4245,7 +4273,10 @@ impl<H: Host> Duel<H> {
         effects.extend(changes);
         for e in effects {
             let d = &self.effects[e.0 as usize];
-            assert!(d.flag[0] & 0x0002 == 0 && d.condition == 0 && d.operation == 0, "a type effect with a function value or condition is not supported in queries");
+            if d.operation != 0 {
+                continue; // summon-conditional: only the summon-context `get_type` applies it
+            }
+            assert!(d.flag[0] & 0x0002 == 0 && d.condition == 0, "a type effect with a function value or condition is not supported in queries");
             let value = d.value as u32;
             kind = match u64::from(d.code) {
                 c::EFFECT_ADD_TYPE => kind | value,
@@ -4605,7 +4636,7 @@ mod tests {
         let got: Vec<_> = ["code", "orig", "typ", "lv", "atk", "def_m", "def_h", "own", "ctl", "loc", "seq", "pos", "loc_h", "rk", "fid0", "fid1"]
             .iter().map(|n| d.script_global_integer(n)).collect();
         assert_eq!(got, [1000, 1000, 0x21, 4, 1800, 0, 0, 1, 1, 4, 1, 1, 2, 0, 1, 2].map(Some));
-        assert!(!d.load_script("=e", b"c0:GetCode(c1)"));
+        assert!(d.load_script("=e", b"c0:GetCode(c1)"));
     }
 
     #[test]
@@ -4664,7 +4695,7 @@ mod tests {
         let names = ["code1", "code2", "code3", "lv1", "lv2", "rk", "atk1", "atk2", "df", "ty1", "ty2", "ra", "at", "oc", "ot", "orc", "oat"];
         let got: Vec<_> = names.iter().map(|n| d.script_global_integer(n)).collect();
         assert_eq!(got, [1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1].map(Some));
-        assert!(!d.load_script("=e", b"c0:IsType(1, c0, 0)"));
+        assert!(d.load_script("=e", b"c0:IsType(1, c0, 0)"));
     }
 
     #[test]

@@ -55,14 +55,42 @@ fn duel_of<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut dyn crate::script::lua::Due
     cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))
 }
 
-/// `Card:GetCode()`: the current name, effects applied. The summon-context arguments are refused.
+/// The `(scard, sumtype, playerid)` arguments starting at `base`. `fusion_default`: without an explicit player and
+/// for a Fusion summon type, the player is the reason player (the getters); the predicates use `PLAYER_NONE`.
+fn summon_ctx(cx: &mut Cx<'_>, base: i32, fusion_default: bool) -> Result<(Option<CardId>, u64, u8), ScriptError> {
+    let scard = if cx.arg_count() >= base && !cx.is_nil(base) { Some(CardId::from_lua(cx, base)?) } else { None };
+    let sumtype = Option::<u64>::from_lua(cx, base + 1)?.unwrap_or(0);
+    let player = if cx.arg_count() > base + 2 {
+        u8::from_lua(cx, base + 2)?
+    } else if fusion_default && sumtype == 0x4300_0000 {
+        duel_of(cx)?.reason_player()
+    } else {
+        2
+    };
+    Ok((scard, sumtype, player))
+}
+
+/// `Card:GetCode()`: the current name and second name, or with summon-context arguments every summon-time code.
 fn get_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     if cx.arg_count() > 1 {
-        return Err(ScriptError::new("summon-context arguments are not supported yet"));
+        let (scard, sumtype, player) = summon_ctx(cx, 2, true)?;
+        let codes = duel_of(cx)?.card_get_summon_codes(id, scard, sumtype, player);
+        if codes.is_empty() {
+            cx.push_nil();
+            return Ok(Flow::Return);
+        }
+        for code in codes {
+            cx.push_integer(i64::from(code));
+        }
+        return Ok(Flow::Return);
     }
     let v = duel_of(cx)?.card_get_code(id);
     cx.push_integer(i64::from(v));
+    let other = duel_of(cx)?.card_get_another_code(id);
+    if other != 0 {
+        cx.push_integer(i64::from(other));
+    }
     Ok(Flow::Return)
 }
 
@@ -81,18 +109,30 @@ macro_rules! effect_getter {
         }
     };
 }
-effect_getter!(get_attribute, card_get_attribute, true);
-effect_getter!(get_race, card_get_race, true);
+/// `Card:GetAttribute([scard[, sumtype[, playerid]]])`.
+fn get_attribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (scard, sumtype, player) = summon_ctx(cx, 2, true)?;
+    let v = duel_of(cx)?.card_get_attribute_ctx(id, scard, sumtype, player);
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
+/// `Card:GetRace([scard[, sumtype[, playerid]]])`.
+fn get_race(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let (scard, sumtype, player) = summon_ctx(cx, 2, true)?;
+    let v = duel_of(cx)?.card_get_race_ctx(id, scard, sumtype, player);
+    cx.push_integer(i64::try_from(v).unwrap_or(i64::MAX));
+    Ok(Flow::Return)
+}
 effect_getter!(get_level, card_get_level, false);
 effect_getter!(get_rank, card_get_rank, false);
 
 /// `Card:GetType()`: the current type, effects applied.
 fn get_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
-    if cx.arg_count() > 1 {
-        return Err(ScriptError::new("summon-context arguments are not supported yet"));
-    }
-    let v = duel_of(cx)?.card_get_type(id);
+    let (scard, sumtype, player) = summon_ctx(cx, 2, true)?;
+    let v = duel_of(cx)?.card_get_type_ctx(id, scard, sumtype, player);
     cx.push_integer(i64::from(v));
     Ok(Flow::Return)
 }
@@ -223,8 +263,9 @@ fn is_able_to(cx: &mut Cx<'_>, to: crate::script::lua::SendTo) -> Result<Flow, S
     // argument positions: Hand(player, reason, effect), Grave(reason, player, effect),
     // Remove(player, pos, reason, effect)
     let player_idx = if matches!(to, SendTo::Grave) { 3 } else { 2 };
-    let player = if cx.arg_count() >= player_idx && !cx.is_nil(player_idx) { Some(u8::from_lua(cx, player_idx)?) } else { None };
-    let pos = if matches!(to, SendTo::Remove) && cx.arg_count() >= 3 && !cx.is_nil(3) { u32::from_lua(cx, 3)? } else { 1 };
+    // `lua_get<T>(L, idx, default)`: absent, nil or of another type gives the default
+    let player = Option::<u8>::from_lua(cx, player_idx)?;
+    let pos = if matches!(to, SendTo::Remove) { Option::<u8>::from_lua(cx, 3)?.map_or(1, u32::from) } else { 1 };
     let r = duel_of(cx)?.card_able_to(id, to, player, pos);
     match r {
         Some(b) => cx.push_boolean(b),
@@ -389,12 +430,15 @@ fn get_summon_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn is_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    if cx.arg_count() > 2 {
-        return Err(ScriptError::new("summon-context arguments are not supported yet"));
-    }
-    let sets = duel_of(cx)?.card_get_set_card(id);
+    let sets = if cx.arg_count() > 2 {
+        let (scard, sumtype, player) = summon_ctx(cx, 3, false)?;
+        let player = if cx.arg_count() > 4 { Option::<u8>::from_lua(cx, 5)?.unwrap_or(2) } else { player };
+        duel_of(cx)?.card_get_summon_set_card(id, scard, sumtype, player)
+    } else {
+        duel_of(cx)?.card_get_set_card(id)
+    };
     let mut found = false;
-    cx.for_each_table_or_stack(2, |cx| {
+    cx.for_each_table_or_stack_to(2, 2, |cx| {
         if found || cx.is_nil(-1) {
             return Ok(());
         }
@@ -412,13 +456,16 @@ fn ordered_setcodes(mut v: Vec<u16>) -> Vec<u16> {
     v
 }
 
-/// `Card:GetSetCard()`; the summon-context arguments are refused.
+/// `Card:GetSetCard()`; the optional summon-context arguments are `(scard, sumtype, playerid)`.
 fn get_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
-    if cx.arg_count() > 1 {
-        return Err(ScriptError::new("summon-context arguments are not supported yet"));
-    }
-    let sets = ordered_setcodes(duel_of(cx)?.card_get_set_card(id));
+    let sets = if cx.arg_count() > 1 {
+        let (scard, sumtype, player) = summon_ctx(cx, 2, true)?;
+        duel_of(cx)?.card_get_summon_set_card(id, scard, sumtype, player)
+    } else {
+        duel_of(cx)?.card_get_set_card(id)
+    };
+    let sets = ordered_setcodes(sets);
     if sets.is_empty() {
         cx.push_nil();
     }
@@ -763,40 +810,34 @@ macro_rules! summon_test {
         }
     };
 }
-/// `Card:IsType(mask)`; the summon-context arguments are refused.
+/// `Card:IsType(mask)`; the optional summon-context arguments are `(scard, sumtype, playerid)`.
 fn is_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    if cx.arg_count() > 2 {
-        return Err(ScriptError::new("summon-context arguments are not supported yet"));
-    }
     let mask = u32::from_lua(cx, 2)?;
-    let v = duel_of(cx)?.card_get_type(id);
+    let (scard, sumtype, player) = summon_ctx(cx, 3, true)?;
+    let v = duel_of(cx)?.card_get_type_ctx(id, scard, sumtype, player);
     cx.push_boolean(v & mask != 0);
     Ok(Flow::Return)
 }
-/// `Card:IsRace(mask)`; the summon-context arguments are refused.
+/// `Card:IsRace(mask)`; the optional summon-context arguments are `(scard, sumtype, playerid)`.
 fn is_race(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    if cx.arg_count() > 2 {
-        return Err(ScriptError::new("summon-context arguments are not supported yet"));
-    }
     let mask = u64::from_lua(cx, 2)?;
-    let v = duel_of(cx)?.card_get_race(id);
+    let (scard, sumtype, player) = summon_ctx(cx, 3, true)?;
+    let v = duel_of(cx)?.card_get_race_ctx(id, scard, sumtype, player);
     cx.push_boolean(v & mask != 0);
     Ok(Flow::Return)
 }
 
-/// `Card:IsAttribute(mask)`; the summon-context arguments are refused.
+/// `Card:IsAttribute(mask)`; the optional summon-context arguments are `(scard, sumtype, playerid)`.
 fn is_attribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    if cx.arg_count() > 2 {
-        return Err(ScriptError::new("summon-context arguments are not supported yet"));
-    }
     let mask = u32::from_lua(cx, 2)?;
-    let v = duel_of(cx)?.card_get_attribute(id);
+    let (scard, sumtype, player) = summon_ctx(cx, 3, true)?;
+    let v = duel_of(cx)?.card_get_attribute_ctx(id, scard, sumtype, player);
     cx.push_boolean(v & mask != 0);
     Ok(Flow::Return)
 }
@@ -1687,15 +1728,13 @@ fn is_summon_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Card:IsExactType(mask)`; the summon-context arguments are refused.
+/// `Card:IsExactType(mask)`; the optional summon-context arguments are `(scard, sumtype, playerid)`.
 fn is_exact_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    if cx.arg_count() > 2 {
-        return Err(ScriptError::new("summon-context arguments are not supported yet"));
-    }
     let mask = u32::from_lua(cx, 2)?;
-    let v = duel_of(cx)?.card_get_type(id);
+    let (scard, sumtype, player) = summon_ctx(cx, 3, true)?;
+    let v = duel_of(cx)?.card_get_type_ctx(id, scard, sumtype, player);
     cx.push_boolean(v & mask == mask);
     Ok(Flow::Return)
 }

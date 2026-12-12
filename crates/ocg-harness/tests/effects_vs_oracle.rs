@@ -5700,6 +5700,44 @@ end",
 }
 
 #[test]
+fn summon_context_getters_group_operators_and_lenient_defaults_match() {
+    run(&Scenario {
+        name: "summon context",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_MZONE, 0)
+    local a = g:GetFirst()
+    local b = g:GetNext()
+    local e1 = Effect.CreateEffect(a)
+    e1:SetType(EFFECT_TYPE_SINGLE) e1:SetCode(EFFECT_ADD_TYPE) e1:SetValue(TYPE_TUNER)
+    e1:SetOperation(function(sc, st, p) Debug.Message('type op', st, p) return st == SUMMON_TYPE_FUSION end)
+    a:RegisterEffect(e1)
+    local e3 = Effect.CreateEffect(a)
+    e3:SetType(EFFECT_TYPE_SINGLE) e3:SetCode(EFFECT_ADD_RACE) e3:SetValue(RACE_DRAGON)
+    e3:SetOperation(function(sc, st, p) return true end)
+    a:RegisterEffect(e3)
+    Debug.Message('type', a:GetType(b, 0, 0), a:GetType(b, SUMMON_TYPE_FUSION, 0), a:IsType(TYPE_TUNER, b, SUMMON_TYPE_FUSION, 0), a:IsExactType(TYPE_TUNER, nil, SUMMON_TYPE_FUSION))
+    Debug.Message('race', a:GetRace(), a:GetRace(b, SUMMON_TYPE_SYNCHRO, 0), a:IsRace(RACE_DRAGON, b, SUMMON_TYPE_SYNCHRO, 1))
+    Debug.Message('attr', a:GetAttribute(b, SUMMON_TYPE_FUSION), a:IsAttribute(ATTRIBUTE_EARTH, b, SUMMON_TYPE_FUSION, 0))
+    Debug.Message('code', a:GetCode(), a:GetCode(b, SUMMON_TYPE_FUSION, 0))
+    Debug.Message('set', a:IsSetCard(0x1, b, SUMMON_TYPE_FUSION, 0), a:GetSetCard(b, SUMMON_TYPE_FUSION))
+    local u = g + a
+    local d = g & Group.FromCards(a)
+    Debug.Message('group ops', #u, #d, #(a + g), #(g & a), #(g - a))
+    Debug.Message('lenient', a:IsAbleToRemove(e, 0), a:IsAbleToGrave(e, 0), a:IsAbleToHand(e))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn force_attack_runs_a_forced_battle_phase() {
     run(&Scenario {
         name: "force attack",

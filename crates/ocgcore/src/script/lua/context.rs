@@ -572,6 +572,16 @@ pub trait DuelAccess {
     fn card_get_set_card(&mut self, card: crate::ids::CardId) -> Vec<u16>;
     /// See `card_get_code`.
     fn card_get_type(&mut self, card: crate::ids::CardId) -> u32;
+    /// `card::get_type(scard, sumtype, playerid)`.
+    fn card_get_type_ctx(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>, sumtype: u64, player: u8) -> u32;
+    /// `card::get_race(scard, sumtype, playerid)`.
+    fn card_get_race_ctx(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>, sumtype: u64, player: u8) -> u64;
+    /// `card::get_attribute(scard, sumtype, playerid)`.
+    fn card_get_attribute_ctx(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>, sumtype: u64, player: u8) -> u32;
+    /// `card::get_summon_set_card`.
+    fn card_get_summon_set_card(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>, sumtype: u64, player: u8) -> Vec<u16>;
+    /// `card::get_summon_code`.
+    fn card_get_summon_codes(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>, sumtype: u64, player: u8) -> Vec<u32>;
     /// The candidates of a matching query in upstream's order. See `Duel::matching_candidates`.
     fn matching_candidates(&self, player: u8, location1: u16, location2: u16) -> Vec<crate::ids::CardId>;
     /// The card at a location and sequence (`Duel::field_card_at`), none while it is being summoned.
