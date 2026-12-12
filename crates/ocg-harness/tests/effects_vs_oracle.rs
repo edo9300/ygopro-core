@@ -5068,6 +5068,34 @@ end",
 }
 
 #[test]
+fn calculate_damage_runs_a_damage_step_from_an_effect() {
+    run(&Scenario {
+        name: "calculate damage",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldCard(0, LOCATION_MZONE, 0)
+    local d = Duel.GetFieldCard(1, LOCATION_MZONE, 0)
+    Debug.Message('calculating', Duel.IsDamageCalculated(), Duel.GetBattleDamage(0), Duel.GetBattleDamage(1))
+    Duel.CalculateDamage(a, d)
+    Debug.Message('calculated', Duel.IsDamageCalculated(), Duel.GetBattleDamage(0), Duel.GetBattleDamage(1), Duel.GetLP(0), Duel.GetLP(1))
+  end)
+  c:RegisterEffect(e1)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e0:SetCode(EVENT_BATTLED)
+  e0:SetOperation(function(e, tp) Debug.Message('battled', Duel.GetCurrentPhase()) end)
+  Duel.RegisterEffect(e0, 0)
+end",
+        cards: &[SPELL_HAND, Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {

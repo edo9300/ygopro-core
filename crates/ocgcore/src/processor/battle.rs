@@ -825,6 +825,82 @@ impl<H: Host> Duel<H> {
         }
     }
 
+    /// Upstream: `field::process(Processors::DamageStep&)`.
+    pub(super) fn damage_step(&mut self, attacker: &mut Option<CardId>, attack_target: &mut Option<CardId>, new_attack: bool, backup_phase: &mut u32, step: u16) -> Flow {
+        let tp = self.infos.turn_player;
+        let ti = usize::from(tp.id());
+        match step {
+            0 => {
+                if self.core.effect_damage_step != 0 && !new_attack {
+                    return Flow::Done;
+                }
+                self.core.effect_damage_step = 1;
+                std::mem::swap(&mut self.core.attacker, attacker);
+                std::mem::swap(&mut self.core.attack_target, attack_target);
+                *backup_phase = self.infos.phase;
+                let a = self.core.attacker.expect("a damage-step attacker");
+                let t = self.core.attack_target;
+                if self.cards[a.0 as usize].location != MZONE || t.is_some_and(|t| self.cards[t.0 as usize].location != MZONE) {
+                    return Flow::Jump(2);
+                }
+                if new_attack {
+                    self.core.activity[ti][super::ACT_ATTACK] += 1;
+                    self.core.battled_count[ti] += 1;
+                    self.check_card_counter(a, 5, tp.id());
+                }
+                let tup = t.map(|t| (t, self.cards[t.0 as usize].fieldid_r));
+                self.cards[a.0 as usize].announced_cards.add(tup);
+                self.attack_all_target_check();
+                let (cards, target) = (&self.cards, t);
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_ATTACK as u8);
+                    cards[a.0 as usize].write_info_location(w);
+                    write_location_or_none(w, cards, target);
+                });
+                self.infos.phase = c::PHASE_DAMAGE as u32;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_DAMAGE_STEP_START as u8);
+                });
+                self.core.pre_field[0] = self.cards[a.0 as usize].fieldid_r;
+                self.cards[a.0 as usize].attacked_count += 1;
+                if let Some(t) = t {
+                    self.core.pre_field[1] = self.cards[t.0 as usize].fieldid_r;
+                    let pos = self.cards[t.0 as usize].position;
+                    if pos & c::POS_FACEDOWN as u32 != 0 {
+                        self.change_position_one(t, pos >> 1, crate::chain::PLAYER_NONE, true);
+                        self.adjust_all();
+                    }
+                } else {
+                    self.core.pre_field[1] = 0;
+                }
+                Flow::Next
+            }
+            1 => {
+                self.infos.phase = c::PHASE_DAMAGE_CAL as u32;
+                self.proc.emplace_at(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: false, forced_attack_done: false }, 26);
+                // the unit itself waits in `core.reserved` until the chain that asked for it has resolved
+                self.core.reserved = Some(Unit::DamageStep { attacker: *attacker, attack_target: *attack_target, new_attack, backup_phase: *backup_phase });
+                self.core.reserved_step = 2;
+                Flow::Done
+            }
+            2 => {
+                self.core.effect_damage_step = 2;
+                self.proc.emplace_at(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: false, forced_attack_done: false }, 32);
+                Flow::Next
+            }
+            _ => {
+                std::mem::swap(&mut self.core.attacker, attacker);
+                std::mem::swap(&mut self.core.attack_target, attack_target);
+                for id in [self.core.attacker, self.core.attack_target].into_iter().flatten() {
+                    self.cards[id.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
+                }
+                self.core.effect_damage_step = 0;
+                self.infos.phase = *backup_phase;
+                Flow::Done
+            }
+        }
+    }
+
     /// Upstream: `field::process(Processors::ForcedBattle&)`.
     pub(super) fn forced_battle(&mut self, backup_phase: &mut u32, step: u16) -> Flow {
         let tp = self.infos.turn_player;
@@ -1414,11 +1490,22 @@ impl<H: Host> Duel<H> {
                 self.raise_event_cards(Some(battled), c::EVENT_BATTLED as u32, None, 0, crate::chain::PLAYER_NONE, 0, 0);
                 self.process_single_event();
                 self.process_instant_event();
+                if self.core.effect_damage_step != 0 {
+                    return Flow::Done;
+                }
+                // fall through to step 32 without yielding, as upstream does
                 self.hint_event(43);
                 self.core.hint_timing[0] |= timing::BATTLED;
                 self.core.hint_timing[1] |= timing::BATTLED;
                 self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                 Flow::Jump(32)
+            }
+            32 => {
+                self.hint_event(43);
+                self.core.hint_timing[0] |= timing::BATTLED;
+                self.core.hint_timing[1] |= timing::BATTLED;
+                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                Flow::Next
             }
             33 => {
                 let des: Vec<CardId> = std::mem::take(&mut self.core.battle_destroyed)
@@ -1493,6 +1580,9 @@ impl<H: Host> Duel<H> {
                 if forced_attack {
                     *forced_attack_done = true;
                     return Flow::Jump(0);
+                }
+                if self.core.effect_damage_step != 0 {
+                    return Flow::Done;
                 }
                 Flow::Restart
             }

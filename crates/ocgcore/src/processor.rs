@@ -127,6 +127,8 @@ pub(crate) enum Unit {
     BattleCommand { phase_to_change_to: u32, is_replaying_attack: bool, attack_announce_failed: bool, forced_attack: bool, forced_attack_done: bool },
     /// `Duel.ForceAttack`: runs a forced attack as its own Battle Phase.
     ForcedBattle { backup_phase: u32 },
+    /// `Duel.CalculateDamage`: a damage step started by an effect.
+    DamageStep { attacker: Option<CardId>, attack_target: Option<CardId>, new_attack: bool, backup_phase: u32 },
     Destroy { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8 },
     Damage { player: Player, amount: u32 },
     /// `Duel.Damage` / `Duel.Recover` (upstream `Processors::Damage` / `Recover`, not the battle path).
@@ -405,6 +407,10 @@ pub(crate) struct Core {
     pub(crate) summon_cancelable: bool,
     /// Upstream: `core.reserved`: a summon started inside a chain, run when the chain resolves.
     pub(crate) reserved: Option<Unit>,
+    /// The step the reserved unit resumes at (0 for a summon, 2 for a `DamageStep`).
+    pub(crate) reserved_step: u16,
+    /// Upstream: `core.effect_damage_step` (0 none, 1 calculation started by `Duel.CalculateDamage`, 2 finishing).
+    pub(crate) effect_damage_step: u8,
     /// Upstream: `core.summoning_card`.
     pub(crate) summoning_card: Option<CardId>,
     pub(crate) phase_action: bool,
@@ -651,6 +657,7 @@ impl<H: Host> Duel<H> {
             Unit::SelectSum { player, acc, min, max } => self.select_sum(*player, *acc, *min, *max, step),
             Unit::BattleCommand { phase_to_change_to, is_replaying_attack, attack_announce_failed, forced_attack, forced_attack_done } => self.battle_command(phase_to_change_to, is_replaying_attack, attack_announce_failed, *forced_attack, forced_attack_done, step),
             Unit::ForcedBattle { backup_phase } => self.forced_battle(backup_phase, step),
+            Unit::DamageStep { attacker, attack_target, new_attack, backup_phase } => self.damage_step(attacker, attack_target, *new_attack, backup_phase, step),
             Unit::Destroy { targets, reason_effect, reason, reason_player } => self.destroy_unit(targets, *reason_effect, *reason, *reason_player, step),
             Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),
             Unit::DiscardHand { player, min, max, reason } => self.discard_hand(*player, *min, *max, *reason, step),

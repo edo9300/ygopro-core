@@ -1076,3 +1076,11 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `Unit::ForcedBattle` (upstream `Processors::ForcedBattle`) runs a forced attack as its own Battle Phase: it resets the attack counters, starts `BattleCommand` at step 1 with `forced_attack`, and restores the phase afterwards. `BattleCommand` gained `forced_attack`/`forced_attack_done` and their upstream branches (attacker taken from the forced attacker, steps 3/6/7/13/39 loop back through the command window with answer 2, end-of-phase path after the forced attack). `core.set_forced_attack` is consumed by the idle command (restart) and at the end of `PointEvent` step 10, as upstream.
 - `Duel.ForceAttack(attacker, target)` sets the request and yields. Oracle scenario `force_attack_runs_a_forced_battle_phase` (activation from the idle command; announce in the Battle Step, `EVENT_BATTLED` in the Damage Step). Workspace: 336 passed, 0 failed.
 - Not ported: the `core.force_turn_end` branch (relay only), `SolveChain`'s forced-attack hooks are commented out upstream.
+
+## Duel.CalculateDamage
+
+- `Unit::DamageStep` runs an effect-driven damage step (swap attacker/target, MSG_ATTACK, damage step start, battle sub-steps 26..32 via `BattleCommand` resumed with `emplace_at`).
+- `core.effect_damage_step` and the reserved-unit resume (`release_reserved`) at SolveChain step 12 mirror upstream.
+- BattleCommand step 31 returns early inside an effect damage step and otherwise falls through into step 32 without yielding (a split into two yielding steps shifted log timing and broke two oracle tests).
+- Oracle scenario: `calculate_damage_runs_a_damage_step_from_an_effect`.
+- Not ported: EVENT_PRE_DAMAGE_CALCULATE raising/gating, the step-24 pre-calculation. The port as a whole is still unfinished.

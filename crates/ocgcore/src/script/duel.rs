@@ -209,6 +209,20 @@ fn force_attack(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Yield)
 }
 
+/// `Duel.CalculateDamage(attacker, target[, new_attack])`: runs a damage step started by an effect.
+fn calculate_damage(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(2)?;
+    let attacker = crate::ids::CardId::from_lua(cx, 1)?;
+    let target = Option::<crate::ids::CardId>::from_lua(cx, 2)?;
+    let new_attack = Option::<bool>::from_lua(cx, 3)?.unwrap_or(false);
+    if Some(attacker) == target {
+        return Ok(Flow::Return);
+    }
+    duel(cx)?.calculate_damage(attacker, target, new_attack);
+    Ok(Flow::Yield)
+}
+
 /// `Duel.Activate(effect)`.
 fn activate(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -3490,6 +3504,7 @@ pub fn register(state: &mut State) {
             ("ChangeChainOperation", change_chain_operation),
             ("Activate", activate),
             ("ForceAttack", force_attack),
+            ("CalculateDamage", calculate_damage),
             ("SetChainLimit", set_chain_limit),
             ("IsChainSolving", is_chain_solving),
             ("Release", release),

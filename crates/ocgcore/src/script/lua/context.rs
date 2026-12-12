@@ -389,6 +389,8 @@ pub trait DuelAccess {
     fn check_activate_effect(&mut self, card: crate::ids::CardId, neglect_con: bool, neglect_cost: bool, copy_info: bool, apply_copy: bool) -> Option<(crate::ids::EffectId, crate::chain::TEvent)>;
     /// `Duel.ForceAttack`.
     fn force_attack(&mut self, attacker: crate::ids::CardId, target: crate::ids::CardId);
+    /// `Duel.CalculateDamage`.
+    fn calculate_damage(&mut self, attacker: crate::ids::CardId, target: Option<crate::ids::CardId>, new_attack: bool);
     fn debug_pre_summon(&mut self, card: crate::ids::CardId, summon_type: u32, location: u8, sequence: u32);
     fn debug_pre_add_counter(&mut self, card: crate::ids::CardId, countertype: u16, count: u16);
     fn debug_string_message(&mut self, message: u8, text: &[u8]);

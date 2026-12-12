@@ -815,7 +815,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn in_effect_damage_step(&self) -> bool {
-        false // the damage step is not modelled
+        self.core.effect_damage_step != 0
+    }
+
+    fn calculate_damage(&mut self, attacker: CardId, target: Option<CardId>, new_attack: bool) {
+        self.proc.emplace(crate::processor::Unit::DamageStep { attacker: Some(attacker), attack_target: target, new_attack, backup_phase: 0 });
     }
 
     fn draw_count(&mut self, player: u8) -> i32 {

@@ -2036,9 +2036,16 @@ impl<H: Host> Duel<H> {
     /// `if (core.summoning_card && core.reserved) subunits.push_back(reserved); core.summoning_card = nullptr`:
     /// a Summon or Set an effect asked for runs once the chain link that asked for it has resolved.
     fn release_reserved_summon(&mut self) {
-        if self.core.summoning_card.is_some() {
+        self.release_reserved(false);
+    }
+
+    /// `if ((core.summoning_card || core.effect_damage_step == 1) && core.reserved) subunits.push_back(reserved)`; the
+    /// damage-step condition only applies at the chain end (`SolveChain` step 12).
+    fn release_reserved(&mut self, chain_end: bool) {
+        if self.core.summoning_card.is_some() || (chain_end && self.core.effect_damage_step == 1) {
             if let Some(unit) = self.core.reserved.take() {
-                self.proc.emplace(unit);
+                let step = std::mem::take(&mut self.core.reserved_step);
+                self.proc.emplace_at(unit, step);
             }
         }
         self.core.summoning_card = None;
@@ -2063,7 +2070,7 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_CHAIN_END as u8);
                 });
                 self.reset_chain();
-                self.release_reserved_summon();
+                self.release_reserved(true);
                 Flow::Next
             }
             13 => {
