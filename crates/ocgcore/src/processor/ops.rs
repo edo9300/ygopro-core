@@ -777,6 +777,61 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
+    /// Upstream: `field::process(Processors::RockPaperScissors&)`.
+    pub(super) fn rock_paper_scissors(&mut self, repeat: bool, hand0: &mut u8, asking: &mut Player, step: u16) -> Flow {
+        let valid = |d: &Self| (1..=3).contains(&d.returns_i32());
+        match step {
+            0 => {
+                *asking = Player::One;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_ROCK_PAPER_SCISSORS as u8).u8(0);
+                });
+                Flow::Next
+            }
+            1 => {
+                if !valid(self) {
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_RETRY as u8);
+                    });
+                    return Flow::Jump(0);
+                }
+                *hand0 = self.returns_i32() as u8;
+                *asking = Player::Two;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_ROCK_PAPER_SCISSORS as u8).u8(1);
+                });
+                Flow::Next
+            }
+            _ => {
+                if !valid(self) {
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_RETRY as u8);
+                    });
+                    return Flow::Jump(1);
+                }
+                let (h0, h1) = (*hand0, self.returns_i32() as u8);
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HAND_RES as u8).u8(h0 + (h1 << 2));
+                });
+                if h0 == h1 {
+                    if repeat {
+                        *asking = Player::One;
+                        emit(&mut self.out, |w| {
+                            w.u8(c::MSG_ROCK_PAPER_SCISSORS as u8).u8(0);
+                        });
+                        return Flow::Jump(0);
+                    }
+                    self.set_returns_i32(i32::from(crate::chain::PLAYER_NONE));
+                } else if (h0 == 1 && h1 == 2) || (h0 == 2 && h1 == 3) || (h0 == 3 && h1 == 1) {
+                    self.set_returns_i32(1);
+                } else {
+                    self.set_returns_i32(0);
+                }
+                Flow::Done
+            }
+        }
+    }
+
     /// Upstream: `field::process(Processors::SortCard&)` (the chain-order variant is not used here).
     pub(super) fn sort_card(&mut self, player: Player, step: u16) -> Flow {
         if step == 0 {

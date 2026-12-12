@@ -1849,6 +1849,20 @@ fn announce_card_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.RockPaperScissors(repeat)`: 0 when the first player wins, 1 for the second, 2 for a tie.
+fn rock_paper_scissors(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let repeat = bool::from_lua(cx, 1)?;
+    duel(cx)?.start_rock_paper_scissors(repeat);
+    Ok(Flow::YieldThen(rps_done))
+}
+
+fn rps_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let v = duel(cx)?.last_return_value();
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
+
 /// `Duel.AnnounceNumber(player, ...)`.
 fn announce_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -3550,6 +3564,7 @@ pub fn register(state: &mut State) {
             ("SkipPhase", skip_phase),
             ("SwapControl", swap_control),
             ("NegateSummon", negate_summon),
+            ("RockPaperScissors", rock_paper_scissors),
             ("EquipComplete", equip_complete),
             ("AttackCostPaid", attack_cost_paid),
             ("IsAttackCostPaid", is_attack_cost_paid),

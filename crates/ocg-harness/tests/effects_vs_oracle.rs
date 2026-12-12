@@ -4065,6 +4065,28 @@ end",
 }
 
 #[test]
+fn rock_paper_scissors_repeats_ties_and_reports_the_winner() {
+    run(&Scenario {
+        name: "rps",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    Debug.Message('r1', Duel.RockPaperScissors(true))
+    Debug.Message('r2', Duel.RockPaperScissors(false))
+    Debug.Message('r3', Duel.RockPaperScissors(false))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(1), resp(1), resp(1), resp(2), resp(3), resp(3), resp(2), resp(1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn enter_bp_check_depends_on_the_turn() {
     run(&Scenario {
         name: "enter bp",

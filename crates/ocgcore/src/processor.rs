@@ -95,6 +95,8 @@ pub(crate) enum Unit {
     AnnounceMask { player: Player, count: u8, available: u64, attribute: bool },
     /// `Duel.AnnounceNumber` over `core.select_options`.
     AnnounceNumber { player: Player },
+    /// `Duel.RockPaperScissors`: `asking` is the player the current prompt waits for.
+    RockPaperScissors { repeat: bool, hand0: u8, asking: Player },
     /// `Duel.AnnounceCard` over the opcode list in `core.select_options`.
     AnnounceCard { player: Player },
     /// `Duel.Overlay`: attaches `materials` to `target`.
@@ -194,6 +196,7 @@ impl Unit {
             | Self::SortCard { player }
             | Self::AnnounceMask { player, .. }
             | Self::AnnounceNumber { player }
+            | Self::RockPaperScissors { asking: player, .. }
             | Self::AnnounceCard { player }
             | Self::SelectUnselectCard { player, .. }
             | Self::SelectCardCodes { player, .. }
@@ -210,7 +213,7 @@ impl Unit {
 
     /// Upstream: `needs_answer`.
     fn needs_answer(&self) -> bool {
-        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SortCard { .. } | Self::AnnounceMask { .. } | Self::AnnounceNumber { .. } | Self::AnnounceCard { .. } | Self::SelectUnselectCard { .. } | Self::SelectCardCodes { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectSum { .. } | Self::SelectCounter { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
+        matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SortCard { .. } | Self::AnnounceMask { .. } | Self::AnnounceNumber { .. } | Self::RockPaperScissors { .. } | Self::AnnounceCard { .. } | Self::SelectUnselectCard { .. } | Self::SelectCardCodes { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectSum { .. } | Self::SelectCounter { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
     }
 }
 
@@ -582,6 +585,7 @@ impl<H: Host> Duel<H> {
             Unit::SortCard { player } => self.sort_card(*player, step),
             Unit::AnnounceMask { player, count, available, attribute } => self.announce_mask(*player, *count, *available, *attribute, step),
             Unit::AnnounceNumber { player } => self.announce_number(*player, step),
+            Unit::RockPaperScissors { repeat, hand0, asking } => self.rock_paper_scissors(*repeat, hand0, asking, step),
             Unit::AnnounceCard { player } => self.announce_card(*player, step),
             Unit::RemoveOverlay { reason, group, rplayer, own, oppo, min, max } => self.remove_overlay(*reason, group, *rplayer, *own, *oppo, *min, *max, step),
             Unit::AttackDisable => self.attack_disable(step),

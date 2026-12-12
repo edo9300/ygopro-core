@@ -926,3 +926,7 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - `Duel.NegateSummon` sets/clears the summoning statuses and raises `EVENT_SUMMON_NEGATED`; Summon steps 13 and 15 now implement the upstream negation path (`EFFECT_CANNOT_DISABLE_SUMMON` is honoured; a negated monster is sent to the Graveyard). `EVENT_SUMMON_NEGATED` joins the global continuous-event list.
 - Not ported: negating a Flip Summon or Special Summon (the native errors out when it sees those events).
 - Oracle scenario `negate_summon_sends_a_normal_summoned_monster_to_the_grave` matches: `EVENT_SUMMON_SUCCESS` never fires, the negation event reports reason `REASON_EFFECT` (64). Workspace tests all pass. Port unfinished.
+
+## Duel.RockPaperScissors
+
+- `Unit::RockPaperScissors` (upstream `Processors::RockPaperScissors`): per-step asking player, retry on invalid hands, `MSG_HAND_RES`, tie repeat; native returns 0/1/2 (tie). Oracle scenario `rock_paper_scissors_repeats_ties_and_reports_the_winner` matches (tie-repeat, tie without repeat, winner). Workspace tests pass. Port unfinished.

@@ -609,6 +609,7 @@ pub trait DuelAccess {
     fn card_target_cards(&self, card: crate::ids::CardId) -> Vec<crate::ids::CardId>;
     fn card_target_owners(&self, card: crate::ids::CardId) -> Vec<crate::ids::CardId>;
     fn start_announce_card(&mut self, player: u8, options: Vec<u64>);
+    fn start_rock_paper_scissors(&mut self, repeat: bool);
     fn start_announce_number(&mut self, player: u8, options: Vec<u64>);
     fn last_return_u64(&self) -> u64;
     fn start_select_position(&mut self, player: u8, code: u32, positions: u8);
