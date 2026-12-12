@@ -301,11 +301,13 @@ pub(crate) struct Infos {
     pub(crate) can_shuffle: bool,
     /// Upstream: `infos.event_id`.
     pub(crate) event_id: u32,
+    /// Upstream: `infos.copy_id` (starts at 1).
+    pub(crate) copy_id: u16,
 }
 
 impl Default for Infos {
     fn default() -> Self {
-        Self { turn_id: 0, turn_player: Player::One, phase: 0, can_shuffle: true, event_id: 0 }
+        Self { turn_id: 0, turn_player: Player::One, phase: 0, can_shuffle: true, event_id: 0, copy_id: 1 }
     }
 }
 
@@ -451,6 +453,11 @@ pub(crate) struct Core {
     pub(crate) unique_cards: [std::collections::BTreeSet<CardId>; 2],
     /// Upstream: the `must_attack_map` of `get_attack_target`.
     pub(crate) must_attack_map: Vec<(crate::ids::EffectId, CardId)>,
+    /// Upstream: `core.copy_reset`, `core.copy_reset_count`.
+    pub(crate) copy_reset: u32,
+    pub(crate) copy_reset_count: u16,
+    /// Upstream: `duel::uncopy`: uncopyable effects registered while copying, deleted afterwards.
+    pub(crate) uncopy: Vec<crate::ids::EffectId>,
     pub(crate) assumes: std::collections::BTreeSet<CardId>,
     pub(crate) unique_destroy_set: std::collections::BTreeSet<CardId>,
     pub(crate) shuffle_check_was_disabled: Vec<bool>,

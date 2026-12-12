@@ -82,6 +82,7 @@ pub struct FieldEffects {
 const FLAG_FUNC_VALUE: u32 = 0x0002;
 const FLAG_COUNT_LIMIT: u32 = 0x0004;
 const FLAG_COPY_INHERIT: u32 = 0x2000;
+const FLAG_UNCOPYABLE: u32 = 0x0004_0000;
 const FLAG_SINGLE_RANGE: u32 = 0x20000;
 const FLAG_OATH: u32 = 0x0008_0000;
 const FLAG_CLIENT_HINT: u32 = 0x0400_0000;
@@ -119,11 +120,10 @@ impl<H: Host> Duel<H> {
             (e.kind, e.code, e.flag[0])
         };
         let card = &self.cards[card_id.0 as usize];
-        if u64::from(card.status) & c::STATUS_COPYING_EFFECT != 0 {
-            return unsupported("an effect while copying effects");
-        }
-        if flag & FLAG_COPY_INHERIT != 0 && u64::from(code) != c::EFFECT_UNIQUE_CHECK {
-            return unsupported("a copy-inheriting effect");
+        let copying = u64::from(card.status) & c::STATUS_COPYING_EFFECT != 0;
+        if copying && flag & FLAG_UNCOPYABLE != 0 {
+            self.core.uncopy.push(effect_id);
+            return Ok(0);
         }
         let code64 = u64::from(code);
         if code64 == c::EFFECT_SELF_TOGRAVE {
@@ -186,6 +186,28 @@ impl<H: Host> Duel<H> {
         if initializing {
             e.flag[0] |= FLAG_INITIAL;
         }
+        if copying {
+            e.copy_id = self.infos.copy_id;
+            e.reset_flag |= self.core.copy_reset;
+            e.reset_count = self.core.copy_reset_count;
+        }
+        if e.flag[0] & FLAG_COPY_INHERIT != 0 {
+            if let Some(re) = self.core.reason_effect {
+                let (rcid, rflag, rcount) = {
+                    let r = &self.effects[re.0 as usize];
+                    (r.copy_id, r.reset_flag, r.reset_count)
+                };
+                if rcid != 0 {
+                    let e = &mut self.effects[effect_id.0 as usize];
+                    e.copy_id = rcid;
+                    e.reset_flag |= rflag;
+                    if e.reset_count > rcount {
+                        e.reset_count = rcount;
+                    }
+                }
+            }
+        }
+        let e = &mut self.effects[effect_id.0 as usize];
         e.handler = Some(card_id);
         let effects = &mut self.cards[card_id.0 as usize].effects;
         match target {
@@ -481,7 +503,7 @@ impl<H: Host> Duel<H> {
         } else if u64::from(reset_type) == c::RESET_CODE {
             code == level && kind & ty(c::EFFECT_TYPE_SINGLE) != 0 && kind & ty(c::EFFECT_TYPE_ACTIONS) == 0
         } else if u64::from(reset_type) == c::RESET_COPY {
-            level == 0 // `copy_id` is always 0: copying effects is refused
+            self.effects[effect_id.0 as usize].copy_id == level as u16
         } else {
             false
         }

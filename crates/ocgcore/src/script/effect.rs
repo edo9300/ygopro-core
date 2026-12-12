@@ -67,6 +67,8 @@ pub struct EffectData {
     pub reset_flag: u32,
     /// Upstream: `reset_count`.
     pub reset_count: u16,
+    /// Upstream: `copy_id`: which `Card.CopyEffect` call created the effect (0 for none).
+    pub copy_id: u16,
     /// Registry reference of the label object (a script object or table); 0 for none.
     pub label_object: i32,
     /// Upstream: `label`.
@@ -118,6 +120,7 @@ impl EffectData {
             count_hopt_index: 0,
             reset_flag: 0,
             reset_count: 0,
+            copy_id: 0,
             label: Vec::new(),
             status: 0,
             owner,

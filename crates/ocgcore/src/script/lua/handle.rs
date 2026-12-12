@@ -150,6 +150,42 @@ impl LuaRef {
         }
     }
 
+    /// Calls `c<code>.<name>(params)` when the class `c<code>` is already loaded (`None` when it
+    /// is not); a missing function is logged and counts as a failed call.
+    /// Upstream: `interpreter::call_code_function`.
+    pub fn call_code_function(&self, code: u32, name: &str, params: &[Param<'_>], log: &mut dyn FnMut(&str)) -> Option<bool> {
+        let l = self.l();
+        let class = std::ffi::CString::new(format!("c{code}")).ok()?;
+        let field = std::ffi::CString::new(name).ok()?;
+        // SAFETY: valid running thread; the stack returns to its entry height on every path, and
+        // `luaL_ref` pops the function it references.
+        let function = unsafe {
+            if ffi::lua_checkstack(l, 4) == 0 {
+                return None;
+            }
+            ffi::lua_getglobal(l, class.as_ptr());
+            if ffi::lua_type(l, -1) != ffi::LUA_TTABLE {
+                ffi::lua_settop(l, ffi::lua_gettop(l) - 1);
+                return None;
+            }
+            ffi::lua_getfield(l, -1, field.as_ptr());
+            if ffi::lua_type(l, -1) != ffi::LUA_TFUNCTION {
+                ffi::lua_settop(l, ffi::lua_gettop(l) - 2);
+                if let Some(trace) = traceback(l) {
+                    log(&trace);
+                }
+                log("\"CallCodeFunction\": attempt to call an error function");
+                return Some(false);
+            }
+            ffi::lua_rotate(l, -2, 1);
+            ffi::lua_settop(l, ffi::lua_gettop(l) - 1);
+            ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX)
+        };
+        let ok = self.call_value_function(function, params, log).is_some();
+        self.release_function(function);
+        Some(ok)
+    }
+
     /// Calls the registry function and returns the truthiness of its first result; errors are
     /// logged and count as false. Upstream: `interpreter::check_condition(function, n)`.
     pub fn call_condition(&self, function: i32, params: &[Param<'_>], log: &mut dyn FnMut(&str)) -> bool {

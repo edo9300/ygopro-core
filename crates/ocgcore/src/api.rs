@@ -2789,6 +2789,52 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::ActivateEffect { effect });
     }
 
+    fn copy_effect(&mut self, card: CardId, code: u32, reset: u32, count: u8) -> Result<i32, String> {
+        use crate::types::constants as c;
+        let data = self.host.card_data(code).unwrap_or(CardData { code, ..CardData::default() });
+        if u64::from(data.card_type) & c::TYPE_NORMAL != 0 {
+            return Ok(-1);
+        }
+        let copying = c::STATUS_COPYING_EFFECT as u32;
+        self.cards[card.0 as usize].status |= copying;
+        let (cr, crc) = (self.core.copy_reset, self.core.copy_reset_count);
+        self.core.copy_reset = reset;
+        self.core.copy_reset_count = u16::from(count);
+        let handle = self.cards[card.0 as usize].lua.clone();
+        let mut errors = Vec::new();
+        let called = self.with_lua(|lua| lua.call_code_function(code, "initial_effect", &[crate::script::lua::Param::Object(&handle)], &mut |m| errors.push(m.to_owned())));
+        for e in errors {
+            self.host.log(LogKind::Error, &e);
+        }
+        if called.is_none() {
+            self.cards[card.0 as usize].status &= !copying;
+            self.core.copy_reset = cr;
+            self.core.copy_reset_count = crc;
+            return Err("CopyEffect of a card whose script is not loaded is not ported yet".to_owned());
+        }
+        self.infos.copy_id += 1;
+        self.cards[card.0 as usize].status &= !copying;
+        self.core.copy_reset = cr;
+        self.core.copy_reset_count = crc;
+        self.core.uncopy.clear();
+        let card_type = u64::from(self.cards[card.0 as usize].data.card_type);
+        if card_type & c::TYPE_MONSTER != 0 && card_type & c::TYPE_EFFECT == 0 {
+            let owner = self.core.reason_effect.and_then(|r| self.effects[r.0 as usize].handler).unwrap_or(card);
+            let mut e = crate::script::effect::EffectData::new(Some(owner), 0);
+            e.kind = c::EFFECT_TYPE_SINGLE as u16;
+            e.code = c::EFFECT_ADD_TYPE as u32;
+            e.value = c::TYPE_EFFECT as i32;
+            e.flag[0] = 0x0400; // EFFECT_FLAG_CANNOT_DISABLE
+            e.reset_flag = reset;
+            e.reset_count = u16::from(count);
+            let id = crate::ids::EffectId(u32::try_from(self.effects.len()).expect("effect count fits u32"));
+            e.lua = self.lua_mut().register_object(crate::script::lua::ObjKind::Effect, id.0, false);
+            self.effects.push(e);
+            self.card_add_effect(card, id)?;
+        }
+        Ok(i32::from(self.infos.copy_id) - 1)
+    }
+
     fn debug_pre_summon(&mut self, card: CardId, summon_type: u32, location: u8, sequence: u32) {
         let k = &mut self.cards[card.0 as usize];
         k.summon_type = summon_type;
@@ -4223,8 +4269,8 @@ mod tests {
         // a client hint is registered and announced
         assert!(d.load_script("=e", b"e6 = Effect.CreateEffect(c0); e6:SetType(1); e6:SetProperty(0x4000000); c0:RegisterEffect(e6)"));
         assert!(d.out.iter().any(|&b| b == crate::types::constants::MSG_CARD_HINT as u8));
-        // a copy-inheriting effect still is not
-        assert!(!d.load_script("=e", b"e7 = Effect.CreateEffect(c0); e7:SetType(1); e7:SetProperty(0x2000); c0:RegisterEffect(e7)"));
+        // a copy-inheriting effect registers (it inherits only from a reason effect with a copy id)
+        assert!(d.load_script("=e", b"e7 = Effect.CreateEffect(c0); e7:SetType(1); e7:SetProperty(0x2000); c0:RegisterEffect(e7)"));
     }
 
     #[test]

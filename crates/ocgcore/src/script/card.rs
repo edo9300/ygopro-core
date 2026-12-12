@@ -906,6 +906,25 @@ test_with!(is_previous_location, u16, |k, v| {
         || (loc & c::LOCATION_FZONE != 0 && l == c::LOCATION_SZONE && seq == 5)
 });
 
+/// `Card:CopyEffect(code, reset[, count = 1])`: the id of the copy (or -1 for a Normal Monster).
+fn copy_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let card = CardId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let code = u32::from_lua(cx, 2)?;
+    let mut reset = u32::from_lua(cx, 3)?;
+    let mut count = Option::<u8>::from_lua(cx, 4)?.unwrap_or(1);
+    if count == 0 {
+        count = 1;
+    }
+    let phase = c::RESET_PHASE as u32;
+    if reset & phase != 0 && reset & (c::RESET_SELF_TURN | c::RESET_OPPO_TURN) as u32 == 0 {
+        reset |= (c::RESET_SELF_TURN | c::RESET_OPPO_TURN) as u32;
+    }
+    let id = duel_of(cx)?.copy_effect(card, code, reset, count).map_err(|m| ScriptError::new(&m))?;
+    cx.push_integer(i64::from(id));
+    Ok(Flow::Return)
+}
+
 /// `Card:RegisterEffect(effect, forced = false)`: returns the effect's id, or -1 when the effect
 /// is already registered. `forced` only matters while another effect is being resolved, which
 /// cannot happen yet.
@@ -2250,6 +2269,7 @@ pub fn register(state: &mut State) {
         "Card",
         &[
             ("RegisterEffect", register_effect),
+            ("CopyEffect", copy_effect),
             ("RegisterFlagEffect", register_flag_effect),
             ("GetFlagEffect", get_flag_effect),
             ("ResetFlagEffect", reset_flag_effect),

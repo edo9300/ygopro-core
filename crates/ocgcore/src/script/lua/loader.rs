@@ -157,6 +157,39 @@ impl State {
         }
     }
 
+    /// Calls `c<code>.<name>(card)`, loading the class first. Upstream: `interpreter::call_code_function`
+    /// with the card as its only parameter (the call runs with actions forbidden).
+    pub fn call_code_function(&mut self, card: &super::ObjHandle, code: u32, name: &str, read: &mut dyn FnMut(&mut State, &str) -> bool, log: &mut dyn FnMut(&str)) -> bool {
+        let cname = CString::new(name).unwrap_or_default();
+        self.load_card_script(code, read);
+        // SAFETY: valid state; `load_card_script` left the class on the stack, and every path below removes what it pushed.
+        unsafe {
+            ffi::lua_getfield(self.l, -1, cname.as_ptr());
+            if ffi::lua_type(self.l, -1) != ffi::LUA_TFUNCTION {
+                self.pop(2);
+                log("\"CallCodeFunction\": attempt to call an error function");
+                return false;
+            }
+            ffi::lua_rotate(self.l, -2, 1);
+            self.pop(1);
+            self.push_object(card);
+            let depth = &self.data.no_action;
+            depth.set(depth.get() + 1);
+            let ok = super::handle::pcall_traced(self.l, 1, 0);
+            let depth = &self.data.no_action;
+            depth.set(depth.get() - 1);
+            if !ok {
+                for trace in self.data.traces.take() {
+                    log(&trace);
+                }
+                let msg = self.top_string();
+                log(&msg);
+                self.pop(1);
+            }
+            ok
+        }
+    }
+
     /// Stores the value of a global in the registry and returns the reference (test helper).
     #[cfg(test)]
     pub(super) fn registry_ref_of_global(&mut self, name: &str) -> i32 {

@@ -1053,3 +1053,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - New `Unit::ActivateEffect` (upstream `Processors::ActivateEffect`): checks `is_activateable` with a free-chain event, builds the chain link, raises `AddChain` and the opponent's `QuickEffect` window, then clears chain limits and solves the chain. `Duel.Activate` enqueues it.
 - Oracle scenario `duel_activate_chains_an_effect_from_a_script` (a phase-start continuous effect activates a hand Spell; place prompt, chain and resolution frames all match).
 - Duel natives still missing now exclude `Activate` (see the previous list for the rest).
+
+## Slice: Card.CopyEffect and effect copy ids
+
+- Effects carry `copy_id`; `infos.copy_id` starts at 1, `core.copy_reset`/`copy_reset_count` and the `uncopy` list are tracked. `card_add_effect` now follows upstream while a card is copying (uncopyable effects are dropped, copies get the copy id and reset flags) and for `EFFECT_FLAG_COPY_INHERIT` effects (inherit copy id and resets from the reason effect). `RESET_COPY` compares copy ids.
+- `Card.CopyEffect(code, reset[, count])` runs `c<code>.initial_effect(card)` through a new `LuaRef::call_code_function` (also adds EFFECT_ADD_TYPE for non-effect monsters). Limitation: the copied code's script class must already be loaded (a script error otherwise); upstream would load it on demand.
+- Oracle scenario `copy_effect_registers_copies_that_reset_by_copy_id` (copies, uncopyable effect dropped, reset by copy id). Workspace: 332 passed, 0 failed.
+- Still missing: `Card.ReplaceEffect` / `Card.Recreate`, which also need the `STATUS_EFFECT_REPLACED` handling at effect removal.

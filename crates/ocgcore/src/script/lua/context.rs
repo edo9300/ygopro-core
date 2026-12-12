@@ -360,6 +360,8 @@ pub trait DuelAccess {
     fn debug_pre_set_target(&mut self, card: crate::ids::CardId, target: crate::ids::CardId);
     /// `Duel.Activate`.
     fn activate_effect(&mut self, effect: crate::ids::EffectId);
+    /// `Card.CopyEffect(code, reset, count)`.
+    fn copy_effect(&mut self, card: crate::ids::CardId, code: u32, reset: u32, count: u8) -> Result<i32, String>;
     fn debug_pre_summon(&mut self, card: crate::ids::CardId, summon_type: u32, location: u8, sequence: u32);
     fn debug_pre_add_counter(&mut self, card: crate::ids::CardId, countertype: u16, count: u16);
     fn debug_string_message(&mut self, message: u8, text: &[u8]);

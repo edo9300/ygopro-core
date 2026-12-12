@@ -4904,6 +4904,45 @@ end",
 }
 
 #[test]
+fn copy_effect_registers_copies_that_reset_by_copy_id() {
+    run(&Scenario {
+        name: "copy effect",
+        script: "local done = false
+function s.initial_effect(c)
+  if not done then
+    done = true
+  local e1 = Effect.CreateEffect(c)
+    e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+    e1:SetOperation(function(e)
+      local tc = Duel.GetFieldCard(0, LOCATION_MZONE, 0)
+      Debug.Message('before', tc:IsHasEffect(EFFECT_CANNOT_DIRECT_ATTACK) ~= nil, tc:IsHasEffect(EFFECT_EXTRA_ATTACK) ~= nil)
+      local cid = tc:CopyEffect(209710, RESET_EVENT+RESETS_STANDARD)
+      Debug.Message('copied', cid, tc:IsHasEffect(EFFECT_CANNOT_DIRECT_ATTACK) ~= nil, tc:IsHasEffect(EFFECT_EXTRA_ATTACK) ~= nil)
+      local cid2 = tc:CopyEffect(209710, RESET_EVENT+RESETS_STANDARD)
+      Debug.Message('copied again', cid2, tc:IsHasEffect(EFFECT_CANNOT_DIRECT_ATTACK) ~= nil, tc:IsHasEffect(EFFECT_EXTRA_ATTACK) ~= nil)
+      tc:ResetEffect(cid, RESET_COPY)
+      Debug.Message('reset first', tc:IsHasEffect(EFFECT_CANNOT_DIRECT_ATTACK) ~= nil, tc:IsHasEffect(EFFECT_EXTRA_ATTACK) ~= nil)
+      tc:ResetEffect(cid2, RESET_COPY)
+      Debug.Message('reset second', tc:IsHasEffect(EFFECT_CANNOT_DIRECT_ATTACK) ~= nil, tc:IsHasEffect(EFFECT_EXTRA_ATTACK) ~= nil)
+    end)
+    Duel.RegisterEffect(e1, 0)
+    return
+  end
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_SINGLE) e:SetCode(EFFECT_CANNOT_DIRECT_ATTACK)
+  c:RegisterEffect(e)
+  local u = Effect.CreateEffect(c)
+  u:SetType(EFFECT_TYPE_SINGLE) u:SetCode(EFFECT_EXTRA_ATTACK) u:SetValue(1) u:SetProperty(EFFECT_FLAG_UNCOPYABLE)
+  c:RegisterEffect(u)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn is_set_card_matches_archetypes_and_sub_archetypes() {
     // logs are compared between the cores, so the printed answers are what is checked
     run(&Scenario {
