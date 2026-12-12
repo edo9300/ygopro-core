@@ -951,6 +951,25 @@ fn can_player_set_spell_trap(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     player_can_do(cx, crate::types::constants::EFFECT_CANNOT_SSET, "EFFECT_CANNOT_SSET")
 }
 
+/// `Duel.CheckTiming(timing)`.
+fn check_timing(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let tm = u32::from_lua(cx, 1)?;
+    let r = duel(cx)?.hint_timing_hit(tm);
+    cx.push_boolean(r);
+    Ok(Flow::Return)
+}
+
+/// `Duel.GetEnvironment()`.
+fn get_environment(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let Some((code, player)) = duel(cx)?.environment() else {
+        return Err(ScriptError::new("EFFECT_CHANGE_ENVIRONMENT effects are not ported yet"));
+    };
+    cx.push_integer(i64::from(code));
+    cx.push_integer(i64::from(player));
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsEnvironment(code[, player[, location]])`.
 fn is_environment(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
@@ -2058,6 +2077,8 @@ pub fn register(state: &mut State) {
             ("IsDuelType", is_duel_type),
             ("IsPlayerCanDraw", is_player_can_draw),
             ("IsEnvironment", is_environment),
+            ("CheckTiming", check_timing),
+            ("GetEnvironment", get_environment),
             ("IsPlayerCanRelease", is_player_can_release),
             ("IsPlayerCanRemove", is_player_can_remove),
             ("IsPlayerCanSendtoHand", is_player_can_sendto_hand),

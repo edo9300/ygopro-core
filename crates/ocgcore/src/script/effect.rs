@@ -653,6 +653,30 @@ fn get_handler_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Effect:IsActivated()`.
+fn is_activated(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let k = effect(cx, id)?.kind;
+    cx.push_boolean(k & 0x7f0 != 0);
+    Ok(Flow::Return)
+}
+
+/// `Effect:GetActivateLocation()`.
+fn get_activate_location(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let v = effect(cx, id)?.active_location;
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
+
+/// `Effect:GetActivateSequence()`.
+fn get_activate_sequence(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let v = effect(cx, id)?.active_sequence;
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
+
 /// `Effect:GetActiveType()`.
 fn get_active_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
@@ -755,6 +779,9 @@ pub fn register(state: &mut State) {
             ("GetOwnerPlayer", get_owner_player),
             ("GetHandlerPlayer", get_handler_player),
             ("GetActiveType", get_active_type),
+            ("IsActivated", is_activated),
+            ("GetActivateLocation", get_activate_location),
+            ("GetActivateSequence", get_activate_sequence),
             ("IsActiveType", is_active_type),
             ("IsHasProperty", is_has_property),
             ("IsHasCategory", is_has_category),

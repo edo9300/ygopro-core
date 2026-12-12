@@ -688,3 +688,8 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 
 - `Duel.IsPlayerCanRelease`, `IsPlayerCanRemove`, `IsPlayerCanSendtoHand`, `IsPlayerCanSendtoGrave`, `IsPlayerCanSendtoDeck`, `CanPlayerSetSpellTrap` in the player-only and per-card forms (an Extra Deck monster sent to hand also checks the deck restriction). Oracle scenario `player_can_do_checks_without_restrictions` matches. A restriction effect without a target function makes the answer false as upstream; one with a target function raises "not ported yet" (its condition would have to run).
 - Duel is now 127/242; the port is still unfinished.
+
+## Effect activation getters, Duel.CheckTiming / GetEnvironment
+
+- `Effect.IsActivated`, `GetActivateLocation`, `GetActivateSequence`; `Duel.CheckTiming`, `Duel.GetEnvironment` (an available `EFFECT_CHANGE_ENVIRONMENT` effect raises "not ported yet"). Oracle scenario `timing_environment_and_activation_position_getters` matches, with the getters read in a condition and inside the resolving operation.
+- Duel is now 129/242; the port is still unfinished. `Duel.GetDrawCount` is not done because the Rust duel has no per-player draw count yet.

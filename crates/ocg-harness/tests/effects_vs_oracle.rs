@@ -1733,6 +1733,30 @@ end",
 }
 
 #[test]
+fn timing_environment_and_activation_position_getters() {
+    run(&Scenario {
+        name: "timing env",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetCondition(function(e, tp)
+    Debug.Message('c', e:IsActivated(), e:GetActivateLocation(), e:GetActivateSequence(), Duel.CheckTiming(TIMING_MAIN_END), Duel.CheckTiming(TIMING_DRAW_PHASE))
+    Debug.Message('env', Duel.GetEnvironment())
+    return true
+  end)
+  e:SetOperation(function(e, tp)
+    Debug.Message('o', e:GetActivateLocation(), e:GetActivateSequence(), Duel.CheckTiming(TIMING_CHAIN_END))
+  end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE1],
+        responses: &[resp(5), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn select_option_chooses_with_and_without_hint() {
     run(&Scenario {
         name: "select option",

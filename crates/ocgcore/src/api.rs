@@ -319,6 +319,28 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    fn hint_timing_hit(&self, mask: u32) -> bool {
+        self.core.hint_timing.iter().any(|t| t & mask != 0)
+    }
+
+    fn environment(&mut self) -> Option<(u32, u8)> {
+        use crate::types::constants as c;
+        for p in 0..2usize {
+            if let Some(id) = self.field.players[p].szone[5] {
+                let k = &self.cards[id.0 as usize];
+                if u64::from(k.position) & c::POS_FACEUP != 0 && k.status & c::STATUS_EFFECT_ENABLED as u32 != 0 {
+                    let ctl = k.controller.map_or(2, |q| q.id());
+                    return Some((self.card_get_code(id), ctl));
+                }
+            }
+        }
+        let effs = self.field.effects.aura.range(c::EFFECT_CHANGE_ENVIRONMENT as u32);
+        if effs.into_iter().any(|e| self.effect_is_available(e)) {
+            return None;
+        }
+        Some((0, 2))
+    }
+
     fn player_can_do(&mut self, player: u8, code: u64, card: Option<CardId>) -> Option<bool> {
         use crate::types::constants as c;
         let effs = self.filter_player_effect(player, code);
