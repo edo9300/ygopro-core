@@ -1206,3 +1206,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 - Flip-summon cost effects (`EFFECT_FLIPSUMMON_COST`) are still not modelled.
 - Still unported: `SelectFusionMaterial`, `MajesticCopy`, `TagSwap`, `Debug.ReloadField*`,
   `CardToStringWrapper`, tag/relay duels, plan phases 9-10.
+
+## CI for the Rust port (plan phase 9, partial)
+
+- `.github/workflows/rust.yml` builds the C++ oracle with `oracle/build.sh` and runs `cargo test --workspace`
+  (unit tests plus the differential scenarios). Not run here (no CI host); the old C++ workflow is untouched.
+- Phase 9 is otherwise not started: no long random-player runs, fuzzing, sanitizer runs, benchmarks,
+  `docs/upstream-map.md` generator, or removal of the old build files.
