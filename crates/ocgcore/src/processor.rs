@@ -175,7 +175,9 @@ pub(crate) enum Unit {
     DiscardDeck { player: Player, count: u16, reason: u32 },
     SwapControl { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, targets1: Vec<CardId>, targets2: Vec<CardId>, reset_phase: u16, reset_count: u8, self_selected_sequence: u8, index: usize },
     GetControl { reason_effect: Option<crate::ids::EffectId>, chose_player: u8, targets: Vec<CardId>, player: Player, reset_phase: u16, reset_count: u8, zone: u32, destroy_set: Vec<CardId>, index: usize },
-    Release { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player> },
+    Release { targets: Vec<CardId>, group: Option<crate::ids::GroupId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player> },
+    /// Upstream: `Processors::ReleaseReplace`.
+    ReleaseReplace { group: crate::ids::GroupId, target: CardId },
     SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId>, selfdes: bool, group: Option<crate::ids::GroupId> },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
     /// `Duel.SSet` (upstream `Processors::SpellSetGroup`); `pre_set`, `done`, `used_zones` and `seqs` are
@@ -753,7 +755,8 @@ impl<H: Host> Duel<H> {
             Unit::GetControl { reason_effect, chose_player, targets, player, reset_phase, reset_count, zone, destroy_set, index } => {
                 self.get_control_unit(*reason_effect, *chose_player, targets, *player, *reset_phase, *reset_count, *zone, destroy_set, index, step)
             }
-            Unit::Release { targets, reason_effect, reason, reason_player } => self.release_unit(targets, *reason_effect, *reason, *reason_player, step),
+            Unit::Release { targets, group, reason_effect, reason, reason_player } => self.release_unit(targets, group, *reason_effect, *reason, *reason_player, step),
+            Unit::ReleaseReplace { group, target } => self.release_replace_unit(*group, *target),
             Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave, selfdes, group } => {
                 self.send_to_unit(targets, *reason_effect, *reason, *reason_player, *selfdes, cv, cvit, leave_field, leave_grave, group, step)
             }

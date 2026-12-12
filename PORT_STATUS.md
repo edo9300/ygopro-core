@@ -1365,3 +1365,7 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 - `SendTo` now shares a group with its sub-units: step 0 builds it and runs `operation_replace(EFFECT_SEND_REPLACE)`, step 1 emplaces `SendToReplace` per card (new unit, including the already-at-destination drop). `Destroy` step 4 and `Release` step 3 build their own send group before entering `SendTo` at step 1, as upstream.
 - Gate admits single/field/global continuous `EFFECT_SEND_REPLACE`. Oracle scenario `send_replace_effects_apply_to_send_to_grave_and_destroy` matches. `EFFECT_RELEASE_REPLACE` is still not ported. The port is not finished.
+
+## Slice 26: EFFECT_RELEASE_REPLACE
+
+- `Release` builds a shared group at step 0 and runs `operation_replace(EFFECT_RELEASE_REPLACE)`; step 1 emplaces the new `ReleaseReplace` unit per card. Gate admits the effect like the other replace effects. Oracle scenario `release_replace_effects_keep_a_card_on_the_field` matches. `core.dec_count_reserve` hints are still not ported. The port is not finished.

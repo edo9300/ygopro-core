@@ -842,7 +842,7 @@ impl<H: Host> Duel<H> {
             card.reason_player = reason_player;
             card.sendto = SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
         }
-        self.proc.emplace(Unit::Release { targets, reason_effect, reason, reason_player });
+        self.proc.emplace(Unit::Release { targets, group: None, reason_effect, reason, reason_player });
     }
 
     /// Upstream: `card::is_releasable_by_summon`, `card::is_releasable_by_nonsummon`. The effects they
@@ -866,8 +866,14 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::process(Processors::Release&)`. `EFFECT_RELEASE_REPLACE` and `EFFECT_SEND_REPLACE`
     /// effects are refused by the support gate, so `operation_replace` finds nothing.
-    pub(super) fn release_unit(&mut self, targets: &mut Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, step: u16) -> Flow {
+    pub(super) fn release_unit(&mut self, targets: &mut Vec<CardId>, group: &mut Option<crate::ids::GroupId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, step: u16) -> Flow {
         let rp_id = reason_player.map_or(c::PLAYER_NONE as u8, Player::id);
+        // the replace sub-units edit the shared group; this unit's list follows it
+        if step >= 1 {
+            if let Some(g) = *group {
+                *targets = self.groups[g.0 as usize].container.clone();
+            }
+        }
         match step {
             0 => {
                 let mut kept = Vec::with_capacity(targets.len());
@@ -885,6 +891,18 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 *targets = kept;
+                let g = self.new_event_group(targets.clone());
+                *group = Some(g);
+                if reason & c::REASON_RULE as u32 == 0 {
+                    self.operation_replace(c::EFFECT_RELEASE_REPLACE, 5, g);
+                }
+                Flow::Next
+            }
+            1 => {
+                let g = group.expect("step 0 made the group");
+                for &id in targets.iter() {
+                    self.proc.emplace(Unit::ReleaseReplace { group: g, target: id });
+                }
                 Flow::Next
             }
             2 => {

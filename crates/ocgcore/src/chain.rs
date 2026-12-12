@@ -1240,7 +1240,7 @@ impl<H: Host> Duel<H> {
         let destroy_effect = d.handler.is_some()
             && match u64::from(d.code) {
                 c::EFFECT_INDESTRUCTABLE | c::EFFECT_INDESTRUCTABLE_EFFECT | c::EFFECT_INDESTRUCTABLE_COUNT | c::EFFECT_DESTROY_SUBSTITUTE => kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD,
-                c::EFFECT_DESTROY_REPLACE | c::EFFECT_SEND_REPLACE => {
+                c::EFFECT_DESTROY_REPLACE | c::EFFECT_SEND_REPLACE | c::EFFECT_RELEASE_REPLACE => {
                     (kind == c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS || kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS)
                         && u64::from(d.range) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_EXTRA) == 0
                 }
@@ -1279,7 +1279,7 @@ impl<H: Host> Duel<H> {
         // A global effect (`Duel.RegisterEffect`): a continuous effect on an event every raise site of which is
         // ported, or an aura whose consumers are all ported. Count limits are modelled for these (`SolveContinuous`).
         let global = d.flag[0] & eflag::FIELD_ONLY != 0;
-        let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || u64::from(d.code) == c::EFFECT_DESTROY_REPLACE || u64::from(d.code) == c::EFFECT_SEND_REPLACE || custom_event || phase_event_code(u64::from(d.code)));
+        let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || u64::from(d.code) == c::EFFECT_DESTROY_REPLACE || u64::from(d.code) == c::EFFECT_SEND_REPLACE || u64::from(d.code) == c::EFFECT_RELEASE_REPLACE || custom_event || phase_event_code(u64::from(d.code)));
         let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
         let shape = if global { global_continuous || global_aura } else { shape };
         shape

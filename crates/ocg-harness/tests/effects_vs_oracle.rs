@@ -6845,3 +6845,37 @@ end",
         activations: None, draws: (0, 0),
     });
 }
+
+#[test]
+fn release_replace_effects_keep_a_card_on_the_field() {
+    run(&Scenario {
+        name: "release replace",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_MZONE, 0)
+    local a = g:GetFirst()
+    local b = g:GetNext()
+    local e4 = Effect.CreateEffect(b)
+    e4:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS) e4:SetCode(EFFECT_RELEASE_REPLACE) e4:SetRange(LOCATION_MZONE)
+    e4:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+      if chk == 0 then Debug.Message('rel chk0', eg:GetCount(), r) return true end
+      Debug.Message('rel chk1') return true
+    end)
+    e4:SetOperation(function(e, tp) Debug.Message('rel op') end)
+    b:RegisterEffect(e4)
+    Debug.Message('r1', Duel.Release(g, REASON_EFFECT))
+    Debug.Message('left', Duel.GetFieldGroupCount(0, LOCATION_MZONE, 0), Duel.GetFieldGroupCount(0, LOCATION_GRAVE, 0))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end",
+        cards: &[
+            Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x8 },
+        ],
+        responses: &[resp(7)],
+        expect: &[],
+        activations: None, draws: (0, 0),
+    });
+}

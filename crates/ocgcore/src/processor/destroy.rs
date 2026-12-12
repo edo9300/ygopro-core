@@ -292,6 +292,27 @@ impl<H: Host> Duel<H> {
         }
     }
 
+    /// Upstream: `field::process(Processors::ReleaseReplace&)`.
+    pub(super) fn release_replace_unit(&mut self, group: GroupId, target: CardId) -> Flow {
+        let location = u64::from(self.cards[target.0 as usize].location);
+        if location & (c::LOCATION_GRAVE | c::LOCATION_REMOVED) != 0 {
+            self.restore_temp_reason(target);
+            self.group_remove(group, target);
+            return Flow::Done;
+        }
+        if !self.groups[group.0 as usize].container.contains(&target) {
+            return Flow::Done;
+        }
+        if self.cards[target.0 as usize].reason & c::REASON_RULE as u32 == 0 {
+            self.set_returns_i32(0);
+            let effects: Vec<EffectId> = self.cards[target.0 as usize].effects.single.range(c::EFFECT_RELEASE_REPLACE as u32);
+            for peff in effects {
+                self.proc.emplace(Unit::OperationReplace { effect: Some(peff), group: Some(group), target: Some(target), is_destroy: false });
+            }
+        }
+        Flow::Done
+    }
+
     /// Upstream: `field::process(Processors::SendToReplace&)`.
     pub(super) fn send_to_replace_unit(&mut self, group: GroupId, target: CardId) -> Flow {
         if !self.groups[group.0 as usize].container.contains(&target) {
