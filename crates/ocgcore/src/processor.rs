@@ -591,6 +591,9 @@ pub(crate) struct Core {
     pub(crate) new_fchain_s: Vec<crate::chain::Chain>,
     pub(crate) new_ochain_s: Vec<crate::chain::Chain>,
     pub(crate) new_ochain_h: Vec<crate::chain::Chain>,
+    /// Scratch buffers of `process_instant_event` (kept empty between calls, only to keep their capacity).
+    pub(crate) scratch_tp: Vec<crate::chain::Chain>,
+    pub(crate) scratch_ntp: Vec<crate::chain::Chain>,
     /// Upstream: `core.quick_f_chain` (a map keyed by effect, here in effect-id order).
     pub(crate) quick_f_chain: Vec<(crate::ids::EffectId, crate::chain::Chain)>,
     /// Upstream: `core.delayed_quick` and `delayed_quick_tmp`.
@@ -622,7 +625,10 @@ pub(crate) fn emit(out: &mut Vec<u8>, build: impl FnOnce(&mut Writer)) {
 }
 
 /// The inputs of `effect_is_supported` for one effect: kind, code, flags, range, reset, operation, condition, handler, handler card type.
-pub(crate) type GateSig = (u16, u32, [u32; 2], u16, u32, i32, i32, crate::ids::CardId, u64);
+///
+/// Packed into five words (bit 63 of the first is always set, so an all-zero entry means "not verified yet") so the
+/// per-`process` comparison over every effect is a handful of integer compares.
+pub(crate) type GateSig = [u64; 5];
 
 impl<H: Host> Duel<H> {
     /// Queues the startup sequence. Upstream: `OCG_StartDuel`.
@@ -640,16 +646,30 @@ impl<H: Host> Duel<H> {
         // The support gate is a pure function of the fields in `GateSig` (and the handler's card type): an effect whose
         // signature matches the one already verified is not re-judged. Keep `GateSig` in step with `effect_is_supported`.
         if self.gate_sig.len() < self.effects.len() {
-            self.gate_sig.resize(self.effects.len(), None);
+            self.gate_sig.resize(self.effects.len(), [0; 5]);
         }
-        for i in 0..self.effects.len() {
+        let sig_of = |e: &crate::script::effect::EffectData, cards: &[crate::card::Card]| -> Option<GateSig> {
+            let h = e.handler?;
+            Some([
+                (1 << 63) | u64::from(e.kind) | u64::from(e.range) << 16 | u64::from(h.0) << 32,
+                u64::from(e.code) | u64::from(e.operation as u32) << 32,
+                u64::from(e.flag[0]) | u64::from(e.flag[1]) << 32,
+                u64::from(e.reset_flag) | u64::from(e.condition as u32) << 32,
+                u64::from(cards[h.0 as usize].data.card_type),
+            ])
+        };
+        let mut i = 0;
+        loop {
+            // fast scan: the first effect from `i` on whose signature differs from the verified one
+            let cards = &self.cards[..];
+            let mismatch = self.effects[i..].iter().zip(&self.gate_sig[i..]).position(|(e, old)| match sig_of(e, cards) {
+                None => false,
+                Some(sig) => (old[0] ^ sig[0]) | (old[1] ^ sig[1]) | (old[2] ^ sig[2]) | (old[3] ^ sig[3]) | (old[4] ^ sig[4]) != 0,
+            });
+            let Some(off) = mismatch else { break };
+            i += off;
             let e = &self.effects[i];
-            let Some(h) = e.handler else { continue };
-            let sig: GateSig = (e.kind, e.code, e.flag, e.range, e.reset_flag, e.operation, e.condition, h, u64::from(self.cards[h.0 as usize].data.card_type));
-            if self.gate_sig[i] == Some(sig) {
-                debug_assert!(self.effect_is_supported(crate::ids::EffectId(i as u32)), "cached gate verdict is stale");
-                continue;
-            }
+            let sig = sig_of(e, &self.cards).expect("a mismatch has a handler");
             assert!(
                 self.effect_is_supported(crate::ids::EffectId(u32::try_from(i).expect("effect count fits u32"))),
                 "an effect (type {:#x}, code {}) uses features the effect-aware processor does not port yet (flag {:#x}/{:#x}, range {:#x}, reset {:#x})",
@@ -660,7 +680,15 @@ impl<H: Host> Duel<H> {
                 e.range,
                 e.reset_flag
             );
-            self.gate_sig[i] = Some(sig);
+            self.gate_sig[i] = sig;
+            i += 1;
+        }
+        // (debug builds re-judge every cached verdict)
+        #[cfg(debug_assertions)]
+        for i in 0..self.effects.len() {
+            if self.effects[i].handler.is_some() {
+                debug_assert!(self.effect_is_supported(crate::ids::EffectId(i as u32)), "cached gate verdict is stale");
+            }
         }
         // `PointEvent` step 8 / `QuickEffect` step 2: the obsolete-ignition rulings need ignition
         // effects and are not ported.
@@ -704,29 +732,30 @@ impl<H: Host> Duel<H> {
         for frame in sub.into_iter().rev() {
             self.proc.units.push_front(frame);
         }
-        let Some(Frame { mut unit, step }) = self.proc.units.front().cloned() else { return Status::End };
+        // The front frame is moved out (a cheap placeholder stays) instead of cloned: handlers only push to `subunits`,
+        // nothing reads the front frame while the unit runs, and it is written back below.
+        let Some(front) = self.proc.units.front_mut() else { return Status::End };
+        let step = front.step;
+        let mut unit = std::mem::replace(&mut front.unit, Unit::RefreshRelay);
         self.sync_overlay_locs();
         let flow = self.run(&mut unit, step);
+        if matches!(flow, Flow::Done) {
+            // the finished unit is dropped, not written back
+            self.proc.units.pop_front();
+            return Status::Continue;
+        }
         let front = self.proc.units.front_mut().expect("front unit is still there: handlers only emplace into subunits");
         let needs_answer = unit.needs_answer();
         front.unit = unit;
-        match flow {
-            Flow::Done => {
-                self.proc.units.pop_front();
-                Status::Continue
-            }
-            Flow::Next | Flow::Jump(_) | Flow::Restart => {
-                front.step = match flow {
-                    Flow::Jump(n) => n.wrapping_add(1),
-                    Flow::Restart => 0,
-                    _ => step + 1,
-                };
-                if needs_answer {
-                    Status::Awaiting
-                } else {
-                    Status::Continue
-                }
-            }
+        front.step = match flow {
+            Flow::Jump(n) => n.wrapping_add(1),
+            Flow::Restart => 0,
+            _ => step + 1,
+        };
+        if needs_answer {
+            Status::Awaiting
+        } else {
+            Status::Continue
         }
     }
 

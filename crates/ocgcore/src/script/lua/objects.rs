@@ -117,6 +117,9 @@ pub struct StateData {
     /// Coroutines that yielded and wait to be resumed, by the registry function they run, with
     /// their registry anchor. Upstream: `interpreter::coroutines`.
     pub(super) coroutines: std::cell::RefCell<std::collections::HashMap<i32, (std::ptr::NonNull<ffi::lua_State>, i32)>>,
+    /// Finished coroutine threads (with their registry anchor) kept for reuse, so a call does
+    /// not pay for `lua_newthread` and the garbage it creates. Not in upstream; unobservable.
+    pub(super) thread_pool: std::cell::RefCell<Vec<(std::ptr::NonNull<ffi::lua_State>, i32)>>,
     /// Upstream: `interpreter::call_depth`.
     pub(super) call_depth: std::cell::Cell<u32>,
     /// Stack tracebacks the message handler captured, waiting to be logged ahead of the error.

@@ -2098,3 +2098,15 @@ Ported from `field.cpp` (`get_release_list`, `check_release_list`), `processor.c
 - Set-procedure segfault: Helgrind and DRD on the two scenarios in parallel report only libtest/std/SQLite-init/libgcc-unwinder noise, nothing touching the oracle's or the core's data; 960 more runs and a small-stack experiment did not reproduce it. Still unexplained.
 - Workspace suite 20x in parallel: 20/20 green (518 passed, 7 ignored per run).
 - Only source change: `#[cfg_attr(miri, ignore)]` on 65 `ocgcore` unit tests. Details in `docs/VERIFICATION.md` section 4.
+
+## Slice V2 - chain-heavy benchmark, second profiling pass
+
+Callgrind (Rust `Duel::process`, chain heavy, 10 duels): 200.3M -> 112.4M instructions (-44%); C++ oracle 107.1M. Same-load wall-clock A/B (3 alternating runs): chain heavy 1.53-1.59x -> 0.88-0.90x of the oracle,
+60-continuous 1.57-1.60x -> 1.03-1.06x, 40 global + auras 1.38-1.40x -> 1.16-1.18x, baseline 1.66-1.72x -> 1.26-1.29x (machine load 2-3; the unchanged code measured slower relative to the oracle in this session than in S3, so only before/after pairs compare).
+Optimisations (no behaviour change; workspace tests green; `real_cards_diff` DIFF_ALL=2 DIFF_LIMIT=300 output identical before/after; benchmark transcripts 100/100 identical):
+- Lua coroutine thread pool (`StateData::thread_pool`, `call_coroutine`): finished threads are reset with `lua_settop(0)` and reused; saves `lua_newthread` and its GC pressure (about 17% of the phase).
+- `process`: gate signature packed into `[u64; 5]`, scanned with a zip/position loop; `process_once` moves the front frame out instead of cloning it and skips the write-back for finished units.
+- `sync_overlay_locs` is a no-op until `card_xyz_add` has run once (`Duel::overlay_used`).
+- `EffectContainer::slice` linear for <= 8 entries; `equip_source_effects` / `target_and_material_effects` return early when the card has no equips / targeters / materials.
+- `solve_continuous` no longer clones the `Chain` three times per effect; `process_instant_event` keeps its tp/ntp buffers; `execute_function` allocates the Lua parameter list once.
+Remaining / not done: the 10% target is still missed in the baseline (1.27x) and 40-global-aura (1.17x) scenarios of this session (not profiled here); `chain_set_triggering_state` (13 stat getters) is still about 8% of the chain-heavy phase; the per-`process` gate still costs about 15% of it (a sound dirty-tracking scheme would need every effect-field write site instrumented); `Unit` is 160 bytes and its moves are about 12% of the phase in memcpy.

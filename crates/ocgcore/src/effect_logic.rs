@@ -45,9 +45,16 @@ impl EffectContainer {
     /// The entries stored under `code` (the container is sorted by key): a binary search, no scan.
     #[must_use]
     pub fn slice(&self, code: u32) -> &[(u32, EffectId)] {
-        let lo = self.0.partition_point(|&(k, _)| k < code);
-        let hi = lo + self.0[lo..].partition_point(|&(k, _)| k <= code);
-        &self.0[lo..hi]
+        let v = &self.0[..];
+        if v.len() <= 8 {
+            // the common case (a card or the field holds a few effects): one short scan beats two binary searches
+            let Some(lo) = v.iter().position(|&(k, _)| k >= code) else { return &[] };
+            let n = v[lo..].iter().take_while(|&&(k, _)| k == code).count();
+            return &v[lo..lo + n];
+        }
+        let lo = v.partition_point(|&(k, _)| k < code);
+        let hi = lo + v[lo..].partition_point(|&(k, _)| k <= code);
+        &v[lo..hi]
     }
 
     /// `slice(code)`, or every entry when `code == 0`, collected (callers mutate the duel while walking it).
@@ -370,6 +377,9 @@ impl<H: Host> Duel<H> {
     /// The `EFFECT_TYPE_EQUIP` effects with `code` that the cards equipped to `card` give it
     /// (`card::equiping_cards` -> `equip_effect`).
     pub(crate) fn equip_source_effects(&self, card: CardId, code: u32) -> Vec<EffectId> {
+        if self.cards[card.0 as usize].equiping_cards.is_empty() {
+            return Vec::new();
+        }
         self.cards[card.0 as usize].equiping_cards.iter().flat_map(|&q| self.cards[q.0 as usize].effects.equip.range(code)).collect()
     }
 
@@ -379,6 +389,9 @@ impl<H: Host> Duel<H> {
     /// effects up with `equal_range(code)` even for code 0 and the material effects with the code-0 wildcard.
     fn target_and_material_effects(&mut self, card: CardId, code: u32, any_code_for_materials: bool) -> Vec<EffectId> {
         let mut out = Vec::new();
+        if self.cards[card.0 as usize].target_owner.is_empty() && self.cards[card.0 as usize].xyz_materials.is_empty() {
+            return out;
+        }
         for owner in self.cards[card.0 as usize].target_owner.clone() {
             for e in self.cards[owner.0 as usize].effects.target.range(code) {
                 if self.effect_is_available(e) && self.effect_is_target(e, card) && self.card_is_affected_by(card, Some(e)) {

@@ -299,8 +299,14 @@ impl LuaRef {
                         log("\"CallCoroutine\": attempt to call a null function");
                         return CoroutineStep::Error;
                     }
-                    let thread = ffi::lua_newthread(l);
-                    let anchor = ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX);
+                    let pooled = data.thread_pool.borrow_mut().pop();
+                    let (thread, anchor) = match pooled {
+                        Some((t, a)) => (t.as_ptr(), a),
+                        None => {
+                            let thread = ffi::lua_newthread(l);
+                            (thread, ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX))
+                        }
+                    };
                     ffi::lua_rawgeti(thread, ffi::LUA_REGISTRYINDEX, i64::from(function));
                     if ffi::lua_type(thread, -1) != ffi::LUA_TFUNCTION {
                         ffi::luaL_unref(l, ffi::LUA_REGISTRYINDEX, anchor);
@@ -363,8 +369,16 @@ impl LuaRef {
                 CoroutineStep::Error
             };
             data.coroutines.borrow_mut().remove(&function);
-            ffi::luaL_unref(l, ffi::LUA_REGISTRYINDEX, anchor);
             data.call_depth.set(data.call_depth.get().saturating_sub(1));
+            // A thread that returned normally is a clean `LUA_OK` thread once its stack is
+            // emptied: keep it for the next call. Errored threads are released as before.
+            let mut pool = data.thread_pool.borrow_mut();
+            if matches!(step, CoroutineStep::Finish(_)) && pool.len() < 32 {
+                ffi::lua_settop(t, 0);
+                pool.push((thread, anchor));
+            } else {
+                ffi::luaL_unref(l, ffi::LUA_REGISTRYINDEX, anchor);
+            }
             step
         }
     }

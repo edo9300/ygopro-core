@@ -206,6 +206,7 @@ impl<H: Host> DuelBuilder<H> {
             groups: Vec::new(),
             effects: Vec::new(),
             gate_sig: Vec::new(),
+            overlay_used: false,
         };
         for card in self.cards {
             duel.new_card(card)?;
@@ -260,7 +261,9 @@ pub struct Duel<H: Host> {
     /// Script effects by id. Upstream: `duel::effects`.
     pub(crate) effects: Vec<crate::script::effect::EffectData>,
     /// Per effect, the `GateSig` last verified by `process`.
-    pub(crate) gate_sig: Vec<Option<crate::processor::GateSig>>,
+    pub(crate) gate_sig: Vec<crate::processor::GateSig>,
+    /// Set once any card has held an overlay material (`card_xyz_add`); until then `sync_overlay_locs` has nothing to do.
+    pub(crate) overlay_used: bool,
 }
 
 impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
