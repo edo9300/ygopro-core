@@ -1738,3 +1738,7 @@ A card's own `EFFECT_DESTROY_REPLACE` (type `EFFECT_TYPE_SINGLE | CONTINUOUS`, w
 ## Slice 92: script-defined marker effects
 
 A plain single effect with a card-id-sized custom code (between 0x100000 and 0x10000000, no condition, no operation) passes the gate: nothing in the engine reads such a code, and `Card.IsHasEffect(code)` reaches it through the existing `card_is_affected_by_effect`. This is what `Auxiliary.DoubleSnareValidity` (code 3682106) registers. On the 103 official scripts that use it or code 51476410 (3 seeds): 220 runs agree, none diverge; the rest stop on other loud refusals. Code 946, the largest remaining single-effect refusal, is the Xyz procedure check (`chk1` in `proc_xyz.lua`): it needs the Xyz summon procedure, which is not ported. The port is still unfinished.
+
+## Slice 93: README section for the Rust port
+
+`README.md` now has a "Rust port (work in progress)" section: what is in `crates/`, `oracle/` and `tools/`, how to build the oracle and run the tests, the probe's environment variables, and a plain statement that the port is not finished and not a drop-in replacement. The final docs pass in the plan (rustdoc for the public API, a migration guide for hosts) is not done. The port is still unfinished.

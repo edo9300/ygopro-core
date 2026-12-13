@@ -4,6 +4,23 @@ A bleeding-edge fork of [YGOPro core](https://github.com/Fluorohydride/ygopro) w
 
 This is the core logic and lua script processor of YGOPro. It maintains a state engine with an exposed API for Lua scripts. This library can be built independently of YGOPro clients and power server technologies.
 
+## Rust port (work in progress)
+
+The branch `rust-port-continued` holds a Rust port of this core, developed against the C++ code as an oracle. **It is not finished and is not a drop-in replacement**: effect shapes it does not port yet make the Rust core stop with a loud panic or a script error instead of guessing. `RUST_PORT_PLAN.md` is the plan and `PORT_STATUS.md` the slice-by-slice record of what is done, what was verified and what is still missing.
+
+- `crates/ocgcore`: the Rust core (processor, effects, chains, Lua bridge over the bundled Lua).
+- `crates/ocg-harness`: loads the C++ build as an oracle and compares messages, logs and queries frame by frame.
+- `oracle/`: the original C++ sources (the oracle is built from here with `oracle/build.sh`); the `lua/` submodule stays at the root.
+- `tools/`: `check_constants.sh` (constants match the C++ headers), `check_upstream_coverage.py` (which C++ functions no `/// Upstream:` tag names; `--ratchet` fails CI on new gaps).
+
+Everything runs inside the devenv shell (`devenv shell -- <cmd>`):
+```
+bash oracle/build.sh                         # build the C++ oracle
+cargo test --workspace                       # unit tests and differential scenarios
+cargo test --release -p ocg-harness --test real_cards_diff -- --ignored --nocapture   # card probe; env: DIFF_ALL=<card type>, DIFF_CODES, DIFF_SEEDS, DIFF_FUZZ, DIFF_OPP, DIFF_TRACE
+OCG_DUELS=100000 cargo test --release -p ocg-harness --test opening_vs_oracle scale_whole_duels_match_the_oracle -- --ignored --nocapture
+```
+
 ## Building
 A C++17 compliant compiler is needed (Visual Studio 2017, GCC 7, Clang 5.0.0 or any newer version)
 The project uses the lua library, compiled from source alongside the main project
