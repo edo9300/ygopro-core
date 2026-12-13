@@ -109,7 +109,7 @@ pub(crate) enum Unit {
     /// `Duel.AnnounceCard` over the opcode list in `core.select_options`.
     AnnounceCard { player: Player },
     /// `Duel.Overlay`: attaches `materials` to `target`.
-    RemoveOverlay { reason: u32, group: Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16 },
+    RemoveOverlay { reason: u32, group: Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16, used_replace: bool, replaced: i32 },
     AttackDisable,
     Equip { equip_player: u8, equip_card: CardId, target: CardId, faceup: bool, is_step: bool },
     XyzOverlay { target: CardId, materials: Vec<CardId>, send_materials_to_grave: bool },
@@ -414,6 +414,8 @@ pub(crate) struct Core {
     pub(crate) fusion_materials: Vec<CardId>,
     /// Upstream: `core.select_effects`.
     pub(crate) select_effects: Vec<crate::ids::EffectId>,
+    /// Upstream: `core.select_effects` of `PayLPCost` / `RemoveOverlay`, where a null entry is the ordinary payment / removal.
+    pub(crate) select_effects_opt: Vec<Option<crate::ids::EffectId>>,
     /// Upstream: `core.spsummonable_cards`.
     pub(crate) spsummonable: Vec<CardId>,
     /// Upstream: `processor::recover_damage_reserve`: step-form damage/recover units awaiting `Duel.RDComplete`.
@@ -771,7 +773,7 @@ impl<H: Host> Duel<H> {
             Unit::AnnounceNumber { player } => self.announce_number(*player, step),
             Unit::RockPaperScissors { repeat, hand0, asking } => self.rock_paper_scissors(*repeat, hand0, asking, step),
             Unit::AnnounceCard { player } => self.announce_card(*player, step),
-            Unit::RemoveOverlay { reason, group, rplayer, own, oppo, min, max } => self.remove_overlay(*reason, group, *rplayer, *own, *oppo, *min, *max, step),
+            Unit::RemoveOverlay { reason, group, rplayer, own, oppo, min, max, used_replace, replaced } => self.remove_overlay(*reason, group, *rplayer, *own, *oppo, *min, *max, used_replace, replaced, step),
             Unit::AttackDisable => self.attack_disable(step),
             Unit::Equip { equip_player, equip_card, target, faceup, is_step } => self.equip(*equip_player, *equip_card, *target, *faceup, *is_step, step),
             Unit::XyzOverlay { target, materials, send_materials_to_grave } => self.xyz_overlay(*target, materials, *send_materials_to_grave, step),
@@ -802,7 +804,7 @@ impl<H: Host> Duel<H> {
             Unit::DiscardHand { player, min, max, reason } => self.discard_hand(*player, *min, *max, *reason, step),
             Unit::RemoveCounter { card, rplayer, own, opponent, countertype, count, reason } => self.remove_counter_unit(*card, *rplayer, (*own, *opponent), *countertype, *count, *reason, step),
             Unit::SelectCounter { player, countertype, count, own, opponent } => self.select_counter(*player, *countertype, *count, (*own, *opponent), step),
-            Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, *cost, step),
+            Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, cost, step),
             Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player, is_step, reflected, reason_card } => self.lp_change(*player, amount, *recover, *reason, *reason_effect, *reason_player, *is_step, reflected, *reason_card, step),
             Unit::Adjust => self.adjust_unit(step),
             Unit::RefreshLoc { previously_disabled, current, dis_count, disfield, extra_mzone, extra_szone } => self.refresh_loc_unit(previously_disabled, current, dis_count, disfield, extra_mzone, extra_szone, step),
@@ -1439,29 +1441,64 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
-    /// Upstream: `field::process(Processors::PayLPCost&)`, with no `EFFECT_LPCOST_CHANGE`/`REPLACE`
-    /// effect in play (their handling is not ported): pay when the cost fits in the life points.
-    fn pay_lp_cost(&mut self, player: Player, cost: u32, step: u16) -> Flow {
+    /// Upstream: `field::process(Processors::PayLPCost&)`: `EFFECT_LPCOST_CHANGE` rewrites the cost, `EFFECT_LPCOST_REPLACE` effects are offered.
+    fn pay_lp_cost(&mut self, player: Player, cost: &mut u32, step: u16) -> Flow {
         let p = usize::from(player.id());
-        if step != 0 {
-            return Flow::Done;
+        match step {
+            0 => {
+                let reason_effect = self.core.reason_effect;
+                let mut val = *cost as i32;
+                for peff in self.filter_player_effect(player.id(), c::EFFECT_LPCOST_CHANGE) {
+                    val = self.effect_get_value_args(peff, &[crate::effects::CArg::Effect(reason_effect), crate::effects::CArg::Int(i64::from(player.id())), crate::effects::CArg::Int(i64::from(val))]) as i32;
+                }
+                if val <= 0 {
+                    return Flow::Done;
+                }
+                *cost = val as u32;
+                let evt = crate::chain::TEvent { event_cards: None, event_player: player.id(), event_value: val as u32, reason: 0, reason_effect, reason_player: player.id(), ..Default::default() };
+                self.core.select_options.clear();
+                self.core.select_effects_opt.clear();
+                if val <= self.field.players[p].lp {
+                    self.core.select_options.push(11);
+                    self.core.select_effects_opt.push(None);
+                }
+                for peff in self.activateable_replace_effects(c::EFFECT_LPCOST_REPLACE as u32, &evt) {
+                    self.core.select_options.push(self.effects[peff.0 as usize].description);
+                    self.core.select_effects_opt.push(Some(peff));
+                }
+                if self.core.select_options.is_empty() {
+                    return Flow::Done;
+                }
+                if self.core.select_options.len() == 1 {
+                    self.set_returns_i32(0);
+                } else if self.core.select_effects_opt[0].is_none() && self.core.select_effects_opt.len() == 2 {
+                    let card = self.effect_get_handler(self.core.select_effects_opt[1].expect("an effect")).expect("a replace effect has a handler");
+                    self.proc.emplace(Unit::SelectEffectYesNo { player, description: 218, card });
+                } else {
+                    self.proc.emplace(Unit::SelectOption { player });
+                }
+                Flow::Next
+            }
+            1 => {
+                let pick = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
+                let peff = self.core.select_effects_opt[pick];
+                let reason_effect = self.core.reason_effect;
+                let Some(peff) = peff else {
+                    self.field.players[p].lp -= *cost as i32;
+                    let paid = *cost;
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_PAY_LPCOST as u8).u8(player.id()).u32(paid);
+                    });
+                    self.raise_event(None, c::EVENT_PAY_LPCOST as u32, reason_effect, 0, player.id(), player.id(), paid);
+                    self.process_instant_event();
+                    return Flow::Done;
+                };
+                let evt = crate::chain::TEvent { event_cards: None, event_player: player.id(), event_value: *cost, reason: 0, reason_effect, reason_player: player.id(), ..Default::default() };
+                self.solve_continuous_effect(player.id(), peff, evt);
+                Flow::Done
+            }
+            _ => Flow::Done,
         }
-        assert!(
-            self.filter_player_effect(player.id(), c::EFFECT_LPCOST_CHANGE).is_empty() && self.field.effects.continuous.range(c::EFFECT_LPCOST_REPLACE as u32).is_empty(),
-            "LP cost changing and replacing effects are not ported yet"
-        );
-        let val = cost as i32;
-        if val <= 0 || val > self.field.players[p].lp {
-            return Flow::Done;
-        }
-        self.field.players[p].lp -= val;
-        let reason_effect = self.core.reason_effect;
-        emit(&mut self.out, |w| {
-            w.u8(c::MSG_PAY_LPCOST as u8).u8(player.id()).u32(cost);
-        });
-        self.raise_event(None, c::EVENT_PAY_LPCOST as u32, reason_effect, 0, player.id(), player.id(), cost);
-        self.process_instant_event();
-        Flow::Done
     }
 
     /// Upstream: `field::process(Processors::Draw&)`.

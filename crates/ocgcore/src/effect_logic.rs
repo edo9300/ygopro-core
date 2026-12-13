@@ -318,7 +318,7 @@ impl<H: Host> Duel<H> {
 
     /// The `EFFECT_TYPE_EQUIP` effects with `code` that the cards equipped to `card` give it
     /// (`card::equiping_cards` -> `equip_effect`).
-    fn equip_source_effects(&self, card: CardId, code: u32) -> Vec<EffectId> {
+    pub(crate) fn equip_source_effects(&self, card: CardId, code: u32) -> Vec<EffectId> {
         self.cards[card.0 as usize].equiping_cards.iter().flat_map(|&q| self.cards[q.0 as usize].effects.equip.range(code)).collect()
     }
 
