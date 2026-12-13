@@ -1869,3 +1869,10 @@ Not done: battle damage through those effects (needs `reason_card` in the Damage
 - New scenario `cannot_lose_lp_clamps_damage_and_blocks_the_win` matches the oracle. Eight-mask sweep: only the known classes and the 4848423 battle-damage refusal differ.
 
 Not done: `MSG_MATCH_KILL` has no dedicated oracle scenario (no corpus card exercises it in the probe), battle damage through reverse/reflect/change effects, codes 96, 250, 313, 36, 150, 243, Trap monsters. The port is still unfinished.
+
+## Slice 114: battle damage runs through the effect-aware damage unit
+
+- The effect-free `damage_unit` is gone: battle damage is now `Unit::LpChange` with `REASON_BATTLE` and the attacker as `reason_card` (new field), so the reverse/reflect/change-damage effects see the card (`OptCard` parameter) as upstream's `Processors::Damage` does. Step 1 raises `EVENT_DAMAGE` with the card, emits `MSG_MATCH_KILL` for a card with `EFFECT_MATCH_KILL`, raises the single and group `EVENT_BATTLE_DAMAGE`, then clamps for `EFFECT_CANNOT_LOSE_LP`. The slice-112 battle-damage assertion is removed.
+- Probe over the 111 corpus scripts naming the damage-modifying codes: the battle-damage refusals are gone (the rest are other shapes). Eight-mask sweep: only the known pointer-order class differs; 4848423 now agrees (mask 33: 1080 → 1082). Workspace tests pass.
+
+Not done: the damage-change branch of battle step 27 (`damage_change_effect`), codes 96, 250, 313, 36, 150, 243, Trap monsters. The port is still unfinished.

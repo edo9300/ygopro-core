@@ -750,55 +750,6 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `field::process(Processors::Damage&)`, effect-free.
-    pub(super) fn damage_unit(&mut self, player: Player, amount: u32, step: u16) -> Flow {
-        match step {
-            0 => {
-                self.returns = amount.to_le_bytes().to_vec();
-                if amount == 0 {
-                    return Flow::Done;
-                }
-                // battle damage runs through `Processors::Damage` upstream with a reason card, which the effect-aware `lp_change` does not model
-                for code in [c::EFFECT_REVERSE_DAMAGE, c::EFFECT_REFLECT_DAMAGE, c::EFFECT_CHANGE_DAMAGE] {
-                    assert!(self.filter_player_effect(player.id(), code).is_empty(), "damage-modifying effects on battle damage are not ported yet");
-                }
-                Flow::Next
-            }
-            _ => {
-                let p = usize::from(player.id());
-                self.core.hint_timing[p] |= timing::DAMAGE;
-                self.field.players[p].lp = self.field.players[p].lp.wrapping_sub(amount as i32);
-                emit(&mut self.out, |w| {
-                    w.u8(c::MSG_DAMAGE as u8).u8(player.id()).u32(amount);
-                });
-                // upstream raises EVENT_DAMAGE with the reason card (the attacker) and then
-                // EVENT_PRE/BATTLE_DAMAGE, which no admitted effect can listen to yet
-                let attacker = self.core.battle_reason_card.or(self.core.attacker);
-                let rp = attacker.and_then(|a| self.cards[a.0 as usize].controller).map_or(crate::chain::PLAYER_NONE, |pl| pl.id());
-                self.raise_event(attacker, c::EVENT_DAMAGE as u32, None, c::REASON_BATTLE as u32, rp, player.id(), amount);
-                if let Some(a) = attacker {
-                    if self.field.players[p].lp <= 0 && self.core.attack_target.is_none() {
-                        if self.card_is_affected_by_effect(a, c::EFFECT_MATCH_KILL as u32).is_some() && self.filter_player_effect(player.id(), c::EFFECT_CANNOT_LOSE_LP).is_empty() {
-                            let code = self.cards[a.0 as usize].data.code;
-                            emit(&mut self.out, |w| {
-                                w.u8(c::MSG_MATCH_KILL as u8).u32(code);
-                            });
-                        }
-                    }
-                    self.raise_single_event(a, None, c::EVENT_BATTLE_DAMAGE as u32, None, 0, rp, player.id(), amount);
-                    self.raise_event(attacker, c::EVENT_BATTLE_DAMAGE as u32, None, 0, rp, player.id(), amount);
-                    self.process_single_event();
-                }
-                if !self.filter_player_effect(player.id(), c::EFFECT_CANNOT_LOSE_LP).is_empty() && self.field.players[p].lp < 0 {
-                    self.field.players[p].lp = 0;
-                }
-                self.process_instant_event();
-                self.returns = amount.to_le_bytes().to_vec();
-                Flow::Done
-            }
-        }
-    }
-
     /// Upstream: `field::destroy(card_set, reason_effect, reason, reason_player, PLAYER_NONE, destination, 0)`
     /// (`playerid` is always `PLAYER_NONE`, so the owner receives the card).
     pub(crate) fn destroy_cards(&mut self, mut targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8, destination: u16) {
@@ -1553,7 +1504,9 @@ impl<H: Host> Duel<H> {
                 for p in 0..2u8 {
                     let amount = self.core.battle_damage[usize::from(p)];
                     if amount > 0 {
-                        self.proc.emplace(Unit::Damage { player: Player::from_id(p).expect("0 or 1"), amount });
+                        let attacker = self.core.battle_reason_card.or(self.core.attacker);
+                        let rp = attacker.and_then(|a| self.cards[a.0 as usize].controller).map_or(crate::chain::PLAYER_NONE, |pl| pl.id());
+                        self.proc.emplace(Unit::LpChange { player: Player::from_id(p).expect("0 or 1"), amount, recover: false, reason: c::REASON_BATTLE as u32, reason_effect: None, reason_player: rp, is_step: false, reflected: false, reason_card: attacker });
                     }
                 }
                 self.adjust_all();

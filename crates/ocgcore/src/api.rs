@@ -1780,7 +1780,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>, is_step: bool) {
         let (effect, rp) = (self.core.reason_effect, reason_player.unwrap_or(self.core.reason_player));
         if let Some(p) = crate::types::Player::from_id(player) {
-            self.proc.emplace(crate::processor::Unit::LpChange { player: p, amount, recover, reason, reason_effect: effect, reason_player: rp, is_step, reflected: false });
+            self.proc.emplace(crate::processor::Unit::LpChange { player: p, amount, recover, reason, reason_effect: effect, reason_player: rp, is_step, reflected: false, reason_card: None });
         }
     }
 

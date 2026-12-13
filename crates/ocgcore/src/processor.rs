@@ -149,9 +149,8 @@ pub(crate) enum Unit {
     SendToReplace { group: crate::ids::GroupId, target: CardId },
     /// Upstream: `Processors::OperationReplace`: `target` is `None` for the group form (steps 5 to 8).
     OperationReplace { effect: Option<crate::ids::EffectId>, group: Option<crate::ids::GroupId>, target: Option<CardId>, is_destroy: bool },
-    Damage { player: Player, amount: u32 },
     /// `Duel.Damage` / `Duel.Recover` (upstream `Processors::Damage` / `Recover`, not the battle path).
-    LpChange { player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, is_step: bool, reflected: bool },
+    LpChange { player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, is_step: bool, reflected: bool, reason_card: Option<CardId> },
     /// `Duel.PayLPCost` (upstream `Processors::PayLPCost`; `EFFECT_LPCOST_CHANGE`/`REPLACE` are not ported).
     PayLpCost { player: Player, cost: u32 },
     /// `Duel.DiscardHand` after the candidates were stored in `select_cards`.
@@ -759,12 +758,11 @@ impl<H: Host> Duel<H> {
             Unit::SendToReplace { group, target } => self.send_to_replace_unit(*group, *target),
             Unit::DestroyReplace { group, target, battle } => self.destroy_replace_unit(*group, *target, *battle),
             Unit::OperationReplace { effect, group, target, is_destroy } => self.operation_replace_unit(*effect, *group, *target, *is_destroy, step),
-            Unit::Damage { player, amount } => self.damage_unit(*player, *amount, step),
             Unit::DiscardHand { player, min, max, reason } => self.discard_hand(*player, *min, *max, *reason, step),
             Unit::RemoveCounter { card, rplayer, own, opponent, countertype, count, reason } => self.remove_counter_unit(*card, *rplayer, (*own, *opponent), *countertype, *count, *reason, step),
             Unit::SelectCounter { player, countertype, count, own, opponent } => self.select_counter(*player, *countertype, *count, (*own, *opponent), step),
             Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, *cost, step),
-            Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player, is_step, reflected } => self.lp_change(*player, amount, *recover, *reason, *reason_effect, *reason_player, *is_step, reflected, step),
+            Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player, is_step, reflected, reason_card } => self.lp_change(*player, amount, *recover, *reason, *reason_effect, *reason_player, *is_step, reflected, *reason_card, step),
             Unit::Adjust => self.adjust_unit(step),
             Unit::SelfDestroy => self.self_destroy_unit(step),
             Unit::SelfToGrave => self.self_to_grave_unit(step),
@@ -1096,7 +1094,7 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::process(Processors::Damage&)` / `Recover&` for `Duel.Damage` and
     /// `Duel.Recover` (not the step form; reverse/reflect/change effects are not ported).
     #[allow(clippy::too_many_arguments)]
-    fn lp_change(&mut self, player: Player, amount: &mut u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, is_step: bool, reflected: &mut bool, step: u16) -> Flow {
+    fn lp_change(&mut self, player: Player, amount: &mut u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, is_step: bool, reflected: &mut bool, reason_card: Option<CardId>, step: u16) -> Flow {
         use crate::effects::CArg;
         let rdamage = c::REASON_RDAMAGE as u32;
         let rrecover = c::REASON_RRECOVER as u32;
@@ -1112,29 +1110,29 @@ impl<H: Host> Duel<H> {
                         for peff in self.filter_player_effect(me, c::EFFECT_REVERSE_RECOVER) {
                             let args = [CArg::Effect(reason_effect), CArg::Int(i64::from(reason)), CArg::Int(i64::from(reason_player))];
                             if self.effect_check_value_condition(peff, &args) {
-                                self.proc.emplace(Unit::LpChange { player, amount: *amount, recover: false, reason: (reason & rdamage) | rrecover | c::REASON_EFFECT as u32, reason_effect, reason_player, is_step, reflected: false });
+                                self.proc.emplace(Unit::LpChange { player, amount: *amount, recover: false, reason: (reason & rdamage) | rrecover | c::REASON_EFFECT as u32, reason_effect, reason_player, is_step, reflected: false, reason_card });
                                 return Flow::Jump(2);
                             }
                         }
                     }
                     if is_step {
-                        self.core.recover_damage_reserve.push(Unit::LpChange { player, amount: *amount, recover, reason, reason_effect, reason_player, is_step, reflected: false });
+                        self.core.recover_damage_reserve.push(Unit::LpChange { player, amount: *amount, recover, reason, reason_effect, reason_player, is_step, reflected: false, reason_card });
                         return Flow::Done;
                     }
                     return Flow::Next;
                 }
                 if reason & rdamage == 0 {
                     for peff in self.filter_player_effect(me, c::EFFECT_REVERSE_DAMAGE) {
-                        let args = [CArg::Effect(reason_effect), CArg::Int(i64::from(reason)), CArg::Int(i64::from(reason_player)), CArg::OptCard(None)];
+                        let args = [CArg::Effect(reason_effect), CArg::Int(i64::from(reason)), CArg::Int(i64::from(reason_player)), CArg::OptCard(reason_card)];
                         if self.effect_check_value_condition(peff, &args) {
-                            self.proc.emplace(Unit::LpChange { player, amount: *amount, recover: true, reason: (reason & rrecover) | rdamage | c::REASON_EFFECT as u32, reason_effect, reason_player, is_step, reflected: false });
+                            self.proc.emplace(Unit::LpChange { player, amount: *amount, recover: true, reason: (reason & rrecover) | rdamage | c::REASON_EFFECT as u32, reason_effect, reason_player, is_step, reflected: false, reason_card });
                             return Flow::Jump(2);
                         }
                     }
                 }
                 let mut target = me;
                 for peff in self.filter_player_effect(me, c::EFFECT_REFLECT_DAMAGE) {
-                    let args = [CArg::Effect(reason_effect), CArg::Int(i64::from(*amount)), CArg::Int(i64::from(reason)), CArg::Int(i64::from(reason_player)), CArg::OptCard(None)];
+                    let args = [CArg::Effect(reason_effect), CArg::Int(i64::from(*amount)), CArg::Int(i64::from(reason)), CArg::Int(i64::from(reason_player)), CArg::OptCard(reason_card)];
                     if self.effect_check_value_condition(peff, &args) {
                         target = 1 - me;
                         *reflected = true;
@@ -1143,7 +1141,7 @@ impl<H: Host> Duel<H> {
                 }
                 let mut val = *amount;
                 for peff in self.filter_player_effect(target, c::EFFECT_CHANGE_DAMAGE) {
-                    let args = [CArg::Effect(reason_effect), CArg::Int(i64::from(val)), CArg::Int(i64::from(reason)), CArg::Int(i64::from(reason_player)), CArg::OptCard(None)];
+                    let args = [CArg::Effect(reason_effect), CArg::Int(i64::from(val)), CArg::Int(i64::from(reason)), CArg::Int(i64::from(reason_player)), CArg::OptCard(reason_card)];
                     val = self.effect_get_value_args(peff, &args) as u32;
                     self.set_returns_i32(val as i32);
                     if val == 0 {
@@ -1152,7 +1150,7 @@ impl<H: Host> Duel<H> {
                 }
                 *amount = val;
                 if is_step {
-                    self.core.recover_damage_reserve.push(Unit::LpChange { player, amount: *amount, recover, reason, reason_effect, reason_player, is_step, reflected: *reflected });
+                    self.core.recover_damage_reserve.push(Unit::LpChange { player, amount: *amount, recover, reason, reason_effect, reason_player, is_step, reflected: *reflected, reason_card });
                     return Flow::Done;
                 }
                 Flow::Next
@@ -1178,7 +1176,19 @@ impl<H: Host> Duel<H> {
                     emit(&mut self.out, |w| {
                         w.u8(c::MSG_DAMAGE as u8).u8(target).u32(amount);
                     });
-                    self.raise_event(None, c::EVENT_DAMAGE as u32, reason_effect, reason, reason_player, target, amount);
+                    self.raise_event(reason_card, c::EVENT_DAMAGE as u32, reason_effect, reason, reason_player, target, amount);
+                    if let (true, Some(a)) = (reason == c::REASON_BATTLE as u32, reason_card) {
+                        let cannot_lose = !self.filter_player_effect(target, c::EFFECT_CANNOT_LOSE_LP).is_empty();
+                        if self.field.players[p].lp <= 0 && self.core.attack_target.is_none() && !cannot_lose && self.card_is_affected_by_effect(a, c::EFFECT_MATCH_KILL as u32).is_some() {
+                            let code = self.cards[a.0 as usize].data.code;
+                            emit(&mut self.out, |w| {
+                                w.u8(c::MSG_MATCH_KILL as u8).u32(code);
+                            });
+                        }
+                        self.raise_single_event(a, None, c::EVENT_BATTLE_DAMAGE as u32, None, 0, reason_player, target, amount);
+                        self.raise_event(Some(a), c::EVENT_BATTLE_DAMAGE as u32, None, 0, reason_player, target, amount);
+                        self.process_single_event();
+                    }
                     if !self.filter_player_effect(target, c::EFFECT_CANNOT_LOSE_LP).is_empty() && self.field.players[p].lp < 0 {
                         self.field.players[p].lp = 0;
                     }
