@@ -2238,3 +2238,7 @@ Details and commands in `docs/VERIFICATION.md` section 7.
 - Bugs found by the new scenarios (`crates/ocg-harness/tests/shapes_z1_vs_oracle.rs`, 12 tests):
   - `query_stats` did not look at `EFFECT_SWAP_ATTACK_FINAL` / `EFFECT_SWAP_DEFENSE_FINAL`, so a card query reported the printed ATK/DEF while `Card.GetAttack` was right.
   - `script::card::summon_ctx` read the optional `playerid` of `Card.GetAttribute/GetRace/GetType/GetCode/GetSetCard/IsExactType...` only when the argument list was one longer than upstream's `lua_gettop(L) > base + 1`, so a 4-argument call lost its player (summon-conditional effects saw `PLAYER_NONE`). Fixed (`IsSetCard` keeps its own handling).
+
+## Round 6/7 merge - full-corpus run
+
+Full corpus, release build, 3 seeds per card, before Z1: mask 33 14169 agree + 11 refused shapes + 1 log divergence (all fixed by Z1); mask 2 3206/3207 (89693655, pointer order); mask 4 3946/3948 (26434972, 25700114, pointer order); masks 65538, 131074, 131076, 262146, 524290 all agree. After Z1 (head efc3ed7): mask 33 full corpus 14199 agree, nothing else. Masks other than 33 are being re-run on the Z1 head. The earlier 2000-card sample sweeps hid the 11 shapes, so sampled agreement is not proof of corpus agreement. Still open: the Set-procedure segfault is unexplained (a race in the oracle was excluded, see Slice X2); a Lua allocation failure raises through Rust frames.
