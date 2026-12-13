@@ -56,14 +56,12 @@ effect::is_player_effect_target
 field::change_target_param
 field::change_target_player
 field::check_lp_cost
-field::check_release_list
 field::check_spsummon_counter
 field::damage
 field::equip
 field::get_linked_cards
 field::get_overlay_count
 field::get_pzone_zones_flag
-field::get_release_list
 field::get_useable_count_fromex_rule4
 field::has_separate_pzone
 field::is_able_to_enter_bp
