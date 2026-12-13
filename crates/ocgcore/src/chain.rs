@@ -1720,7 +1720,7 @@ impl<H: Host> Duel<H> {
             return;
         }
         let queued = std::mem::take(&mut self.events.queue_event);
-        let (mut tp, mut ntp): (Vec<Chain>, Vec<Chain>) = (Vec::new(), Vec::new());
+        let (mut tp, mut ntp) = (std::mem::take(&mut self.core.scratch_tp), std::mem::take(&mut self.core.scratch_ntp));
         for ev in &queued {
             let code = ev.event_code;
             // continuous effects
@@ -1785,10 +1785,11 @@ impl<H: Host> Duel<H> {
                 }
             }
         }
-        for ch in tp.into_iter().chain(ntp) {
+        for ch in tp.drain(..).chain(ntp.drain(..)) {
             self.core.sub_solving_continuous.push(ch);
             self.proc.emplace(Unit::SolveContinuous { reason_effect: None, reason_player: 0 });
         }
+        (self.core.scratch_tp, self.core.scratch_ntp) = (tp, ntp);
         self.events.instant_event.extend(queued);
     }
 
@@ -1803,13 +1804,15 @@ impl<H: Host> Duel<H> {
                 for ch in sub.into_iter().rev() {
                     self.core.solving_continuous.insert(0, ch);
                 }
-                let clit = self.core.solving_continuous[0].clone();
-                let e = clit.triggering_effect;
-                if !self.effect_check_count_limit(e, clit.triggering_player) {
+                // only the scalars are copied out; the one full `Chain` clone is the one pushed to `continuous_chain`
+                let (e, clit_player) = (self.core.solving_continuous[0].triggering_effect, self.core.solving_continuous[0].triggering_player);
+                if !self.effect_check_count_limit(e, clit_player) {
                     self.core.solving_continuous.remove(0);
                     return Flow::Done;
                 }
-                self.core.continuous_chain.push(clit.clone());
+                let evt = self.core.solving_continuous[0].evt.clone();
+                let pushed = self.core.solving_continuous[0].clone();
+                self.core.continuous_chain.push(pushed);
                 if ends_conti(&self.effects[e.0 as usize]) {
                     self.core.conti_solving = true;
                 }
@@ -1818,20 +1821,20 @@ impl<H: Host> Duel<H> {
                 if self.effects[e.0 as usize].target == 0 {
                     return Flow::Next;
                 }
-                self.events.sub_solving_event.push(clit.evt.clone());
-                self.proc.emplace(Unit::ExecuteTarget { effect: e, player: clit.triggering_player });
+                self.events.sub_solving_event.push(evt);
+                self.proc.emplace(Unit::ExecuteTarget { effect: e, player: clit_player });
                 Flow::Next
             }
             1 => Flow::Next,
             2 => {
-                let clit = self.core.solving_continuous[0].clone();
-                let e = clit.triggering_effect;
+                let (e, clit_player) = (self.core.solving_continuous[0].triggering_effect, self.core.solving_continuous[0].triggering_player);
                 if self.effects[e.0 as usize].operation == 0 {
                     return Flow::Next;
                 }
-                self.effect_dec_count(e, clit.triggering_player);
-                self.events.sub_solving_event.push(clit.evt.clone());
-                self.proc.emplace(Unit::ExecuteOperation { effect: e, player: clit.triggering_player });
+                self.effect_dec_count(e, clit_player);
+                let evt = self.core.solving_continuous[0].evt.clone();
+                self.events.sub_solving_event.push(evt);
+                self.proc.emplace(Unit::ExecuteOperation { effect: e, player: clit_player });
                 Flow::Next
             }
             3 => {
@@ -1985,7 +1988,8 @@ impl<H: Host> Duel<H> {
             .collect();
         let mut errors = Vec::new();
         let result = self.with_lua(|lua| {
-            let mut params = vec![
+            let mut params = Vec::with_capacity(9 + extra.len());
+            params.extend([
                 Param::Object(&eh),
                 Param::Int(i64::from(player)),
                 Param::Object(&gh),
@@ -1994,7 +1998,7 @@ impl<H: Host> Duel<H> {
                 Param::Object(&rh),
                 Param::Int(i64::from(evt.reason)),
                 Param::Int(i64::from(evt.reason_player)),
-            ];
+            ]);
             if chk {
                 params.push(Param::Int(1));
             }

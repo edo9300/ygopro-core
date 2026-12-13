@@ -278,6 +278,9 @@ impl<H: Host> Duel<H> {
 
     /// Refreshes every overlay material's copy of its target's place.
     pub(crate) fn sync_overlay_locs(&mut self) {
+        if !self.overlay_used {
+            return;
+        }
         // Materials are never holders of their own materials in a way that matters here, so a holder's list is stable while it is walked.
         for h in 0..self.cards.len() {
             if self.cards[h].xyz_materials.is_empty() {
@@ -297,6 +300,7 @@ impl<H: Host> Duel<H> {
         if self.cards[mat.0 as usize].location != 0 {
             return;
         }
+        self.overlay_used = true;
         self.cards[target.0 as usize].xyz_materials.push(mat);
         let n = self.cards[target.0 as usize].xyz_materials.len() as u32 - 1;
         let k = &mut self.cards[mat.0 as usize];

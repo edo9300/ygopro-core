@@ -142,3 +142,30 @@ Same-load A/B, 100 duels per scenario, 1500 responses, identical transcripts 100
 (The machine is shared and noisy: an earlier run of the unmodified code gave 1.35 / 1.34 / 1.59 / 1.72x.) The 10% target is met for three of four scenarios and **not** for
 chain heavy (1.44x), where Lua coroutine calls, `chain_set_triggering_state` (13 stat getters per chain link), `card_filter_effect` and cloning of `Chain` / processor frames remain.
 `real_cards_diff` (`DIFF_ALL=2 DIFF_LIMIT=300`) output is identical before and after (887 agree, same panics list); `cargo test --release --workspace` is green.
+
+### Slice V2: chain-heavy second pass
+
+Callgrind of the chain-heavy play phase (10 duels, `--toggle-collect` on `Duel::process`, Rust core only), instructions before -> after: **200.3M -> 112.4M (-44%)**; the C++ oracle over the same
+10 duels (`--toggle-collect=OCG_DuelProcess`) is 107.1M. Hot spots found, with their share of the 200.3M: Lua coroutine creation (`lua_newthread` 9.5% plus the GC steps its garbage triggers 7.3%; `call_coroutine`
+total 18%), the per-`process` effect-support gate (about 20%: 2355 calls x about 200 effects), `card_filter_effect` / `card_is_affected_by_effect` / `EffectContainer::range` (about 8%, reached 100 times per
+`chain_set_triggering_state`, 6.7%), `Frame` clone per processor step and `Chain` clones (about 5%), `sync_overlay_locs` scanning every card every step (about 5%), `Vec` growth in `process_instant_event`.
+
+Changes (behaviour unchanged, transcripts identical): finished coroutine threads are pooled and reused instead of `lua_newthread` per call (errored threads are released as before); the gate signature is five packed
+words compared in a tight zip scan; the front processor frame is moved out and back (and not written back when the unit is done) instead of cloned; `sync_overlay_locs` returns at once until a card has ever held an overlay material;
+`EffectContainer::slice` uses one short scan for small containers; `card_filter_effect` & co skip the equip / target / Xyz-material lookups (and their `Vec` clones) when the card has none; `SolveContinuous` copies the scalars it
+needs instead of cloning the whole `Chain` twice per effect; `process_instant_event` reuses its two chain buffers; the Lua parameter list is allocated once. Not done: removing the 13 stat getters of `chain_set_triggering_state`
+(still 8% of the phase; they are the faithful `get_*` calls and each depends on the card's effects), shrinking `Unit` (160 bytes; moves are still about 12% in `memcpy`).
+
+Same-load A/B (machine load average 2-3, other agents' builds in the background; old and new test binaries alternated, 100 duels per scenario, 1500 responses, identical transcripts 100/100 in every scenario; seconds oracle / Rust, ratio):
+
+| Scenario | before (3 runs) | after (3 runs) |
+|---|---|---|
+| baseline | 1.72, 1.66, 1.66x | 1.28, 1.29, 1.26x |
+| 60 continuous global effects | 1.60, 1.60, 1.57x | 1.03, 1.06, 1.06x |
+| 40 global + per-card auras | 1.38, 1.39, 1.40x | 1.18, 1.18, 1.16x |
+| chain heavy | 1.59, 1.58, 1.53x (0.377 / 0.379 / 0.372 s) | 0.90, 0.89, 0.88x (0.213 / 0.210 / 0.232 s) |
+
+Chain heavy and 60-continuous now meet the 10% target. **Baseline (1.27x) and 40 global + auras (1.17x) do not**, in this session's measurement; note the "before" ratios here are higher than the S3
+table above for the same code (S3 reported 0.98x for baseline), i.e. this machine/session shows the Rust side slower relative to the oracle by 1.3-1.7x on the unchanged code, so cross-session ratios are not comparable;
+only the before/after pair of one session is. The baseline scenario was not profiled in this slice. `real_cards_diff` (`DIFF_ALL=2 DIFF_LIMIT=300`): output byte-identical before and after (898 agree, same panics list);
+`cargo test --release --workspace` green.
