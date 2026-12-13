@@ -716,6 +716,8 @@ impl<H: Host> Duel<H> {
             let mzone = loc == c::LOCATION_MZONE;
             let extra = if !mzone && seq == 5 {
                 c::LOCATION_FZONE
+            } else if !mzone && k.pzone {
+                c::LOCATION_PZONE
             } else if !mzone {
                 c::LOCATION_STZONE
             } else if seq >= 5 {
@@ -1052,8 +1054,12 @@ impl<H: Host> Duel<H> {
                 return false;
             }
         } else {
-            assert!(value as u32 & (c::LOCATION_MZONE | c::LOCATION_PZONE) as u32 == 0, "activating into the monster or pendulum zone is not ported yet");
-            if (value as u32) & (c::LOCATION_FZONE | c::LOCATION_HAND) as u32 == 0 {
+            assert!(value as u32 & c::LOCATION_MZONE as u32 == 0, "activating into the monster zone is not ported yet");
+            if (value as u32) & (c::LOCATION_FZONE | c::LOCATION_HAND) as u32 == 0 && (htype & c::TYPE_PENDULUM != 0 || value as u32 & c::LOCATION_PZONE as u32 != 0) {
+                if !self.field.pzone_useable(crate::types::Player::from_id(player).expect("a player"), 0) && !self.field.pzone_useable(crate::types::Player::from_id(player).expect("a player"), 1) {
+                    return false;
+                }
+            } else if (value as u32) & (c::LOCATION_FZONE | c::LOCATION_HAND) as u32 == 0 {
                 let (count, _) = self.useable_count_other(Some(handler), player, c::LOCATION_SZONE as u8, player, crate::zones::LOCATION_REASON_TOFIELD, 0xff);
                 if count <= 0 {
                     return false;
@@ -1899,12 +1905,15 @@ impl<H: Host> Duel<H> {
                     let reason_player = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
                     self.change_position_one(handler, c::POS_FACEUP as u32, reason_player, false);
                 } else {
-                    assert!(htype & c::TYPE_PENDULUM == 0, "activating Pendulum cards is not ported yet");
                     // a Field Spell from the hand goes to the Field Zone (`LOCATION_FZONE`: Spell zone, sequence 5)
                     let zone = if htype & c::TYPE_FIELD != 0 { 1 << 5 } else { 0xff };
                     assert!(self.effects[e.0 as usize].flag[1] & eflag::FLAG2_FORCE_ACTIVATE_LOCATION == 0, "EFFECT_FLAG2_FORCE_ACTIVATE_LOCATION is not ported yet");
                     self.card_enable_field_effect(handler, false);
-                    self.move_to_field(handler, controller, controller, c::LOCATION_SZONE as u8, c::POS_FACEUP as u32, false, zone);
+                    if location == c::LOCATION_HAND && htype & c::TYPE_PENDULUM != 0 {
+                        self.move_to_pzone(handler, controller, controller, c::POS_FACEUP as u32, false, zone, true);
+                    } else {
+                        self.move_to_field(handler, controller, controller, c::LOCATION_SZONE as u8, c::POS_FACEUP as u32, false, zone);
+                    }
                 }
                 Flow::Next
             }

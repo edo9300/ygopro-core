@@ -49,14 +49,16 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
         corpus = corpus.with_script(&format!("c{o}.lua"), &String::from_utf8_lossy(&t));
     }
     let duel_seed = [seed, 2, 3, 4];
-    let (status, duel) = lib.create_duel_with(&corpus, duel_seed, 0x100_0000, [(8000, 0, 1); 2]);
+    // DIFF_PZONE=1 turns the Pendulum Zones on (DUEL_PZONE)
+    let duel_flags: u64 = 0x100_0000 | if std::env::var("DIFF_PZONE").is_ok() { 0x800 } else { 0 };
+    let (status, duel) = lib.create_duel_with(&corpus, duel_seed, duel_flags as _, [(8000, 0, 1); 2]);
     if status != 0 {
         return Err("oracle duel creation failed".into());
     }
     let mut oracle = duel.unwrap();
     let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let cfg = PlayerConfig { life_points: 8000, starting_draw: 0, draw_per_turn: 1 };
-    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(&corpus), log: log.clone() }).seed(duel_seed).flags(0x100_0000).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(&corpus), log: log.clone() }).seed(duel_seed).flags(duel_flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
     for name in ["constant.lua", "utility.lua"] {
         if !(oracle.load_script(name) && rust.load_script(name, &corpus.script(name).unwrap())) {
             return Err("startup scripts failed".into());

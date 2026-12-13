@@ -282,6 +282,9 @@ impl<H: Host> Duel<H> {
         if where_ & (c::LOCATION_ONFIELD | c::LOCATION_HAND | c::LOCATION_GRAVE) == 0 {
             return c_.data.card_type;
         }
+        if c_.location == crate::field::SZONE && c_.pzone && ctx.sumtype == 0 {
+            return (c::TYPE_PENDULUM + c::TYPE_SPELL) as u32;
+        }
         if c_.temp_type != u32::MAX {
             return c_.temp_type;
         }

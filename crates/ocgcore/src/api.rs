@@ -2247,6 +2247,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         // upstream does both before `move_to_field` decides whether anything moves
         self.card_enable_field_effect(card, false);
         self.adjust_instant();
+        if dest == c::LOCATION_PZONE {
+            self.move_to_pzone(card, mp, p, u32::from(positions), enable, zone, true);
+            return Ok(());
+        }
         let (location, zone) = if dest == c::LOCATION_FZONE {
             (c::LOCATION_SZONE as u8, 1u32 << 5)
         } else if dest == c::LOCATION_MZONE || dest == c::LOCATION_SZONE {
@@ -2297,7 +2301,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             if seq > 1 {
                 return Err("Invalid sequence".into());
             }
-            return Err("moving within the Pendulum Zone is not ported yet".into());
+            seq = self.field.pzone_index(seq) as u32;
         } else if fzone {
             if seq != 0 {
                 return Err("Invalid sequence".into());
@@ -2314,8 +2318,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         if !self.card_is_affected_by(card, re) {
             return Ok(false);
         }
-        if !self.move_card_public(player, card, location as u8, seq) {
+        let before = self.cards[card.0 as usize].clone();
+        if !self.move_card_pz(player, card, location as u8, seq, pzone) {
             return Ok(false);
+        }
+        if before.pzone != pzone {
+            let after = &self.cards[card.0 as usize];
+            crate::processor::emit(&mut self.out, |w| {
+                w.u8(c::MSG_MOVE as u8).u32(before.data.code);
+                before.write_info_location(w);
+                after.write_info_location(w);
+                w.u32(after.reason);
+            });
         }
         self.raise_single_event(card, None, c::EVENT_MOVE as u32, re, 0, rp, player.id(), 0);
         self.raise_event(Some(card), c::EVENT_MOVE as u32, re, 0, rp, player.id(), 0);

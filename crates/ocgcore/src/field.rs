@@ -116,6 +116,30 @@ impl Field {
         all as u32
     }
 
+    /// Upstream: `field::get_pzone_index`: the Spell-zone slot of Pendulum Zone `seq` (0 left, 1 right).
+    pub(crate) fn pzone_index(&self, seq: u32) -> usize {
+        if seq > 1 {
+            return 0;
+        }
+        let seq = seq as usize;
+        if self.is_flag(c::DUEL_SEPARATE_PZONE) {
+            seq + 6
+        } else if self.is_flag(c::DUEL_3_COLUMNS_FIELD) {
+            seq * 2 + 1
+        } else {
+            seq * 4
+        }
+    }
+
+    /// Upstream: `field::is_location_useable(player, LOCATION_PZONE, side)`.
+    pub(crate) fn pzone_useable(&self, player: Player, side: u32) -> bool {
+        if !self.is_flag(c::DUEL_PZONE) {
+            return false;
+        }
+        let p = &self.players[idx(player)];
+        (p.disabled_location | p.used_location) & (0x100 << self.pzone_index(side)) == 0
+    }
+
     /// Upstream: `field::is_location_useable` for the zones supported so far.
     pub(crate) fn is_location_useable(&self, player: Player, location: u8, sequence: u32) -> bool {
         let p = &self.players[idx(player)];

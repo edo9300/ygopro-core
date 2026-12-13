@@ -69,7 +69,21 @@ impl<H: Host> Duel<H> {
         if location == card.location && Some(player) == card.controller {
             return;
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm, ret: 0, location_reason: 0 });
+        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm, ret: 0, location_reason: 0, pzone: false });
+    }
+
+    /// `field::move_to_field(..., LOCATION_PZONE, ...)`: puts a Pendulum card into a free Pendulum Zone.
+    /// `zone` bit 0 allows the left zone, bit 1 the right one.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn move_to_pzone(&mut self, target: CardId, move_player: Player, player: Player, positions: u32, enable: bool, zone: u32, confirm: bool) {
+        if positions == 0 {
+            return;
+        }
+        let card = &self.cards[target.0 as usize];
+        if card.location == SZONE && card.pzone && Some(player) == card.controller {
+            return;
+        }
+        self.proc.emplace(Unit::MoveToField { target, move_player, player, location: SZONE, positions, enable, zone, confirm, ret: 0, location_reason: 0, pzone: true });
     }
 
     /// `field::move_to_field(..., ret = 1, ..., LOCATION_REASON::RETURN_TOFIELD)`: returns a temporarily banished card (`Duel.ReturnToField`).
@@ -81,16 +95,20 @@ impl<H: Host> Duel<H> {
         if location == card.location && Some(player) == card.controller {
             return;
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player: player, player, location, positions, enable: true, zone, confirm: true, ret: 1, location_reason: 0x9 });
+        self.proc.emplace(Unit::MoveToField { target, move_player: player, player, location, positions, enable: true, zone, confirm: true, ret: 1, location_reason: 0x9, pzone: false });
+    }
+
+    pub(crate) fn move_card_pz(&mut self, player: Player, id: CardId, location: u8, sequence: u32, pzone: bool) -> bool {
+        self.move_card(player, id, location, sequence, pzone)
     }
 
     pub(crate) fn move_card_public(&mut self, player: Player, id: CardId, location: u8, sequence: u32) -> bool {
-        self.move_card(player, id, location, sequence)
+        self.move_card(player, id, location, sequence, false)
     }
 
-    /// Upstream: `field::move_card` (`pzone` is not tracked). Moves within the Spell/Monster
+    /// Upstream: `field::move_card`. Moves within the Spell/Monster
     /// Zones are not ported.
-    fn move_card(&mut self, player: Player, id: CardId, location: u8, sequence: u32) -> bool {
+    fn move_card(&mut self, player: Player, id: CardId, location: u8, sequence: u32, pzone: bool) -> bool {
         if !self.field.is_location_useable(player, location, sequence) {
             return false;
         }
@@ -103,7 +121,7 @@ impl<H: Host> Duel<H> {
         let card = &self.cards[id.0 as usize];
         let preplayer = card.controller;
         if card.location != 0 {
-            if card.location == location {
+            if card.location == location && card.pzone == pzone {
                 let (loc, seq) = (card.location, card.sequence);
                 let ctl = preplayer.expect("a located card has a controller");
                 if loc == DECK {
@@ -148,6 +166,7 @@ impl<H: Host> Duel<H> {
                         k.previous.location = k.location;
                         k.previous.sequence = k.sequence;
                         k.previous.position = k.position;
+                        k.previous.pzone = k.pzone;
                     }
                     let shift = if loc == MZONE { 0 } else { 8 };
                     {
@@ -229,7 +248,7 @@ impl<H: Host> Duel<H> {
                 self.unplace_card(id);
             }
         }
-        self.place_card(player, id, location, sequence)
+        self.place_card_z(player, id, location, sequence, pzone)
     }
 
     /// Upstream: `field::process(Processors::TossCoin&)` without replace/choose effects (those assert).
@@ -1334,7 +1353,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::process(Processors::MoveToField&)`, effect-free, a fresh card (`ret == 0`).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn move_to_field_unit(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, confirm: bool, ret: u8, location_reason: u32, step: u16) -> Flow {
+    pub(super) fn move_to_field_unit(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, confirm: bool, ret: u8, location_reason: u32, pzone: bool, step: u16) -> Flow {
         let card = &self.cards[target.0 as usize];
         let is_field_spell = u64::from(card.data.card_type) & c::TYPE_FIELD != 0 && u64::from(card.data.card_type) & (c::TYPE_SPELL | c::TYPE_TRAP) != 0;
         match step {
@@ -1357,6 +1376,28 @@ impl<H: Host> Duel<H> {
                         self.adjust_all();
                     }
                     // the zone is fixed (step 1 uses sequence 5): no count, no prompt
+                    return Flow::Next;
+                }
+                if pzone && location == SZONE && self.cards[target.0 as usize].is_pendulum() && self.field.is_flag(c::DUEL_PZONE) {
+                    let mut flag = 0u32;
+                    for side in 0..2u32 {
+                        let slot = self.field.pzone_index(side);
+                        if self.field.pzone_useable(player, side) && zone & (1 << side) != 0 {
+                            flag |= 1 << (slot + 8);
+                        }
+                    }
+                    if flag == 0 {
+                        return Flow::Done;
+                    }
+                    if move_player != player {
+                        flag <<= 16;
+                    }
+                    let flag = !flag;
+                    let code = self.cards[target.0 as usize].data.code;
+                    emit(&mut self.out, |w| {
+                        w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(move_player.id()).u64(u64::from(code));
+                    });
+                    self.proc.emplace(Unit::SelectPlace { player: move_player, flag, count: 1, disable_field: false });
                     return Flow::Next;
                 }
                 let real_reason = if location_reason != 0 {
@@ -1447,7 +1488,7 @@ impl<H: Host> Duel<H> {
             2 => {
                 let before = self.cards[target.0 as usize].clone();
                 let seq = before.temp_sequence;
-                let moved = self.move_card(player, target, location, seq);
+                let moved = self.move_card(player, target, location, seq, pzone);
                 debug_assert!(moved, "the chosen zone was validated by SelectPlace");
                 let position = self.returns_i32() as u32;
                 let card = &mut self.cards[target.0 as usize];

@@ -494,6 +494,7 @@ impl<H: crate::api::Host> crate::api::Duel<H> {
             c::LOCATION_STZONE if three => (seq < 3).then(|| p.szone[seq + 1]).flatten(),
             c::LOCATION_STZONE => (seq < 5).then(|| p.szone[seq]).flatten(),
             c::LOCATION_FZONE => (seq == 0).then(|| p.szone[5]).flatten(),
+            c::LOCATION_PZONE => (seq < 2).then(|| p.szone[self.field.pzone_index(sequence)]).flatten().filter(|id| self.cards[id.0 as usize].pzone),
             c::LOCATION_DECK => nth(&p.main),
             c::LOCATION_HAND => nth(&p.hand),
             c::LOCATION_GRAVE => nth(&p.grave),
