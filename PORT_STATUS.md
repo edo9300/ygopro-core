@@ -1914,3 +1914,6 @@ Both events are raised by ported sites (destroy.rs, `pay_lpcost`); the gate admi
 
 ## Slice 122 — single-range battle-damage effects
 `battle_damage_effect` (e.g. `EFFECT_AVOID_BATTLE_DAMAGE` with `EFFECT_FLAG_SINGLE_RANGE`) now passes the single-range check; 6616912 agrees. `EFFECT_ADD_CODE` with a material-name operation (875572) is still refused (script/card.rs:1932). Port still unfinished.
+
+## Slice 123 — field-level battle restriction auras
+FIELD-kind `EFFECT_MUST_ATTACK`, `MUST_ATTACK_MONSTER`, `ONLY_ATTACK_MONSTER`, `EXTRA_ATTACK(_MONSTER)`, `ONLY_BE_ATTACKED`, `IGNORE_BATTLE_TARGET`, `FIRST_ATTACK` admitted (their consumers use the generic affected-by lookup). 8445808, 10497636, 1516510, 15419596 agree. Sweep gains: mask 33 +12, 4 +3, 131074 +3, 131076 +6, 524290 +6; only the known 9267769 differs. Port still unfinished.
