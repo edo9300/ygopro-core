@@ -1245,6 +1245,8 @@ impl<H: Host> Duel<H> {
         let counter_effect = kind == c::EFFECT_TYPE_SINGLE && matches!(u64::from(d.code) & 0xf_0000, c::EFFECT_COUNTER_PERMIT | c::EFFECT_COUNTER_LIMIT) && d.handler.is_some();
         // The level overrides for a summon: read only by `get_synchro_level`, `get_ritual_level` and `check_xyz_level`.
         let level_effect = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_SYNCHRO_LEVEL, c::EFFECT_RITUAL_LEVEL, c::EFFECT_XYZ_LEVEL, c::EFFECT_GEMINI_STATUS].contains(&u64::from(d.code)) && d.handler.is_some();
+        // The Pendulum scale effects: read only by `get_lscale`/`get_rscale`, which look at a card in the Pendulum Zone.
+        let scale_effect = kind == c::EFFECT_TYPE_SINGLE && (c::EFFECT_UPDATE_LSCALE..=c::EFFECT_CHANGE_RSCALE).contains(&u64::from(d.code)) && d.handler.is_some();
         // The `EFFECT_UNIQUE_CHECK` marker `Card:SetUniqueOnField` adds: only its removal reads it, and that is refused.
         let unique_marker = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_UNIQUE_CHECK && d.handler.is_some();
         // `EFFECT_EQUIP_LIMIT`/`EFFECT_UNION_LIMIT` on a card: read only by `Card:CheckEquipTarget`/`CheckUnionTarget` (equipping is unported).
@@ -1350,13 +1352,13 @@ impl<H: Host> Duel<H> {
         let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (custom_marker || public_effect || monster_props || stat_effect || disable_effect || summon_proc || summon_limit || battle_restriction || material_marker || self_destroy || (destroy_effect && d.operation == 0))
             // a destroy replacement on the card itself (`EFFECT_TYPE_SINGLE | CONTINUOUS`, ranged): `destroy_replace_unit` runs it
             || (destroy_effect && kind == c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && u64::from(d.code) == c::EFFECT_DESTROY_REPLACE);
-        let shape = if custom_marker || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        let shape = if custom_marker || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || scale_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
             // `is_chainable` refuses it and the free-chain, phase and event windows never list it;
             // that is what lets those windows ignore the `activate` registry.
-            let ok_card = d.handler.is_some_and(|h| [c::TYPE_SPELL, c::TYPE_TRAP, c::TYPE_SPELL | c::TYPE_QUICKPLAY, c::TYPE_SPELL | c::TYPE_CONTINUOUS, c::TYPE_TRAP | c::TYPE_CONTINUOUS, c::TYPE_SPELL | c::TYPE_FIELD, c::TYPE_SPELL | c::TYPE_EQUIP, c::TYPE_TRAP | c::TYPE_COUNTER].contains(&u64::from(self.cards[h.0 as usize].data.card_type)));
+            let ok_card = d.handler.is_some_and(|h| [c::TYPE_SPELL, c::TYPE_TRAP, c::TYPE_SPELL | c::TYPE_QUICKPLAY, c::TYPE_SPELL | c::TYPE_CONTINUOUS, c::TYPE_TRAP | c::TYPE_CONTINUOUS, c::TYPE_SPELL | c::TYPE_FIELD, c::TYPE_SPELL | c::TYPE_EQUIP, c::TYPE_TRAP | c::TYPE_COUNTER].contains(&u64::from(self.cards[h.0 as usize].data.card_type)) || u64::from(self.cards[h.0 as usize].data.card_type) & (c::TYPE_PENDULUM | c::TYPE_MONSTER) == c::TYPE_PENDULUM | c::TYPE_MONSTER);
             ok_card && kind & !(c::EFFECT_TYPE_ACTIVATE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && d.flag[1] == 0
         } else if kind & c::EFFECT_TYPE_IGNITION != 0 {
             kind & !(c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0

@@ -1059,7 +1059,6 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn start_select_disable_field(&mut self, player: u8, count: u8, location1: u16, location2: u16, filter: Option<u32>, all_field: bool) -> bool {
         use crate::types::constants as k;
-        assert!(!self.field.is_flag(k::DUEL_PZONE), "the pendulum zones are not ported yet");
         let pzone_flags = if self.field.is_flag(k::DUEL_SEPARATE_PZONE) { 0 } else { 0xC000_C000 };
         let emz = self.field.is_flag(k::DUEL_EMZONE);
         let mut base: u32 = 0xe0e0_e0e0;
@@ -1112,7 +1111,6 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn start_select_field_zone(&mut self, player: u8, count: u8, location1: u16, location2: u16, filter: Option<u32>) -> bool {
         use crate::types::constants as k;
-        assert!(!self.field.is_flag(k::DUEL_PZONE), "the pendulum zones are not ported yet");
         let mut filter = filter.unwrap_or(0xe0e0_e0e0);
         filter |= if self.field.is_flag(k::DUEL_EMZONE) { 0x0080_0080 } else { 0x00E0_00E0 };
         filter |= if self.field.is_flag(k::DUEL_SEPARATE_PZONE) { 0 } else { 0xC000_C000 };

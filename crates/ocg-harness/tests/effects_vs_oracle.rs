@@ -79,6 +79,12 @@ fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
         spells.sort_unstable();
         card = spells[0];
     }
+    // a script marked `-- pendulum` stands in for a Pendulum Effect Monster
+    if s.script.contains("-- pendulum") {
+        let mut pend: Vec<u32> = base.codes().filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ & 0x100_0021 == 0x100_0021 && r.lscale == 1 && r.rscale == 1)).collect();
+        pend.sort_unstable();
+        card = pend[0];
+    }
     if let Some(code) = real {
         card = code;
     }
@@ -7653,4 +7659,37 @@ end",
         expect: &[0x0b],
         activations: None, draws: (0, 0),
     });
+}
+
+#[test]
+fn pendulum_activation_moves_the_card_into_the_zone() {
+    run_full(&Scenario {
+        name: "pendulum activation",
+        script: "-- pendulum
+function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetRange(LOCATION_HAND)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_SINGLE)
+  e2:SetCode(EFFECT_UPDATE_LSCALE)
+  e2:SetRange(LOCATION_PZONE)
+  e2:SetValue(3)
+  c:RegisterEffect(e2)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_IGNITION)
+  e3:SetRange(LOCATION_PZONE)
+  e3:SetOperation(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('p', c:GetLocation(), c:GetSequence(), c:GetType(), c:GetLeftScale(), c:GetRightScale(), c:IsLocation(LOCATION_PZONE), Duel.GetFieldCard(tp, LOCATION_PZONE, 0) == c, Duel.GetFieldCard(tp, LOCATION_PZONE, 1) == nil)
+  end)
+  c:RegisterEffect(e3)
+end",
+        cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: Some(1), draws: (0, 0),
+    }, false, None, 0x100_0000 | 0x800);
 }
