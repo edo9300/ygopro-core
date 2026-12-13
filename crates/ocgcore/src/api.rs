@@ -779,7 +779,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
-    fn card_enable_gemini_state(&mut self, card: CardId) {
+    fn card_enable_gemini_state(&mut self, card: CardId) -> crate::ids::EffectId {
         let mut e = crate::script::effect::EffectData::new(Some(card), crate::chain::PLAYER_NONE);
         e.kind = u16::try_from(crate::types::constants::EFFECT_TYPE_SINGLE).expect("fits");
         e.code = u32::try_from(crate::types::constants::EFFECT_GEMINI_STATUS).expect("fits");
@@ -789,6 +789,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.effects.push(e);
         let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
         self.card_add_effect(card, id).expect("a gemini effect is always registrable");
+        id
     }
 
     fn card_activate_effects(&self, card: CardId) -> Vec<crate::script::lua::ObjHandle> {
@@ -3505,7 +3506,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     /// A single effect `code | value` (`EnableCounterPermit` / `SetCounterLimit`), owned and handled by `card`.
-    fn add_counter_effect(&mut self, card: CardId, code: u64, value: i32, target: i32) {
+    fn add_counter_effect(&mut self, card: CardId, code: u64, value: i32, target: i32) -> crate::ids::EffectId {
         let mut e = crate::script::effect::EffectData::new(Some(card), crate::chain::PLAYER_NONE);
         e.kind = u16::try_from(crate::types::constants::EFFECT_TYPE_SINGLE).expect("fits");
         e.code = u32::try_from(code).expect("an effect code fits u32");
@@ -3514,6 +3515,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.effects.push(e);
         let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
         self.card_add_effect(card, id).expect("a counter effect is always registrable");
+        id
     }
 
     /// `card::is_can_add_counter`; `None` when a player `EFFECT_CANNOT_PLACE_COUNTER` effect exists.
@@ -3848,7 +3850,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::is_summonable_card(self, card)
     }
 
-    fn add_marker_effect(&mut self, card: CardId, code: u64) {
+    fn add_marker_effect(&mut self, card: CardId, code: u64) -> crate::ids::EffectId {
         let mut e = crate::script::effect::EffectData::new(Some(card), crate::chain::PLAYER_NONE);
         e.kind = u16::try_from(crate::types::constants::EFFECT_TYPE_SINGLE).expect("fits");
         e.code = u32::try_from(code).expect("an effect code fits u32");
@@ -3856,6 +3858,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.effects.push(e);
         let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
         self.card_add_effect(card, id).expect("a marker effect is always registrable");
+        id
     }
 
     fn set_card_status(&mut self, card: CardId, status: u32, enabled: bool) {

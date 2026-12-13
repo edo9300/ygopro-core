@@ -489,7 +489,7 @@ pub(crate) trait DuelAccess {
     fn card_can_remove_counter(&self, card: crate::ids::CardId, kind: u16, count: u16) -> Option<bool>;
     fn card_counter(&self, card: crate::ids::CardId, kind: u16) -> u32;
     fn card_all_counters(&self, card: crate::ids::CardId) -> Vec<(u16, u32)>;
-    fn add_counter_effect(&mut self, card: crate::ids::CardId, code: u64, value: i32, target: i32);
+    fn add_counter_effect(&mut self, card: crate::ids::CardId, code: u64, value: i32, target: i32) -> crate::ids::EffectId;
     fn card_can_add_counter(&mut self, card: crate::ids::CardId, player: u8, countertype: u16, count: u16, singly: bool, loc: u32) -> Option<bool>;
     fn card_add_counter(&mut self, card: crate::ids::CardId, player: u8, countertype: u16, count: u16, singly: bool) -> Option<bool>;
     fn card_relate_to_battle(&self, card: crate::ids::CardId) -> bool;
@@ -551,7 +551,7 @@ pub(crate) trait DuelAccess {
     fn is_capable_change_control(&mut self, card: crate::ids::CardId) -> bool;
     fn is_control_can_be_changed(&mut self, card: crate::ids::CardId, ignore_mzone: bool, zone: u32) -> bool;
     fn is_summonable_card(&mut self, card: crate::ids::CardId) -> bool;
-    fn add_marker_effect(&mut self, card: crate::ids::CardId, code: u64);
+    fn add_marker_effect(&mut self, card: crate::ids::CardId, code: u64) -> crate::ids::EffectId;
     /// Upstream: `card::set_status`.
     fn set_card_status(&mut self, card: crate::ids::CardId, status: u32, enabled: bool);
     fn add_custom_counter(&mut self, id: u32, activity: u8, function: i32) -> bool;
@@ -673,7 +673,7 @@ pub(crate) trait DuelAccess {
     /// runs the `EFFECT_MATERIAL_CHECK` effects.
     fn card_set_material(&mut self, card: crate::ids::CardId, materials: Vec<crate::ids::CardId>);
     /// `Card:EnableGeminiState`.
-    fn card_enable_gemini_state(&mut self, card: crate::ids::CardId);
+    fn card_enable_gemini_state(&mut self, card: crate::ids::CardId) -> crate::ids::EffectId;
     /// `Card:GetActivateEffect`: the card's `EFFECT_TYPE_ACTIVATE` effects.
     fn card_activate_effects(&self, card: crate::ids::CardId) -> Vec<super::ObjHandle>;
     fn card_is_gemini_state(&mut self, card: crate::ids::CardId) -> bool;

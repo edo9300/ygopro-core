@@ -443,9 +443,27 @@ fn set_hint_timing(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 getter!(get_code, |e| e.code);
 getter!(get_range, |e| e.range);
-getter!(get_target_range, |e| e.s_range);
 getter!(get_type, |e| e.kind);
-getter!(get_property, |e| e.flag[0]);
+
+/// `Effect:GetTargetRange()`: the self range and the opponent range (two results).
+fn get_target_range(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let e = effect(cx, id)?;
+    let (s, o) = (i64::from(e.s_range), i64::from(e.o_range));
+    cx.push_integer(s);
+    cx.push_integer(o);
+    Ok(Flow::Return)
+}
+
+/// `Effect:GetProperty()`: both property words (two results).
+fn get_property(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    let e = effect(cx, id)?;
+    let (a, b) = (i64::from(e.flag[0]), i64::from(e.flag[1]));
+    cx.push_integer(a);
+    cx.push_integer(b);
+    Ok(Flow::Return)
+}
 
 /// `Effect:GetOwner()`.
 fn get_owner(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
