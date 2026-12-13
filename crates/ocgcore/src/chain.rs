@@ -94,6 +94,15 @@ fn phase_event_code(code: u64) -> bool {
 /// Global aura effects whose consumers are all ported or sit behind an unported native.
 /// `EFFECT_FORCE_SPSUMMON_POSITION` is read only by the unported special-summon functions;
 /// `EFFECT_FORCE_MZONE` (= `EFFECT_MUST_USE_MZONE`) by `forced_zones`, which is ported.
+/// Effect codes the upstream core never reads (only scripts do, through `Card.IsHasEffect` / `Duel.IsPlayerAffectedByEffect`):
+/// registering one changes nothing in the engine, so the gate treats them like script-defined markers.
+const SCRIPT_ONLY_CODES: [u64; 17] = [
+    c::EFFECT_XYZ_MATERIAL, c::EFFECT_SYNCHRO_MATERIAL_CUSTOM, c::EFFECT_SPIRIT_DONOT_RETURN, c::EFFECT_SPIRIT_MAYNOT_RETURN, c::EFFECT_NECRO_VALLEY,
+    c::EFFECT_NECRO_VALLEY_IM, c::EFFECT_SYNCHRO_CHECK, c::EFFECT_MUST_BE_SMATERIAL, c::EFFECT_MUST_BE_FMATERIAL, c::EFFECT_MUST_BE_XMATERIAL,
+    c::EFFECT_MUST_BE_LMATERIAL, c::EFFECT_NO_EFFECT_DAMAGE, c::EFFECT_DISCARD_COST_CHANGE, c::EFFECT_HAND_SYNCHRO, c::EFFECT_REMOVE_SETCODE,
+    c::EFFECT_EXTRA_PENDULUM_SUMMON, c::EFFECT_IRON_WALL,
+];
+
 const AURA_CODES: [u64; 60] = [c::EFFECT_CANNOT_LOSE_LP, c::EFFECT_REVERSE_DAMAGE, c::EFFECT_REFLECT_DAMAGE, c::EFFECT_CHANGE_DAMAGE, c::EFFECT_REVERSE_RECOVER, c::EFFECT_ACTIVATE_COST, c::EFFECT_EXTRA_SUMMON_COUNT, c::EFFECT_CANNOT_SUMMON, c::EFFECT_IMMUNE_EFFECT, c::EFFECT_DISABLE, c::EFFECT_CANNOT_DISABLE, c::EFFECT_FORBIDDEN, c::EFFECT_AVOID_BATTLE_DAMAGE, c::EFFECT_REFLECT_BATTLE_DAMAGE, c::EFFECT_ALSO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_DAMAGE, c::EFFECT_NO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_STAT, c::EFFECT_CANNOT_SSET, c::EFFECT_CANNOT_INACTIVATE, c::EFFECT_CANNOT_DISEFFECT, c::EFFECT_CANNOT_CHANGE_POSITION, c::EFFECT_CANNOT_FLIP_SUMMON, c::EFFECT_CANNOT_BE_EFFECT_TARGET, c::EFFECT_CANNOT_SELECT_EFFECT_TARGET, c::EFFECT_CANNOT_SPECIAL_SUMMON, c::EFFECT_CANNOT_TO_HAND, c::EFFECT_CANNOT_TO_GRAVE, c::EFFECT_CANNOT_TO_DECK, c::EFFECT_CANNOT_REMOVE, c::EFFECT_CANNOT_RELEASE, c::EFFECT_UNRELEASABLE_SUM, c::EFFECT_UNRELEASABLE_NONSUM, c::EFFECT_UNRELEASABLE_EFFECT, c::EFFECT_TRIBUTE_LIMIT, c::EFFECT_INDESTRUCTABLE, c::EFFECT_INDESTRUCTABLE_BATTLE, c::EFFECT_INDESTRUCTABLE_EFFECT, c::EFFECT_INDESTRUCTABLE_COUNT, c::EFFECT_DESTROY_SUBSTITUTE, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_PATRICIAN_OF_DARKNESS, c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE];
 
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
@@ -1346,7 +1355,9 @@ impl<H: Host> Duel<H> {
         let public_effect = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && [c::EFFECT_PUBLIC, c::EFFECT_SET_POSITION].contains(&u64::from(d.code)) && d.handler.is_some();
         // A script-defined marker: a plain single effect whose code is a card-id-sized custom value (`Auxiliary.DoubleSnareValidity`).
         // Nothing in the engine reads such a code; only `Card.IsHasEffect(code)` does, and that goes through `card_is_affected_by_effect`.
-        let custom_marker = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && (0x10_0000..0x1000_0000).contains(&u64::from(d.code)) && d.handler.is_some() && d.operation == 0 && (kind == c::EFFECT_TYPE_FIELD || d.condition == 0);
+        let script_only = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && SCRIPT_ONLY_CODES.contains(&u64::from(d.code)) && d.handler.is_some();
+        let custom_marker = script_only
+            || ((kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && (0x10_0000..0x1000_0000).contains(&u64::from(d.code)) && d.handler.is_some() && d.operation == 0 && (kind == c::EFFECT_TYPE_FIELD || d.condition == 0));
         // The Xyz procedure's check effect (`proc_xyz.lua`, code 946): only ever reached as a label object by its own procedure.
         let xyz_check = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == 946 && d.handler.is_some();
         // `EFFECT_LEAVE_FIELD_REDIRECT` on a card: read by `card_leave_field_redirect` (the send step and `Card:GetLeaveFieldDest`).
@@ -1388,7 +1399,7 @@ impl<H: Host> Duel<H> {
         // ported, or an aura whose consumers are all ported. Count limits are modelled for these (`SolveContinuous`).
         let global = d.flag[0] & eflag::FIELD_ONLY != 0;
         let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || u64::from(d.code) == c::EFFECT_DESTROY_REPLACE || u64::from(d.code) == c::EFFECT_SEND_REPLACE || u64::from(d.code) == c::EFFECT_RELEASE_REPLACE || custom_event || phase_event_code(u64::from(d.code)));
-        let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
+        let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || SCRIPT_ONLY_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
         let shape = if global { global_continuous || global_aura } else { shape };
         shape
             && d.flag[0] & (eflag::LIMIT_ZONE | eflag::EVENT_PLAYER) == 0

@@ -1876,3 +1876,10 @@ Not done: `MSG_MATCH_KILL` has no dedicated oracle scenario (no corpus card exer
 - Probe over the 111 corpus scripts naming the damage-modifying codes: the battle-damage refusals are gone (the rest are other shapes). Eight-mask sweep: only the known pointer-order class differs; 4848423 now agrees (mask 33: 1080 → 1082). Workspace tests pass.
 
 Not done: the damage-change branch of battle step 27 (`damage_change_effect`), codes 96, 250, 313, 36, 150, 243, Trap monsters. The port is still unfinished.
+
+## Slice 115: script-only effect codes admitted
+
+- Found by scanning `oracle/*.cpp` for every `EFFECT_*` constant it never reads: 17 codes (`EFFECT_NO_EFFECT_DAMAGE`, `EFFECT_HAND_SYNCHRO`, `EFFECT_SYNCHRO_MATERIAL_CUSTOM`, `EFFECT_MUST_BE_*MATERIAL`, `EFFECT_SPIRIT_*`, `EFFECT_NECRO_VALLEY*`, `EFFECT_IRON_WALL`, ...) are read only by Lua scripts. The gate admits them (`SCRIPT_ONLY_CODES`) as Single or Field effects, with any condition/operation/value function, including as global effects: registering one changes nothing in the engine.
+- Probe over the 103 corpus scripts naming them: 237 → 284 agree, no divergence. Eight-mask sweep: only known pointer-order classes differ (33: 1082 → 1085, 524290: 869 → 878). Workspace tests pass.
+
+Not done: codes 36, 150, 243 (core-read), 1113-style event codes and the rest of the refusal backlog, Trap monsters. The port is still unfinished.
