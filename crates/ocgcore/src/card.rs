@@ -138,6 +138,8 @@ pub struct Card {
     pub(crate) temp_level: u32,
     /// Upstream: `temp.rank`.
     pub(crate) temp_rank: u32,
+    /// Upstream: `temp.lscale` / `temp.rscale`.
+    pub(crate) temp_scale: [u32; 2],
     /// Upstream: `temp.base_attack`, `temp.attack`, `temp.base_defense`, `temp.defense`; -1 when
     /// unset (upstream's `UINT32_MAX`).
     pub(crate) temp_stats: [i32; 4],
@@ -212,7 +214,7 @@ impl Default for Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, pzone: false, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, attack_announce_count: 0, equiping_target: None, pre_equip_target: None, equiping_cards: Vec::new(), immune_effect: Vec::new(), unique_pos: [0; 2], unique_code: 0, unique_location: 0, unique_fieldid: 0, unique_effect: None, attacked_count: 0, attacked_cards: AttackerMap::default(), announced_cards: AttackerMap::default(), indestructable_effects: std::collections::BTreeMap::new(), direct_attackable: false, spsummon_code: 0, attack_all_target: true, assume: std::collections::BTreeMap::new(), attack_controler: None, battled_cards: AttackerMap::default(), effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), xyz_materials: Vec::new(), overlay_target: None, pre_overlay_target: None, ov_loc: None, material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], temp_position: u32::MAX, summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, pzone: false, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, attack_announce_count: 0, equiping_target: None, pre_equip_target: None, equiping_cards: Vec::new(), immune_effect: Vec::new(), unique_pos: [0; 2], unique_code: 0, unique_location: 0, unique_fieldid: 0, unique_effect: None, attacked_count: 0, attacked_cards: AttackerMap::default(), announced_cards: AttackerMap::default(), indestructable_effects: std::collections::BTreeMap::new(), direct_attackable: false, spsummon_code: 0, attack_all_target: true, assume: std::collections::BTreeMap::new(), attack_controler: None, battled_cards: AttackerMap::default(), effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), xyz_materials: Vec::new(), overlay_target: None, pre_overlay_target: None, ov_loc: None, material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_scale: [u32::MAX; 2], temp_stats: [-1; 4], temp_position: u32::MAX, summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
     }
 
     /// The card's printed data.
@@ -281,16 +283,6 @@ impl Card {
         if self.is_in_mzone() { self.data.defense.max(0) } else { self.data.defense }
     }
 
-    /// Upstream: `card::get_lscale`; the pendulum zone is not supported yet, so the printed value.
-    pub(crate) fn left_scale(&self) -> u32 {
-        self.data.left_scale
-    }
-
-    /// Upstream: `card::get_rscale`.
-    pub(crate) fn right_scale(&self) -> u32 {
-        self.data.right_scale
-    }
-
     /// Upstream: `card::get_link`.
     pub(crate) fn link(&self) -> u32 {
         if self.data.card_type & TYPE_LINK == 0 || self.status & STATUS_NO_LEVEL != 0 { 0 } else { self.data.level }
@@ -329,7 +321,7 @@ impl Card {
     ///
     /// Each requested field is `u16 size, u32 flag, value`; `IS_PUBLIC` and the terminating
     /// `QUERY_END` are always written.
-    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, equip_target: Option<&Card>, card_type: u32, props: (u32, u64), stats: Option<[i32; 6]>, targets: &[&Card], materials: &[u32], w: &mut Writer) {
+    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, equip_target: Option<&Card>, card_type: u32, props: (u32, u64, [u32; 2]), stats: Option<[i32; 6]>, targets: &[&Card], materials: &[u32], w: &mut Writer) {
         let field32 = |w: &mut Writer, flag: u32, v: u32| {
             if flags & flag != 0 {
                 w.u16(8).u32(flag).u32(v);
@@ -397,8 +389,8 @@ impl Card {
         field32(w, QUERY_STATUS, self.status);
         // Always written (the C++ has a "to remove once servers are updated" hack for this).
         w.u16(5).u32(QUERY_IS_PUBLIC).u8(u8::from(self.is_public(related_to_chains)));
-        field32(w, QUERY_LSCALE, self.left_scale());
-        field32(w, QUERY_RSCALE, self.right_scale());
+        field32(w, QUERY_LSCALE, props.2[0]);
+        field32(w, QUERY_RSCALE, props.2[1]);
         if flags & QUERY_LINK != 0 {
             w.u16(12).u32(QUERY_LINK).u32(self.link()).u32(self.link_marker());
         }
@@ -495,7 +487,7 @@ mod tests {
     #[test]
     fn query_always_ends_with_public_and_end_markers() {
         let mut w = Writer::new();
-        card(TYPE_MONSTER, 4).write_infos(0, false, None, None, 0, (0, 0), None, &[], &[], &mut w);
+        card(TYPE_MONSTER, 4).write_infos(0, false, None, None, 0, (0, 0, [0, 0]), None, &[], &[], &mut w);
         // IS_PUBLIC (u16 5, u32 flag, u8) then QUERY_END (u16 4, u32 flag)
         assert_eq!(w.finish().len(), 7 + 6);
     }

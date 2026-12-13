@@ -2264,6 +2264,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Ok(())
     }
 
+    fn card_scale(&mut self, card: CardId, left: bool) -> u32 {
+        self.card_get_scale(card, left)
+    }
+
     fn card_data_of_card_code(&self, card: CardId) -> u32 {
         self.cards[card.0 as usize].data.code
     }
@@ -4225,8 +4229,8 @@ impl<H: Host> Duel<H> {
     }
 
     /// `card::get_attribute` and `card::get_race` for a query: the live getters, as upstream calls them.
-    fn query_props(&mut self, id: CardId) -> (u32, u64) {
-        (self.card_get_attribute(id) as u32, self.card_get_race(id))
+    fn query_props(&mut self, id: CardId) -> (u32, u64, [u32; 2]) {
+        (self.card_get_attribute(id) as u32, self.card_get_race(id), [self.card_get_scale(id, true), self.card_get_scale(id, false)])
     }
 
     /// `card::get_type` for a query: the unconditional, plain-valued type effects (`Duel.Equip`'s
@@ -4234,6 +4238,9 @@ impl<H: Host> Duel<H> {
     fn query_type(&self, id: CardId) -> u32 {
         use crate::types::constants as c;
         let k = &self.cards[id.0 as usize];
+        if k.location == field::SZONE && k.pzone {
+            return (c::TYPE_PENDULUM + c::TYPE_SPELL) as u32;
+        }
         let mut kind = k.data.card_type;
         let single = &k.effects.single;
         let mut effects: Vec<crate::ids::EffectId> = single.range(c::EFFECT_ADD_TYPE as u32);
@@ -4348,7 +4355,7 @@ impl<H: Host> Duel<H> {
                     _ => pf.list(loc).map(|l| l.to_vec()).unwrap_or_default(),
                 }
             };
-            let props: std::collections::HashMap<CardId, (u32, u64)> = ids.iter().map(|&id| (id, self.query_props(id))).collect();
+            let props: std::collections::HashMap<CardId, (u32, u64, [u32; 2])> = ids.iter().map(|&id| (id, self.query_props(id))).collect();
             let publics: std::collections::HashSet<CardId> = ids.iter().copied().filter(|&id| self.query_is_public_effect(id)).collect();
             let stats: std::collections::HashMap<CardId, [i32; 6]> = ids.into_iter().filter_map(|id| self.query_stats(id).map(|s| (id, s))).collect();
             let pf = &self.field.players[usize::from(player.id())];

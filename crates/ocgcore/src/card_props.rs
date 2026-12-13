@@ -572,6 +572,48 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `card::get_rank`.
+    /// Upstream: `card::get_lscale` / `card::get_rscale`: outside the Pendulum Zone the printed
+    /// scale; inside it the update and change effects apply.
+    pub(crate) fn card_get_scale(&mut self, card: CardId, left: bool) -> u32 {
+        let i = card.0 as usize;
+        let side = usize::from(!left);
+        let printed = if left { self.cards[i].data.left_scale } else { self.cards[i].data.right_scale };
+        let k = &self.cards[i];
+        if !(k.location == crate::field::SZONE && k.pzone) {
+            return printed;
+        }
+        if k.temp_scale[side] != u32::MAX {
+            return k.temp_scale[side];
+        }
+        let (update, change) = if left { (c::EFFECT_UPDATE_LSCALE, c::EFFECT_CHANGE_LSCALE) } else { (c::EFFECT_UPDATE_RSCALE, c::EFFECT_CHANGE_RSCALE) };
+        let mut scale = i64::from(printed);
+        self.cards[i].temp_scale[side] = printed;
+        let mut effects = self.card_filter_effect(card, u32::try_from(update).unwrap(), false);
+        effects.extend(self.card_filter_effect(card, u32::try_from(change).unwrap(), true));
+        let (mut up, mut upc) = (0i64, 0i64);
+        for e in effects {
+            let (code, kind, flags) = {
+                let d = &self.effects[e.0 as usize];
+                (u64::from(d.code), u64::from(d.kind), d.flag[0])
+            };
+            let v = i64::from(self.stat_value(e, card));
+            if code == update {
+                if kind & c::EFFECT_TYPE_SINGLE != 0 && flags & crate::chain::eflag::SINGLE_RANGE == 0 {
+                    up += v;
+                } else {
+                    upc += v;
+                }
+            } else {
+                scale = v;
+                up = 0;
+            }
+            self.cards[i].temp_scale[side] = scale as u32;
+        }
+        scale += up + upc;
+        self.cards[i].temp_scale[side] = u32::MAX;
+        scale as u32
+    }
+
     pub(crate) fn card_get_rank(&mut self, card: CardId) -> u32 {
         self.level_or_rank(card, true)
     }

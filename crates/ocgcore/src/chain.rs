@@ -698,8 +698,8 @@ impl<H: Host> Duel<H> {
             attack: self.card_get_attack(card),
             defense: self.card_get_defense(card),
             link: self.cards[card.0 as usize].link(),
-            lscale: self.cards[card.0 as usize].left_scale(),
-            rscale: self.cards[card.0 as usize].right_scale(),
+            lscale: self.card_get_scale(card, true),
+            rscale: self.card_get_scale(card, false),
             setcodes: {
                 let mut s = self.card_get_set_card(card);
                 s.sort_unstable();

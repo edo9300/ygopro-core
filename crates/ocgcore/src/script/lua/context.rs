@@ -455,6 +455,9 @@ pub(crate) trait DuelAccess {
     fn swap_sequence(&mut self, card1: crate::ids::CardId, card2: crate::ids::CardId);
     fn move_to_field_lua(&mut self, card: crate::ids::CardId, move_player: u8, player: u8, destination: u16, positions: u8, enable: bool, zone: u32) -> Result<(), String>;
     fn last_return_bool(&self) -> bool;
+    /// `Card.GetLeftScale` / `GetRightScale`.
+    fn card_scale(&mut self, card: crate::ids::CardId, left: bool) -> u32;
+
     fn card_data_of_card_code(&self, card: crate::ids::CardId) -> u32;
     fn last_return_value(&self) -> i32;
     fn move_sequence(&mut self, card: crate::ids::CardId, seq: u8, location: Option<u16>) -> Result<bool, String>;

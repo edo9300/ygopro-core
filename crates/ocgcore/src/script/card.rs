@@ -155,8 +155,18 @@ getter!(get_controler, |k| k.controller.map_or(2, |p| i64::from(p.id())));
 getter!(get_previous_controler, |k| k.previous.controller.map_or(2, |p| i64::from(p.id())));
 getter!(get_reason, |k| i64::from(k.reason));
 getter!(get_reason_player, |k| k.reason_player.map_or(0, |p| i64::from(p.id())));
-getter!(get_left_scale, |k| i64::from(k.left_scale()));
-getter!(get_right_scale, |k| i64::from(k.right_scale()));
+fn get_left_scale(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let v = duel_of(cx)?.card_scale(id, true);
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
+fn get_right_scale(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    let v = duel_of(cx)?.card_scale(id, false);
+    cx.push_integer(i64::from(v));
+    Ok(Flow::Return)
+}
 getter!(get_text_attack, |k| if has_status_bit(k, c::STATUS_NO_LEVEL) { 0 } else { i64::from(k.data().attack) });
 getter!(get_text_defense, |k| if has_status_bit(k, c::STATUS_NO_LEVEL) { 0 } else { i64::from(k.data().defense) });
 getter!(get_destination, |k| i64::from(k.sendto.location));
