@@ -1515,6 +1515,28 @@ impl<H: Host> Duel<H> {
             }
             26 => {
                 self.damage_calculation(true);
+                self.core.battle_damage_arg = self.core.battle_damage_change;
+                if self.core.battle_damage_change.is_none() {
+                    let attacker = self.core.attacker.expect("attacking");
+                    let target = self.core.attack_target;
+                    let reason_card = self.core.battle_reason_card;
+                    let tp = self.infos.turn_player.id();
+                    for p in [tp, 1 - tp] {
+                        let amount = self.core.battle_damage[usize::from(p)];
+                        if amount == 0 {
+                            continue;
+                        }
+                        let rc = reason_card.expect("damage has a reason card");
+                        let rp = self.cards[rc.0 as usize].controller.map_or(crate::chain::PLAYER_NONE, |pl| pl.id());
+                        self.raise_single_event(attacker, None, c::EVENT_PRE_BATTLE_DAMAGE as u32, None, 0, rp, p, amount);
+                        if let Some(t) = target {
+                            self.raise_single_event(t, None, c::EVENT_PRE_BATTLE_DAMAGE as u32, None, 0, rp, p, amount);
+                        }
+                        self.raise_event(Some(rc), c::EVENT_PRE_BATTLE_DAMAGE as u32, None, 0, rp, p, amount);
+                    }
+                }
+                self.process_single_event();
+                self.process_instant_event();
                 self.core.damage_calculated = true;
                 Flow::Next
             }
@@ -1531,14 +1553,18 @@ impl<H: Host> Duel<H> {
                         self.cards[t.0 as usize].battled_cards.add(Some((attacker, fid_a)));
                     }
                 }
+                self.core.chain_attack = false;
+                let damchange = self.core.battle_damage_arg.take();
+                let reason_card = self.core.battle_reason_card;
+                let rp = reason_card.and_then(|rc| self.cards[rc.0 as usize].controller).map_or(crate::chain::PLAYER_NONE, |pl| pl.id());
                 for p in 0..2u8 {
                     let amount = self.core.battle_damage[usize::from(p)];
                     if amount > 0 {
-                        let attacker = self.core.battle_reason_card.or(self.core.attacker);
-                        let rp = attacker.and_then(|a| self.cards[a.0 as usize].controller).map_or(crate::chain::PLAYER_NONE, |pl| pl.id());
-                        self.proc.emplace(Unit::LpChange { player: Player::from_id(p).expect("0 or 1"), amount, recover: false, reason: c::REASON_BATTLE as u32, reason_effect: None, reason_player: rp, is_step: false, reflected: false, reason_card: attacker });
+                        let (reason, reason_effect) = if damchange.is_some() { (c::REASON_EFFECT as u32, damchange) } else { (c::REASON_BATTLE as u32, None) };
+                        self.proc.emplace(Unit::LpChange { player: Player::from_id(p).expect("0 or 1"), amount, recover: false, reason, reason_effect, reason_player: rp, is_step: false, reflected: false, reason_card });
                     }
                 }
+                self.reset_phase(c::PHASE_DAMAGE_CAL as u32);
                 self.adjust_all();
                 Flow::Next
             }
@@ -1757,7 +1783,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::calculate_battle_damage`: fills `core.battle_damage` and returns which of
     /// the attacker and the target are destroyed by the battle. `EFFECT_BATTLE_DAMAGE_TO_EFFECT`
-    /// (the damage becomes effect damage) is not ported and refuses loudly.
+    /// (the damage becomes effect damage) leaves the damage unmodified and is kept in `core.battle_damage_change`.
     fn calculate_battle_damage(&mut self) -> [bool; 2] {
         use crate::ids::EffectId;
         let attacker = self.core.attacker.expect("attacking");
@@ -1888,8 +1914,11 @@ impl<H: Host> Duel<H> {
             dmg[damp] = a;
             reason_card = Some(attacker);
         }
+        let mut damchange = None;
         if let (Some(rc), false) = (reason_card, pierce) {
-            assert!(self.card_is_affected_by_effect(rc, c::EFFECT_BATTLE_DAMAGE_TO_EFFECT as u32).is_none(), "EFFECT_BATTLE_DAMAGE_TO_EFFECT is not ported yet");
+            damchange = self.card_is_affected_by_effect(rc, c::EFFECT_BATTLE_DAMAGE_TO_EFFECT as u32);
+        }
+        if let (Some(rc), false, None) = (reason_card, pierce, damchange) {
             let dam_card = if rc == attacker { target } else { Some(attacker) };
             let mut both = false;
             if self.card_is_affected_by_effect(rc, c::EFFECT_BOTH_BATTLE_DAMAGE as u32).is_some()
@@ -1940,8 +1969,12 @@ impl<H: Host> Duel<H> {
                 dmg[1 - damp] = 0;
             }
         }
+        if dmg[0] == 0 && dmg[1] == 0 {
+            reason_card = None;
+        }
         self.core.battle_damage = dmg;
         self.core.battle_reason_card = reason_card;
+        self.core.battle_damage_change = damchange;
         bd
     }
 

@@ -27,7 +27,8 @@ pub(crate) const CHAIN_HAND_TRIGGER: u32 = 0x20;
 /// Events a global continuous effect may listen to: each is raised at every site of the units this core
 /// runs. See the raise-site map in `PORT_STATUS.md`.
 /// Events raised on the card itself by a ported operation (`raise_single_event`), whose card triggers run.
-const SINGLE_TRIGGER_EVENTS: [u64; 39] = [
+const SINGLE_TRIGGER_EVENTS: [u64; 40] = [
+    c::EVENT_PRE_BATTLE_DAMAGE,
     c::EVENT_PREDRAW, c::EVENT_EQUIP, c::EVENT_ADJUST, c::EVENT_CHAIN_DISABLED, c::EVENT_CHAIN_NEGATED, c::EVENT_BECOME_TARGET,
     c::EVENT_DESTROY,
     c::EVENT_BATTLE_CONFIRM, c::EVENT_DAMAGE, c::EVENT_RECOVER,
@@ -45,7 +46,8 @@ const SINGLE_TRIGGER_EVENTS: [u64; 39] = [
     c::EVENT_PRE_DAMAGE_CALCULATE,
 ];
 
-const CONTINUOUS_EVENTS: [u64; 52] = [
+const CONTINUOUS_EVENTS: [u64; 53] = [
+    c::EVENT_PRE_BATTLE_DAMAGE,
     c::EVENT_PREDRAW, c::EVENT_EQUIP, c::EVENT_ADJUST, c::EVENT_CHAIN_DISABLED, c::EVENT_CHAIN_NEGATED, c::EVENT_BECOME_TARGET, c::EVENT_BE_MATERIAL,
     c::EVENT_DESTROY, c::EVENT_PAY_LPCOST,
     c::EVENT_LEAVE_FIELD,
@@ -1350,11 +1352,11 @@ impl<H: Host> Duel<H> {
                 }
                 _ => false,
             };
-        // The battle damage modifiers read by `calculate_battle_damage` (`EFFECT_BATTLE_DAMAGE_TO_EFFECT` is not ported).
+        // The battle damage modifiers read by `calculate_battle_damage` (`EFFECT_BATTLE_DAMAGE_TO_EFFECT` included).
         let battle_damage_effect = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD || kind == c::EFFECT_TYPE_EQUIP)
             && [
                 c::EFFECT_DEFENSE_ATTACK, c::EFFECT_CHANGE_BATTLE_STAT, c::EFFECT_NO_BATTLE_DAMAGE, c::EFFECT_AVOID_BATTLE_DAMAGE, c::EFFECT_REFLECT_BATTLE_DAMAGE,
-                c::EFFECT_PIERCE, c::EFFECT_BOTH_BATTLE_DAMAGE, c::EFFECT_ALSO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_DAMAGE,
+                c::EFFECT_PIERCE, c::EFFECT_BOTH_BATTLE_DAMAGE, c::EFFECT_ALSO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_DAMAGE, c::EFFECT_BATTLE_DAMAGE_TO_EFFECT,
             ]
             .contains(&u64::from(d.code))
             && d.handler.is_some();

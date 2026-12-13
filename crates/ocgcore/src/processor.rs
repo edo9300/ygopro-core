@@ -454,6 +454,9 @@ pub(crate) struct Core {
     pub(crate) battle_damage: [u32; 2],
     /// The card `calculate_battle_damage` blames for the damage (upstream `Processors::BattleCommand::reason_card`).
     pub(crate) battle_reason_card: Option<crate::ids::CardId>,
+    /// Upstream: the `damage_change_effect` of `calculate_battle_damage`, and the copy `BattleCommand` keeps in its argument.
+    pub(crate) battle_damage_change: Option<crate::ids::EffectId>,
+    pub(crate) battle_damage_arg: Option<crate::ids::EffectId>,
     /// Upstream: `core.attack_cost_paid`, `core.damage_calculated`.
     pub(crate) attack_cost_paid: u8,
     pub(crate) damage_calculated: bool,

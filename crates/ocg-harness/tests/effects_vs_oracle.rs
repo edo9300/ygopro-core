@@ -4312,6 +4312,21 @@ fn battle_damage_modifiers_agree_with_the_oracle() {
 }
 
 #[test]
+fn battle_damage_that_becomes_effect_damage_and_the_pre_damage_event() {
+    let listener = "local pe = Effect.CreateEffect(mine) pe:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) pe:SetCode(EVENT_PRE_BATTLE_DAMAGE)
+    pe:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('pre', tp, ep, ev, r, rp, eg and eg:GetCount()) end) Duel.RegisterEffect(pe, 0)
+    local se = Effect.CreateEffect(mine) se:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS) se:SetCode(EVENT_PRE_BATTLE_DAMAGE)
+    se:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('pre single', tp, ep, ev, r, rp) end) mine:RegisterEffect(se)
+    ";
+    let d = |name: &'static str, setup: &str| battle_damage_variant_ex(name, setup, 0x1, true, &[0x0b, 0x5b]);
+    d("pre damage", &format!("{listener}add(mine, EFFECT_CHANGE_BATTLE_DAMAGE, 300)"));
+    d("to effect", "add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT)");
+    d("to effect listener", &format!("{listener}add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT)"));
+    battle_damage_variant_ex("to effect reverse", "add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT) local pe = Effect.CreateEffect(mine) pe:SetType(EFFECT_TYPE_FIELD) pe:SetCode(EFFECT_REVERSE_DAMAGE) pe:SetProperty(EFFECT_FLAG_PLAYER_TARGET) pe:SetTargetRange(0, 1) pe:SetValue(1) Duel.RegisterEffect(pe, 0)", 0x1, true, &[0x0b, 0x5c]);
+    battle_damage_variant_ex("to effect monster", &format!("{listener}add(mine, EFFECT_CHANGE_BATTLE_STAT, 5000) add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT)"), 0x1, false, &[0x0b, 0x5b]);
+}
+
+#[test]
 fn change_position_events_reach_their_listeners() {
     run(&Scenario {
         name: "change pos events",
