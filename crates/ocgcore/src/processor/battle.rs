@@ -362,17 +362,39 @@ impl<H: Host> Duel<H> {
                 }
             }
             self.adjust_disable_check_list();
-            self.refresh_location_info(false);
-            self.control_adjust();
+            self.proc.emplace(Unit::RefreshLoc { previously_disabled: 0, current: None, dis_count: 0, disfield: Vec::new(), extra_mzone: Vec::new(), extra_szone: Vec::new() });
             return Flow::Next;
         }
         if step == 2 {
+            // upstream step 3: a Trap Monster under `EFFECT_DISABLE_TRAPMONSTER` goes back to the Spell/Trap Zone
+            let mut sets: [Vec<CardId>; 2] = [Vec::new(), Vec::new()];
+            for p in 0..2usize {
+                let zone: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
+                for card in zone {
+                    if u64::from(self.card_get_type(card)) & c::TYPE_TRAPMONSTER != 0 && self.card_is_affected_by_effect(card, c::EFFECT_DISABLE_TRAPMONSTER as u32).is_some() {
+                        sets[p].push(card);
+                    }
+                }
+                sets[p].sort_unstable();
+            }
+            if !sets[0].is_empty() || !sets[1].is_empty() {
+                self.core.re_adjust = true;
+                self.core.trap_monster_adjust_set = sets;
+                self.proc.emplace(Unit::TrapMonsterAdjust { to_grave: Vec::new(), oppo_selection: false });
+            }
+            return Flow::Next;
+        }
+        if step == 3 {
+            self.control_adjust();
+            return Flow::Next;
+        }
+        if step == 4 {
             if !self.core.selfdes_disabled {
                 self.adjust_self_destroy_set();
             }
             return Flow::Next;
         }
-        if step == 3 {
+        if step == 5 {
             // equip check: an equip card whose target no longer satisfies its equip limit is destroyed
             let tp = usize::from(self.infos.turn_player.id());
             let mut destroy_set = Vec::new();
@@ -392,7 +414,7 @@ impl<H: Host> Duel<H> {
             }
             return Flow::Next;
         }
-        if step == 4 {
+        if step == 6 {
             // upstream step 11: `EFFECT_SET_POSITION` forces a monster's battle position
             let mut tp = usize::from(self.infos.turn_player.id());
             let mut adjust: Vec<(CardId, u32)> = Vec::new();

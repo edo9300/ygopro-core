@@ -2,7 +2,7 @@
 //!
 //! Upstream: `field::get_control`, `field::process(Processors::GetControl&)`, `field::set_control`,
 //! `card::refresh_control_status` and `Processors::Adjust` step 4. Not ported (each asserts it is
-//! absent instead of guessing): `EFFECT_REMOVE_BRAINWASHING`, trap monsters, `unique_code` cards,
+//! absent instead of guessing): `EFFECT_REMOVE_BRAINWASHING`, `unique_code` cards in swaps,
 //! `SelectCard` is ported, `filter_disable_related_cards` (nothing the gate admits is disable-related),
 //! `SwapControl` and `ControlAdjust`.
 
@@ -40,8 +40,13 @@ impl<H: Host> Duel<H> {
         if k.location != MZONE {
             return false;
         }
-        assert!(k.data.card_type as u64 & c::TYPE_TRAPMONSTER == 0, "trap monsters in control changes are not ported yet");
         if !ignore_mzone && self.useable_count_other(Some(card), 1 - ctl.id(), MZONE, ctl.id(), crate::zones::LOCATION_REASON_CONTROL, zone).0 <= 0 {
+            return false;
+        }
+        if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE)
+            && u64::from(self.card_get_type(card)) & c::TYPE_TRAPMONSTER != 0
+            && self.useable_count_other(Some(card), 1 - ctl.id(), crate::field::SZONE, ctl.id(), crate::zones::LOCATION_REASON_CONTROL, 0xff).0 <= 0
+        {
             return false;
         }
         self.card_is_capable_change_control(card)
@@ -182,7 +187,7 @@ impl<H: Host> Duel<H> {
                 for (list, owner) in [(targets1.clone(), p1), (targets2.clone(), p2)] {
                     for card in list {
                         let k = &self.cards[card.0 as usize];
-                        assert!(k.data.card_type as u64 & c::TYPE_TRAPMONSTER == 0 && k.unique_code == 0, "trap monsters and unique cards in swaps are not ported yet");
+                        assert!(k.unique_code == 0, "unique cards in swaps are not ported yet");
                         if k.overlay_target.is_some() || k.controller != Some(owner) || k.location != MZONE || !self.card_is_capable_change_control(card) {
                             return Flow::Jump(9);
                         }
@@ -297,11 +302,16 @@ impl<H: Host> Duel<H> {
                 let mut kept = Vec::new();
                 for &card in targets.iter() {
                     let k = &self.cards[card.0 as usize];
-                    assert!(k.data.card_type as u64 & c::TYPE_TRAPMONSTER == 0, "trap monsters in control changes are not ported yet");
                     let mut change = k.controller != Some(player) && k.controller.is_some() && k.location == MZONE;
                     change &= self.card_is_affected_by_effect(card, u32::try_from(c::EFFECT_CANNOT_CHANGE_CONTROL).expect("fits")).is_none();
                     if let Some(e) = reason_effect {
                         change &= self.card_is_affected_by(card, Some(e));
+                    }
+                    if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE)
+                        && u64::from(self.card_get_type(card)) & c::TYPE_TRAPMONSTER != 0
+                        && self.useable_count_other(Some(card), pid, crate::field::SZONE, pid, crate::zones::LOCATION_REASON_CONTROL, 0xff).0 <= 0
+                    {
+                        change = false;
                     }
                     if change {
                         kept.push(card);
@@ -389,6 +399,78 @@ impl<H: Host> Duel<H> {
             _ => {
                 self.core.operated_set = targets.clone();
                 self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));
+                Flow::Done
+            }
+        }
+    }
+
+    /// Upstream: `field::process(Processors::TrapMonsterAdjust&)`: the Trap Monsters of `core.trap_monster_adjust_set` return to
+    /// the Spell/Trap Zone (the player chooses which stay when there are too few zones; the rest go to the Graveyard).
+    pub(super) fn trap_monster_adjust_unit(&mut self, to_grave: &mut Vec<CardId>, oppo_selection: &mut bool, step: u16) -> Flow {
+        let check_player = |this: &Self, oppo: bool| if oppo { this.infos.turn_player.opponent() } else { this.infos.turn_player };
+        match step {
+            0 => {
+                if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE) {
+                    return Flow::Jump(3);
+                }
+                to_grave.clear();
+                Flow::Next
+            }
+            1 => {
+                let cp = check_player(self, *oppo_selection);
+                let ci = usize::from(cp.id());
+                self.refresh_location_info_instant();
+                let fcount = self.useable_count_other(None, cp.id(), crate::field::SZONE, cp.id(), 0, 0xff).0;
+                if fcount <= 0 {
+                    to_grave.extend(std::mem::take(&mut self.core.trap_monster_adjust_set[ci]));
+                    to_grave.sort_unstable();
+                    to_grave.dedup();
+                    Flow::Jump(2)
+                } else if self.core.trap_monster_adjust_set[ci].len() as i32 > fcount {
+                    let ct = u8::try_from(self.core.trap_monster_adjust_set[ci].len() as i32 - fcount).unwrap_or(u8::MAX);
+                    self.core.select_cards = self.core.trap_monster_adjust_set[ci].clone();
+                    super::emit(&mut self.out, |w| {
+                        w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(cp.id()).u64(502);
+                    });
+                    self.proc.emplace(Unit::SelectCard { player: cp, cancelable: false, min: ct, max: ct });
+                    Flow::Next
+                } else {
+                    Flow::Jump(2)
+                }
+            }
+            2 | 3 => {
+                if step == 2 {
+                    let ci = usize::from(check_player(self, *oppo_selection).id());
+                    for card in self.return_cards.list.clone() {
+                        if !to_grave.contains(&card) {
+                            to_grave.push(card);
+                            to_grave.sort_unstable();
+                        }
+                        self.core.trap_monster_adjust_set[ci].retain(|&k| k != card);
+                    }
+                }
+                if !*oppo_selection {
+                    *oppo_selection = true;
+                    return Flow::Jump(0);
+                }
+                Flow::Next
+            }
+            _ => {
+                let mut tp = self.infos.turn_player;
+                for _ in 0..2 {
+                    for card in std::mem::take(&mut self.core.trap_monster_adjust_set[usize::from(tp.id())]) {
+                        self.card_reset(card, c::RESET_TURN_SET as u32, c::RESET_EVENT as u32);
+                        if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE) {
+                            self.refresh_location_info_instant();
+                        }
+                        let position = self.cards[card.0 as usize].position;
+                        self.move_trap_monster_back(card, tp, position);
+                    }
+                    tp = tp.opponent();
+                }
+                if !to_grave.is_empty() {
+                    self.send_to_grave(std::mem::take(to_grave), c::REASON_RULE as u32, None, None);
+                }
                 Flow::Done
             }
         }

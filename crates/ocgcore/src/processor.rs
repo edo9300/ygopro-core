@@ -126,7 +126,7 @@ pub(crate) enum Unit {
     /// `Duel.SortDecktop` / `Duel.SortDeckbottom`.
     SortDeck { sort_player: Player, target_player: Player, count: u16, bottom: bool },
     FlipSummon { player: Player, target: CardId },
-    ChangePos { targets: Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool },
+    ChangePos { targets: Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool, oppo_selection: bool },
     SummonRule { player: Player, target: CardId, zone: u32, ignore_count: bool, proc_effect: Option<crate::ids::EffectId>, min_tribute: u32, extra: Option<crate::ids::EffectId> },
     /// Upstream: `Processors::SpSummonRule` (without the `EFFECT_SPSUMMON_PROC_G` steps).
     SpSummonRule { sumplayer: u8, target: CardId, summon_type: u32, proc_effect: Option<crate::ids::EffectId>, is_mid_chain: bool, group: Option<crate::ids::GroupId>, it: usize },
@@ -161,6 +161,12 @@ pub(crate) enum Unit {
     /// `Processors::SelectCounter`: which of the field's cards give up how many counters.
     SelectCounter { player: Player, countertype: u16, count: u16, own: bool, opponent: bool },
     Adjust,
+    /// `Processors::RefreshLoc`: rebuilds the disabled zones, asking for the zones that `EFFECT_DISABLE_FIELD` and the extra-zone
+    /// effects leave open. `disfield`, `extra_mzone` and `extra_szone` are upstream's `core.disfield_effects`,
+    /// `core.extra_mzone_effects` and `core.extra_szone_effects`.
+    RefreshLoc { previously_disabled: u32, current: Option<crate::ids::EffectId>, dis_count: u8, disfield: Vec<crate::ids::EffectId>, extra_mzone: Vec<crate::ids::EffectId>, extra_szone: Vec<crate::ids::EffectId> },
+    /// `Processors::TrapMonsterAdjust`: `to_grave` is upstream's `to_grave_set`.
+    TrapMonsterAdjust { to_grave: Vec<CardId>, oppo_selection: bool },
     /// `Processors::SelfDestroy`: destroys the cards of `core.self_destroy_set` one by one.
     SelfDestroy,
     /// `Processors::SelfToGrave`.
@@ -466,6 +472,8 @@ pub(crate) struct Core {
     pub(crate) summon_cost_effects: Vec<crate::ids::EffectId>,
     /// Upstream: `ChangePos::to_grave_set`: Trap Monsters that cannot return to the Spell/Trap Zone.
     pub(crate) pos_to_grave: Vec<CardId>,
+    /// Upstream: `core.trap_monster_adjust_set`: the Trap Monsters `EFFECT_DISABLE_TRAPMONSTER` sends back to the Spell/Trap Zone.
+    pub(crate) trap_monster_adjust_set: [Vec<CardId>; 2],
     /// Upstream: the parameters a caller pushes (`lua->add_param`) before `ExecuteTarget`/`ExecuteOperation`;
     /// they follow the event parameters in the function's argument list.
     pub(crate) proc_params: Vec<ProcParam>,
@@ -748,7 +756,7 @@ impl<H: Host> Duel<H> {
             Unit::SortDeck { sort_player, target_player, count, bottom } => self.sort_deck(*sort_player, *target_player, *count, *bottom, step),
             Unit::SelectYesNo { player, description } => self.select_yes_no(*player, *description, step),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
-            Unit::ChangePos { targets, reason_effect, reason_player, enable } => self.change_pos(targets, *reason_effect, *reason_player, *enable, step),
+            Unit::ChangePos { targets, reason_effect, reason_player, enable, oppo_selection } => self.change_pos(targets, *reason_effect, *reason_player, *enable, oppo_selection, step),
             Unit::SummonRule { player, target, zone, ignore_count, proc_effect, min_tribute, extra } => self.summon_rule(*player, *target, zone, *ignore_count, proc_effect, min_tribute, extra, step),
             Unit::SpSummonRule { sumplayer, target, summon_type, proc_effect, is_mid_chain, group, it } => self.sp_summon_rule(*sumplayer, *target, *summon_type, proc_effect, *is_mid_chain, group, it, step),
             Unit::SpSummonRuleGroup { sumplayer, summon_type } => self.sp_summon_rule_group(*sumplayer, *summon_type, step),
@@ -770,6 +778,8 @@ impl<H: Host> Duel<H> {
             Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, *cost, step),
             Unit::LpChange { player, amount, recover, reason, reason_effect, reason_player, is_step, reflected, reason_card } => self.lp_change(*player, amount, *recover, *reason, *reason_effect, *reason_player, *is_step, reflected, *reason_card, step),
             Unit::Adjust => self.adjust_unit(step),
+            Unit::RefreshLoc { previously_disabled, current, dis_count, disfield, extra_mzone, extra_szone } => self.refresh_loc_unit(previously_disabled, current, dis_count, disfield, extra_mzone, extra_szone, step),
+            Unit::TrapMonsterAdjust { to_grave, oppo_selection } => self.trap_monster_adjust_unit(to_grave, oppo_selection, step),
             Unit::SelfDestroy => self.self_destroy_unit(step),
             Unit::SelfToGrave => self.self_to_grave_unit(step),
             Unit::SelfDestroyUnique { unique_card, playerid } => self.self_destroy_unique_unit(*unique_card, playerid, step),

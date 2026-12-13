@@ -4270,7 +4270,9 @@ impl<H: Host> Duel<H> {
             c::EFFECT_REVERSE_UPDATE, c::EFFECT_SWAP_AD, c::EFFECT_SWAP_BASE_AD, c::EFFECT_UPDATE_LEVEL, c::EFFECT_UPDATE_RANK, c::EFFECT_CHANGE_RANK,
             c::EFFECT_CHANGE_LEVEL, c::EFFECT_CHANGE_LEVEL_FINAL, c::EFFECT_CHANGE_RANK_FINAL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE,
         ];
-        let any = codes.iter().any(|&code| !self.cards[id.0 as usize].effects.single.range(code as u32).is_empty());
+        let mut any = codes.iter().any(|&code| !self.cards[id.0 as usize].effects.single.range(code as u32).is_empty());
+        // a card that became a monster through a type effect (a Trap Monster) reports the monster level, which is at least 1
+        any |= u64::from(self.cards[id.0 as usize].data.card_type) & c::TYPE_MONSTER == 0 && u64::from(self.query_type(id)) & c::TYPE_MONSTER != 0;
         any.then(|| {
             [
                 self.card_get_level(id).cast_signed(),
@@ -4811,7 +4813,7 @@ mod tests {
             fn load_script(&mut self, name: &str) -> Option<Cow<'_, [u8]>> {
                 match name {
                     "c1000.lua" => Some(Cow::Borrowed(
-                        b"local s = c1000\nfunction s.initial_effect(c)\n local e = Effect.CreateEffect(c)\n e:SetType(1)\n e:SetCode(10)\n c:RegisterEffect(e)\n Debug.Message(c:GetCode())\nend" as &[u8],
+                        b"local s = c1000\nfunction s.initial_effect(c)\n local e = Effect.CreateEffect(c)\n e:SetType(1)\n e:SetCode(150)\n c:RegisterEffect(e)\n Debug.Message(c:GetCode())\nend" as &[u8],
                     )),
                     "c2000.lua" => Some(Cow::Borrowed(b"x = 1\nfunction c2000.initial_effect(c) error('broken') end" as &[u8])),
                     _ => None,

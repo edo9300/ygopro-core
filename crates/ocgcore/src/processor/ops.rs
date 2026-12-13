@@ -26,7 +26,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// `returns.at<uint8_t>(index)`; zero when out of range (the C++ reads past the buffer).
-    pub(super) fn returns_byte(&self, index: usize) -> u8 {
+    pub(crate) fn returns_byte(&self, index: usize) -> u8 {
         self.returns.get(index).copied().unwrap_or(0)
     }
 
@@ -435,7 +435,7 @@ impl<H: Host> Duel<H> {
                     to_grave = true;
                 }
                 if self.cards[equip_card.0 as usize].location != SZONE {
-                    self.refresh_location_info(true);
+                    self.refresh_location_info_instant();
                     let (count, _) = self.useable_count_other(Some(equip_card), equip_player, SZONE, equip_player, crate::zones::LOCATION_REASON_TOFIELD, 0xff);
                     if count <= 0 {
                         to_grave = true;
