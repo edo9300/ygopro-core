@@ -1698,3 +1698,7 @@ The workspace now builds with no compiler warnings (`RUSTFLAGS=-D warnings cargo
 ## Slice 82: `unsafe` audit (first pass)
 
 A scan finds 150 `unsafe` occurrences in `crates/` (Lua FFI in `script/lua/`, the dynamic loader of the C++ oracle in `ocg-harness`). Every `unsafe` block already carried a `SAFETY` comment (some shared by several blocks in a function); the six `unsafe fn`s in `script/lua/handle.rs` lacked a `# Safety` section and now have one. This is a read-through, not a proof: it has not been checked with Miri or a sanitizer build (neither is set up here), and clippy's `undocumented_unsafe_blocks` lint is not available in this devenv. The port is still unfinished.
+
+## Slice 83: Counter Traps pass the support gate
+
+`EFFECT_TYPE_ACTIVATE` effects on Counter Traps (type `0x100004`) are accepted by the effect gate; the machinery they need (speed 3, `EVENT_CHAINING` raise, quick-effect windows) was already ported with the Normal Traps. On the 400 official scripts that mention `EVENT_CHAINING`, 599 of the runs now agree (503 before), and the 400-card Counter Trap mask has 234 agreeing runs. Caveat: the single-card probe never builds a chain a Counter Trap could answer, so these runs show that placing, setting and attempting to activate one matches the oracle, not that a counter-activation in a real chain does. That needs a two-card scenario (an opponent card that chains, a Counter Trap that answers), which does not exist yet. Card 29185231 stops loudly on an unported `Duel.SkipPhase`. The port is still unfinished.
