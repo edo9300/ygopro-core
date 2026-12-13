@@ -3321,10 +3321,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         if u64::from(self.cards[card.0 as usize].data.card_type) & c::TYPE_TOKEN != 0 {
             return Some(0);
         }
-        if !self.card_filter_effect(card, c::EFFECT_LEAVE_FIELD_REDIRECT as u32, false).is_empty() {
-            return None;
-        }
-        Some(0)
+        Some(self.card_leave_field_redirect(card, c::REASON_EFFECT as u32) as u32)
     }
 
     fn card_immune_to_effect(&mut self, card: CardId, effect: crate::ids::EffectId) -> Option<bool> {

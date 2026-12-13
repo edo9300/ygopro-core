@@ -1803,3 +1803,11 @@ Two more whole-procedure scenarios in `effects_vs_oracle.rs`, built like the Xyz
 - Regression check: workspace tests pass; the eight-mask sweep shows only the known pointer-order and `c425934`/`SetUniqueOnField`/`oldf` log classes (agree counts 816–1170 per mask).
 
 Not done: redirect effects themselves (the next slice that unblocks 79176962-style cards), plus the backlog above. The port is still unfinished.
+
+## Slice 105: `EFFECT_LEAVE_FIELD_REDIRECT` and the send-step redirects
+
+- Ported `card::leave_field_redirect` and `card::destination_redirect` (`card_leave_field_redirect`, `card_destination_redirect` in `processor/cards.rs`) and `SendTo` step 3 (leave-field redirect first, banish forcing face-up, then the destination redirect, `REASON_REDIRECT`, deck sequence from the high half). Replaces the slice-104 assertion. `Card:GetLeaveFieldDest` returns the real value instead of refusing.
+- The gate admits a single `EFFECT_LEAVE_FIELD_REDIRECT` effect. The `EFFECT_TO_*_REDIRECT` / `EFFECT_REMOVE_REDIRECT` codes stay refused at the gate (the deck-discard unit does not read them yet); the destination-redirect function is in place for when they are admitted.
+- Oracle probe over the 277 corpus scripts mentioning `EFFECT_LEAVE_FIELD_REDIRECT`: 746 agree, no divergence (the rest are refusals for other shapes). 79176962 (Fantastic Striborg) now agrees. Eight-mask sweep: only the known 9267769 pointer-order case differs.
+
+Not done: the other redirect effect codes at the gate, a dedicated scenario for a redirect, plus the earlier backlog. The port is still unfinished.

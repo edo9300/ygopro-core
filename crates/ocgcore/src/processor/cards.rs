@@ -525,13 +525,39 @@ impl<H: Host> Duel<H> {
                 }
                 self.adjust_disable_check_list();
                 for &id in targets.iter() {
-                    // An effect registered while the duel runs (for example on a tributed card by a material check) escapes the
-                    // start-of-`process` gate, so refuse here the redirects this unit does not port.
-                    for code in [c::EFFECT_LEAVE_FIELD_REDIRECT, c::EFFECT_TO_HAND_REDIRECT, c::EFFECT_TO_DECK_REDIRECT, c::EFFECT_TO_GRAVE_REDIRECT, c::EFFECT_REMOVE_REDIRECT] {
-                        assert!(
-                            self.card_filter_effect(id, code as u32, false).is_empty(),
-                            "a redirect effect (code {code}) on a card being sent is not ported yet"
-                        );
+                    let card = &self.cards[id.0 as usize];
+                    let mut dest = u64::from(card.sendto.location);
+                    let on_field = u64::from(card.location) & c::LOCATION_ONFIELD != 0
+                        && card.status & (c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED) as u32 == 0;
+                    let (reason_now, loc_now) = (card.reason, u64::from(card.location));
+                    let mut redirect = 0;
+                    if on_field {
+                        redirect = self.card_leave_field_redirect(id, reason_now);
+                    }
+                    if redirect != 0 {
+                        let (loc, seq) = (redirect & 0xffff, redirect >> 16);
+                        let card = &mut self.cards[id.0 as usize];
+                        card.reason &= !(c::REASON_TEMPORARY as u32);
+                        card.reason |= c::REASON_REDIRECT as u32;
+                        card.sendto.location = loc as u8;
+                        card.sendto.sequence = seq as u32;
+                        dest = loc;
+                        if dest == c::LOCATION_REMOVED {
+                            if card.sendto.position & c::POS_FACEDOWN_ATTACK as u32 != 0 {
+                                card.sendto.position = (card.sendto.position & !(c::POS_FACEDOWN_ATTACK as u32)) | c::POS_FACEUP_ATTACK as u32;
+                            }
+                            if card.sendto.position & c::POS_FACEDOWN_DEFENSE as u32 != 0 {
+                                card.sendto.position = (card.sendto.position & !(c::POS_FACEDOWN_DEFENSE as u32)) | c::POS_FACEUP_DEFENSE as u32;
+                            }
+                        }
+                    }
+                    let reason_now = self.cards[id.0 as usize].reason;
+                    let redirect = self.card_destination_redirect(id, dest, reason_now);
+                    if redirect != 0 && loc_now != (redirect & 0xffff) {
+                        let card = &mut self.cards[id.0 as usize];
+                        card.reason |= c::REASON_REDIRECT as u32;
+                        card.sendto.location = (redirect & 0xffff) as u8;
+                        card.sendto.sequence = (redirect >> 16) as u32;
                     }
                 }
                 Flow::Next
@@ -1167,5 +1193,78 @@ impl<H: Host> Duel<H> {
             return retry(self);
         }
         Flow::Done
+    }
+}
+
+impl<H: Host> Duel<H> {
+    /// Upstream: `card::leave_field_redirect(reason)`: the location (with the deck sequence in the high half) an
+    /// `EFFECT_LEAVE_FIELD_REDIRECT` effect sends the card to, or 0.
+    pub(crate) fn card_leave_field_redirect(&mut self, card: CardId, reason: u32) -> u64 {
+        use crate::processor::restrict::Dest;
+        if u64::from(self.cards[card.0 as usize].data.card_type) & c::TYPE_TOKEN != 0 {
+            return 0;
+        }
+        let mut redirects = 0u64;
+        for e in self.card_filter_effect(card, c::EFFECT_LEAVE_FIELD_REDIRECT as u32, false) {
+            let redirect = self.effect_get_value(e, Some(card), &[i64::from(reason)]) as u64;
+            let p = self.effect_handler_player(e);
+            let ef = c::REASON_EFFECT as u32;
+            if redirect & c::LOCATION_HAND != 0 && self.card_capable_send_to(Dest::Hand, card, p, ef, Some(e)) {
+                redirects |= redirect;
+            } else if redirect & c::LOCATION_DECK != 0 && self.card_capable_send_to(Dest::Deck, card, p, ef, Some(e)) {
+                redirects |= redirect;
+            } else if redirect & c::LOCATION_REMOVED != 0 && self.card_removeable(card, p, c::POS_FACEUP as u32, ef, Some(e)) {
+                redirects |= redirect;
+            }
+        }
+        if redirects & c::LOCATION_REMOVED != 0 {
+            return c::LOCATION_REMOVED;
+        }
+        if redirects & c::LOCATION_DECK != 0 {
+            if redirects & c::LOCATION_DECKBOT == c::LOCATION_DECKBOT {
+                return c::LOCATION_DECKBOT;
+            }
+            if redirects & c::LOCATION_DECKSHF == c::LOCATION_DECKSHF {
+                return c::LOCATION_DECKSHF;
+            }
+            return c::LOCATION_DECK;
+        }
+        if redirects & c::LOCATION_HAND != 0 {
+            return c::LOCATION_HAND;
+        }
+        0
+    }
+
+    /// Upstream: `card::destination_redirect(destination, reason)`.
+    pub(crate) fn card_destination_redirect(&mut self, card: CardId, dest: u64, reason: u32) -> u64 {
+        use crate::processor::restrict::Dest;
+        if u64::from(self.cards[card.0 as usize].data.card_type) & c::TYPE_TOKEN != 0 {
+            return 0;
+        }
+        let code = match dest {
+            c::LOCATION_HAND => c::EFFECT_TO_HAND_REDIRECT,
+            c::LOCATION_DECK => c::EFFECT_TO_DECK_REDIRECT,
+            c::LOCATION_GRAVE => c::EFFECT_TO_GRAVE_REDIRECT,
+            c::LOCATION_REMOVED => c::EFFECT_REMOVE_REDIRECT,
+            _ => return 0,
+        };
+        for e in self.card_filter_effect(card, code as u32, false) {
+            let redirect = self.effect_get_value(e, Some(card), &[i64::from(reason)]) as u64;
+            let p = self.effect_handler_player(e);
+            let ef = c::REASON_EFFECT as u32;
+            if redirect & c::LOCATION_HAND != 0 && self.card_capable_send_to(Dest::Hand, card, p, ef, Some(e)) {
+                return redirect;
+            }
+            if redirect & c::LOCATION_DECK != 0 && self.card_capable_send_to(Dest::Deck, card, p, ef, Some(e)) {
+                return redirect;
+            }
+            if redirect & c::LOCATION_REMOVED != 0 && self.card_removeable(card, p, c::POS_FACEUP as u32, ef, Some(e)) {
+                return redirect;
+            }
+            if redirect & c::LOCATION_GRAVE != 0 && self.card_capable_send_to(Dest::Grave, card, p, ef, Some(e)) {
+                return redirect;
+            }
+        }
+        0
     }
 }
