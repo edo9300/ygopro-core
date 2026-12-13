@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # names the Rust generator emitted
 grep -oE '^pub const [A-Za-z_0-9]+' "$root/crates/ocgcore/src/types/constants.rs" | awk '{print "P(" $3 ")"}' > "$tmp/dump_list.inc"
-g++ -std=c++17 -I"$root" -I"$tmp" -I"$root/tools" -o "$tmp/dump" "$root/tools/dump_constants.cpp"
+g++ -std=c++17 -I"$root/oracle" -I"$tmp" -I"$root/tools" -o "$tmp/dump" "$root/tools/dump_constants.cpp"
 "$tmp/dump" | sort > "$tmp/cpp.txt"
 grep -oE '^pub const [A-Za-z_0-9]+' "$root/crates/ocgcore/src/types/constants.rs" | awk '{print $3}' | sort > "$tmp/names.txt"
 wc -l < "$tmp/cpp.txt"

@@ -4,6 +4,7 @@
 # lua/luaconf-customize.h prepended, as lua/meson.build does.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+srcdir=$root/oracle
 out=$root/oracle/build
 mkdir -p "$out/lua"
 cd "$out"
@@ -12,8 +13,8 @@ for src in "$root"/lua/src/*.c; do
   case $b in lua|luac|onelua) continue;; esac
   cat "$root/lua/luaconf-customize.h" "$src" > "lua/$b.cpp"
 done
-CXXFLAGS="-std=c++17 -O1 -fPIC -fno-rtti -DOCGCORE_EXPORT_FUNCTIONS -fvisibility=hidden -I$root/lua/src -I$root"
-{ find lua -name '*.cpp'; for f in card duel effect field interpreter libcard libdebug libduel libeffect libgroup ocgapi operations playerop processor processor_visit scriptlib; do echo "$root/$f.cpp"; done; } \
+CXXFLAGS="-std=c++17 -O1 -fPIC -fno-rtti -DOCGCORE_EXPORT_FUNCTIONS -fvisibility=hidden -I$root/lua/src -I$srcdir"
+{ find lua -name '*.cpp'; for f in card duel effect field interpreter libcard libdebug libduel libeffect libgroup ocgapi operations playerop processor processor_visit scriptlib; do echo "$srcdir/$f.cpp"; done; } \
   | xargs -P"$(nproc)" -I{} sh -c 'g++ '"$CXXFLAGS"' -c {} -o "$(basename {} .cpp).o"'
 g++ -shared -o libocgcore.so ./*.o
 echo built "$out/libocgcore.so"

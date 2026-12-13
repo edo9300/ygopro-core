@@ -20,7 +20,7 @@ blob_extra = []
 items = []
 for src, cls in [("field.cpp", "field"), ("card.cpp", "card"), ("effect.cpp", "effect"), ("duel.cpp", "duel"),
                  ("interpreter.cpp", "interpreter"), ("processor.cpp", "field"), ("operations.cpp", "field")]:
-    text = (root / src).read_text()
+    text = (root / 'oracle' / src).read_text()
     for m in re.finditer(r"^[A-Za-z_:<>0-9\*&, ]+?\b(\w+)::(\w+)\(", text, re.M):
         if m.group(1) == cls or m.group(1) == "field":
             items.append((f"{m.group(1)}::{m.group(2)}", src))
@@ -35,7 +35,7 @@ for src, ns in [("card.rs", "Card"), ("duel.rs", "Duel"), ("effect.rs", "Effect"
         registered.add(f"{ns}.{m.group(1)}")
 for src, ns in [("libcard.cpp", "Card"), ("libduel.cpp", "Duel"), ("libeffect.cpp", "Effect"), ("libgroup.cpp", "Group"),
                 ("libdebug.cpp", "Debug")]:
-    for m in re.finditer(r"LUA_(?:STATIC_)?FUNCTION\((\w+)\)", (root / src).read_text()):
+    for m in re.finditer(r"LUA_(?:STATIC_)?FUNCTION\((\w+)\)", (root / "oracle" / src).read_text()):
         name = f"{ns}.{m.group(1)}"
         blob_extra.append(name) if name in registered else None
         items.append((name, src))

@@ -12,3 +12,9 @@ jobs:
         run: ./oracle/build.sh
       - name: Test (unit tests and differential oracle scenarios)
         run: cargo test --workspace
+      - name: Constants match the C++ headers
+        run: bash tools/check_constants.sh
+      - name: Upstream coverage report is current
+        run: |
+          python3 tools/check_upstream_coverage.py
+          git diff --exit-code docs/upstream-coverage.md
