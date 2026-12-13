@@ -598,6 +598,22 @@ impl<H: Host> Duel<H> {
         Ok(())
     }
 
+    /// The `EFFECT_DISABLE_CHAIN` mark `EFFECT_DISABLE_EFFECT` puts on a handler whose effect is being put on the
+    /// chain (`process_single_event`'s queue and `AddChain` step 2): owned by the disabling effect's owner, valued with the
+    /// chain id, reset with the disabling effect's value (and at the end of the chain when `reset_chain`).
+    fn add_disable_chain_mark(&mut self, handler: CardId, deffect: EffectId, chain_id: u16, reset_chain: bool) {
+        let owner = self.effects[deffect.0 as usize].owner;
+        let value = self.effect_get_value(deffect, None, &[]);
+        let neg = EffectId(u32::try_from(self.effects.len()).expect("effect count fits u32"));
+        let mut data = crate::script::effect::EffectData::new(owner, PLAYER_NONE);
+        data.kind = c::EFFECT_TYPE_SINGLE as u16;
+        data.code = c::EFFECT_DISABLE_CHAIN as u32;
+        data.value = i32::from(chain_id);
+        data.reset_flag = (if reset_chain { c::RESET_CHAIN as u32 } else { 0 }) | c::RESET_EVENT as u32 | value as u32;
+        self.effects.push(data);
+        self.card_add_effect(handler, neg).expect("a disable-chain mark can be registered");
+    }
+
     /// Upstream: `field::dec_effect_code`.
     pub(crate) fn dec_effect_code(&mut self, code: u32, flag: u8, hopt_index: u8, player: u8) {
         if let Some(n) = self.count_map(flag).get_mut(&Self::count_key(code, flag, hopt_index, player)) {
@@ -1316,7 +1332,7 @@ impl<H: Host> Duel<H> {
             && d.handler.is_some();
         // The disable / forbidden / immune effects: read by `card_refresh_disable_status` through the disable-check list.
         let disable_effect = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD || kind == c::EFFECT_TYPE_EQUIP)
-            && [c::EFFECT_IMMUNE_EFFECT, c::EFFECT_DISABLE, c::EFFECT_CANNOT_DISABLE, c::EFFECT_FORBIDDEN].contains(&u64::from(d.code))
+            && [c::EFFECT_IMMUNE_EFFECT, c::EFFECT_DISABLE, c::EFFECT_DISABLE_EFFECT, c::EFFECT_CANNOT_DISABLE, c::EFFECT_FORBIDDEN].contains(&u64::from(d.code))
             && d.handler.is_some();
         // `SINGLE_RANGE` is modelled by `effect_is_available` (range, enabled and face-up checks); admitted for the property-style shapes
         let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (monster_props || stat_effect || disable_effect || summon_proc || summon_limit || battle_restriction || material_marker || self_destroy || (destroy_effect && d.operation == 0));
@@ -1419,7 +1435,6 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::process_single_event`: the effects of the cards an event was raised on.
     /// Not modelled: Xyz materials' effects, the delayed Flip bookkeeping (`flip_delayed`) and the
-    /// `EFFECT_DISABLE_EFFECT` negation of a queued trigger.
     pub(crate) fn process_single_event(&mut self) {
         let events = std::mem::take(&mut self.events.single_event);
         if events.is_empty() {
@@ -1476,7 +1491,6 @@ impl<H: Host> Duel<H> {
         if !self.effect_is_condition_check(e, controller, ev) {
             return;
         }
-        assert!(self.card_is_affected_by_effect(handler, u32::try_from(c::EFFECT_DISABLE_EFFECT).expect("fits")).is_none(), "EFFECT_DISABLE_EFFECT on a trigger's handler is not ported yet");
         self.effect_set_activate_location(e);
         let mut ch = Chain::new(e);
         ch.flag = 0;
@@ -1493,6 +1507,9 @@ impl<H: Host> Duel<H> {
         };
         self.effect_set_active_type(e);
         self.cards[handler.0 as usize].relate_effect.insert((e, ch.chain_id));
+        if let Some(deffect) = self.card_is_affected_by_effect(handler, c::EFFECT_DISABLE_EFFECT as u32) {
+            self.add_disable_chain_mark(handler, deffect, ch.chain_id, false);
+        }
         let delayed_flip = self.core.flip_delayed && ev.event_code == u32::try_from(c::EVENT_FLIP).expect("fits");
         match (kind & c::EFFECT_TYPE_TRIGGER_O != 0, delayed_flip) {
             (true, true) => self.core.new_ochain_b.push(ch),
@@ -1936,7 +1953,9 @@ impl<H: Host> Duel<H> {
                 }
                 self.effects[e.0 as usize].effect_owner = player;
                 if flags & eflag::FIELD_ONLY == 0 && self.cards[handler.0 as usize].relate_effect.contains(&(e, id)) {
-                    assert!(self.card_is_affected_by_effect(handler, c::EFFECT_DISABLE_EFFECT as u32).is_none(), "EFFECT_DISABLE_EFFECT is not ported yet");
+                    if let Some(deffect) = self.card_is_affected_by_effect(handler, c::EFFECT_DISABLE_EFFECT as u32) {
+                        self.add_disable_chain_mark(handler, deffect, id, true);
+                    }
                 }
                 Flow::Next
             }

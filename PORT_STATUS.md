@@ -1649,6 +1649,10 @@ Harness: `MSG_SELECT_UNSELECT_CARD` is answered with the two-integer response th
 
 Probe (`DIFF_LIMIT=400`): Effect Monster 1012 -> 1023, Normal Spell 1165, Normal Trap 1149, Quick-Play 1124, Continuous Spell 1000, Continuous Trap 923, Equip Spell 713, Field Spell 803 agreeing. Remaining differences: 26357901 (order-dependent), set-procedure `IsMSetable` (80921533), cards refused through the unported `EFFECT_TYPE_GRANT` registration, 9267769 and the `MSG_ANNOUNCE_CARD` prompt the harness cannot answer. Probe-verified only; workspace tests pass.
 
+## Slice 74: `EFFECT_DISABLE_EFFECT`
+
+A single `EFFECT_DISABLE_EFFECT` on a handler (the "negate the effects the card activates" marker) is accepted. When one of its effects is queued as a trigger (`process_single_event`) or put on the chain (`AddChain` step 2) the handler receives the `EFFECT_DISABLE_CHAIN` mark upstream adds (owned by the disabling effect's owner, valued with the chain id, reset by the disabling effect's value, plus `RESET_CHAIN` in the `AddChain` case); the two assertions that refused this are gone. Probe (`DIFF_LIMIT=400`): Effect Monster 1023 -> 1024, Normal Spell 1166, Normal Trap 1153, Quick-Play 1138, Continuous Trap 924, Equip Spell 715; no new differences. Probe-verified only; workspace tests pass.
+
 ## Phase 9/10: upstream coverage report
 
 `tools/check_upstream_coverage.py` writes `docs/upstream-coverage.md`: 895 of 1,064 C++ items (field/card/effect/duel/interpreter functions, processor units and Lua natives) are accounted for, 169 are listed. For Lua natives "accounted for" means the Rust side registers a native of that name (all five libraries are registered except a few internals; refusing an unported case is tracked here, not in the report); for engine functions it means some `/// Upstream:` tag names them, which undercounts: many ported functions (for example `card::add_counter`) are not tagged yet. `--strict` exits 1 when anything is uncovered, but it is not wired into CI and the untagged functions have not been audited, so the plan's "fail CI on an unmapped function" item is NOT done.
