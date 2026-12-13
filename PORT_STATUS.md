@@ -2211,3 +2211,9 @@ Details and commands in `docs/VERIFICATION.md` section 7.
 - Predates round 5: yes. The assertion dates from 4844735 and the test from 10d4160; the same debug failure reproduces at 34ac8e4 (round 4 merge).
 - Cause: not a Rust divergence. `TrapMonsterAdjust` case 4 calls `move_to_field(..., ret = 2)`; without `DUEL_TRAP_MONSTERS_NOT_USE_ZONE`, step 0 picks `previous.sequence` with no prompt (upstream does the same). In the scenario that Spell/Trap slot (1) is in `disabled_location` (extra-S/T-zone choice of `RefreshLoc`), so `is_location_useable` fails and `field::move_card` returns false. Upstream ignores the return value of `move_card` in step 2 (the card stays put, MSG_MOVE with unchanged locations is still written), and so does Rust.
 - Fix: the assertion is replaced by a comment documenting that behaviour (`let _moved = ...`). No behaviour change. Debug and release `effects_vs_oracle` (308 tests) and debug `real_cards_diff` (900 agree) pass.
+
+## Slice Y1: verification of the 12 dead baseline entries
+
+- Re-checked all 12 entries of `tools/uncovered_baseline.txt` with `grep -n -w` over `oracle/*.cpp` and `oracle/*.h` and the Lua-visible names over `corpus/CardScripts` (23029 scripts, 0 hits). All 12 are unreachable (zero callers, only dead callers, empty inline bodies, or a macro parameter); nothing was ported and the baseline is unchanged.
+- Corrections: `interpreter::check_matching_table` is defined (`interpreter.cpp:464`), not "never defined"; it has no callers, and its only callee `pushExpandedTable` is therefore dead too. `field::save_lp_cost` / `restore_lp_cost` do have ~55 call sites, but all call the empty inline in `field.h:511-512`.
+- `docs/RUST_PORT.md` now has the file:line evidence table.
