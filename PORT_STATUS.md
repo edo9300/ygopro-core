@@ -2182,3 +2182,13 @@ Not covered by the new scenarios (existing tests exercise them): `Duel.Summon` /
 ## Round 5 merge (W1-W4) - wide sweep
 
 Merged head after W1-W4: workspace tests green (32 result lines ok), coverage ratchet 1052/1064. Wide debug sweep (DIFF_LIMIT=2000, 3 seeds): mask 33 6000/6000 agree; mask 2 3206/3207 (the one row is 89693655, the known pointer-order MSG_CARD_HINT case that agrees when run alone); masks 4, 65538, 131074, 131076, 262146, 524290 all agree. No panics, no refusals. Still open: EFFECT_EXTRA_RELEASE (153/155/158) is not exercised by the sweep sample but remains unported; 12 upstream functions uncovered; the Set-procedure segfault is unexplained; the Lua FFI layer has no memory-error tooling. The port is not finished.
+
+## Slice X2 - Set-procedure segfault investigation and Lua FFI safety audit
+
+Details and commands in `docs/VERIFICATION.md` section 7.
+- Segfault: still not reproduced (200 runs of the two scenarios with random `MALLOC_PERTURB_`/arena settings, 48 whole-binary parallel runs, memcheck clean). The oracle is **thread-safe by construction** (no mutable statics: one `.bss` symbol, constant `.data` only), so the harness does not need a global mutex and none was added; rebuilding the shared `.so` mid-run was also ruled out (ld unlinks; a `dlopen` mid-link fails with a loader error, not a crash). Verdict: unexplained, oracle-side data race excluded.
+- New `lua-apicheck` cargo feature (Lua built with `LUA_USE_APICHECK`); the whole harness suite passes with it.
+- New debug-only Lua stack-balance checks (`script/lua/balance.rs`) at the FFI entry points and in the native trampoline.
+- Fixed: SIGSEGV when a script overwrites `Card`/`Group`/`Effect` (non-table metatable); stack overflow error path pushing past a full stack; core globals/fields access outside a protected call (raising `__index`/`__newindex` aborted the process; `load_card_script` wrote through nil); `LuaRef` was a `Copy` raw pointer (use-after-free in safe code) and `state_view` aliased the state's `Box` (now `Rc`, stale handle panics, `State` no longer `Send`).
+- Verified: `cargo test --release --workspace` 577 passed, 0 failed, 7 ignored; `--features lua-apicheck` harness run green; memcheck of the `ocgcore` lib tests (debug, 95 tests) and of `script_vs_oracle` + the Set-procedure pair: 0 errors, 0 leaks.
+- Not done: Tree Borrows / Miri cannot run these paths (C Lua); `luai_makeseed` and pointer-ordered oracle containers remain sources of run-to-run nondeterminism between solo and parallel runs.

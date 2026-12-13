@@ -280,3 +280,43 @@ Same-session A/B (old and new test binaries alternated, 100 duels, 1500 response
 | chain heavy (loaded run, ratio only) | 0.87x, 0.84x, 0.76x | 0.73x, 0.73x, 0.48x (heavily loaded) |
 
 All four scenarios are now within the 10% target (at or below the oracle). `cargo test --release --workspace` green; `real_cards_diff` (`DIFF_ALL=2 DIFF_LIMIT=300`) output identical before and after (900 agree, same lines).
+
+### 7. Slice X2: thread safety of the oracle, and the Lua FFI layer
+
+**Set-procedure segfault (section 4.3): still not reproduced; the oracle as a source of a data race is ruled out, the Lua layer was fixed in three places that could corrupt memory but none of them is on the Set-procedure path.**
+- The oracle `.so` has no mutable process-wide state: `nm -C oracle/build/libocgcore.so` lists one `.bss` symbol (`completed.0`, the C runtime's) and `.data` holds only constant tables (Lua's
+  `luaT_typenames_`, `luaX_tokens`, library function arrays, the `scriptlib` function arrays, variant vtables); `grep` finds no non-`const` static in `oracle/*.cpp`. Every duel, Lua state, RNG and
+  buffer is per-`OCG_Duel`, so concurrent `OCG_CreateDuel` / `OCG_DuelProcess` calls from several test threads are not a race in the oracle. The harness therefore does not serialise oracle access
+  (`tests/common/mod.rs` shares one `OracleLib` through a `OnceLock`, and each scenario gets its own `Ctx` payload).
+- Rebuilding `oracle/build/libocgcore.so` while tests run (`oracle/build` is shared between worktrees): GNU ld here unlinks and recreates the file (a running process keeps the old inode, `/proc/<pid>/maps`
+  shows `(deleted)`), so a running test is safe; a process that `dlopen`s mid-link gets a loader error (`file too short`, 110 of 300 attempts in a race loop), never a crash (0 of 300). Not the cause.
+- Stress, all clean: 200 runs of the two scenarios with random `MALLOC_PERTURB_` (1..254) and `MALLOC_ARENA_MAX` 1..4; 48 runs of the whole `effects_vs_oracle` binary (308 tests on parallel threads) in 4
+  concurrent loops with random `MALLOC_PERTURB_`; valgrind memcheck `--track-origins=yes` on the two scenarios and on `script_vs_oracle` (0 errors, 0 leaks).
+- Remaining candidates (unproven): the oracle's behaviour depends on heap addresses in a few places (pointer-ordered containers; the known `MSG_CARD_HINT` order case), and Lua's string hash seed
+  (`luai_makeseed`) is address/time dependent in both Lua builds, so a parallel run can take a different path than a solo run. No crash was found on any path tried.
+
+**Lua FFI audit (`crates/ocgcore/src/script/lua`).** Method: read every `unsafe` block and every call that can raise (metamethods, memory errors) against the rule that a `longjmp` must not cross a Rust frame
+that owns a value; added checks; ran everything with the new `lua-apicheck` feature.
+- New feature `lua-apicheck` (on `ocgcore` and `ocg-harness`): builds the embedded Lua with `LUA_USE_APICHECK` (and asserts on), so every C API misuse aborts with the failing check. Run:
+  `cargo test --release -p ocg-harness --features lua-apicheck` (all 30 result lines green) and `cargo test -p ocgcore --features lua-apicheck --lib`.
+- New debug-only stack-balance checks (`script/lua/balance.rs`): `Balanced` guards the entry height of `State::exec`, `load_script`, `call_card_function`, `Cx::exec`, `load_chunk`, `call_matching`,
+  `LuaRef::{ref_object, clone_ref, call_value_function, call_condition, call_code_function}`; `native::run` compares a native's exit height with its entry height plus the results it pushed and, in
+  debug builds, turns a mismatch into a Lua error ("internal error: a native function left the Lua stack unbalanced"). The debug (non-release) harness runs of `script_vs_oracle`,
+  `script_coverage_vs_oracle` and `effects_vs_oracle` produce no such error, so every ported native is balanced.
+- Bugs fixed, each with a regression test in `script/lua/mod.rs`:
+  1. `Card = 5` / `Group = 'x'` / `Effect = print` in a script made `lua_getglobal` + `lua_setmetatable` read a non-table as a table pointer when the core created the next object (api_check is compiled out):
+     SIGSEGV. `ffi::set_metatable_checked` substitutes nil. Same for the card class table (`c<code> = 7`).
+  2. `native::run`'s error path pushed the message onto a full stack after a stack overflow (`lua_pushlstring: stack overflow` assertion under apicheck): it now `lua_settop`s back to the entry height
+     first (an error discards the native's pushes anyway) and checks room.
+  3. Core reads and writes of globals and of class / object fields ran outside any protected call: a script that gives `_G` a raising `__index` / `__newindex` (strict mode), or gives `Card.__index` a raising
+     function, aborted the process (a Lua panic), and `load_card_script` then wrote through a nil when the class global could not be assigned (SIGSEGV). `ffi::{getglobal,getfield,setglobal,setfield}_p`
+     are non-raising (a table without a metatable takes the plain path; everything else goes through `lua_pcall` of a tiny C function); `load_card_script` keeps the table on the stack and reports failure.
+  4. Soundness of `LuaRef` / `state_view`: `LuaRef` was `Copy` over a raw pointer, so `let r = state.handle(); drop(state); r.call_*()` was a use-after-free in safe code, and `state_view` aliased the
+     state's `Box` (and `ManuallyDrop::into_inner` would double free). `StateData` is now `Rc`-shared, `LuaRef` clones the `Rc`, the owner clears the running-thread pointer when it closes the state (a stale
+     handle panics with a message instead of touching freed memory), `state_view` is `pub(crate)` and returns a non-owning `State`, and `State` is no longer `Send` (its handles share non-atomic cells).
+- Audited, no bug: natives never raise from a Rust frame (`run` drops every Rust value, then calls `lua_error` / `lua_yieldk` last; `catch_unwind` turns panics into Lua errors); userdata hold only a
+  kind and an id (no pointers), so a script that keeps an object past the duel's destruction cannot dangle, and `__gc` finalizers run by `lua_close` see live shared data (test exists).
+- Known and left alone: a memory-allocation failure inside Lua raises through Rust frames (abort territory anyway); `lua_next` in `for_each_table_or_stack_to` can raise "invalid key to next" if the
+  per-element closure modifies the table being traversed (the closures in the ported natives do not); `Cx::pin` of a weak object that Lua already collected stores `LUA_REFNIL` (-1) as the strong reference (harmless).
+- Debug-profile `effects_vs_oracle` has one failing test, `turning_trap_monsters_face_down_with_too_few_zones_asks_which_go_to_the_graveyard` (`debug_assert!(moved, "the chosen zone was validated by SelectPlace")`
+  in `processor/ops.rs`, no Lua frame involved; it passes in release). Not touched by this slice.

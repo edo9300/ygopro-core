@@ -8,6 +8,12 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Builds the embedded Lua with `LUA_USE_APICHECK`: every misuse of the C API (a non-table metatable, an invalid index, a
+# stack overflow, a wrong type) aborts with the failing check instead of corrupting memory. For verification runs:
+# `cargo test --features lua-apicheck`.
+lua-apicheck = []
+
 [dependencies]
 bitflags = "2.13.2"
 thiserror = "2.0.21"

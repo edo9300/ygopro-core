@@ -11,9 +11,9 @@ use super::{context::Lent, ffi, ObjHandle, Param, State};
 use std::any::TypeId;
 
 /// See the module docs. Obtained from [`State::handle`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct LuaRef {
-    data: *const StateData,
+    data: std::rc::Rc<StateData>,
 }
 
 const LUA_MULTRET: i32 = -1;
@@ -22,27 +22,29 @@ impl State {
     /// A reference for core-initiated calls. See [`LuaRef`].
     #[must_use]
     pub fn handle(&self) -> LuaRef {
-        LuaRef { data: &raw const *self.data }
+        LuaRef { data: self.data.clone() }
     }
 }
 
 impl LuaRef {
     fn data(&self) -> &StateData {
-        // SAFETY: the boxed `StateData` lives as long as the state this was taken from.
-        unsafe { &*self.data }
+        &self.data
     }
 
+    /// The running thread. A reference that outlived its state finds none (the owner clears it when it closes the
+    /// state), so using it panics instead of touching freed memory.
     fn l(&self) -> *mut ffi::lua_State {
-        self.data().current.get().expect("the state has a running thread").as_ptr()
+        self.data().current.get().expect("the Lua state this reference belongs to is closed or has no running thread").as_ptr()
     }
 
     /// A non-owning [`State`] over the running thread: lets the core use the loader and object registration from inside a
     /// native function, when the duel's own `State` is moved out (`Duel::run_script`). It never closes the Lua state.
+    ///
+    /// Crate-private because the view's thread pointer is only valid while the owner is alive (suspended inside a native):
+    /// it must not be kept.
     #[must_use]
-    pub fn state_view(&self) -> std::mem::ManuallyDrop<State> {
-        // SAFETY: `data` is the boxed `StateData` of the live state; the `ManuallyDrop` keeps this second `Box` from
-        // freeing it and from closing the state, and the view is only used while the owner is suspended inside a native.
-        std::mem::ManuallyDrop::new(State { l: self.l(), data: unsafe { Box::from_raw(self.data.cast_mut()) } })
+    pub(crate) fn state_view(&self) -> State {
+        State { l: self.l(), data: self.data.clone(), owner: false }
     }
 
     /// Releases a registry reference to a function. Upstream: `interpreter::release_function_handle`.
@@ -61,6 +63,7 @@ impl LuaRef {
         let l = self.l();
         // SAFETY: valid thread; one slot is checked, the push is popped again before returning.
         unsafe {
+            let _balanced = super::balance::Balanced::new(l, "LuaRef::ref_object");
             if ffi::lua_checkstack(l, 2) == 0 {
                 return None;
             }
@@ -79,6 +82,7 @@ impl LuaRef {
         let l = self.l();
         // SAFETY: valid thread; one slot is checked and `luaL_ref` pops the pushed value.
         unsafe {
+            let _balanced = super::balance::Balanced::new(l, "LuaRef::clone_ref");
             if ffi::lua_checkstack(l, 2) == 0 {
                 return 0;
             }
@@ -173,6 +177,7 @@ impl LuaRef {
         }
         // SAFETY: `l` is the running thread with room; the stack returns to its entry height.
         unsafe {
+            let _balanced = super::balance::Balanced::new(l, "LuaRef::call_value_function");
             let top = ffi::lua_gettop(l);
             if !self.push_call(l, function, params, log) {
                 return None;
@@ -213,15 +218,16 @@ impl LuaRef {
         // SAFETY: valid running thread; the stack returns to its entry height on every path, and
         // `luaL_ref` pops the function it references.
         let function = unsafe {
-            if ffi::lua_checkstack(l, 4) == 0 {
+            let _balanced = super::balance::Balanced::new(l, "LuaRef::call_code_function");
+            if ffi::lua_checkstack(l, 8) == 0 {
                 return None;
             }
-            ffi::lua_getglobal(l, class.as_ptr());
+            ffi::getglobal_p(l, class.as_ptr());
             if ffi::lua_type(l, -1) != ffi::LUA_TTABLE {
                 ffi::lua_settop(l, ffi::lua_gettop(l) - 1);
                 return None;
             }
-            ffi::lua_getfield(l, -1, field.as_ptr());
+            ffi::getfield_p(l, -1, field.as_ptr());
             if ffi::lua_type(l, -1) != ffi::LUA_TFUNCTION {
                 ffi::lua_settop(l, ffi::lua_gettop(l) - 2);
                 if let Some(trace) = traceback(l) {
@@ -251,6 +257,7 @@ impl LuaRef {
         }
         // SAFETY: as in `call_value_function`.
         unsafe {
+            let _balanced = super::balance::Balanced::new(l, "LuaRef::call_condition");
             let top = ffi::lua_gettop(l);
             if !self.push_call(l, function, params, log) {
                 return false;

@@ -174,14 +174,14 @@ impl Cx<'_> {
     /// Pushes the value of a global as a result and sets the global to nil.
     pub fn push_global_and_clear(&mut self, name: &str) {
         let cname = std::ffi::CString::new(name).unwrap_or_default();
-        if !self.reserve_slots(2) {
+        if !self.reserve_slots(6) {
             return;
         }
-        // SAFETY: valid state; two slots reserved; exactly one value is left as the result.
+        // SAFETY: valid state; slots reserved for the protected accessors; exactly one value is left as the result.
         unsafe {
-            ffi::lua_getglobal(self.l, cname.as_ptr());
+            ffi::getglobal_p(self.l, cname.as_ptr());
             ffi::lua_pushnil(self.l);
-            ffi::lua_setglobal(self.l, cname.as_ptr());
+            ffi::setglobal_p(self.l, cname.as_ptr());
         }
         self.pushed += 1;
     }
@@ -322,14 +322,14 @@ impl Cx<'_> {
     /// # Errors
     /// The error of the call, as a script error.
     pub fn call_debug_card_to_string(&mut self) -> Result<bool, ScriptError> {
-        if !self.reserve_slots(4) {
+        if !self.reserve_slots(8) {
             return Ok(false);
         }
         // SAFETY: valid state; four slots were reserved; every path restores the stack, or leaves the result on top
         // of the entry height plus the `Debug` table, which the returned count excludes.
         unsafe {
             let top = ffi::lua_gettop(self.l);
-            ffi::lua_getglobal(self.l, c"Debug".as_ptr());
+            ffi::getglobal_p(self.l, c"Debug".as_ptr());
             if ffi::lua_type(self.l, -1) != ffi::LUA_TTABLE {
                 ffi::lua_settop(self.l, top);
                 return Ok(false);
@@ -456,12 +456,19 @@ impl Cx<'_> {
 /// `l` must be the state of a running C function call.
 unsafe fn run(l: *mut ffi::lua_State, f: NativeFn) -> c_int {
     // Everything owning Rust data lives inside this block and is dropped before we leave it.
+    // SAFETY: `l` is the state of the running call.
+    let entry = unsafe { ffi::lua_gettop(l) };
     let outcome: Result<(Flow, i32), String> = {
         let mut cx = Cx { l, _state: std::marker::PhantomData, pushed: 0, overflowed: false };
         // core-initiated calls made while this native runs use this thread
         let previous = cx.data().current.replace(std::ptr::NonNull::new(l));
         let outcome = match catch_unwind(AssertUnwindSafe(|| f(&mut cx))) {
             Ok(Ok(_)) if cx.overflowed => Err("stack overflow".to_owned()),
+            // debug builds: a native's results are what it pushed, on top of its arguments
+            #[cfg(debug_assertions)]
+            Ok(Ok(_)) if super::balance::native_violation(entry, cx.pushed, unsafe { ffi::lua_gettop(l) }).is_some() => {
+                Err(super::balance::native_violation(entry, cx.pushed, unsafe { ffi::lua_gettop(l) }).unwrap_or_default())
+            }
             Ok(Ok(flow)) => Ok((flow, cx.pushed)),
             Ok(Err(e)) => Err(e.0),
             Err(_) => Err("panic in native function".to_owned()),
@@ -478,7 +485,11 @@ unsafe fn run(l: *mut ffi::lua_State, f: NativeFn) -> c_int {
         Err(msg) => {
             // Like `luaL_error`: prefix the caller's position (`chunk:line:`), then raise.
             // `luaL_where` / `lua_concat` can only fail on out-of-memory, as `luaL_error` can.
+            // The error discards whatever the function pushed. That also gives the message room: after a stack overflow
+            // the stack is full, and pushing there would write past the allocation.
             unsafe {
+                ffi::lua_settop(l, entry);
+                ffi::lua_checkstack(l, 4);
                 ffi::luaL_where(l, 1);
                 ffi::lua_pushlstring(l, msg.as_ptr().cast(), msg.len());
                 drop(msg);
