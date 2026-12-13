@@ -1908,3 +1908,6 @@ The battle-destroy redirect (code 204) was already ported for single effects; th
 
 ## Slice 120 — battle-target restriction auras as global effects
 `EFFECT_CANNOT_SELECT_BATTLE_TARGET` / `EFFECT_CANNOT_BE_BATTLE_TARGET` added to `AURA_CODES` (global FIELD effects such as Duel.RegisterEffect in 4810585); consumers (`card_is_affected_by_effect_for`) were already ported. Port still unfinished.
+
+## Slice 121 — EVENT_DESTROY and EVENT_PAY_LPCOST continuous/trigger effects
+Both events are raised by ported sites (destroy.rs, `pay_lpcost`); the gate admits continuous field effects on them (`CONTINUOUS_EVENTS`), `EVENT_DESTROY` as a single trigger, and `EVENT_PAY_LPCOST` as a field trigger. 11501629 and 14318794 agree. Sweep: masks 65538/131074/131076/524290 gained 7/3/7/3 agreeing cards; the only new difference is 26434972 (known MSG_CARD_HINT pointer-order case). Port still unfinished.

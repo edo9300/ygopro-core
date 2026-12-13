@@ -27,7 +27,8 @@ pub(crate) const CHAIN_HAND_TRIGGER: u32 = 0x20;
 /// Events a global continuous effect may listen to: each is raised at every site of the units this core
 /// runs. See the raise-site map in `PORT_STATUS.md`.
 /// Events raised on the card itself by a ported operation (`raise_single_event`), whose card triggers run.
-const SINGLE_TRIGGER_EVENTS: [u64; 32] = [
+const SINGLE_TRIGGER_EVENTS: [u64; 33] = [
+    c::EVENT_DESTROY,
     c::EVENT_BATTLE_CONFIRM, c::EVENT_DAMAGE, c::EVENT_RECOVER,
     c::EVENT_BE_MATERIAL, c::EVENT_BE_PRE_MATERIAL,
     c::EVENT_BATTLED, c::EVENT_BATTLE_DESTROYING, c::EVENT_CHANGE_POS,
@@ -43,7 +44,8 @@ const SINGLE_TRIGGER_EVENTS: [u64; 32] = [
     c::EVENT_PRE_DAMAGE_CALCULATE,
 ];
 
-const CONTINUOUS_EVENTS: [u64; 43] = [
+const CONTINUOUS_EVENTS: [u64; 45] = [
+    c::EVENT_DESTROY, c::EVENT_PAY_LPCOST,
     c::EVENT_LEAVE_FIELD,
     c::EVENT_BATTLE_DESTROYING,
     c::EVENT_BATTLE_START,
@@ -1393,7 +1395,7 @@ impl<H: Host> Duel<H> {
             // a field trigger on `EVENT_DRAW` or on an event whose raise sites are all ported (the single-trigger list)
             (
             kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
-                && (u64::from(d.code) == c::EVENT_DRAW || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || custom_event || phase_event_code(u64::from(d.code)))
+                && (u64::from(d.code) == c::EVENT_DRAW || u64::from(d.code) == c::EVENT_PAY_LPCOST || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || custom_event || phase_event_code(u64::from(d.code)))
                 && u64::from(d.range) & (c::LOCATION_DECK | c::LOCATION_EXTRA) == 0 // deck and extra triggers are not ported
             )
             || (kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS
