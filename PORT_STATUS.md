@@ -1686,3 +1686,7 @@ Adjust now runs upstream step 11: the last `EFFECT_SET_POSITION` effect on each 
 - `AnnounceRace`/`AnnounceAttribute` accepted a response shorter than its type instead of reading 0.
 
 Remaining fuzzed rows: 21501961 and 25700114 differ in the order of two `MSG_CARD_HINT` frames (effects applied in an order that depends on C++ pointer ordering, the same class as 26357901), plus the known `EFFECT_TYPE_GRANT` log rows. Workspace tests pass. The port is still unfinished.
+
+## Slice 80: throughput comparison
+
+`tests/bench_vs_oracle.rs` (ignored) builds and advances 2,000 script-free openings (two 40-card decks, five-card hands, up to the first prompt) in each core. Release build, one run: oracle 20.3 s (99 per second), Rust 2.7 s (736 per second). The comparison is not like for like: the oracle's harness loads `constant.lua` and `utility.lua` into a fresh Lua state for every duel, and the Rust run does not include a card-script duel with effects. It shows no performance regression risk for the opening path, not a general speed claim. Benchmarks of effect-heavy duels, Criterion-style statistics and sanitizer builds are still not done. The port is still unfinished.
