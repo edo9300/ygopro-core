@@ -1673,7 +1673,10 @@ impl<H: Host> Duel<H> {
                 });
                 return Flow::Done;
             }
-            assert!(!(player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI)), "the simple AI is not ported yet");
+            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+                self.simple_ai_place(flag);
+                return Flow::Done;
+            }
             let msg = if disable_field { c::MSG_SELECT_DISFIELD } else { c::MSG_SELECT_PLACE };
             emit(&mut self.out, |w| {
                 w.u8(msg as u8).u8(player.id()).u8(count).u32(flag);
@@ -1710,6 +1713,39 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
+    /// Upstream: the `DUEL_SIMPLE_AI` branch of `SelectPlace`: the AI takes the first free zone in a fixed preference order.
+    fn simple_ai_place(&mut self, flag: u32) {
+        let flag = !flag;
+        let (who, location, filter, pzone);
+        if flag & 0x7f != 0 {
+            (who, location, filter, pzone) = (1u8, MZONE, flag & 0x7f, false);
+        } else if flag & 0x1f00 != 0 {
+            (who, location, filter, pzone) = (1, SZONE, (flag >> 8) & 0x1f, false);
+        } else if flag & 0xc000 != 0 {
+            (who, location, filter, pzone) = (1, SZONE, (flag >> 14) & 0x3, true);
+        } else if flag & 0x7f_0000 != 0 {
+            (who, location, filter, pzone) = (0, MZONE, (flag >> 16) & 0x7f, false);
+        } else if flag & 0x1f00_0000 != 0 {
+            (who, location, filter, pzone) = (0, SZONE, (flag >> 24) & 0x1f, false);
+        } else {
+            (who, location, filter, pzone) = (0, SZONE, (flag >> 30) & 0x3, true);
+        }
+        self.set_returns_byte(0, who);
+        self.set_returns_byte(1, location);
+        if !pzone {
+            for (bit, seq) in [(0x40u32, 6u8), (0x20, 5), (0x4, 2), (0x2, 1), (0x8, 3), (0x1, 0), (0x10, 4)] {
+                if filter & bit != 0 {
+                    self.set_returns_byte(2, seq);
+                    break;
+                }
+            }
+        } else if filter & 0x1 != 0 {
+            self.set_returns_byte(2, 6);
+        } else if filter & 0x2 != 0 {
+            self.set_returns_byte(2, 7);
+        }
+    }
+
     /// Upstream: `field::process(Processors::SelectPosition&)`.
     pub(super) fn select_position(&mut self, player: Player, code: u32, positions: u32, step: u16) -> Flow {
         if step == 0 {
@@ -1722,7 +1758,19 @@ impl<H: Host> Duel<H> {
                 self.set_returns_i32(positions as i32);
                 return Flow::Done;
             }
-            assert!(!(player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI)), "the simple AI is not ported yet");
+            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+                let pick = if positions & 0x4 != 0 {
+                    0x4
+                } else if positions & 0x1 != 0 {
+                    0x1
+                } else if positions & 0x8 != 0 {
+                    0x8
+                } else {
+                    0x2
+                };
+                self.set_returns_i32(pick);
+                return Flow::Done;
+            }
             emit(&mut self.out, |w| {
                 w.u8(c::MSG_SELECT_POSITION as u8).u8(player.id()).u32(code).u8(positions as u8);
             });

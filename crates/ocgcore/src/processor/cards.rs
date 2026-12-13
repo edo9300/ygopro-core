@@ -124,7 +124,15 @@ impl<H: Host> Duel<H> {
                 });
                 return Flow::Done;
             }
-            assert!(!(player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI)), "the simple AI is not ported yet");
+            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+                if finishable {
+                    self.return_cards.canceled = true;
+                } else {
+                    let first = if self.core.select_cards.is_empty() { self.core.unselect_cards[0] } else { self.core.select_cards[0] };
+                    self.return_cards.list.push(first);
+                }
+                return Flow::Done;
+            }
             let mut cards = std::mem::take(&mut self.core.select_cards);
             cards.sort_by(|&a, &b| self.card_operation_less(a, b));
             let unselect = self.core.unselect_cards.clone();
@@ -191,7 +199,11 @@ impl<H: Host> Duel<H> {
             let n = self.core.select_cards_codes.len();
             *max = (*max).min(u16::try_from(n).unwrap_or(u16::MAX));
             *min = (*min).min(*max);
-            assert!(!(player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI)), "the simple AI is not ported yet");
+            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+                let list: Vec<(u32, u32)> = self.core.select_cards_codes.iter().take(usize::from(*min)).copied().collect();
+                self.core.return_card_codes = (false, list);
+                return Flow::Done;
+            }
             let (mn, mx) = (u32::from(*min), u32::from(*max));
             let codes = self.core.select_cards_codes.clone();
             emit(&mut self.out, |w| {
@@ -264,7 +276,11 @@ impl<H: Host> Duel<H> {
             }
             *max = (*max).min(u8::try_from(self.core.select_cards.len()).unwrap_or(u8::MAX));
             *min = (*min).min(*max);
-            assert!(!(player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI)), "the simple AI is not ported yet");
+            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+                let list: Vec<CardId> = self.core.select_cards.iter().take(usize::from(*min)).copied().collect();
+                self.return_cards.list = list;
+                return Flow::Done;
+            }
             let mut cards = std::mem::take(&mut self.core.select_cards);
             cards.sort_by(|&a, &b| self.card_operation_less(a, b));
             let (mn, mx) = (u32::from(*min), u32::from(*max));

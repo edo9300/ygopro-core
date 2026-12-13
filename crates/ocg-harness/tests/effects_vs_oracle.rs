@@ -7968,6 +7968,37 @@ fn a_card_turned_face_up_in_the_deck_shows_the_top() {
     run(&Scenario { name: "reverse in deck", script, cards: reverse_deck_cards(), responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)], expect: &[0x0b, 0x26], activations: None, draws: (0, 0) });
 }
 
+// ---- `DUEL_SIMPLE_AI`: the opponent answers the card, position and zone prompts itself ----
+
+#[test]
+fn the_simple_ai_answers_card_position_and_zone_prompts() {
+    let script = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local hg = Duel.GetFieldGroup(1, LOCATION_HAND, 0)
+    local sel = hg:Select(1, 1, 2, nil)
+    Debug.Message('sel', sel:GetCount(), sel:GetFirst():GetSequence())
+    local a = hg:SelectUnselect(Group.CreateGroup(), 1, false, false, 1, 2)
+    Debug.Message('u', a ~= nil and a:GetSequence())
+    local b = hg:SelectUnselect(Group.FromCards(hg:GetFirst()), 1, true, false, 1, 2)
+    Debug.Message('u2', b == nil)
+    local tc = hg:GetFirst()
+    Debug.Message('pos', Duel.SelectPosition(1, tc, POS_FACEUP_DEFENSE + POS_FACEDOWN_DEFENSE), Duel.SelectPosition(1, tc, POS_FACEUP_ATTACK + POS_FACEDOWN_DEFENSE + POS_FACEUP_DEFENSE), Duel.SelectPosition(1, tc, POS_FACEDOWN_DEFENSE + POS_FACEUP_ATTACK))
+    Debug.Message('pos2', Duel.SelectPosition(1, tc, POS_FACEDOWN_DEFENSE + POS_FACEUP_DEFENSE))
+    local z1 = Duel.SelectDisableField(1, 1, LOCATION_MZONE, LOCATION_MZONE, 0)
+    local z2 = Duel.SelectDisableField(1, 1, 0, LOCATION_SZONE, 0)
+    local z3 = Duel.SelectDisableField(1, 1, LOCATION_SZONE, 0, 0)
+    Debug.Message('zones', z1, z2, z3)
+  end)
+  c:RegisterEffect(e1)
+end";
+    let hand = |sequence| Card { team: 1, code: 1, location: 0x02, sequence, position: 0x8 };
+    let cards: &'static [Card] = Box::leak(vec![SPELL_HAND, hand(0), hand(1), hand(2)].into_boxed_slice());
+    run_full(&Scenario { name: "simple ai", script, cards, responses: &[resp(5), vec![0, 0x08, 0], resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) }, false, None, 0x100_0000 | 0x40);
+}
+
 // ---- field effects whose range includes the hand ----
 
 fn hand_range_script(body: &str) -> &'static str {
