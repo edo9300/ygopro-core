@@ -1734,3 +1734,7 @@ A card's own `EFFECT_DESTROY_REPLACE` (type `EFFECT_TYPE_SINGLE | CONTINUOUS`, w
 ## Slice 91: destroy replacements from equips and targets
 
 `card::filter_single_continuous_effect` is ported as `card_filter_single_continuous_effect` (own single effects, equip effects of the cards equipped to the target, target effects aimed at it, non-field Xyz-material effects, in effect-id order) and `DestroyReplace` uses it instead of the single list only. The equip form of `EFFECT_DESTROY_REPLACE` (type `0x80c`) now passes the gate: 535 of the 744 probe runs over the 248 official scripts agree (505 before), no divergence. The field form with a hand range (`0x80a`, card 24506253) is still refused, because hand-ranged field effects are not ported. The same caveat as slice 90 applies: the probe seldom makes a replacement fire. The port is still unfinished.
+
+## Slice 92: script-defined marker effects
+
+A plain single effect with a card-id-sized custom code (between 0x100000 and 0x10000000, no condition, no operation) passes the gate: nothing in the engine reads such a code, and `Card.IsHasEffect(code)` reaches it through the existing `card_is_affected_by_effect`. This is what `Auxiliary.DoubleSnareValidity` (code 3682106) registers. On the 103 official scripts that use it or code 51476410 (3 seeds): 220 runs agree, none diverge; the rest stop on other loud refusals. Code 946, the largest remaining single-effect refusal, is the Xyz procedure check (`chk1` in `proc_xyz.lua`): it needs the Xyz summon procedure, which is not ported. The port is still unfinished.
