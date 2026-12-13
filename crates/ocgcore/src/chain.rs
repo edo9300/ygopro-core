@@ -1229,7 +1229,7 @@ impl<H: Host> Duel<H> {
             && d.handler.is_some();
         // The activation-timing and field-residence markers on a card: read by `is_can_be_activated` / `can_activate_effect`
         // (`EFFECT_TRAP_ACT_IN_HAND`, `EFFECT_QP_ACT_IN_NTPHAND`, the set-turn pair, `EFFECT_BECOME_QUICK`) and by chain resolution (`EFFECT_REMAIN_FIELD`).
-        let timing_marker = kind == c::EFFECT_TYPE_SINGLE
+        let timing_marker = (kind == c::EFFECT_TYPE_SINGLE || (kind == c::EFFECT_TYPE_FIELD && u64::from(d.code) != c::EFFECT_REMAIN_FIELD))
             && [c::EFFECT_TRAP_ACT_IN_HAND, c::EFFECT_QP_ACT_IN_NTPHAND, c::EFFECT_TRAP_ACT_IN_SET_TURN, c::EFFECT_QP_ACT_IN_SET_TURN, c::EFFECT_BECOME_QUICK, c::EFFECT_REMAIN_FIELD].contains(&u64::from(d.code))
             && d.handler.is_some();
         // The mark `Duel.NegateRelatedChain` puts on a card; read only by `is_chain_disabled` and removed by `RESET_CHAIN`.
@@ -1298,7 +1298,7 @@ impl<H: Host> Duel<H> {
             && d.condition == 0;
         // The single effects `get_attack_target` and the battle command read.
         let battle_restriction = (kind == c::EFFECT_TYPE_SINGLE || (kind == c::EFFECT_TYPE_EQUIP && [c::EFFECT_EXTRA_ATTACK, c::EFFECT_EXTRA_ATTACK_MONSTER, c::EFFECT_ATTACK_ALL, c::EFFECT_DIRECT_ATTACK].contains(&u64::from(d.code)))
-            || (kind == c::EFFECT_TYPE_FIELD && [c::EFFECT_CANNOT_SELECT_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET].contains(&u64::from(d.code))))
+            || (kind == c::EFFECT_TYPE_FIELD && [c::EFFECT_CANNOT_SELECT_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET, c::EFFECT_CANNOT_DIRECT_ATTACK, c::EFFECT_DIRECT_ATTACK].contains(&u64::from(d.code))))
             && [
                 c::EFFECT_ONLY_BE_ATTACKED, c::EFFECT_ONLY_ATTACK_MONSTER, c::EFFECT_MUST_ATTACK_MONSTER, c::EFFECT_EXTRA_ATTACK, c::EFFECT_EXTRA_ATTACK_MONSTER,
                 c::EFFECT_ATTACK_ALL, c::EFFECT_DIRECT_ATTACK, c::EFFECT_CANNOT_DIRECT_ATTACK, c::EFFECT_IGNORE_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET,

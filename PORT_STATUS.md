@@ -1847,3 +1847,10 @@ Not done: codes 236, 36, 150, 243, 311, 55, Trap monsters. The port is still unf
 - Probe over the 198 corpus scripts naming these codes: 547 agree, no divergence. Eight-mask sweep: only the known pointer-order classes (9267769, 25700114, 21501961, which vary run to run) differ; agree counts equal or higher (131076: 1009 → 1012).
 
 Not done: codes 36, 150, 243, 311, 55, 27, 63, 82, 73, 74 and others, Trap monsters. The port is still unfinished.
+
+## Slice 111: field timing markers and direct-attack auras admitted
+
+- `timing_marker` (`EFFECT_TRAP_ACT_IN_HAND`, `EFFECT_QP_ACT_IN_NTPHAND`, the set-turn pair, `EFFECT_BECOME_QUICK`) is now also admitted as a Field effect (not `EFFECT_REMAIN_FIELD`), and `EFFECT_DIRECT_ATTACK` / `EFFECT_CANNOT_DIRECT_ATTACK` as Field auras; their readers go through `card_filter_effect` / `card_is_affected_by_effect`, which resolve auras.
+- Probe over the 395 corpus scripts naming those codes: 1042 agree, only the known `c425934` log class differs. Eight-mask sweep: agree counts equal or higher (33: 1076 → 1079, 524290: 854 → 866); only known classes differ.
+
+Not done: damage-changing effects (code 82), codes 96, 250, 313, 36, 150, 243, Trap monsters. The port is still unfinished.
