@@ -1811,3 +1811,10 @@ Not done: redirect effects themselves (the next slice that unblocks 79176962-sty
 - Oracle probe over the 277 corpus scripts mentioning `EFFECT_LEAVE_FIELD_REDIRECT`: 746 agree, no divergence (the rest are refusals for other shapes). 79176962 (Fantastic Striborg) now agrees. Eight-mask sweep: only the known 9267769 pointer-order case differs.
 
 Not done: the other redirect effect codes at the gate, a dedicated scenario for a redirect, plus the earlier backlog. The port is still unfinished.
+
+## Slice 106: conditional monster-property effects admitted
+
+- The gate's `monster_props` shape (`EFFECT_CHANGE_LEVEL`, attribute/race/code/base-stat effects) no longer requires an empty condition on a single effect: `card_props` reads them through `card_filter_effect`, which already evaluates the condition like the stat effects do. This lifts the code-131 refusals (for example 13073850).
+- Eight-mask sweep: agree counts equal or higher (mask 33: 1059 → 1064); only the known pointer-order (9267769, 25700114, 21501961) and `c425934`/`oldf` log classes differ.
+
+Not done: the rest of the refusal backlog (codes 36, 90, 103, 150, 242, 243 and others), Trap monsters, redirect codes 61–64 at the gate. The port is still unfinished.
