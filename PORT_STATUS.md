@@ -1672,3 +1672,7 @@ The C++ core (`*.cpp`, `*.h`, `RNG/`) now lives in `oracle/` with its build reci
 ## Slice 77: EFFECT_SET_POSITION
 
 Adjust now runs upstream step 11: the last `EFFECT_SET_POSITION` effect on each non-Link monster forces its position through a `ChangePos` (setting `STATUS_CONTINUOUS_POS`/`STATUS_JUST_POS` as upstream), and the effect passes the gate in single and field form. On the 15 official scripts that mention it, 30 of 45 probe runs agree and the rest stop on other unported effects (946, 140 with a different type, 191, 23, 7). `EFFECT_CANNOT_CHANGE_POS_E` is read here; its use inside `ChangePos` still asserts. Workspace tests pass. The port is still unfinished.
+
+## Slice 78: response fuzzing against the oracle
+
+`tests/response_fuzz.rs` answers up to 300 requests per duel with random bytes (short, long, small integers, negative values, card-select shapes), sending the identical bytes to the oracle and the Rust core and requiring identical frames and status; the Rust core may not panic. It found one real divergence on the first run: `returns.at<int32_t>(0)` in C++ yields 0 when the response is shorter than four bytes, while the Rust core read the partial bytes. Fixed in `Duel::returns_i32`. After the fix 3,000 duels (896,117 `MSG_RETRY` frames) agree. Limits: the decks are script-free and the duels stay in the main phase, so effect prompts (chains, select-card with real cards, announce) are only fuzzed through the card-probe harness, not here. The port is still unfinished.

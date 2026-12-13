@@ -677,12 +677,12 @@ impl<H: Host> Duel<H> {
         self.returns = bytes.to_vec();
     }
 
-    /// `returns.at<int32_t>(0)`. The C++ reads past a short buffer (undefined); this reads zeros.
+    /// `returns.at<int32_t>(0)`: zero when the buffer is shorter than four bytes (`progressivebuffer::at`).
     pub(crate) fn returns_i32(&self) -> i32 {
-        let mut b = [0u8; 4];
-        let n = self.returns.len().min(4);
-        b[..n].copy_from_slice(&self.returns[..n]);
-        i32::from_le_bytes(b)
+        match self.returns.first_chunk::<4>() {
+            Some(b) => i32::from_le_bytes(*b),
+            None => 0,
+        }
     }
 
     pub(crate) fn set_returns_i32(&mut self, v: i32) {
