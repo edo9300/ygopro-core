@@ -28,3 +28,6 @@ devenv.local.yaml
 target/
 oracle/build/
 corpus/
+
+# Rust harness binaries live in src/bin
+!crates/ocg-harness/src/bin/
