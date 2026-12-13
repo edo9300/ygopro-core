@@ -7830,3 +7830,234 @@ fn fusion_summon_by_polymerization_with_two_hand_materials() {
         activations: None, draws: (0, 0),
     }, true, None);
 }
+
+// ---- Trap Monsters: `EFFECT_DISABLE_TRAPMONSTER`, control changes and the zone-choice prompts of `RefreshLoc` ----
+
+/// A real Normal Trap standing in for the Trap Monster (its script is hidden; the synthetic card drives the scenario).
+const TRAP_CODE: u32 = 126_218;
+
+/// A script that Special Summons the Trap in the hand of `owner` as a Trap Monster for `controller` at Main Phase 1,
+/// then runs `after` (Lua with `tc`, `me` bound).
+fn trap_monster_script(owner: u8, controller: u8, after: &str) -> &'static str {
+    let script = format!(
+        "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local me = e:GetHandler()
+    local tc = Duel.GetFieldGroup({owner}, LOCATION_HAND, 0):Filter(Card.IsCode, nil, {TRAP_CODE}):GetFirst()
+    tc:AddMonsterAttribute(TYPE_EFFECT+TYPE_TRAP)
+    Duel.SpecialSummonStep(tc, 0, {controller}, {controller}, true, false, POS_FACEUP_ATTACK)
+    tc:AddMonsterAttributeComplete()
+    Duel.SpecialSummonComplete()
+    Debug.Message('summoned', tc:GetLocation(), tc:GetControler(), tc:GetSequence(), tc:GetType(), tc:IsType(TYPE_TRAPMONSTER))
+    {after}
+  end)
+  Duel.RegisterEffect(e2, 0)
+end"
+    );
+    Box::leak(script.into_boxed_str())
+}
+
+/// The synthetic card in the hand of team 0, the Trap in the hand of `owner`, and `extra`.
+fn trap_cards(owner: u8, extra: &[Card]) -> &'static [Card] {
+    let mut cards = vec![
+        Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 },
+        Card { team: owner, code: TRAP_CODE, location: 0x02, sequence: 1, position: 0x8 },
+    ];
+    cards.extend(extra.iter().map(|c| Card { team: c.team, code: c.code, location: c.location, sequence: c.sequence, position: c.position }));
+    Box::leak(cards.into_boxed_slice())
+}
+
+fn full_spell_zone(team: u8) -> Vec<Card> {
+    (0..5).map(|sequence| Card { team, code: 1, location: 0x08, sequence, position: 0x8 }).collect()
+}
+
+const DISABLE_TRAPMONSTER: &str = "local e3 = Effect.CreateEffect(me)
+    e3:SetType(EFFECT_TYPE_SINGLE) e3:SetCode(EFFECT_DISABLE_TRAPMONSTER)
+    tc:RegisterEffect(e3)";
+
+#[test]
+fn disable_trapmonster_returns_the_trap_monster_to_the_spell_trap_zone() {
+    let script = trap_monster_script(0, 0, DISABLE_TRAPMONSTER);
+    run(&Scenario { name: "disable trapmonster", script, cards: trap_cards(0, &[]), responses: &[vec![0, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn disable_trapmonster_of_the_opponents_monster_returns_it_to_their_zone() {
+    let script = trap_monster_script(1, 1, DISABLE_TRAPMONSTER);
+    run(&Scenario { name: "disable trapmonster opponent", script, cards: trap_cards(1, &[]), responses: &[vec![1, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
+/// `DUEL_TRAP_MONSTERS_NOT_USE_ZONE`: the Trap Monster needs a free Spell/Trap Zone to return to, which it is asked for.
+#[test]
+fn disable_trapmonster_without_zone_reservation_asks_for_the_zone() {
+    let script = trap_monster_script(0, 0, DISABLE_TRAPMONSTER);
+    run_full(&Scenario { name: "disable trapmonster notusezone", script, cards: trap_cards(0, &[]), responses: &[vec![0, 0x04, 0], vec![0, 0x08, 2], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, false, None, 0x100_0000 | 0x8000);
+}
+
+/// With every Spell/Trap Zone taken the Trap Monster is sent to the Graveyard.
+#[test]
+fn disable_trapmonster_without_a_free_zone_sends_it_to_the_graveyard() {
+    let script = trap_monster_script(0, 0, DISABLE_TRAPMONSTER);
+    run_full(&Scenario { name: "disable trapmonster full", script, cards: trap_cards(0, &full_spell_zone(0)), responses: &[vec![0, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, false, None, 0x100_0000 | 0x8000);
+}
+
+/// Two Trap Monsters and one free zone: the player chooses which one goes back; the other goes to the Graveyard.
+#[test]
+fn disable_trapmonster_with_too_few_zones_asks_which_ones_stay() {
+    let script = "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local me = e:GetHandler()
+    local g = Duel.GetFieldGroup(0, LOCATION_HAND, 0):Filter(Card.IsCode, nil, 126218)
+    for tc in aux.Next(g) do
+      tc:AddMonsterAttribute(TYPE_EFFECT+TYPE_TRAP)
+      Duel.SpecialSummonStep(tc, 0, 0, 0, true, false, POS_FACEUP_ATTACK)
+      tc:AddMonsterAttributeComplete()
+    end
+    Duel.SpecialSummonComplete()
+    for tc in aux.Next(g) do
+      local e3 = Effect.CreateEffect(me)
+      e3:SetType(EFFECT_TYPE_SINGLE) e3:SetCode(EFFECT_DISABLE_TRAPMONSTER)
+      tc:RegisterEffect(e3)
+    end
+  end)
+  Duel.RegisterEffect(e2, 0)
+end";
+    let mut cards = vec![
+        Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 },
+        Card { team: 0, code: TRAP_CODE, location: 0x02, sequence: 1, position: 0x8 },
+        Card { team: 0, code: TRAP_CODE, location: 0x02, sequence: 2, position: 0x8 },
+    ];
+    cards.extend(full_spell_zone(0).into_iter().take(4));
+    let cards: &'static [Card] = Box::leak(cards.into_boxed_slice());
+    run_full(&Scenario { name: "disable trapmonster choose", script, cards, responses: &[vec![0, 0x04, 0], vec![0, 0x04, 1], vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], vec![0, 0x08, 4], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, true, None, 0x100_0000 | 0x8000);
+}
+
+const GET_CONTROL_OF_TRAP: &str = "Debug.Message('can', tc:IsControlerCanBeChanged(), tc:IsAbleToChangeControler())
+    Debug.Message('got', Duel.GetControl(tc, 0), tc:GetControler(), tc:GetLocation(), tc:GetSequence())";
+
+#[test]
+fn a_trap_monster_changes_control_while_a_spell_trap_zone_is_free() {
+    let script = trap_monster_script(1, 1, GET_CONTROL_OF_TRAP);
+    run(&Scenario { name: "control trap monster", script, cards: trap_cards(1, &[]), responses: &[vec![1, 0x04, 0], vec![0, 0x04, 0], vec![0, 0x08, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn a_trap_monster_cannot_change_control_without_a_free_spell_trap_zone() {
+    let script = trap_monster_script(1, 1, GET_CONTROL_OF_TRAP);
+    run(&Scenario { name: "control trap monster full", script, cards: trap_cards(1, &full_spell_zone(0)), responses: &[vec![1, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn a_trap_monster_can_be_swapped_for_a_monster() {
+    let after = "local mine = Duel.GetFieldGroup(0, LOCATION_MZONE, 0):GetFirst()
+    Debug.Message('swap', Duel.SwapControl(tc, mine), tc:GetControler(), tc:GetLocation(), tc:GetSequence(), mine:GetControler(), mine:GetSequence())";
+    let script = trap_monster_script(1, 1, after);
+    let cards = trap_cards(1, &[Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 }]);
+    // the swap asks both players for the new zones
+    run(&Scenario { name: "swap trap monster", script, cards, responses: &[vec![1, 0x04, 0], vec![1, 0x04, 2], vec![0, 0x04, 3], vec![0, 0x08, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
+// ---- `RefreshLoc`: zone choices of `EFFECT_DISABLE_FIELD` and the extra-zone effects, and the 3-column `used_location` ----
+
+fn refresh_loc_script(register: &str) -> &'static str {
+    let script = format!(
+        "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local me = e:GetHandler()
+    {register}
+    Debug.Message('count', Duel.GetLocationCount(0, LOCATION_MZONE), Duel.GetLocationCount(0, LOCATION_SZONE), Duel.GetLocationCount(1, LOCATION_MZONE))
+  end)
+  Duel.RegisterEffect(e2, 0)
+end"
+    );
+    Box::leak(script.into_boxed_str())
+}
+
+const REFRESH_CARD: Card = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
+
+#[test]
+fn a_disable_field_effect_with_an_operation_asks_for_its_zone() {
+    let script = refresh_loc_script(
+        "local e = Effect.CreateEffect(me)
+    e:SetType(EFFECT_TYPE_FIELD) e:SetCode(EFFECT_DISABLE_FIELD)
+    e:SetOperation(function(e, tp) return Duel.SelectDisableField(tp, 1, LOCATION_MZONE, LOCATION_MZONE, 0) end)
+    Duel.RegisterEffect(e, 0)",
+    );
+    run(&Scenario { name: "disable field operation", script, cards: &[REFRESH_CARD], responses: &[vec![0, 0x04, 2], resp(7)], expect: &[0x0b, 0x18, 0x38], activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn a_disable_field_effect_without_a_value_disables_a_default_zone() {
+    let script = refresh_loc_script(
+        "local e = Effect.CreateEffect(me)
+    e:SetType(EFFECT_TYPE_FIELD) e:SetCode(EFFECT_DISABLE_FIELD)
+    Duel.RegisterEffect(e, 0)",
+    );
+    run(&Scenario { name: "disable field default", script, cards: &[REFRESH_CARD], responses: &[resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn an_extra_monster_zone_effect_asks_for_the_zones_it_reserves() {
+    let script = refresh_loc_script(
+        "local e = Effect.CreateEffect(me)
+    e:SetType(EFFECT_TYPE_FIELD) e:SetCode(EFFECT_USE_EXTRA_MZONE) e:SetValue(2)
+    Duel.RegisterEffect(e, 0)",
+    );
+    run(&Scenario { name: "extra mzone prompt", script, cards: &[REFRESH_CARD], responses: &[vec![0, 0x04, 1, 0, 0x04, 3], resp(7)], expect: &[0x0b, 0x18, 0x38], activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn an_extra_spell_trap_zone_effect_asks_for_the_zones_it_reserves() {
+    let script = refresh_loc_script(
+        "local e = Effect.CreateEffect(me)
+    e:SetType(EFFECT_TYPE_FIELD) e:SetCode(EFFECT_USE_EXTRA_SZONE) e:SetValue(1)
+    Duel.RegisterEffect(e, 0)",
+    );
+    run(&Scenario { name: "extra szone prompt", script, cards: &[REFRESH_CARD], responses: &[vec![0, 0x08, 4], resp(7)], expect: &[0x0b, 0x18, 0x38], activations: None, draws: (0, 0) });
+}
+
+/// `DUEL_3_COLUMNS_FIELD` (Speed Duel): `RefreshLoc` marks the outer columns as used.
+#[test]
+fn the_three_column_field_marks_its_outer_zones_as_used() {
+    let script = refresh_loc_script("");
+    run_full(&Scenario { name: "three columns", script, cards: &[REFRESH_CARD], responses: &[resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, false, None, 0x100_0000 | 0x40_0000);
+}
+
+/// `ChangePos` of Trap Monsters to face-down with fewer free Spell/Trap Zones than monsters: the player chooses which go to the Graveyard.
+#[test]
+fn turning_trap_monsters_face_down_with_too_few_zones_asks_which_go_to_the_graveyard() {
+    let script = "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e2:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(0, LOCATION_HAND, 0):Filter(Card.IsCode, nil, 126218)
+    for tc in aux.Next(g) do
+      tc:AddMonsterAttribute(TYPE_EFFECT+TYPE_TRAP)
+      Duel.SpecialSummonStep(tc, 0, 0, 0, true, false, POS_FACEUP_ATTACK)
+      tc:AddMonsterAttributeComplete()
+    end
+    Duel.SpecialSummonComplete()
+    Debug.Message('turned', Duel.ChangePosition(g, POS_FACEDOWN_DEFENSE), Duel.GetOperatedGroup():GetCount())
+    for tc in aux.Next(g) do Debug.Message('after', tc:GetLocation(), tc:GetSequence(), tc:GetPosition()) end
+  end)
+  Duel.RegisterEffect(e2, 0)
+end";
+    let cards: &'static [Card] = Box::leak(
+        vec![
+            Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 },
+            Card { team: 0, code: TRAP_CODE, location: 0x02, sequence: 1, position: 0x8 },
+            Card { team: 0, code: TRAP_CODE, location: 0x02, sequence: 2, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x08, sequence: 2, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x08, sequence: 3, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x08, sequence: 4, position: 0x8 },
+        ]
+        .into_boxed_slice(),
+    );
+    run_with(&Scenario { name: "trap monsters face-down choose", script, cards, responses: &[vec![0, 0x04, 0], vec![0, 0x04, 1], vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, true, None);
+}

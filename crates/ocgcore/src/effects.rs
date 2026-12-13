@@ -633,6 +633,18 @@ impl<H: Host> Duel<H> {
                 for e in all {
                     self.effect_recharge(e);
                 }
+                // the zones an `EFFECT_DISABLE_FIELD` of the card chose are forgotten
+                for e in self.cards[card_id.0 as usize].effects.field.range(c::EFFECT_DISABLE_FIELD as u32) {
+                    self.effects[e.0 as usize].value = 0;
+                }
+            }
+            // an extra-zone effect of the card keeps only its count, not the zones it chose
+            if any(base | c::RESET_LEAVE | c::RESET_TOFIELD | c::RESET_TURN_SET | c::RESET_CONTROL) {
+                for code in [c::EFFECT_USE_EXTRA_MZONE, c::EFFECT_USE_EXTRA_SZONE] {
+                    for e in self.cards[card_id.0 as usize].effects.field.range(code as u32) {
+                        self.effects[e.0 as usize].value &= 0xffff;
+                    }
+                }
             }
         }
         let fx = self.cards[card_id.0 as usize].effects.clone();

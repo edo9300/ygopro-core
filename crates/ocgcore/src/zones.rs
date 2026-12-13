@@ -7,7 +7,9 @@
 use crate::api::{Duel, Host};
 use crate::ids::{CardId, EffectId};
 use crate::script::lua::Param;
+use crate::processor::{Flow, Unit};
 use crate::types::constants as c;
+use crate::types::Player;
 
 const FLAG_COUNT_LIMIT: u32 = 0x4;
 const FLAG_ABSOLUTE_TARGET: u32 = 0x40;
@@ -123,18 +125,14 @@ impl<H: Host> Duel<H> {
         out
     }
 
-    /// Upstream: `field::refresh_location_info_instant` and the effect-only part of `Processors::RefreshLoc` (`instant == false`
-    /// refuses the shapes that need a zone prompt: an `EFFECT_DISABLE_FIELD` with an operation, a repeat or no value, and an
-    /// extra-zone effect that asks for more zones than it names). Rebuilds both players' disabled-location bits and reports a
-    /// change with `MSG_FIELD_DISABLED`.
-    pub(crate) fn refresh_location_info(&mut self, instant: bool) {
+    /// Upstream: `field::refresh_location_info_instant`: rebuilds both players' disabled-location bits from the effects as they
+    /// stand (no zone is asked for) and reports a change with `MSG_FIELD_DISABLED`.
+    pub(crate) fn refresh_location_info_instant(&mut self) {
         let before = (self.field.players[0].disabled_location & 0xffff) | (self.field.players[1].disabled_location << 16);
         self.field.players[0].disabled_location = 0;
         self.field.players[1].disabled_location = 0;
         for e in self.filter_field_effect(c::EFFECT_DISABLE_FIELD) {
             let value = self.effect_get_value(e, None, &[]) as i32 as u32;
-            let (repeat, operation) = (self.effects[e.0 as usize].flag[0] & FLAG_REPEAT != 0, self.effects[e.0 as usize].operation);
-            assert!(instant || (value != 0 && !repeat && operation == 0), "EFFECT_DISABLE_FIELD effects that choose their zones are not ported yet");
             self.field.players[0].disabled_location |= value & 0xff7f;
             self.field.players[1].disabled_location |= (value >> 16) & 0xff7f;
         }
@@ -142,8 +140,6 @@ impl<H: Host> Duel<H> {
             for e in self.filter_field_effect(code) {
                 let p = usize::from(self.effect_handler_player(e));
                 let value = self.effect_get_value(e, None, &[]) as i32 as u32;
-                let named = ((value >> 16) & 0x1f).count_ones();
-                assert!(instant || named >= (value & 0xffff), "extra zone effects that choose their zones are not ported yet");
                 if p < 2 {
                     self.field.players[p].disabled_location |= (value >> shift) & mask;
                 }
@@ -158,6 +154,174 @@ impl<H: Host> Duel<H> {
             crate::processor::emit(&mut self.out, |w| {
                 w.u8(c::MSG_FIELD_DISABLED as u8).u32(after);
             });
+        }
+    }
+
+    /// Upstream: `field::process(Processors::RefreshLoc&)`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn refresh_loc_unit(
+        &mut self,
+        previously_disabled: &mut u32,
+        current: &mut Option<EffectId>,
+        dis_count: &mut u8,
+        disfield: &mut Vec<EffectId>,
+        extra_mzone: &mut Vec<EffectId>,
+        extra_szone: &mut Vec<EffectId>,
+        step: u16,
+    ) -> Flow {
+        // `field::field_used_count`: the number of set bits
+        let used = |mask: u32| mask.count_ones() as i32;
+        match step {
+            0 => {
+                if self.field.is_flag(c::DUEL_3_COLUMNS_FIELD) {
+                    self.field.players[0].used_location |= 0x1111;
+                    self.field.players[1].used_location |= 0x1111;
+                }
+                *previously_disabled = (self.field.players[0].disabled_location & 0xffff) | (self.field.players[1].disabled_location << 16);
+                self.field.players[0].disabled_location = 0;
+                self.field.players[1].disabled_location = 0;
+                disfield.clear();
+                extra_mzone.clear();
+                extra_szone.clear();
+                for e in self.filter_field_effect(c::EFFECT_DISABLE_FIELD) {
+                    let value = self.effect_get_value(e, None, &[]) as i32 as u32;
+                    if value != 0 && self.effects[e.0 as usize].flag[0] & FLAG_REPEAT == 0 {
+                        self.field.players[0].disabled_location |= value & 0xff7f;
+                        self.field.players[1].disabled_location |= (value >> 16) & 0xff7f;
+                    } else {
+                        disfield.push(e);
+                    }
+                }
+                for (code, shift, mask, list) in [(c::EFFECT_USE_EXTRA_MZONE, 16, 0x1fu32, &mut *extra_mzone), (c::EFFECT_USE_EXTRA_SZONE, 8, 0x1f00u32, &mut *extra_szone)] {
+                    for e in self.filter_field_effect(code) {
+                        let p = usize::from(self.effect_handler_player(e));
+                        let value = self.effect_get_value(e, None, &[]) as i32 as u32;
+                        if p < 2 {
+                            self.field.players[p].disabled_location |= (value >> shift) & mask;
+                        }
+                        if used((value >> 16) & 0x1f) < (value & 0xffff) as i32 {
+                            list.push(e);
+                        }
+                    }
+                }
+                Flow::Next
+            }
+            1 => {
+                if disfield.is_empty() {
+                    return Flow::Jump(2);
+                }
+                let e = disfield.remove(0);
+                *current = Some(e);
+                if self.effects[e.0 as usize].operation == 0 {
+                    self.effects[e.0 as usize].value = 0x80;
+                    return Flow::Jump(0);
+                }
+                self.events.sub_solving_event.push(self.core.nil_event.clone());
+                let player = self.effect_handler_player(e);
+                self.proc.emplace(Unit::ExecuteOperation { effect: e, player });
+                Flow::Next
+            }
+            2 => {
+                let mut disabled = self.returns_i32() as u32 & 0xff7f_ff7f;
+                if disabled == 0 {
+                    disabled = 0x80;
+                }
+                let e = current.expect("a disable-field effect is being asked");
+                if self.effect_handler_player(e) == 0 {
+                    self.effects[e.0 as usize].value = disabled as i32;
+                    self.field.players[0].disabled_location |= disabled & 0xff7f;
+                    self.field.players[1].disabled_location |= (disabled >> 16) & 0xff7f;
+                } else {
+                    self.effects[e.0 as usize].value = ((disabled << 16) | (disabled >> 16)) as i32;
+                    self.field.players[1].disabled_location |= disabled & 0xff7f;
+                    self.field.players[0].disabled_location |= (disabled >> 16) & 0xff7f;
+                }
+                self.set_returns_i32(disabled as i32);
+                Flow::Jump(0)
+            }
+            3 => {
+                if extra_mzone.is_empty() {
+                    return Flow::Jump(4);
+                }
+                let e = extra_mzone.remove(0);
+                *current = Some(e);
+                let p = self.effect_handler_player(e);
+                let pf = &self.field.players[usize::from(p)];
+                let mzone_flag = (pf.disabled_location | pf.used_location) & 0x1f;
+                if mzone_flag == 0x1f {
+                    return Flow::Jump(4);
+                }
+                let val = self.effect_get_value(e, None, &[]) as i32;
+                let mut count = (val & 0xffff) - used(((val >> 16) & 0x1f) as u32);
+                let empty = 5 - used(mzone_flag);
+                let flag = mzone_flag | 0xffff_ffe0;
+                if count > empty {
+                    count = empty;
+                }
+                *dis_count = count as u8;
+                self.proc.emplace(Unit::SelectPlace { player: Player::from_id(p).expect("a handler player is 0 or 1"), flag, count: *dis_count, disable_field: true });
+                Flow::Next
+            }
+            4 => {
+                let mut mzone_flag = 0u32;
+                for i in 0..usize::from(*dis_count) {
+                    mzone_flag |= 1u32 << self.returns_byte(i * 3 + 2);
+                }
+                let e = current.expect("an extra-zone effect is being asked");
+                let p = usize::from(self.effect_handler_player(e));
+                self.field.players[p].disabled_location |= mzone_flag;
+                let d = &mut self.effects[e.0 as usize];
+                d.value = (d.value as u32 | (mzone_flag << 16)) as i32;
+                Flow::Jump(2)
+            }
+            5 => {
+                if extra_szone.is_empty() {
+                    return Flow::Jump(6);
+                }
+                let e = extra_szone.remove(0);
+                *current = Some(e);
+                let p = self.effect_handler_player(e);
+                let pf = &self.field.players[usize::from(p)];
+                let szone_flag = ((pf.disabled_location | pf.used_location) >> 8) & 0x1f;
+                if szone_flag == 0x1f {
+                    return Flow::Jump(6);
+                }
+                let val = self.effect_get_value(e, None, &[]) as i32;
+                let mut count = ((val & 0xffff) - used(((val >> 16) & 0x1f) as u32)) as u32;
+                let empty = (5 - used(szone_flag)) as u32;
+                let flag = (szone_flag << 8) | 0xffff_e0ff;
+                if count > empty {
+                    count = empty;
+                }
+                *dis_count = count as u8;
+                self.proc.emplace(Unit::SelectPlace { player: Player::from_id(p).expect("a handler player is 0 or 1"), flag, count: *dis_count, disable_field: true });
+                Flow::Next
+            }
+            6 => {
+                let mut szone_flag = 0u32;
+                for i in 0..usize::from(*dis_count) {
+                    szone_flag |= 1u32 << self.returns_byte(i * 3 + 2);
+                }
+                let e = current.expect("an extra-zone effect is being asked");
+                let p = usize::from(self.effect_handler_player(e));
+                self.field.players[p].disabled_location |= szone_flag << 8;
+                let d = &mut self.effects[e.0 as usize];
+                d.value = (d.value as u32 | (szone_flag << 16)) as i32;
+                Flow::Jump(4)
+            }
+            _ => {
+                let d1 = self.field.players[1].disabled_location;
+                self.field.players[0].disabled_location |= (((d1 >> 5) & 1) << 6) | (((d1 >> 6) & 1) << 5);
+                let d0 = self.field.players[0].disabled_location;
+                self.field.players[1].disabled_location |= (((d0 >> 5) & 1) << 6) | (((d0 >> 6) & 1) << 5);
+                let dis = self.field.players[0].disabled_location | (self.field.players[1].disabled_location << 16);
+                if dis != *previously_disabled {
+                    crate::processor::emit(&mut self.out, |w| {
+                        w.u8(c::MSG_FIELD_DISABLED as u8).u32(dis);
+                    });
+                }
+                Flow::Done
+            }
         }
     }
 
