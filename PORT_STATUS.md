@@ -1710,3 +1710,7 @@ A scan finds 150 `unsafe` occurrences in `crates/` (Lua FFI in `script/lua/`, th
 ## Slice 85: wider two-card sweep
 
 `DIFF_OPP` was run with eight more opponent cards (Mirror Force 44095762, Bottomless Trap Hole 29401950, Torrential Tribute 53582587, Raigeki Break 4178474, Mystical Space Typhoon 5318639, Magic Cylinder 62279055, Dimensional Prison 70342110, Ring of Destruction 83555666) against the first 150 Effect Monsters, Normal Spells and Normal Traps (2 seeds each; debug build). Every combination agreed apart from runs that stop on unported effect shapes (filtered from the table; the one distinct loud refusal was "effects that allow activating out of place are not ported yet", card 10045474). No divergence found. These opponent cards mostly never get to respond, because the probe's attacks and summons are limited, so this is weaker evidence than the Solemn runs. The port is still unfinished.
+
+## Slice 86: the unmapped-function check can fail CI
+
+`tools/check_upstream_coverage.py --ratchet` fails when a C++ function, processor unit or Lua native appears that no `/// Upstream:` tag names and that is not in `tools/uncovered_baseline.txt` (the 167 items accepted as backlog today), and when the baseline lists an item that has since been covered, so the backlog can only shrink. CI runs it. This is a ratchet, not the plan's "no unmapped function": the 167 uncovered items are still unported or untagged, and the next slices should drain the baseline. The port is still unfinished.

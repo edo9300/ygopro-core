@@ -20,5 +20,5 @@ jobs:
         run: bash tools/check_constants.sh
       - name: Upstream coverage report is current
         run: |
-          python3 tools/check_upstream_coverage.py
+          python3 tools/check_upstream_coverage.py --ratchet
           git diff --exit-code docs/upstream-coverage.md
