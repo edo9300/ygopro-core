@@ -1694,3 +1694,7 @@ Remaining fuzzed rows: 21501961 and 25700114 differ in the order of two `MSG_CAR
 ## Slice 81: warning-free build
 
 The workspace now builds with no compiler warnings (`RUSTFLAGS=-D warnings cargo build --workspace --all-targets`), and CI runs that. `DuelAccess` (the native-function bridge trait) and `DuelHandle::duel` are crate-private, which removed 200+ missing-documentation warnings for an interface no outside crate uses; the structs still public got field docs. Dead code the privacy change exposed (unused getters, `Card::card_type`/`attribute`/`race`, four unused `DuelAccess` methods, a constant, two dead macros) was deleted. `cargo clippy` is not available in this devenv, so lint cleanliness beyond rustc warnings is unchecked. The port is still unfinished.
+
+## Slice 82: `unsafe` audit (first pass)
+
+A scan finds 150 `unsafe` occurrences in `crates/` (Lua FFI in `script/lua/`, the dynamic loader of the C++ oracle in `ocg-harness`). Every `unsafe` block already carried a `SAFETY` comment (some shared by several blocks in a function); the six `unsafe fn`s in `script/lua/handle.rs` lacked a `# Safety` section and now have one. This is a read-through, not a proof: it has not been checked with Miri or a sanitizer build (neither is set up here), and clippy's `undocumented_unsafe_blocks` lint is not available in this devenv. The port is still unfinished.

@@ -335,6 +335,9 @@ impl LuaRef {
 }
 
 /// The string on top of the stack (an error message), or empty.
+///
+/// # Safety
+/// `l` must be a valid Lua thread of a state created by this module, with at least one value on its stack.
 pub(super) unsafe fn top_string(l: *mut ffi::lua_State) -> String {
     let mut len = 0usize;
     let p = ffi::lua_tolstring(l, -1, &raw mut len);
@@ -345,17 +348,26 @@ pub(super) unsafe fn top_string(l: *mut ffi::lua_State) -> String {
 }
 
 /// The shared state data of any thread of the state.
+///
+/// # Safety
+/// `l` must be a valid Lua thread of a state created by this module (its extra space points at the live `StateData`), and the result must not outlive the state.
 unsafe fn state_data<'a>(l: *mut ffi::lua_State) -> &'a super::objects::StateData {
     &**ffi::extraspace(l).cast::<*const super::objects::StateData>()
 }
 
 /// Takes the tracebacks the message handler recorded during the last failed call.
+///
+/// # Safety
+/// `l` must be a valid Lua thread of a state created by this module.
 unsafe fn data_traces(l: *mut ffi::lua_State) -> Vec<String> {
     state_data(l).traces.take()
 }
 
 /// The traceback of `l` from level 1, unless the stack is empty. Upstream:
 /// `interpreter::print_stacktrace` (which logs it as a debug message).
+///
+/// # Safety
+/// `l` must be a valid Lua thread of a state created by this module.
 pub(super) unsafe fn traceback(l: *mut ffi::lua_State) -> Option<String> {
     ffi::lua_checkstack(l, 10);
     ffi::luaL_traceback(l, l, std::ptr::null(), 1);
@@ -364,6 +376,10 @@ pub(super) unsafe fn traceback(l: *mut ffi::lua_State) -> Option<String> {
     text
 }
 
+/// The message handler `pcall_traced` installs.
+///
+/// # Safety
+/// Only Lua may call this, as a message handler with the error object on the stack of `l`.
 unsafe extern "C-unwind" fn traceback_handler(l: *mut ffi::lua_State) -> std::ffi::c_int {
     if let Some(trace) = traceback(l) {
         state_data(l).traces.borrow_mut().push(trace);
@@ -374,6 +390,9 @@ unsafe extern "C-unwind" fn traceback_handler(l: *mut ffi::lua_State) -> std::ff
 /// `lua_pcall` with upstream's message handler (`interpreter::call_lua`): the traceback of a
 /// failing call is recorded in the state data, for the caller to log before the error itself.
 /// Returns whether the call succeeded; the function and its arguments must be on the stack.
+///
+/// # Safety
+/// `l` must be a valid Lua thread of a state created by this module and have the function and `nargs` arguments on top of its stack.
 pub(super) unsafe fn pcall_traced(l: *mut ffi::lua_State, nargs: i32, nresults: i32) -> bool {
     ffi::lua_pushcclosure(l, traceback_handler, 0);
     ffi::lua_rotate(l, -(nargs + 2), 1);
