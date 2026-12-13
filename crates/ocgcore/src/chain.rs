@@ -1585,14 +1585,14 @@ impl<H: Host> Duel<H> {
                 && (u64::from(d.code) == c::EVENT_DRAW || u64::from(d.code) == c::EVENT_PAY_LPCOST || u64::from(d.code) == c::EVENT_CHAIN_END || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || T3_FIELD_TRIGGER_EVENTS.contains(&u64::from(d.code)) || counter_event || u64::from(d.code) == c::EVENT_MSET || custom_event || phase_event_code(u64::from(d.code)))
             )
             || (kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS
-                && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || REPLACE_COST_CODES.contains(&u64::from(d.code)) || counter_event || rcounter_replace || custom_event || phase_event_code(u64::from(d.code)))
+                && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || u64::from(d.code) == c::EVENT_FREE_CHAIN || REPLACE_COST_CODES.contains(&u64::from(d.code)) || counter_event || rcounter_replace || custom_event || phase_event_code(u64::from(d.code)))
                 && d.handler.is_some()
                 && u64::from(d.range) & (c::LOCATION_DECK | c::LOCATION_EXTRA) == 0)
         };
         // A global effect (`Duel.RegisterEffect`): a continuous effect on an event every raise site of which is
         // ported, or an aura whose consumers are all ported. Count limits are modelled for these (`SolveContinuous`).
         let global = d.flag[0] & eflag::FIELD_ONLY != 0;
-        let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || u64::from(d.code) == c::EFFECT_DESTROY_REPLACE || u64::from(d.code) == c::EFFECT_SEND_REPLACE || u64::from(d.code) == c::EFFECT_RELEASE_REPLACE || REPLACE_COST_CODES.contains(&u64::from(d.code)) || counter_event || rcounter_replace || custom_event || phase_event_code(u64::from(d.code)));
+        let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || u64::from(d.code) == c::EVENT_FREE_CHAIN || u64::from(d.code) == c::EFFECT_DESTROY_REPLACE || u64::from(d.code) == c::EFFECT_SEND_REPLACE || u64::from(d.code) == c::EFFECT_RELEASE_REPLACE || REPLACE_COST_CODES.contains(&u64::from(d.code)) || counter_event || rcounter_replace || custom_event || phase_event_code(u64::from(d.code)));
         // a global trigger (`Duel.RegisterEffect` of a field trigger effect): its handler is the owner card; `queue_trigger` treats `FIELD_ONLY`
         let global_trigger = global && kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
             && (u64::from(d.code) == c::EVENT_DRAW || u64::from(d.code) == c::EVENT_PAY_LPCOST || u64::from(d.code) == c::EVENT_CHAIN_END || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || T3_FIELD_TRIGGER_EVENTS.contains(&u64::from(d.code)) || counter_event || u64::from(d.code) == c::EVENT_MSET || custom_event || phase_event_code(u64::from(d.code)));
@@ -1603,9 +1603,9 @@ impl<H: Host> Duel<H> {
         let global_grant = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_GRANT;
         let shape = if global { global_continuous || global_trigger || global_aura || global_hint || global_grant || (extra_release && kind == c::EFFECT_TYPE_FIELD) } else { shape };
         shape
-            // `EFFECT_FLAG_EVENT_PLAYER` picks the triggering player from the event; every consumer is ported, but only
-            // `EVENT_BE_MATERIAL` (whose raise sites pass the summoning player) is verified against the oracle.
-            && (d.flag[0] & eflag::EVENT_PLAYER == 0 || u64::from(d.code) == c::EVENT_BE_MATERIAL || custom_event || u64::from(d.code) == c::EVENT_DRAW || phase_event_code(u64::from(d.code)))
+            // `EFFECT_FLAG_EVENT_PLAYER` picks the triggering player from the event (`is_activateable`, `check_count_limit` / trigger
+            // queueing, chain-building): every consumer is ported and every raise site's `event_player` was audited against the oracle
+            // (slice W3), so any event is admitted.
             // `EFFECT_FLAG_SINGLE_RANGE` is only read for single effects (`effect::is_available`, `card::filter_effect`)
             && (d.flag[0] & eflag::SINGLE_RANGE == 0 || single_range_ok || kind & c::EFFECT_TYPE_FIELD != 0)
             && self.reset_is_supported(d.reset_flag)

@@ -1030,10 +1030,6 @@ impl<H: Host> Duel<H> {
                     }
                     return Flow::Jump(41);
                 }
-                {
-                    let fe = &self.field.effects;
-                    assert!(fe.continuous.range(c::EVENT_FREE_CHAIN as u32).is_empty(), "free-chain continuous effects are not ported yet");
-                }
                 let nil_event = self.core.nil_event.clone();
                 let activates: Vec<crate::ids::EffectId> = self.field.effects.activate.range(c::EVENT_FREE_CHAIN as u32);
                 for e in activates {
@@ -1046,6 +1042,12 @@ impl<H: Host> Duel<H> {
                 for e in quick {
                     self.effect_set_activate_location(e);
                     if self.effect_is_activateable(e, tp.id(), &nil_event, [false; 5]) {
+                        self.core.select_chains.push(crate::chain::Chain::new(e));
+                    }
+                }
+                let continuous: Vec<crate::ids::EffectId> = self.field.effects.continuous.range(c::EVENT_FREE_CHAIN as u32);
+                for e in continuous {
+                    if self.effect_handler_player(e) == tp.id() && self.effect_is_activateable(e, tp.id(), &nil_event, [false; 5]) {
                         self.core.select_chains.push(crate::chain::Chain::new(e));
                     }
                 }
@@ -1145,7 +1147,12 @@ impl<H: Host> Duel<H> {
                     let sel = ((choice as u32) >> 16) as usize;
                     let mut chain = self.core.select_chains.remove(sel);
                     let e = chain.triggering_effect;
-                    assert!(u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS == 0, "continuous effects in the battle list are not ported yet");
+                    if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS != 0 {
+                        self.core.select_chains.clear();
+                        let (player, evt) = (self.effect_handler_player(e), self.core.nil_event.clone());
+                        self.solve_continuous_effect(player, e, evt);
+                        return Flow::Jump(14);
+                    }
                     let handler = self.handler_of(e);
                     chain.flag = 0;
                     chain.chain_id = u16::try_from(self.field.next_field_id() & 0xffff).expect("masked");
@@ -1425,6 +1432,12 @@ impl<H: Host> Duel<H> {
                     self.adjust_all();
                 }
                 Flow::Jump(2)
+            }
+            15 => {
+                // after a continuous `EVENT_FREE_CHAIN` effect chosen from the battle list
+                self.adjust_instant();
+                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                Flow::Restart
             }
             // EFFECT_MUST_ATTACK_MONSTER where an effect affects more than 1 monster
             16 => {

@@ -1728,11 +1728,6 @@ impl<H: Host> Duel<H> {
                     return Flow::Next;
                 }
                 self.core.select_chains.clear();
-                {
-                    let fe = &self.field.effects;
-                    let free = c::EVENT_FREE_CHAIN as u32;
-                    assert!(fe.continuous.range(free).is_empty(), "free-chain continuous effects are not ported yet");
-                }
                 self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
                 let nil_event = self.core.nil_event.clone();
                 let activates: Vec<crate::ids::EffectId> = self.field.effects.activate.range(c::EVENT_FREE_CHAIN as u32);
@@ -1746,6 +1741,12 @@ impl<H: Host> Duel<H> {
                 for e in quick {
                     self.effect_set_activate_location(e);
                     if self.effect_is_activateable(e, tp.id(), &nil_event, [false; 5]) {
+                        self.core.select_chains.push(crate::chain::Chain::new(e));
+                    }
+                }
+                let continuous: Vec<crate::ids::EffectId> = self.field.effects.continuous.range(c::EVENT_FREE_CHAIN as u32);
+                for e in continuous {
+                    if self.effect_handler_player(e) == tp.id() && self.effect_is_activateable(e, tp.id(), &nil_event, [false; 5]) {
                         self.core.select_chains.push(crate::chain::Chain::new(e));
                     }
                 }
@@ -1788,7 +1789,12 @@ impl<H: Host> Duel<H> {
                     let tp = self.infos.turn_player;
                     let mut newchain = self.core.select_chains.remove(sel);
                     let e = newchain.triggering_effect;
-                    assert!(u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS == 0, "continuous effects in the idle list are not ported yet");
+                    if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS != 0 {
+                        self.core.select_chains.clear();
+                        let (player, evt) = (self.effect_handler_player(e), self.core.nil_event.clone());
+                        self.solve_continuous_effect(player, e, evt);
+                        return Flow::Jump(2);
+                    }
                     let handler = self.effect_get_handler(e).expect("an activated effect has a handler");
                     newchain.flag = 0;
                     newchain.chain_id = u16::try_from(self.field.next_field_id() & 0xffff).expect("masked");
@@ -1879,6 +1885,12 @@ impl<H: Host> Duel<H> {
                     self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
                 }
                 self.proc.emplace(Unit::SolveChain { skip_trigger: false, skip_freechain: false, skip_new: false });
+                Flow::Restart
+            }
+            3 => {
+                // after a continuous `EVENT_FREE_CHAIN` effect chosen from the idle list
+                self.adjust_instant();
+                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                 Flow::Restart
             }
             10 => {
@@ -2061,10 +2073,6 @@ impl<H: Host> Duel<H> {
                 let tp = self.infos.turn_player;
                 let check_player = if *is_opponent { tp.opponent() } else { tp };
                 self.core.select_chains.clear();
-                {
-                    let free = c::EVENT_FREE_CHAIN as u32;
-                    assert!(self.field.effects.continuous.range(free).is_empty(), "continuous free-chain effects are not ported yet");
-                }
                 let phase_event = self.core.nil_event.event_code;
                 let nil_event = self.core.nil_event.clone();
                 let (mut tf_count, mut to_count) = (0, 0);
@@ -2148,6 +2156,15 @@ impl<H: Host> Duel<H> {
                         if self.check_hint_timing(e) {
                             self.core.spe_effect[usize::from(check_player.id())] += 1;
                         }
+                        free_chain_count += 1;
+                    }
+                    let continuous: Vec<crate::ids::EffectId> = self.field.effects.continuous.range(c::EVENT_FREE_CHAIN as u32);
+                    for e in continuous {
+                        if self.effect_handler_player(e) != check_player.id() || !self.effect_is_activateable(e, check_player.id(), &free_event, [false; 5]) {
+                            continue;
+                        }
+                        self.effects[e.0 as usize].id = self.field.next_field_id();
+                        self.core.select_chains.push(crate::chain::Chain::new(e));
                         free_chain_count += 1;
                     }
                 }

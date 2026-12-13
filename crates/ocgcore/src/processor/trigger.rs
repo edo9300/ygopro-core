@@ -436,8 +436,37 @@ impl<H: Host> Duel<H> {
                 }
                 Flow::Done
             }
-            30 => Flow::Jump(31), // no continuous free-chain effects (`process` refuses them)
-            32 => Flow::Restart,
+            30 | 32 => {
+                // Upstream steps 30 / 32: the continuous `EVENT_FREE_CHAIN` effects of the turn player, then of the opponent.
+                let check_player = if step == 30 { self.infos.turn_player } else { self.infos.turn_player.opponent() };
+                self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
+                let nil_event = self.core.nil_event.clone();
+                self.core.select_chains.clear();
+                self.core.spe_effect[usize::from(check_player.id())] = 0;
+                for e in self.field.effects.continuous.range(c::EVENT_FREE_CHAIN as u32) {
+                    if self.effect_handler_player(e) == check_player.id() && self.effect_is_activateable(e, check_player.id(), &nil_event, [false; 5]) {
+                        self.core.select_chains.push(Chain::new(e));
+                        self.core.spe_effect[usize::from(check_player.id())] += 1;
+                    }
+                }
+                if self.core.select_chains.is_empty() {
+                    return if step == 30 { Flow::Jump(31) } else { Flow::Restart };
+                }
+                let spe_count = u8::try_from(self.core.spe_effect[usize::from(check_player.id())]).unwrap_or(u8::MAX);
+                self.proc.emplace(Unit::SelectChain { player: check_player, spe_count, forced: false });
+                Flow::Next
+            }
+            31 | 33 => {
+                if self.returns_i32() == -1 {
+                    return if step == 33 { Flow::Restart } else { Flow::Next };
+                }
+                let sel = usize::try_from(self.returns_i32()).expect("a selected index");
+                let e = self.core.select_chains[sel].triggering_effect;
+                self.core.select_chains.clear();
+                let (player, evt) = (self.effect_handler_player(e), self.core.nil_event.clone());
+                self.solve_continuous_effect(player, e, evt);
+                Flow::Jump(if step == 31 { 29 } else { 31 })
+            }
             _ => Flow::Next,
         }
     }
