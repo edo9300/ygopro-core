@@ -276,6 +276,55 @@ impl<H: Host> Duel<H> {
         self.check_function(tf, e, Some(card))
     }
 
+    /// Upstream: `field::filter_inrange_cards`: the cards in the effect's `s_range` (own side) and `o_range` (other side)
+    /// for which its target function holds, in `cardid` order (upstream's `card_set`).
+    pub(crate) fn filter_inrange_cards(&mut self, e: EffectId) -> Vec<CardId> {
+        if self.eflag(e, flag::PLAYER_TARGET | flag::SPSUM_PARAM) {
+            return Vec::new();
+        }
+        let mut me = self.effect_handler_player(e);
+        if me == PLAYER_NONE {
+            return Vec::new();
+        }
+        let mut range = u64::from(self.effects[e.0 as usize].s_range);
+        let mut cands: Vec<CardId> = Vec::new();
+        for _ in 0..2 {
+            let p = &self.field.players[usize::from(me)];
+            if range & c::LOCATION_MZONE != 0 {
+                cands.extend(p.mzone.iter().flatten().copied());
+            }
+            if range & c::LOCATION_SZONE != 0 {
+                cands.extend(p.szone.iter().flatten().copied());
+            }
+            if range & c::LOCATION_GRAVE != 0 {
+                cands.extend(p.grave.iter().copied());
+            }
+            if range & c::LOCATION_REMOVED != 0 {
+                cands.extend(p.removed.iter().copied());
+            }
+            if range & c::LOCATION_HAND != 0 {
+                cands.extend(p.hand.iter().copied());
+            }
+            if range & c::LOCATION_DECK != 0 {
+                cands.extend(p.main.iter().copied());
+            }
+            if range & c::LOCATION_EXTRA != 0 {
+                cands.extend(p.extra.iter().copied());
+            }
+            range = u64::from(self.effects[e.0 as usize].o_range);
+            me = 1 - me;
+        }
+        let mut out = Vec::new();
+        for id in cands {
+            if self.check_function(self.effects[e.0 as usize].target, e, Some(id)) {
+                out.push(id);
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
     /// Upstream: `card::is_affect_by_effect`.
     pub(crate) fn card_is_affected_by(&mut self, card: CardId, effect: Option<EffectId>) -> bool {
         let summoning = self.cards[card.0 as usize].status & st(c::STATUS_SUMMONING) != 0;

@@ -653,44 +653,9 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(out)
     }
 
-    fn release_param_sum(&mut self, cards: &[CardId]) -> u32 {
-        cards.iter().map(|&id| self.cards[id.0 as usize].release_param).sum()
-    }
-
-    fn summon_release_list_lua(&mut self, target: CardId, mg: Option<Vec<CardId>>, ex: bool) -> Option<Vec<CardId>> {
-        use crate::types::constants as c;
-        let p = self.cards[target.0 as usize].controller.map_or(0, |p| usize::from(p.id()));
-        for code in [c::EFFECT_ADD_EXTRA_TRIBUTE] {
-            if !self.card_filter_effect(target, code as u32, false).is_empty() {
-                return None;
-            }
-        }
-        let mut out = Vec::new();
-        let mut cands: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
-        if ex {
-            cands.extend(self.field.players[1 - p].mzone.iter().flatten().copied());
-        }
-        for id in cands {
-            let k = &self.cards[id.0 as usize];
-            let loc = u64::from(k.location);
-            if u64::from(k.status) & c::STATUS_SUMMONING != 0 || loc & (c::LOCATION_GRAVE | c::LOCATION_REMOVED) != 0 {
-                continue;
-            }
-            if !self.card_is_releasable_by_summon(id, p as u8, Some(target)) {
-                continue;
-            }
-            for code in [c::EFFECT_EXTRA_RELEASE, c::EFFECT_EXTRA_RELEASE_SUM] {
-                if self.card_is_affected_by_effect(id, code as u32).is_some() {
-                    return None;
-                }
-            }
-            if mg.as_ref().is_some_and(|m| !m.contains(&id)) {
-                continue;
-            }
-            self.set_summon_release_param(id, target);
-            out.push(id);
-        }
-        Some(out)
+    fn summon_release_lists_lua(&mut self, target: CardId, mg: Option<Vec<CardId>>, ex: bool) -> (Vec<CardId>, Vec<CardId>, Vec<CardId>, u32) {
+        let l = self.get_summon_release_list(target, mg.as_deref(), ex, 0xff_00ff, crate::types::constants::POS_FACEUP as u32);
+        (l.release, l.ex_list, l.oneof, l.rcount)
     }
 
     fn lua_readjust(&mut self) -> Result<(), String> {
@@ -1014,15 +979,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn draw_count(&mut self, player: u8) -> i32 {
-        let mut count = self.players[usize::from(player)].draw_per_turn as i32;
-        for e in self.filter_player_effect(player, crate::types::constants::EFFECT_DRAW_COUNT) {
-            let v = self.effect_get_value(e, None, &[]) as i32;
-            if v == 0 {
-                return 0;
-            }
-            count = count.max(v);
-        }
-        count
+        self.get_draw_count(player)
     }
 
     fn summon_cancelable(&self) -> bool {
@@ -1296,16 +1253,8 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::SelectRelease { player: p, cancelable, min, max, check_field, to_check, toplayer, zone, must: None });
     }
 
-    fn check_tribute_lua(&mut self, target: CardId, min: u16, max: u16, mg: Option<Vec<CardId>>, toplayer: u8, zone: u32) -> Option<bool> {
-        use crate::types::constants as c;
-        if !self.card_filter_effect(target, c::EFFECT_ADD_EXTRA_TRIBUTE as u32, false).is_empty() {
-            return None;
-        }
-        let (ok, unsupported) = self.check_tribute_full(target, i32::from(min), i32::from(max), mg.as_deref(), toplayer, zone, 0xff_00ff);
-        if unsupported {
-            return None;
-        }
-        Some(ok)
+    fn check_tribute_lua(&mut self, target: CardId, min: u16, max: u16, mg: Option<Vec<CardId>>, toplayer: u8, zone: u32) -> bool {
+        self.check_tribute_full(target, i32::from(min), i32::from(max), mg.as_deref(), toplayer, zone, 0xff_00ff, crate::types::constants::POS_FACEUP as u32)
     }
 
     fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: CardId, cards: Vec<CardId>) {
@@ -3166,6 +3115,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         true
     }
 
+    fn set_card_code(&mut self, card: CardId, code: u32) {
+        self.cards[card.0 as usize].data.code = code;
+    }
+
     fn overwrite_card_data(&mut self, card: CardId, patch: crate::script::lua::CardDataPatch) {
         let d = &mut self.cards[card.0 as usize].data;
         if let Some(v) = patch.alias { d.alias = v; }
@@ -3951,6 +3904,19 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 }
 
 impl<H: Host> Duel<H> {
+    /// `field::get_draw_count`: the draw-per-turn value, raised by `EFFECT_DRAW_COUNT` effects (0 stops it).
+    pub(crate) fn get_draw_count(&mut self, player: u8) -> i32 {
+        let mut count = self.players[usize::from(player)].draw_per_turn as i32;
+        for e in self.filter_player_effect(player, crate::types::constants::EFFECT_DRAW_COUNT) {
+            let v = self.effect_get_value(e, None, &[]) as i32;
+            if v == 0 {
+                return 0;
+            }
+            count = count.max(v);
+        }
+        count
+    }
+
     /// Starts a builder.
     pub fn builder(host: H) -> DuelBuilder<H> {
         DuelBuilder::new(host)

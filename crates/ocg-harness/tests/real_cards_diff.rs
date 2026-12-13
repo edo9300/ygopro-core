@@ -234,6 +234,14 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
                     responses += 1;
                     continue;
                 }
+                if frame[0] == 0x84 {
+                    // MSG_ROCK_PAPER_SCISSORS: a hand 1..=3 as a 32-bit answer, varying with the response count
+                    let resp = (1 + (responses as i32 + i32::from(frame[1])) % 3).to_le_bytes().to_vec();
+                    oracle.set_response(&resp);
+                    rust.respond(&resp);
+                    responses += 1;
+                    continue;
+                }
                 let p = prompt::decode(frame).map_err(|_| "undecodable prompt")?;
                 if let Prompt::Other { id } = p {
                     return Err(format!("harness does not answer prompt {id:#x}"));

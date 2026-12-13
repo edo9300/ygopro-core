@@ -959,7 +959,7 @@ impl<H: Host> Duel<H> {
             3 => {
                 if self.field.is_flag(c::DUEL_1ST_TURN_DRAW) || self.infos.turn_id > 1 {
                     let hand = self.field.players[usize::from(turn_player.id())].hand.len() as u32;
-                    let mut count = self.players[usize::from(turn_player.id())].draw_per_turn;
+                    let mut count = self.get_draw_count(turn_player.id()).max(0) as u32;
                     if count > 0 && self.field.is_flag(c::DUEL_DRAW_UNTIL_5) {
                         count = 5u32.saturating_sub(hand).max(count);
                     }
@@ -2535,12 +2535,21 @@ impl<H: Host> Duel<H> {
         param
     }
 
-    /// Upstream: `field::get_summon_release_list` for `ex_list_oneof` omitted: `(release_list, ex_list, rcount, unsupported)`.
-    /// `unsupported` is set when an extra-release effect (`EFFECT_EXTRA_RELEASE`, `EFFECT_EXTRA_RELEASE_SUM`) put a card
-    /// in an extra list; `EFFECT_ADD_EXTRA_TRIBUTE` (`filter_inrange_cards`) is not ported and is ignored.
-    pub(crate) fn get_summon_release_list(&mut self, target: CardId, mg: Option<&[CardId]>, ex: bool, releasable: u32) -> (Vec<CardId>, Vec<CardId>, u32, bool) {
+    /// Upstream: `field::get_summon_release_list`: the Tributable cards for `target` (own monsters, the opponent's
+    /// when `ex`, cards named by `EFFECT_ADD_EXTRA_TRIBUTE` effects whose value matches `pos`), the `EFFECT_EXTRA_RELEASE`
+    /// list, the `EFFECT_EXTRA_RELEASE_SUM` one-of list, and the Tribute total (largest one-of card included).
+    /// Each list is in `cardid` order, like upstream's `card_set`.
+    pub(crate) fn get_summon_release_list(&mut self, target: CardId, mg: Option<&[CardId]>, ex: bool, releasable: u32, pos: u32) -> SummonReleaseList {
         let p = self.cards[target.0 as usize].controller.map_or(0, |q| usize::from(q.id()));
-        let (mut release, mut ex_list, mut rcount, mut unsupported, mut oneof_max) = (Vec::new(), Vec::new(), 0u32, false, 0u32);
+        let mut ex_tribute: Vec<CardId> = Vec::new();
+        for peff in self.card_filter_effect(target, c::EFFECT_ADD_EXTRA_TRIBUTE as u32, true) {
+            if self.effect_get_value(peff, None, &[]) as u32 & pos != 0 {
+                ex_tribute.extend(self.filter_inrange_cards(peff));
+            }
+        }
+        ex_tribute.sort_unstable();
+        ex_tribute.dedup();
+        let (mut release, mut ex_list, mut oneof, mut rcount, mut oneof_max) = (Vec::new(), Vec::new(), Vec::new(), 0u32, 0u32);
         let own: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
         for id in own {
             let seq = self.cards[id.0 as usize].sequence;
@@ -2566,8 +2575,7 @@ impl<H: Host> Duel<H> {
             if self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_RELEASE as u32).is_some() {
                 ex_list.push(id);
                 rcount += weight;
-                unsupported = true;
-            } else if ex {
+            } else if ex || ex_tribute.contains(&id) {
                 release.push(id);
                 rcount += weight;
             } else if let Some(pe) = self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_RELEASE_SUM as u32) {
@@ -2575,29 +2583,40 @@ impl<H: Host> Duel<H> {
                 if d.flag[0] & crate::chain::eflag::COUNT_LIMIT != 0 && d.count_limit == 0 {
                     continue;
                 }
+                oneof.push(id);
                 oneof_max = oneof_max.max(weight);
-                unsupported = true;
             }
         }
-        (release, ex_list, rcount + oneof_max, unsupported)
+        for id in ex_tribute {
+            if u64::from(self.cards[id.0 as usize].location) == c::LOCATION_MZONE || !self.card_is_releasable_by_summon(id, p as u8, Some(target)) {
+                continue;
+            }
+            release.push(id);
+            rcount += self.set_summon_release_param(id, target);
+        }
+        release.sort_unstable();
+        release.dedup();
+        ex_list.sort_unstable();
+        oneof.sort_unstable();
+        SummonReleaseList { release, ex_list, oneof, rcount: rcount + oneof_max }
     }
 
     /// Upstream: `field::check_tribute`: can `min..=max` Tributes (weighted by `release_param`) be found for `target`
-    /// within `zone`, given the `releasable` mask? Returns the verdict and whether an unported extra-release list was involved.
+    /// within `zone`, given the `releasable` mask and the position mask `pos` of `EFFECT_ADD_EXTRA_TRIBUTE`?
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn check_tribute_full(&mut self, target: CardId, min: i32, max: i32, mg: Option<&[CardId]>, toplayer: u8, zone: u32, releasable: u32) -> (bool, bool) {
+    pub(crate) fn check_tribute_full(&mut self, target: CardId, min: i32, max: i32, mg: Option<&[CardId]>, toplayer: u8, zone: u32, releasable: u32, pos: u32) -> bool {
         let sumplayer = self.cards[target.0 as usize].controller.map_or(0, |q| q.id());
         let ex = toplayer == 1 - sumplayer;
-        let (release, ex_list, m, unsupported) = self.get_summon_release_list(target, mg, ex, releasable);
+        let SummonReleaseList { release, ex_list, rcount: m, .. } = self.get_summon_release_list(target, mg, ex, releasable, pos);
         let max = max.min(m as i32);
         if min > max {
-            return (false, unsupported);
+            return false;
         }
         let reason = crate::zones::LOCATION_REASON_TOFIELD;
         let zone = zone & 0x1f & self.forced_zones(Some(target), toplayer, c::LOCATION_MZONE as u8, sumplayer, reason);
         let mut ct = self.tofield_count(Some(target), toplayer, c::LOCATION_MZONE as u8, sumplayer, reason, zone).0;
         if ct <= 0 && max <= 0 {
-            return (false, unsupported);
+            return false;
         }
         let to_check = if !ex_list.is_empty() && ex_list.len() as i32 >= min { &ex_list } else { &release };
         let mut s = 0;
@@ -2611,20 +2630,20 @@ impl<H: Host> Duel<H> {
             }
         }
         if ct <= 0 {
-            return (false, unsupported);
+            return false;
         }
         let max = max - ex_list.len() as i32;
         let fcount = self.mzone_limit(toplayer, sumplayer, reason);
         if s < -fcount + 1 {
-            return (false, unsupported);
+            return false;
         }
         let max = max.max(0);
-        (max >= -fcount + 1, unsupported)
+        max >= -fcount + 1
     }
 
     /// `field::check_tribute(target, min, max, nullptr, controler, zone, releasable, pos)`.
-    pub(crate) fn check_tribute(&mut self, target: CardId, player: Player, min: u32, max: u32, zone: u32, releasable: u32) -> bool {
-        self.check_tribute_full(target, min as i32, max as i32, None, player.id(), zone, releasable).0
+    pub(crate) fn check_tribute(&mut self, target: CardId, player: Player, min: u32, max: u32, zone: u32, releasable: u32, pos: u32) -> bool {
+        self.check_tribute_full(target, min as i32, max as i32, None, player.id(), zone, releasable, pos)
     }
 
     /// Upstream: `card::is_can_be_summoned(playerid, FALSE, nullptr, 0)` without effects.
@@ -2757,4 +2776,16 @@ impl<H: Host> Duel<H> {
         // a monster needs EFFECT_MONSTER_SSET
         t & c::TYPE_MONSTER == 0 || self.card_is_affected_by_effect(id, c::EFFECT_MONSTER_SSET as u32).is_some()
     }
+}
+
+/// The result of `field::get_summon_release_list`.
+pub(crate) struct SummonReleaseList {
+    /// `release_list`.
+    pub(crate) release: Vec<CardId>,
+    /// `ex_list` (`EFFECT_EXTRA_RELEASE`).
+    pub(crate) ex_list: Vec<CardId>,
+    /// `ex_list_oneof` (`EFFECT_EXTRA_RELEASE_SUM`).
+    pub(crate) oneof: Vec<CardId>,
+    /// The returned Tribute total.
+    pub(crate) rcount: u32,
 }

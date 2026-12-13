@@ -56,11 +56,12 @@ impl<H: Host> Duel<H> {
     /// the Tributes are optional (returns `true`; the caller's next step is step 3) or emplaces a `SelectTribute` over
     /// `get_summon_release_list` (returns `false`).
     #[allow(clippy::too_many_arguments)]
-    fn select_tributes(&mut self, target: CardId, player: Player, zone: u32, min: u32, max: u32, releasable: u32, max_allowed: &mut u32) -> bool {
+    fn select_tributes(&mut self, target: CardId, player: Player, zone: u32, min: u32, max: u32, releasable: u32, pos: u32, max_allowed: &mut u32) -> bool {
         self.core.select_cards.clear();
         self.core.release_cards.clear();
-        let (list, _, rcount, _) = self.get_summon_release_list(target, None, false, releasable);
-        self.core.release_cards = list;
+        let l = self.get_summon_release_list(target, None, false, releasable, pos);
+        let rcount = l.rcount;
+        self.core.release_cards = l.release;
         if rcount == 0 {
             self.return_cards = super::cards::ReturnCards::default();
             return false;
@@ -194,13 +195,13 @@ impl<H: Host> Duel<H> {
                 let (mut new_min, mut new_zone, releasable) = self.extra_summon_params(peff, card, 0x1f);
                 new_min = new_min.max(min);
                 new_zone &= zone;
-                if self.check_tribute(card, player, new_min, max, new_zone, releasable) {
+                if self.check_tribute(card, player, new_min, max, new_zone, releasable, c::POS_FACEUP as u32) {
                     return (1, procs);
                 }
             }
             return (0, procs);
         }
-        (i32::from(self.check_tribute(card, player, min, max, zone, 0xff_00ff)), procs)
+        (i32::from(self.check_tribute(card, player, min, max, zone, 0xff_00ff, c::POS_FACEUP as u32)), procs)
     }
 
     /// Upstream: `card::get_set_tribute_count`: the `(min, max)` Tributes of an ordinary Set, after `EFFECT_DECREASE_TRIBUTE_SET`.
@@ -286,13 +287,13 @@ impl<H: Host> Duel<H> {
                 let (mut new_min, mut new_zone, releasable) = self.extra_summon_params(peff, card, 0x1f);
                 new_min = new_min.max(min);
                 new_zone &= zone;
-                if self.check_tribute(card, player, new_min, max, new_zone, releasable) {
+                if self.check_tribute(card, player, new_min, max, new_zone, releasable, c::POS_FACEDOWN_DEFENSE as u32) {
                     return (1, procs);
                 }
             }
             return (0, procs);
         }
-        (i32::from(self.check_tribute(card, player, min, max, zone, 0xff_00ff)), procs)
+        (i32::from(self.check_tribute(card, player, min, max, zone, 0xff_00ff, c::POS_FACEDOWN_DEFENSE as u32)), procs)
     }
 
     /// Upstream: `card::is_setable_mzone`: an ordinary Set, or one by `peffect` when given.
@@ -425,7 +426,7 @@ impl<H: Host> Duel<H> {
                                 continue;
                             }
                             min = min.max(new_min);
-                            if !self.check_tribute(target, player, min, max, new_zone, releasable) {
+                            if !self.check_tribute(target, player, min, max, new_zone, releasable, c::POS_FACEUP as u32) {
                                 continue;
                             }
                         }
@@ -472,7 +473,7 @@ impl<H: Host> Duel<H> {
                     self.return_cards = super::cards::ReturnCards::default();
                     return Flow::Jump(4);
                 }
-                if self.select_tributes(target, player, zone, min, max, releasable, max_allowed) {
+                if self.select_tributes(target, player, zone, min, max, releasable, c::POS_FACEUP as u32, max_allowed) {
                     return Flow::Next;
                 }
                 Flow::Jump(4)
@@ -797,7 +798,7 @@ impl<H: Host> Duel<H> {
                                 continue;
                             }
                             min = min.max(new_min);
-                            if !self.check_tribute(target, player, min, max, new_zone, releasable) {
+                            if !self.check_tribute(target, player, min, max, new_zone, releasable, c::POS_FACEDOWN_DEFENSE as u32) {
                                 continue;
                             }
                         }
@@ -844,7 +845,7 @@ impl<H: Host> Duel<H> {
                     self.return_cards = super::cards::ReturnCards::default();
                     return Flow::Jump(3);
                 }
-                if self.select_tributes(target, player, zone, min, max, releasable, max_allowed) {
+                if self.select_tributes(target, player, zone, min, max, releasable, c::POS_FACEDOWN_DEFENSE as u32, max_allowed) {
                     return Flow::Next;
                 }
                 Flow::Jump(3)

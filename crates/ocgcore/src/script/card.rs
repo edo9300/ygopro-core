@@ -2122,6 +2122,61 @@ fn setcode(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `CARD_INFO_FUNC(name, attr)`: with an argument, sets the card's data field; otherwise returns it.
+fn card_info(cx: &mut Cx<'_>, field: &str) -> Result<Flow, ScriptError> {
+    use crate::script::lua::CardDataPatch;
+    let id = CardId::from_lua(cx, 1)?;
+    if cx.arg_count() > 1 {
+        let mut patch = CardDataPatch::default();
+        match field {
+            "code" => {
+                let v = u32::from_lua(cx, 2)?;
+                duel_of(cx)?.set_card_code(id, v);
+                return Ok(Flow::Return);
+            }
+            "alias" => patch.alias = Some(u32::from_lua(cx, 2)?),
+            "type" => patch.card_type = Some(u32::from_lua(cx, 2)?),
+            "level" => patch.level = Some(u32::from_lua(cx, 2)?),
+            "attribute" => patch.attribute = Some(u32::from_lua(cx, 2)?),
+            "race" => patch.race = Some(u64::from_lua(cx, 2)?),
+            "attack" => patch.attack = Some(i32::from_lua(cx, 2)?),
+            "defense" => patch.defense = Some(i32::from_lua(cx, 2)?),
+            "rscale" => patch.right_scale = Some(u32::from_lua(cx, 2)?),
+            "lscale" => patch.left_scale = Some(u32::from_lua(cx, 2)?),
+            _ => patch.link_marker = Some(u32::from_lua(cx, 2)?),
+        }
+        duel_of(cx)?.overwrite_card_data(id, patch);
+        return Ok(Flow::Return);
+    }
+    let d = &card_of(cx, id)?.data;
+    let v: i64 = match field {
+        "code" => i64::from(d.code),
+        "alias" => i64::from(d.alias),
+        "type" => i64::from(d.card_type),
+        "level" => i64::from(d.level),
+        "attribute" => i64::from(d.attribute),
+        "race" => d.race as i64,
+        "attack" => i64::from(d.attack),
+        "defense" => i64::from(d.defense),
+        "rscale" => i64::from(d.right_scale),
+        "lscale" => i64::from(d.left_scale),
+        _ => i64::from(d.link_marker),
+    };
+    cx.push_integer(v);
+    Ok(Flow::Return)
+}
+fn info_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> { card_info(cx, "code") }
+fn info_alias(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> { card_info(cx, "alias") }
+fn info_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> { card_info(cx, "type") }
+fn info_level(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> { card_info(cx, "level") }
+fn info_attribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> { card_info(cx, "attribute") }
+fn info_race(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> { card_info(cx, "race") }
+fn info_attack(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> { card_info(cx, "attack") }
+fn info_defense(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> { card_info(cx, "defense") }
+fn info_rscale(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> { card_info(cx, "rscale") }
+fn info_lscale(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> { card_info(cx, "lscale") }
+fn info_link_marker(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> { card_info(cx, "link_marker") }
+
 /// `Card:Cover([cover])`.
 fn cover(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -2503,6 +2558,17 @@ pub fn register(state: &mut State) {
             ("ResetNegateEffect", reset_negate_effect),
             ("SetSPSummonOnce", set_spsummon_once),
             ("Setcode", setcode),
+            ("Code", info_code),
+            ("Alias", info_alias),
+            ("Type", info_type),
+            ("Level", info_level),
+            ("Attribute", info_attribute),
+            ("Race", info_race),
+            ("Attack", info_attack),
+            ("Defense", info_defense),
+            ("Rscale", info_rscale),
+            ("Lscale", info_lscale),
+            ("LinkMarker", info_link_marker),
             ("AssumeProperty", assume_property),
             ("GetAttackableTarget", get_attackable_target),
             ("Cover", cover),

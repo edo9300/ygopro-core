@@ -846,13 +846,15 @@ fn get_release_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Duel.GetTributeGroup(card)`.
+/// `Duel.GetTributeGroup(card)`: every list of `get_summon_release_list` in one group.
 fn get_tribute_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
     let target = crate::ids::CardId::from_lua(cx, 1)?;
-    let Some(cards) = duel(cx)?.summon_release_list_lua(target, None, false) else {
-        return Err(ScriptError::new("tribute and release restriction effects are not ported yet"));
-    };
+    let (mut cards, ex_list, oneof, _) = duel(cx)?.summon_release_lists_lua(target, None, false);
+    cards.extend(ex_list);
+    cards.extend(oneof);
+    cards.sort_unstable();
+    cards.dedup();
     push_new_group(cx, cards)?;
     Ok(Flow::Return)
 }
@@ -868,11 +870,8 @@ fn get_tribute_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         None
     };
     let ex = cx.arg_count() >= 3 && !cx.is_nil(3) && bool::from_lua(cx, 3)?;
-    let Some(cards) = duel(cx)?.summon_release_list_lua(target, mg, ex) else {
-        return Err(ScriptError::new("tribute and release restriction effects are not ported yet"));
-    };
-    let weight = duel(cx)?.release_param_sum(&cards);
-    cx.push_integer(i64::from(weight));
+    let (_, _, _, rcount) = duel(cx)?.summon_release_lists_lua(target, mg, ex);
+    cx.push_integer(i64::from(rcount));
     Ok(Flow::Return)
 }
 
@@ -895,13 +894,9 @@ fn check_tribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let controller = duel(cx)?.card_controller(target);
     let toplayer = Option::<u8>::from_lua(cx, 5)?.unwrap_or(controller);
     let zone = Option::<u32>::from_lua(cx, 6)?.unwrap_or(0x1f);
-    match duel(cx)?.check_tribute_lua(target, min, max, mg, toplayer, zone) {
-        Some(r) => {
-            cx.push_boolean(r);
-            Ok(Flow::Return)
-        }
-        None => Err(ScriptError::new("tribute and release restriction effects are not ported yet")),
-    }
+    let r = duel(cx)?.check_tribute_lua(target, min, max, mg, toplayer, zone);
+    cx.push_boolean(r);
+    Ok(Flow::Return)
 }
 
 /// `Duel.SelectTribute(player, card, min, max[, group, to_player, zone, cancelable])`.
@@ -922,9 +917,10 @@ fn select_tribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let ex = toplayer != player;
     let zone = Option::<u32>::from_lua(cx, 7)?.unwrap_or(0x1f);
     let cancelable = opt_bool(cx, 8)?;
-    let Some(cards) = duel(cx)?.summon_release_list_lua(target, mg, ex) else {
-        return Err(ScriptError::new("tribute and release restriction effects are not ported yet"));
-    };
+    let (cards, ex_list, oneof, _) = duel(cx)?.summon_release_lists_lua(target, mg, ex);
+    if !ex_list.is_empty() || !oneof.is_empty() {
+        return Err(ScriptError::new("Duel.SelectTribute with extra-release lists (EFFECT_EXTRA_RELEASE, EFFECT_EXTRA_RELEASE_SUM) is not ported yet"));
+    }
     duel(cx)?.start_select_tribute(player, cancelable, min, max, toplayer, zone, target, cards);
     Ok(Flow::YieldThen(select_matching_card_done))
 }
@@ -1938,8 +1934,7 @@ fn announce_card_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Duel.RockPaperScissors(repeat)`: 0 when the first player wins, 1 for the second, 2 for a tie.
 fn rock_paper_scissors(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    cx.check_count(1)?;
-    let repeat = bool::from_lua(cx, 1)?;
+    let repeat = opt_bool(cx, 1)?;
     duel(cx)?.start_rock_paper_scissors(repeat);
     Ok(Flow::YieldThen(rps_done))
 }
