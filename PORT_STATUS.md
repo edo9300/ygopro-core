@@ -1899,3 +1899,6 @@ Not done: `EFFECT_DISABLE_TRAPMONSTER` (`Adjust` step 3 / `TrapMonsterAdjust`), 
 - Probe over the seven cards that hit these (255998, 17418744, 14507213, 1372887, 38576155, 18482473, 2618725): 16 agree. Eight-mask sweep: agree counts up (33: 1085 → 1089, 2: 1170 → 1178); the one new difference (26434972, `MSG_CARD_HINT` order) is the known pointer-order class and agrees when run alone. Workspace tests pass.
 
 Not done: the rest of the refusal backlog (1002/1113/1121/1040 event codes, 63, 23, 191, 183, 232 ...), codes 36, 150, 243. The port is still unfinished.
+
+## Slice 118 — transient ACTIVATE bit on Continuous Trap quick effects
+AddChain step 5 (a Continuous Trap's own quick/trigger effect replacing the activation) ORs `EFFECT_TYPE_ACTIVATE` into the effect's type until chain-solved step 10 clears it, exactly as upstream. The gate saw type 0x11a mid-chain and refused. `effect_is_supported` now judges IGNITION/QUICK/TRIGGER effects without that transient bit. The `process()` refusal message also prints flag/range/reset. Port is still unfinished (see the unported list above).

@@ -609,9 +609,13 @@ impl<H: Host> Duel<H> {
         for (i, e) in self.effects.iter().enumerate() {
             assert!(
                 e.handler.is_none() || self.effect_is_supported(crate::ids::EffectId(u32::try_from(i).expect("effect count fits u32"))),
-                "an effect (type {:#x}, code {}) uses features the effect-aware processor does not port yet",
+                "an effect (type {:#x}, code {}) uses features the effect-aware processor does not port yet (flag {:#x}/{:#x}, range {:#x}, reset {:#x})",
                 e.kind,
-                e.code
+                e.code,
+                e.flag[0],
+                e.flag[1],
+                e.range,
+                e.reset_flag
             );
         }
         // `PointEvent` step 8 / `QuickEffect` step 2: the obsolete-ignition rulings need ignition

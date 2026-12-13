@@ -1223,7 +1223,13 @@ impl<H: Host> Duel<H> {
     /// refuses to run otherwise instead of silently diverging from the C++ core.
     pub(crate) fn effect_is_supported(&self, e: EffectId) -> bool {
         let d = &self.effects[e.0 as usize];
-        let kind = u64::from(d.kind);
+        let mut kind = u64::from(d.kind);
+        // A Continuous Trap's own quick or trigger effect carries a transient `EFFECT_TYPE_ACTIVATE` bit while it is the
+        // chain link (AddChain step 5 sets it, chain-solved step 10 clears it): judge the shape without it.
+        let own_speed = c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F;
+        if kind & c::EFFECT_TYPE_ACTIVATE != 0 && kind & own_speed != 0 {
+            kind &= !c::EFFECT_TYPE_ACTIVATE;
+        }
         // A flag effect (`Card.RegisterFlagEffect`) or a hint effect (code 0) only carries a counter, a label, a description and resets.
         let flag_effect = kind == c::EFFECT_TYPE_SINGLE && (d.code == 0 || u64::from(d.code) & 0x1000_0000 != 0) && d.handler.is_some();
         // `EFFECT_ADD_SETCODE` on a card is read only by `card_get_set_card` (its previous-setcode snapshot is not ported).
