@@ -1071,7 +1071,7 @@ fn is_player_affected_by_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     }
     let code = u32::from_lua(cx, 2)?;
     let d = duel(cx)?;
-    let first = d.player_effects_with_code(p, code).first().copied();
+    let first = d.player_affected_by_effect(p, code);
     let handle = match first {
         Some(e) => super::card::effect_object(cx, e)?,
         None => crate::script::lua::ObjHandle::default(),
@@ -1233,7 +1233,9 @@ fn overlay(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Yield)
 }
 
-fn overlay_args(cx: &mut Cx<'_>) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
+type OverlayParams = (u8, bool, bool, Option<Vec<crate::ids::CardId>>);
+
+fn overlay_params(cx: &mut Cx<'_>) -> Result<Option<OverlayParams>, ScriptError> {
     cx.check_count(3)?;
     let player = u8::from_lua(cx, 1)?;
     if player > 1 {
@@ -1241,13 +1243,18 @@ fn overlay_args(cx: &mut Cx<'_>) -> Result<Option<Vec<crate::ids::CardId>>, Scri
     }
     let (own, oppo) = (u8::from_lua(cx, 2)? != 0, u8::from_lua(cx, 3)? != 0);
     let group = optional_group_cards(cx, 4)?;
+    Ok(Some((player, own, oppo, group)))
+}
+
+fn overlay_args(cx: &mut Cx<'_>) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
+    let Some((player, own, oppo, group)) = overlay_params(cx)? else { return Ok(None) };
     Ok(Some(duel(cx)?.overlay_cards(player, own, oppo, group)))
 }
 
 /// Whether `player` can remove `count` overlay materials (`field::is_player_can_remove_overlay_card`).
 fn can_remove_overlay(cx: &mut Cx<'_>, player: u8, own: bool, oppo: bool, group: Option<Vec<crate::ids::CardId>>, count: u16, reason: u32) -> Result<bool, ScriptError> {
     let d = duel(cx)?;
-    if d.overlay_cards(player, own, oppo, group).len() >= usize::from(count) {
+    if d.get_overlay_count(player, own, oppo, group) >= usize::from(count) {
         return Ok(true);
     }
     Ok(d.remove_overlay_replace_available(player, count, reason))
@@ -1332,8 +1339,9 @@ fn get_battled_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Duel.GetOverlayCount(player, self, oppo[, group])`.
 fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let Some(cards) = overlay_args(cx)? else { return Ok(Flow::Return) };
-    cx.push_integer(cards.len() as i64);
+    let Some((player, own, oppo, group)) = overlay_params(cx)? else { return Ok(Flow::Return) };
+    let count = duel(cx)?.get_overlay_count(player, own, oppo, group);
+    cx.push_integer(count as i64);
     Ok(Flow::Return)
 }
 

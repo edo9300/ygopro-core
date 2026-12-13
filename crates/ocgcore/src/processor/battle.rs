@@ -470,10 +470,8 @@ impl<H: Host> Duel<H> {
         if self.core.deck_reverse_check {
             let reversed = !self.filter_field_effect(c::EFFECT_REVERSE_DECK).is_empty();
             if std::mem::replace(&mut self.core.deck_reversed, reversed) != reversed {
-                for p in 0..2usize {
-                    self.field.players[p].main.reverse();
-                    self.field.reset_sequence(&mut self.cards, Player::from_id(p as u8).expect("a player index"), crate::field::DECK);
-                }
+                self.reverse_deck(0);
+                self.reverse_deck(1);
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_REVERSE_DECK as u8);
                 });
@@ -494,6 +492,13 @@ impl<H: Host> Duel<H> {
             return Flow::Restart;
         }
         Flow::Done
+    }
+
+    /// Upstream: `field::reverse_deck`: turns the order of a player's Deck around.
+    pub(crate) fn reverse_deck(&mut self, player: u8) {
+        let p = usize::from(player);
+        self.field.players[p].main.reverse();
+        self.field.reset_sequence(&mut self.cards, Player::from_id(player).expect("a player index"), crate::field::DECK);
     }
 
     /// Upstream: `Adjust` step 14, "attack cancel".
@@ -1847,7 +1852,7 @@ impl<H: Host> Duel<H> {
     }
 
     fn player_affected(&mut self, player: u8, code: u64) -> Option<crate::ids::EffectId> {
-        self.filter_player_effect(player, code).first().copied()
+        self.is_player_affected_by_effect(player, code)
     }
 
     /// Upstream: `field::calculate_battle_damage`: fills `core.battle_damage` and returns which of
@@ -2207,14 +2212,8 @@ impl<H: Host> Duel<H> {
             .map(|ch| {
                 let d = &self.effects[ch.triggering_effect.0 as usize];
                 let k = &self.cards[d.handler.expect("an activated effect has a handler").0 as usize];
-                let mode = if d.flag[0] & crate::chain::eflag::FIELD_ONLY != 0 {
-                    c::EFFECT_CLIENT_MODE_RESOLVE
-                } else if u64::from(d.kind) & c::EFFECT_TYPE_ACTIONS == 0 {
-                    c::EFFECT_CLIENT_MODE_RESET
-                } else {
-                    c::EFFECT_CLIENT_MODE_NORMAL
-                };
-                (k.data.code, k.controller.map_or(2, Player::id), k.location, k.sequence, d.description, mode as u8)
+                let mode = self.effect_get_client_mode(ch.triggering_effect);
+                (k.data.code, k.controller.map_or(2, Player::id), k.location, k.sequence, d.description, mode)
             })
             .collect();
         let attackers = self.core.attackable.clone();

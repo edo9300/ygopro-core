@@ -84,8 +84,64 @@ impl<H: Host> Duel<H> {
                 return false;
             }
         }
-        // `check_spsummon_once`; `check_spsummon_counter` needs the count-limit effects (not ported)
-        self.check_spsummon_once(card, playerid)
+        self.check_spsummon_once(card, playerid) && self.check_spsummon_counter(playerid, 1)
+    }
+
+    /// Upstream: `field::set_spsummon_counter`: counts a Special Summon of `playerid` in the activity counter and in the
+    /// counters of the `EFFECT_SPSUMMON_COUNT_LIMIT` effects. `add` is false to take a count back (`DUEL_CANNOT_SUMMON_OATH_OLD`
+    /// only), `chain` marks the count as belonging to the chain link being built.
+    pub(crate) fn set_spsummon_counter(&mut self, playerid: u8, add: bool, chain: bool) {
+        let p = usize::from(playerid);
+        let oath_old = self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD);
+        if oath_old {
+            if add {
+                self.core.activity[p][super::ACT_SPSUMMON] += 1;
+                if chain {
+                    self.core.spsummon_state_count_rst[p] += 1;
+                }
+            } else if chain {
+                self.core.activity[p][super::ACT_SPSUMMON] -= u32::from(self.core.spsummon_state_count_rst[p]);
+                self.core.spsummon_state_count_rst[p] = 0;
+            } else {
+                self.core.activity[p][super::ACT_SPSUMMON] -= 1;
+            }
+        } else {
+            self.core.activity[p][super::ACT_SPSUMMON] += 1;
+        }
+        for peffect in self.field.effects.spsummon_count_eff.clone() {
+            let Some(pcard) = self.effect_get_handler(peffect) else { continue };
+            if oath_old && !add {
+                let k = &mut self.cards[pcard.0 as usize];
+                k.spsummon_counter[p] = k.spsummon_counter[p].wrapping_sub(k.spsummon_counter_rst[p]);
+                k.spsummon_counter_rst[p] = 0;
+                continue;
+            }
+            if !self.effect_is_available(peffect) {
+                continue;
+            }
+            let controller = self.cards[pcard.0 as usize].controller.map_or(PLAYER_NONE, |pl| pl.id());
+            let d = &self.effects[peffect.0 as usize];
+            if (playerid == controller && d.s_range != 0) || (playerid != controller && d.o_range != 0) {
+                let k = &mut self.cards[pcard.0 as usize];
+                k.spsummon_counter[p] = k.spsummon_counter[p].wrapping_add(1);
+                if oath_old && chain {
+                    k.spsummon_counter_rst[p] = k.spsummon_counter_rst[p].wrapping_add(1);
+                }
+            }
+        }
+    }
+
+    /// Upstream: `field::check_spsummon_counter`: no available `EFFECT_SPSUMMON_COUNT_LIMIT` effect would be exceeded by
+    /// `ct` more Special Summons of `playerid`.
+    pub(crate) fn check_spsummon_counter(&mut self, playerid: u8, ct: u8) -> bool {
+        for peffect in self.field.effects.spsummon_count_eff.clone() {
+            let Some(pcard) = self.effect_get_handler(peffect) else { continue };
+            let val = self.effects[peffect.0 as usize].value as u16;
+            if self.effect_is_available(peffect) && u32::from(self.cards[pcard.0 as usize].spsummon_counter[usize::from(playerid)]) + u32::from(ct) > u32::from(val) {
+                return false;
+            }
+        }
+        true
     }
 
     /// Upstream: `field::check_spsummon_once`.
@@ -393,12 +449,11 @@ impl<H: Host> Duel<H> {
                         ntp_seen = true;
                     }
                 }
-                // `set_spsummon_counter` (without the count-limit effects, which are not ported)
                 if tp_seen {
-                    self.core.activity[usize::from(tp.id())][super::ACT_SPSUMMON] += 1;
+                    self.set_spsummon_counter(tp.id(), true, false);
                 }
                 if ntp_seen {
-                    self.core.activity[usize::from(tp.opponent().id())][super::ACT_SPSUMMON] += 1;
+                    self.set_spsummon_counter(tp.opponent().id(), true, false);
                 }
                 if self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE) {
                     self.count_spsummon_once(&cards);
@@ -685,7 +740,7 @@ impl<H: Host> Duel<H> {
                     k.summon_player = Some(sp);
                 }
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
-                    self.core.activity[usize::from(sumplayer)][super::ACT_SPSUMMON] += 1;
+                    self.set_spsummon_counter(sumplayer, true, false);
                     self.check_card_counter(target, 3, sumplayer);
                 }
                 if self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE) && self.cards[target.0 as usize].spsummon_code != 0 {
@@ -802,7 +857,7 @@ impl<H: Host> Duel<H> {
             17 => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
-                    self.core.activity[usize::from(sumplayer)][super::ACT_SPSUMMON] += 1;
+                    self.set_spsummon_counter(sumplayer, true, false);
                     self.check_card_counter(target, 3, sumplayer);
                 }
                 if !self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE) && self.cards[target.0 as usize].spsummon_code != 0 {
@@ -933,7 +988,7 @@ impl<H: Host> Duel<H> {
                 let g = group.expect("the group was created at step 20");
                 let container = self.groups[g.0 as usize].container.clone();
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
-                    self.core.activity[usize::from(sumplayer)][super::ACT_SPSUMMON] += 1;
+                    self.set_spsummon_counter(sumplayer, true, false);
                 }
                 if self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE) {
                     self.count_spsummon_once_codes(sumplayer, &container);
@@ -1017,7 +1072,7 @@ impl<H: Host> Duel<H> {
                     w.u8(c::MSG_SPSUMMONED as u8);
                 });
                 if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
-                    self.core.activity[usize::from(sumplayer)][super::ACT_SPSUMMON] += 1;
+                    self.set_spsummon_counter(sumplayer, true, false);
                     for &pcard in &container {
                         self.check_card_counter(pcard, 3, sumplayer);
                     }

@@ -133,6 +133,19 @@ impl<H: Host> Duel<H> {
         u64::from(d.range) & triggering_location != 0
     }
 
+    /// Upstream: `effect::get_client_mode`: how the client shows the effect in a select prompt.
+    pub(crate) fn effect_get_client_mode(&self, e: EffectId) -> u8 {
+        let d = &self.effects[e.0 as usize];
+        let mode = if d.flag[0] & flag::FIELD_ONLY != 0 {
+            c::EFFECT_CLIENT_MODE_RESOLVE
+        } else if u64::from(d.kind) & c::EFFECT_TYPE_ACTIONS == 0 {
+            c::EFFECT_CLIENT_MODE_RESET
+        } else {
+            c::EFFECT_CLIENT_MODE_NORMAL
+        };
+        mode as u8
+    }
+
     /// Upstream: `effect::get_handler_player`.
     pub(crate) fn effect_handler_player(&self, e: EffectId) -> u8 {
         let d = &self.effects[e.0 as usize];
@@ -265,7 +278,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `effect::is_target(card*)` for a card (never null here).
     pub(crate) fn effect_is_target(&mut self, e: EffectId, card: CardId) -> bool {
-        let (kind, tf) = (self.effects[e.0 as usize].kind, self.effects[e.0 as usize].target);
+        let kind = self.effects[e.0 as usize].kind;
         if kind & t(c::EFFECT_TYPE_ACTIONS) != 0 {
             return false;
         }
@@ -273,7 +286,7 @@ impl<H: Host> Duel<H> {
             return true;
         }
         if kind & t(c::EFFECT_TYPE_TARGET) != 0 && kind & t(c::EFFECT_TYPE_FIELD) == 0 {
-            return self.check_function(tf, e, Some(card));
+            return self.effect_is_fit_target_function(e, card);
         }
         let pc = &self.cards[card.0 as usize];
         if !self.eflag(e, flag::SET_AVAILABLE) && u64::from(pc.location) & c::LOCATION_ONFIELD != 0 && pc.position & st(c::POS_FACEUP) == 0 {
@@ -297,7 +310,19 @@ impl<H: Host> Duel<H> {
                 return false;
             }
         }
+        self.effect_is_fit_target_function(e, card)
+    }
+
+    /// Upstream: `effect::is_fit_target_function(card*)`: the target function (when there is one) accepts `card`.
+    pub(crate) fn effect_is_fit_target_function(&mut self, e: EffectId, card: CardId) -> bool {
+        let tf = self.effects[e.0 as usize].target;
         self.check_function(tf, e, Some(card))
+    }
+
+    /// Upstream: `effect::get_label_object`: the card, effect, group or table `Effect.SetLabelObject` stored.
+    pub(crate) fn effect_get_label_object(&mut self, e: EffectId) -> Option<crate::script::lua::ObjRef> {
+        let label = self.effects[e.0 as usize].label_object;
+        self.with_lua(|l| l.ref_object(label))
     }
 
     /// Upstream: `field::filter_inrange_cards`: the cards in the effect's `s_range` (own side) and `o_range` (other side)
@@ -340,7 +365,7 @@ impl<H: Host> Duel<H> {
         }
         let mut out = Vec::new();
         for id in cands {
-            if self.check_function(self.effects[e.0 as usize].target, e, Some(id)) {
+            if self.effect_is_fit_target_function(e, id) {
                 out.push(id);
             }
         }

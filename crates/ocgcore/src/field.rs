@@ -104,8 +104,58 @@ fn idx(p: Player) -> usize {
 }
 
 impl Field {
+    /// Upstream: `field::is_flag`: every bit of `flag` is set in the duel options.
     pub(crate) fn is_flag(&self, flag: u64) -> bool {
         self.options & flag == flag
+    }
+
+    /// Upstream: `field::has_separate_pzone` (the parameter is unused upstream).
+    pub(crate) fn has_separate_pzone(&self, _player: u8) -> bool {
+        self.is_flag(c::DUEL_SEPARATE_PZONE)
+    }
+
+    /// Upstream: `field::get_pzone_zones_flag`: the Pendulum Zone bits of the zone masks (bits 14 and 15 of each side) that
+    /// stay unavailable because the Pendulum Zones are the Spell and Trap Zones 0 and 4.
+    pub(crate) fn get_pzone_zones_flag(&self) -> u32 {
+        let mut flag = 0;
+        if !self.has_separate_pzone(0) {
+            flag |= 0xC000u32;
+        }
+        if !self.has_separate_pzone(1) {
+            flag |= 0xC000u32 << 16;
+        }
+        flag
+    }
+
+    /// Upstream: `field::is_field_location_valid` (`Debug.AddCard`): whether `sequence` exists in a field `location`.
+    pub(crate) fn is_field_location_valid(&self, mut location: u32, mut sequence: u32) -> bool {
+        if u64::from(location) == c::LOCATION_EMZONE {
+            sequence += 5;
+            location = c::LOCATION_MZONE as u32;
+        }
+        if u64::from(location) == c::LOCATION_MMZONE {
+            location = c::LOCATION_MZONE as u32;
+            sequence += u32::from(self.is_flag(c::DUEL_3_COLUMNS_FIELD));
+        }
+        if u64::from(location) == c::LOCATION_STZONE {
+            location = c::LOCATION_SZONE as u32;
+            sequence += u32::from(self.is_flag(c::DUEL_3_COLUMNS_FIELD));
+        }
+        let location = u64::from(location);
+        if location & c::LOCATION_ONFIELD == 0 {
+            return true;
+        }
+        if location == c::LOCATION_MZONE {
+            sequence < 7
+        } else if location == c::LOCATION_SZONE {
+            sequence < 8
+        } else if location == c::LOCATION_FZONE {
+            sequence < 2
+        } else if location == c::LOCATION_PZONE {
+            sequence < 3
+        } else {
+            true
+        }
     }
 
     /// Types that go to the Extra Deck. Upstream: `field::get_extra_deck_types`.
@@ -122,7 +172,7 @@ impl Field {
             return 0;
         }
         let seq = seq as usize;
-        if self.is_flag(c::DUEL_SEPARATE_PZONE) {
+        if self.has_separate_pzone(0) {
             seq + 6
         } else if self.is_flag(c::DUEL_3_COLUMNS_FIELD) {
             seq * 2 + 1

@@ -1527,8 +1527,8 @@ fn remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     }
     let rplayer = u8::from_lua(cx, 2)?;
     let count = u16::from_lua(cx, 4)?;
-    let _reason = u32::from_lua(cx, 5)?;
-    duel_of(cx)?.start_remove_counter(card, rplayer, kind, count);
+    let reason = u32::from_lua(cx, 5)?;
+    duel_of(cx)?.start_remove_counter(card, rplayer, kind, count, reason);
     Ok(Flow::YieldThen(remove_counter_done))
 }
 

@@ -330,6 +330,8 @@ pub(crate) trait DuelAccess {
     fn card_able_to_cost(&mut self, card: crate::ids::CardId, to: SendTo, player: Option<u8>, pos: u32, re: Option<crate::ids::EffectId>) -> bool;
     /// `filter_player_effect` for one code (player flag effects).
     fn player_effects_with_code(&mut self, player: u8, code: u32) -> Vec<crate::ids::EffectId>;
+    /// `field::is_player_affected_by_effect`: the first such effect.
+    fn player_affected_by_effect(&mut self, player: u8, code: u32) -> Option<crate::ids::EffectId>;
     /// `field::get_player_effect`: every available aura effect for the player (any code when 0).
     fn player_effects_any_code(&mut self, player: u8, code: u32) -> Vec<crate::ids::EffectId>;
     /// `field::remove_effect` for a field-only effect.
@@ -502,7 +504,7 @@ pub(crate) trait DuelAccess {
     fn set_leave_confirmed(&mut self, card: crate::ids::CardId, cancel: bool);
     fn effect_active_type(&mut self, effect: crate::ids::EffectId) -> u32;
     fn card_data_type(&self, card: crate::ids::CardId) -> u32;
-    fn start_remove_counter(&mut self, card: crate::ids::CardId, rplayer: u8, kind: u16, count: u16);
+    fn start_remove_counter(&mut self, card: crate::ids::CardId, rplayer: u8, kind: u16, count: u16, reason: u32);
     fn card_remove_all_counters(&mut self, card: crate::ids::CardId) -> u32;
     fn card_can_remove_counter(&mut self, player: u8, card: crate::ids::CardId, kind: u16, count: u16, reason: u32) -> bool;
     fn card_counter(&self, card: crate::ids::CardId, kind: u16) -> u32;
@@ -755,6 +757,8 @@ pub(crate) trait DuelAccess {
     fn start_overlay(&mut self, target: crate::ids::CardId, materials: Vec<crate::ids::CardId>, send_materials_to_grave: bool);
     fn start_remove_overlay(&mut self, reason: u32, group: Option<Vec<crate::ids::CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16);
     /// Whether an `EFFECT_OVERLAY_REMOVE_REPLACE` effect is activateable for the removal (`field::is_player_can_remove_overlay_card`).
+    /// `field::get_overlay_count`.
+    fn get_overlay_count(&self, player: u8, own: bool, oppo: bool, group: Option<Vec<crate::ids::CardId>>) -> usize;
     fn remove_overlay_replace_available(&mut self, player: u8, min: u16, reason: u32) -> bool;
     /// `(attack_announce_count, attacked_count, attacked, attacked_count_of_groups, battled, battled_len, direct)`.
     fn card_attack_info(&self, card: crate::ids::CardId) -> AttackInfo;

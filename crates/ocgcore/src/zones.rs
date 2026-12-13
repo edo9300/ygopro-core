@@ -50,6 +50,17 @@ impl<H: Host> Duel<H> {
         out
     }
 
+    /// Upstream: `field::is_player_affected_by_effect`: the first available aura effect of `code` that targets the player,
+    /// in the order the effects were registered (not sorted by id like `filter_player_effect`).
+    pub(crate) fn is_player_affected_by_effect(&mut self, player: u8, code: u64) -> Option<EffectId> {
+        for e in self.field.effects.aura.range(u32::try_from(code).unwrap_or(0)) {
+            if self.effect_is_target_player(e, player) && self.effect_is_available(e) {
+                return Some(e);
+            }
+        }
+        None
+    }
+
     /// The smallest value among a player's limit effects, starting from `max`. Each effect's value
     /// function receives `(effect, player, uplayer, reason)`.
     fn smallest_limit(&mut self, player: u8, uplayer: u8, reason: u32, code: u64, mut max: i32) -> i32 {
@@ -482,6 +493,13 @@ impl<H: Host> Duel<H> {
         (count, flag & 0x7f)
     }
 
+    /// Upstream: `field::get_useable_count_fromex_rule4`: the Extra Monster Zone count, capped by the Monster Zone limit effects.
+    pub(crate) fn useable_count_fromex_rule4(&mut self, card: CardId, player: u8, uplayer: u8, zone: u32) -> (i32, u32) {
+        let (count, list) = self.spsummonable_count_fromex_rule4(card, player, uplayer, zone);
+        let limit = self.mzone_limit(player, uplayer, LOCATION_REASON_TOFIELD);
+        (count.min(limit), list)
+    }
+
     /// Upstream: `field::get_spsummonable_count_fromex`.
     pub(crate) fn spsummonable_count_fromex(&mut self, card: CardId, player: u8, uplayer: u8, zone: u32) -> (i32, u32) {
         if self.field.is_flag(c::DUEL_EMZONE) {
@@ -494,8 +512,7 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::get_useable_count_fromex`.
     pub(crate) fn useable_count_fromex(&mut self, card: CardId, player: u8, uplayer: u8, zone: u32) -> (i32, u32) {
         if self.field.is_flag(c::DUEL_EMZONE) {
-            let (count, list) = self.spsummonable_count_fromex_rule4(card, player, uplayer, zone);
-            (count.min(self.mzone_limit(player, uplayer, LOCATION_REASON_TOFIELD)), list)
+            self.useable_count_fromex_rule4(card, player, uplayer, zone)
         } else {
             self.useable_count_other(Some(card), player, c::LOCATION_MZONE as u8, uplayer, LOCATION_REASON_TOFIELD, zone)
         }

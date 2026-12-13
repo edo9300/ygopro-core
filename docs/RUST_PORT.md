@@ -91,6 +91,16 @@ Each is defined in the C++ sources but nothing reachable from `OCG_*` or a scrip
 - `interpreter::pushExpandedTable`: declared in `interpreter.h`, never defined or called.
 - `Card.lua_name`: an artifact of the `LUA_FUNCTION` macro expansion, not a script function.
 
+## Upstream functions with no Rust counterpart on purpose
+
+These `field::*`, `effect::*` and `Processors::*` items stay in `tools/uncovered_baseline.txt` because nothing in the upstream build reaches them, or only the debug library does (checked against `oracle/*.cpp`, slice W1):
+
+- `Processors::ControlAdjust` (operations.cpp): declared and implemented, but no `emplace_process<Processors::ControlAdjust>` exists; `Adjust` step 4 calls `get_control` directly (ported as `control_adjust`).
+- `effect::is_activate_check`: defined in effect.cpp and declared in effect.h, but never called; every caller uses `is_activateable` / `is_activate_ready`.
+- `effect::is_player_effect_target`: never called (player effects are filtered by `is_target_player` and `is_available`).
+- `field::save_lp_cost` / `field::restore_lp_cost`: their `.cpp` bodies sit in a block comment; field.h defines both as empty inline functions, so the `EFFECT_LPCOST_CHANGE` bookkeeping they once did does not exist.
+- `field::reload_field_info`: only `Debug.ReloadFieldEnd` calls it (puzzle loading, together with `Debug.ReloadFieldBegin` and `duel::clear`); neither Debug native is registered in the Rust core. No card script or duel flow reaches it.
+
 ## Known non-reproducible divergences
 
 - **Pointer-ordered containers.** The C++ core orders some containers by pointer (effects, cards in sets). When two effects react to the same event the order of their `MSG_CARD_HINT` frames can depend on heap addresses and varies from run to run in the oracle itself. The Rust core uses a deterministic order. Cards seen: 26357901, 9267769, 25700114, 21501961, 26434972; they sometimes agree when run alone.

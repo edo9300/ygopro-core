@@ -682,13 +682,7 @@ impl<H: Host> Duel<H> {
                 .iter()
                 .map(|ch| {
                     let d = &self.effects[ch.triggering_effect.0 as usize];
-                    let mode = if d.flag[0] & eflag::FIELD_ONLY != 0 {
-                        c::EFFECT_CLIENT_MODE_RESOLVE as u8
-                    } else if u64::from(d.kind) & c::EFFECT_TYPE_ACTIONS == 0 {
-                        c::EFFECT_CLIENT_MODE_RESET as u8
-                    } else {
-                        c::EFFECT_CLIENT_MODE_NORMAL as u8
-                    };
+                    let mode = self.effect_get_client_mode(ch.triggering_effect);
                     let handler = d.handler.expect("a chain option has a handler");
                     (self.cards[handler.0 as usize].data.code, handler, d.description, mode)
                 })
