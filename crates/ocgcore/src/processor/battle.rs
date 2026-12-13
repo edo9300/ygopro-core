@@ -778,11 +778,19 @@ impl<H: Host> Duel<H> {
                 self.raise_event(attacker, c::EVENT_DAMAGE as u32, None, c::REASON_BATTLE as u32, rp, player.id(), amount);
                 if let Some(a) = attacker {
                     if self.field.players[p].lp <= 0 && self.core.attack_target.is_none() {
-                        assert!(self.card_is_affected_by_effect(a, c::EFFECT_MATCH_KILL as u32).is_none(), "EFFECT_MATCH_KILL (MSG_MATCH_KILL) is not ported yet");
+                        if self.card_is_affected_by_effect(a, c::EFFECT_MATCH_KILL as u32).is_some() && self.filter_player_effect(player.id(), c::EFFECT_CANNOT_LOSE_LP).is_empty() {
+                            let code = self.cards[a.0 as usize].data.code;
+                            emit(&mut self.out, |w| {
+                                w.u8(c::MSG_MATCH_KILL as u8).u32(code);
+                            });
+                        }
                     }
                     self.raise_single_event(a, None, c::EVENT_BATTLE_DAMAGE as u32, None, 0, rp, player.id(), amount);
                     self.raise_event(attacker, c::EVENT_BATTLE_DAMAGE as u32, None, 0, rp, player.id(), amount);
                     self.process_single_event();
+                }
+                if !self.filter_player_effect(player.id(), c::EFFECT_CANNOT_LOSE_LP).is_empty() && self.field.players[p].lp < 0 {
+                    self.field.players[p].lp = 0;
                 }
                 self.process_instant_event();
                 self.returns = amount.to_le_bytes().to_vec();

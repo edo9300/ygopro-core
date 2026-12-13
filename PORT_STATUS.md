@@ -1862,3 +1862,10 @@ Not done: damage-changing effects (code 82), codes 96, 250, 313, 36, 150, 243, T
 - New scenario `damage_modifying_player_effects_agree_with_the_oracle` (reflect, halve, reverse a recover; matches the oracle). Probe over the 111 corpus scripts naming these codes: 238 agree, 11 battle-damage refusals, no divergence. Eight-mask sweep: only known classes differ, plus two loud battle-damage refusals (4848423).
 
 Not done: battle damage through those effects (needs `reason_card` in the Damage unit), `EFFECT_CANNOT_LOSE_LP`, codes 96, 250, 313, 36, 150, 243, Trap monsters. The port is still unfinished.
+
+## Slice 113: `EFFECT_CANNOT_LOSE_LP` and `EFFECT_MATCH_KILL`
+
+- Damage (both `lp_change` and the battle `damage_unit`) clamps negative LP to 0 for a player with `EFFECT_CANNOT_LOSE_LP`, as `Processors::Damage` step 1 does; `MSG_MATCH_KILL` is emitted for a lethal direct battle damage from a card with `EFFECT_MATCH_KILL` (and no `CANNOT_LOSE_LP`). Replaces two assertions. The win check already read `EFFECT_CANNOT_LOSE_LP`. Both codes are admitted at the gate (`CANNOT_LOSE_LP` as a player aura, `MATCH_KILL` as a battle single effect).
+- New scenario `cannot_lose_lp_clamps_damage_and_blocks_the_win` matches the oracle. Eight-mask sweep: only the known classes and the 4848423 battle-damage refusal differ.
+
+Not done: `MSG_MATCH_KILL` has no dedicated oracle scenario (no corpus card exercises it in the probe), battle damage through reverse/reflect/change effects, codes 96, 250, 313, 36, 150, 243, Trap monsters. The port is still unfinished.

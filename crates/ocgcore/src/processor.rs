@@ -1179,7 +1179,9 @@ impl<H: Host> Duel<H> {
                         w.u8(c::MSG_DAMAGE as u8).u8(target).u32(amount);
                     });
                     self.raise_event(None, c::EVENT_DAMAGE as u32, reason_effect, reason, reason_player, target, amount);
-                    assert!(self.filter_player_effect(target, c::EFFECT_CANNOT_LOSE_LP).is_empty(), "EFFECT_CANNOT_LOSE_LP is not ported yet");
+                    if !self.filter_player_effect(target, c::EFFECT_CANNOT_LOSE_LP).is_empty() && self.field.players[p].lp < 0 {
+                        self.field.players[p].lp = 0;
+                    }
                 }
                 self.process_instant_event();
                 if jump {
