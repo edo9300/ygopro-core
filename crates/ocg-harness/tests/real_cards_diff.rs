@@ -162,6 +162,24 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
                     responses += 1;
                     continue;
                 }
+                if frame[0] == 0x8e {
+                    // MSG_ANNOUNCE_CARD: player, count, opcodes; declare the lowest declarable code
+                    let n = usize::from(frame[2]);
+                    let ops: Vec<u64> = (0..n).map(|i| u64::from_le_bytes(frame[3 + 8 * i..11 + 8 * i].try_into().unwrap())).collect();
+                    let mut codes: Vec<u32> = base.codes().collect();
+                    codes.sort_unstable();
+                    let found = codes.into_iter().find(|c| {
+                        base.card(*c).is_some_and(|r| {
+                            let d = ocgcore::api::CardData { code: r.code, alias: r.alias, setcodes: r.setcodes.clone(), card_type: r.typ, level: r.level, attribute: r.attribute, race: r.race, attack: r.attack, defense: r.defense, left_scale: r.lscale, right_scale: r.rscale, link_marker: r.link_marker };
+                            ocgcore::api::is_declarable(&d, &ops)
+                        })
+                    });
+                    let resp = found.unwrap_or(0).to_le_bytes().to_vec();
+                    oracle.set_response(&resp);
+                    rust.respond(&resp);
+                    responses += 1;
+                    continue;
+                }
                 if frame[0] == 0x8c || frame[0] == 0x8d {
                     // MSG_ANNOUNCE_RACE (64-bit mask) / MSG_ANNOUNCE_ATTRIB (32-bit): player, count, available; declare the lowest `count` bits
                     let race = frame[0] == 0x8c;

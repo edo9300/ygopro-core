@@ -1660,3 +1660,7 @@ The C++ core (`*.cpp`, `*.h`, `RNG/`) now lives in `oracle/` with its build reci
 ## Phase 9/10: upstream coverage report
 
 `tools/check_upstream_coverage.py` writes `docs/upstream-coverage.md`: 895 of 1,064 C++ items (field/card/effect/duel/interpreter functions, processor units and Lua natives) are accounted for, 169 are listed. For Lua natives "accounted for" means the Rust side registers a native of that name (all five libraries are registered except a few internals; refusing an unported case is tracked here, not in the report); for engine functions it means some `/// Upstream:` tag names them, which undercounts: many ported functions (for example `card::add_counter`) are not tagged yet. `--strict` exits 1 when anything is uncovered, but it is not wired into CI and the untagged functions have not been audited, so the plan's "fail CI on an unmapped function" item is NOT done.
+
+## Slice 75: harness answers MSG_ANNOUNCE_CARD
+
+`real_cards_diff` now answers `MSG_ANNOUNCE_CARD` by declaring the lowest code that `ocgcore::api::is_declarable` (a public wrapper over the ported `is_declarable`) accepts. On 150 official scripts that call `Duel.AnnounceCard` (2 seeds each), 62 runs completed with no divergence; the rest fail loudly on unported effect shapes (codes 946, 10, 160, 1113, a type-0 effect). The port is still unfinished: the remaining items in the earlier lists are unchanged.

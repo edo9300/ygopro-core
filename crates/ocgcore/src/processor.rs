@@ -19,6 +19,7 @@ mod destroy;
 pub(crate) mod restrict;
 pub(crate) use cards::{ReturnCards, SendToParam};
 mod ops;
+pub(crate) use ops::is_declarable as is_declarable_card;
 mod spsummon;
 mod summon;
 mod trigger;

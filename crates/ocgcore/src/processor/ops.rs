@@ -1586,7 +1586,7 @@ impl<H: Host> Duel<H> {
 const _: u8 = HAND; // HAND is used by callers in the parent module
 
 /// Upstream: `is_declarable` (playerop.cpp): runs the opcode stack over a card's data.
-fn is_declarable(cd: &crate::api::CardData, opcodes: &[u64]) -> bool {
+pub(crate) fn is_declarable(cd: &crate::api::CardData, opcodes: &[u64]) -> bool {
     const MARINE_DOLPHIN: u32 = 78_734_254;
     const TWINKLE_MOSS: u32 = 13_857_930;
     let mut stack: Vec<i64> = Vec::new();

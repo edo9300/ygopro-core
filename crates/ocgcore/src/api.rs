@@ -43,6 +43,13 @@ pub struct CardData {
     pub link_marker: u32,
 }
 
+/// Whether `data` passes an announce-card opcode list (upstream `is_declarable`), for hosts that
+/// choose a declaration themselves.
+#[must_use]
+pub fn is_declarable(data: &CardData, opcodes: &[u64]) -> bool {
+    crate::processor::is_declarable_card(data, opcodes)
+}
+
 /// Kind of a host log line. Upstream: `OCG_LogTypes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogKind {
