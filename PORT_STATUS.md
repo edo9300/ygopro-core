@@ -1718,3 +1718,7 @@ A scan finds 150 `unsafe` occurrences in `crates/` (Lua FFI in `script/lua/`, th
 ## Slice 87: the coverage tool reads doc lines that name a member
 
 The coverage tool now also counts a doc line that names a C++ member in backticks (for example ``/// `card::add_counter`; ...``), not only lines starting `Upstream:`, and finds an `Upstream:` tag that follows other doc text. Covered items went from 897 to 932 of 1,064 and the ratchet baseline shrank to 132. This is looser bookkeeping, not new porting: a named member can still be partly ported (see the slice notes), and the tool cannot tell. Mapping a C++ item still does not mean it has been verified. The port is still unfinished.
+
+## Slice 88: memory checking with Valgrind
+
+An AddressSanitizer build is not possible here: the Nix `rustc` ships without the ASan runtime (`librustc-stable_rt.asan.a` is missing; the nightly route is not set up). As a substitute, the 88 `ocgcore` library tests (`cargo test -p ocgcore --lib`, debug build, `--test-threads=1`) ran under Valgrind 3.27 memcheck (`nix-shell -p valgrind`): all passed and memcheck reported no errors (exit code 0, no `==pid==` lines). That covers the bundled Lua C code and the Rust `unsafe` in the Lua bridge, for what those tests exercise. It does not cover the differential harness (it loads the C++ oracle), whole duels with card scripts, Miri's aliasing checks, or threads. The port is still unfinished.
