@@ -3960,6 +3960,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         });
     }
 
+    fn turn_id_by_player(&self, player: u8) -> i16 {
+        self.infos.turn_id_by_player[usize::from(player)]
+    }
+
     fn turn_state(&self) -> (u8, u32, u32) {
         (self.infos.turn_player.id(), self.infos.turn_id, self.infos.phase)
     }
@@ -4318,6 +4322,7 @@ impl<H: Host> Duel<H> {
             c::EFFECT_UPDATE_ATTACK, c::EFFECT_SET_ATTACK, c::EFFECT_SET_ATTACK_FINAL, c::EFFECT_UPDATE_DEFENSE, c::EFFECT_SET_DEFENSE, c::EFFECT_SET_DEFENSE_FINAL,
             c::EFFECT_REVERSE_UPDATE, c::EFFECT_SWAP_AD, c::EFFECT_SWAP_BASE_AD, c::EFFECT_UPDATE_LEVEL, c::EFFECT_UPDATE_RANK, c::EFFECT_CHANGE_RANK,
             c::EFFECT_CHANGE_LEVEL, c::EFFECT_CHANGE_LEVEL_FINAL, c::EFFECT_CHANGE_RANK_FINAL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE,
+            c::EFFECT_SWAP_ATTACK_FINAL, c::EFFECT_SWAP_DEFENSE_FINAL,
         ];
         // upstream always runs the getters; the printed values stand in only when no stat effect applies: a single, aura or equip effect of these
         // codes, or an equip, target or Xyz-material source

@@ -136,13 +136,15 @@ const GLOBAL_CARD_CODES: [u64; 34] = [
 /// `card_is_affected_by_effect`, `filter_player_effect`), so the card-owned and the global (`Duel.RegisterEffect`) forms are one shape:
 /// the type adders, the summon / set procedure and cost codes, the Normal Summon / Special Summon disable guards, the battle
 /// restrictions, the discard / counter / turn-set restrictions, the leave-field redirect, `EFFECT_DEVINE_LIGHT` and the battle-destruction redirect.
-const V3_FIELD_CODES: [u64; 30] = [
+const V3_FIELD_CODES: [u64; 32] = [
     c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_SUMMON_COST, c::EFFECT_SUMMON_PROC, c::EFFECT_LIMIT_SUMMON_PROC,
     c::EFFECT_EXTRA_SET_COUNT, c::EFFECT_SET_PROC, c::EFFECT_LIMIT_SET_PROC, c::EFFECT_MSET_COST, c::EFFECT_CANNOT_DISABLE_SUMMON,
     c::EFFECT_CANNOT_DISABLE_SPSUMMON, c::EFFECT_IGNORE_BATTLE_TARGET, c::EFFECT_MUST_ATTACK, c::EFFECT_ONLY_ATTACK_MONSTER, c::EFFECT_MUST_ATTACK_MONSTER,
     c::EFFECT_EXTRA_ATTACK_MONSTER, c::EFFECT_EXTRA_ATTACK, c::EFFECT_ONLY_BE_ATTACKED, c::EFFECT_CANNOT_DISCARD_HAND, c::EFFECT_CANNOT_DISCARD_DECK,
     c::EFFECT_CANNOT_PLACE_COUNTER, c::EFFECT_LEAVE_FIELD_REDIRECT, c::EFFECT_CANNOT_TURN_SET, c::EFFECT_DEVINE_LIGHT, c::EFFECT_BATTLE_DESTROY_REDIRECT,
     c::EFFECT_REMOVE_BRAINWASHING, c::EFFECT_CANNOT_DISABLE_FLIP_SUMMON, c::EFFECT_SPSUMMON_COST, c::EFFECT_SSET_COST,
+    // slice Z1: `EFFECT_DECREASE_TRIBUTE_SET` (`get_set_tribute_count`) and `EFFECT_CANNOT_TO_GRAVE_AS_COST` (`card_capable_cost_to`)
+    c::EFFECT_DECREASE_TRIBUTE_SET, c::EFFECT_CANNOT_TO_GRAVE_AS_COST,
 ];
 
 /// Slice V3: codes an Equip Spell may grant (`EFFECT_TYPE_EQUIP`): the equipped card reads them through `card_filter_effect`.
@@ -1391,6 +1393,8 @@ impl<H: Host> Duel<H> {
         let setcode_effect = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_ADD_SETCODE && d.handler.is_some();
         // `EVENT_CUSTOM + n`: raised only by `Duel.RaiseEvent` / `Duel.RaiseSingleEvent`, both ported.
         let custom_event = d.code & 0x1000_0000 != 0 && d.code & 0xe000_0000 == 0;
+        // slice Z1: a card-id-sized code (`Duel.RaiseEvent(c, id, ...)`) is as inert as a custom event: only the script raises it.
+        let script_event = custom_event || (0x10_0000..0x1000_0000).contains(&u64::from(d.code));
         // A trigger on the card itself (`process_single_event`) for an event whose single-event raise sites are all ported.
         // Slice V3: `EVENT_ADD_COUNTER + type` (raised on the card by `add_counter`) and `EVENT_REMOVE_COUNTER + type` (raised by the field
         // `RemoveCounter` unit); `EFFECT_RCOUNTER_REPLACE + type` is read by `RemoveCounter` step 0 and `is_player_can_remove_counter`.
@@ -1467,7 +1471,7 @@ impl<H: Host> Duel<H> {
         // `EFFECT_DISABLE_TRAPMONSTER` on a card: read only by `Adjust` (`TrapMonsterAdjust`) through `card_is_affected_by_effect`.
         let disable_trapmonster = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_DISABLE_TRAPMONSTER && d.handler.is_some() && d.operation == 0 && d.flag[0] & 0x2 == 0;
         // A summon-conditional property effect (it carries an operation): read only by the summon-context getters of `card_props`.
-        let summon_property = kind == c::EFFECT_TYPE_SINGLE
+        let summon_property = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD)
             && [
                 c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_REMOVE_ATTRIBUTE, c::EFFECT_CHANGE_ATTRIBUTE,
                 c::EFFECT_ADD_RACE, c::EFFECT_REMOVE_RACE, c::EFFECT_CHANGE_RACE, c::EFFECT_ADD_CODE, c::EFFECT_REMOVE_CODE, c::EFFECT_CHANGE_CODE, c::EFFECT_ADD_SETCODE, c::EFFECT_CHANGE_SETCODE,
@@ -1497,7 +1501,7 @@ impl<H: Host> Duel<H> {
             && [
                 c::EFFECT_UPDATE_ATTACK, c::EFFECT_SET_ATTACK, c::EFFECT_SET_ATTACK_FINAL, c::EFFECT_UPDATE_DEFENSE, c::EFFECT_SET_DEFENSE, c::EFFECT_SET_DEFENSE_FINAL,
                 c::EFFECT_REVERSE_UPDATE, c::EFFECT_SWAP_AD, c::EFFECT_SWAP_BASE_AD, c::EFFECT_UPDATE_LEVEL, c::EFFECT_UPDATE_RANK, c::EFFECT_CHANGE_RANK,
-                c::EFFECT_CHANGE_LEVEL_FINAL, c::EFFECT_CHANGE_RANK_FINAL,
+                c::EFFECT_CHANGE_LEVEL_FINAL, c::EFFECT_CHANGE_RANK_FINAL, c::EFFECT_SWAP_ATTACK_FINAL, c::EFFECT_SWAP_DEFENSE_FINAL,
             ]
             .contains(&u64::from(d.code))
             && d.handler.is_some();
@@ -1562,9 +1566,11 @@ impl<H: Host> Duel<H> {
             && (d.operation == 0 || u64::from(d.code) == c::EFFECT_ATTACK_COST);
         // `EFFECT_SET_CONTROL` / `EFFECT_CANNOT_TRIGGER` granted by an Equip Spell: both are read through `filter_effect` / `is_affected_by_effect`.
         let equip_misc = kind == c::EFFECT_TYPE_EQUIP && [c::EFFECT_SET_CONTROL, c::EFFECT_CANNOT_TRIGGER, c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_ADD_SETCODE].contains(&u64::from(d.code)) && d.handler.is_some() && d.operation == 0;
-        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (control_effect || set_proc || single_misc || setcode_effect || tribute_weight || fusion_substitute || extra_ritual_material || battle_damage_effect || leave_redirect || level_effect || custom_marker || xyz_check || scale_effect || public_effect || monster_props || stat_effect || disable_effect || summon_proc || summon_limit || battle_restriction || material_marker || self_destroy || summon_property || (destroy_effect && d.operation == 0))
+        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (spsummon_cost || control_effect || set_proc || single_misc || setcode_effect || tribute_weight || fusion_substitute || extra_ritual_material || battle_damage_effect || leave_redirect || level_effect || custom_marker || xyz_check || scale_effect || public_effect || monster_props || stat_effect || disable_effect || summon_proc || summon_limit || battle_restriction || material_marker || self_destroy || summon_property || (destroy_effect && d.operation == 0))
             // a destroy replacement on the card itself (`EFFECT_TYPE_SINGLE | CONTINUOUS`, ranged): `destroy_replace_unit` runs it
-            || (destroy_effect && kind == c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && u64::from(d.code) == c::EFFECT_DESTROY_REPLACE);
+            || (destroy_effect && kind == c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && u64::from(d.code) == c::EFFECT_DESTROY_REPLACE)
+            // slice Z1: a ranged trigger / continuous effect on the card itself (`process_single_event_effect` -> `is_activateable` -> `is_available`)
+            || single_trigger;
         // `EFFECT_CANNOT_DISABLE_SUMMON` on a card or as an aura: read only by the Normal Summon unit (step 13), through `card_is_affected_by_effect`.
         let cannot_disable_summon = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && u64::from(d.code) == c::EFFECT_CANNOT_DISABLE_SUMMON && d.handler.is_some();
         // `EFFECT_TYPE_FIELD | EFFECT_TYPE_GRANT`: copies its label-object effect onto the cards it affects (`field::adjust_grant_effect`, `Adjust` step 8).
@@ -1590,13 +1596,13 @@ impl<H: Host> Duel<H> {
             let code = u64::from(d.code);
             let free_chain = kind & c::EFFECT_TYPE_QUICK_O != 0 && code == c::EVENT_FREE_CHAIN;
             kind & !(c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
-                && (free_chain || (code != c::EVENT_FREE_CHAIN && CONTINUOUS_EVENTS.contains(&code)))
+                && (free_chain || script_event || (code != c::EVENT_FREE_CHAIN && CONTINUOUS_EVENTS.contains(&code)))
                 && d.handler.is_some()
         } else {
             // a field trigger on `EVENT_DRAW` or on an event whose raise sites are all ported (the single-trigger list)
             (
             kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
-                && (u64::from(d.code) == c::EVENT_DRAW || u64::from(d.code) == c::EVENT_PAY_LPCOST || u64::from(d.code) == c::EVENT_CHAIN_END || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || T3_FIELD_TRIGGER_EVENTS.contains(&u64::from(d.code)) || counter_event || u64::from(d.code) == c::EVENT_MSET || custom_event || phase_event_code(u64::from(d.code)))
+                && (u64::from(d.code) == c::EVENT_DRAW || u64::from(d.code) == c::EVENT_PAY_LPCOST || u64::from(d.code) == c::EVENT_CHAIN_END || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || T3_FIELD_TRIGGER_EVENTS.contains(&u64::from(d.code)) || counter_event || u64::from(d.code) == c::EVENT_MSET || script_event || phase_event_code(u64::from(d.code)))
             )
             || (kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS
                 && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || u64::from(d.code) == c::EVENT_FREE_CHAIN || REPLACE_COST_CODES.contains(&u64::from(d.code)) || counter_event || rcounter_replace || custom_event || phase_event_code(u64::from(d.code)))
@@ -1611,7 +1617,10 @@ impl<H: Host> Duel<H> {
         let global_trigger = global && kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
             && (u64::from(d.code) == c::EVENT_DRAW || u64::from(d.code) == c::EVENT_PAY_LPCOST || u64::from(d.code) == c::EVENT_CHAIN_END || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || T3_FIELD_TRIGGER_EVENTS.contains(&u64::from(d.code)) || counter_event || u64::from(d.code) == c::EVENT_MSET || custom_event || phase_event_code(u64::from(d.code)));
         let global_aura = global && kind == c::EFFECT_TYPE_FIELD && ((AURA_CODES.contains(&u64::from(d.code)) || T3_AURA_CODES.contains(&u64::from(d.code))) || (GLOBAL_CARD_CODES.contains(&u64::from(d.code)) && d.operation == 0) || u64::from(d.code) == c::EFFECT_REMOVE_BRAINWASHING || u64::from(d.code) == c::EFFECT_REVERSE_DECK || u64::from(d.code) == c::EFFECT_MATERIAL_CHECK || SCRIPT_ONLY_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0
-            || V3_FIELD_CODES.contains(&u64::from(d.code)) || (0x10_0000..0x1000_0000).contains(&u64::from(d.code)));
+            || V3_FIELD_CODES.contains(&u64::from(d.code)) || (0x10_0000..0x1000_0000).contains(&u64::from(d.code))
+            // slice Z1: the activation-timing markers (`is_can_be_activated`), the Xyz / Synchro / Ritual level overrides and the material restrictions, read through `card_filter_effect`
+            || [c::EFFECT_TRAP_ACT_IN_HAND, c::EFFECT_QP_ACT_IN_NTPHAND, c::EFFECT_TRAP_ACT_IN_SET_TURN, c::EFFECT_QP_ACT_IN_SET_TURN, c::EFFECT_BECOME_QUICK].contains(&u64::from(d.code))
+            || [c::EFFECT_SYNCHRO_LEVEL, c::EFFECT_RITUAL_LEVEL, c::EFFECT_XYZ_LEVEL, c::EFFECT_CANNOT_BE_FUSION_MATERIAL, c::EFFECT_CANNOT_BE_SYNCHRO_MATERIAL, c::EFFECT_CANNOT_BE_XYZ_MATERIAL, c::EFFECT_CANNOT_BE_LINK_MATERIAL, c::EFFECT_CANNOT_BE_MATERIAL].contains(&u64::from(d.code)));
         // `aux.RegisterClientHint`: a typeless global effect that only carries a player hint (`MSG_PLAYER_HINT` on add and reset).
         let global_hint = global && kind == 0 && d.code == 0 && d.flag[0] & 0x800 != 0 && d.flag[0] & 0x0400_0000 != 0;
         let global_grant = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_GRANT;

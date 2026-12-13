@@ -328,6 +328,8 @@ pub(crate) struct ChainLimit {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Infos {
     pub(crate) turn_id: u32,
+    /// Upstream: `infos.turn_id_by_player` (`Duel.GetTurnCount(player)`).
+    pub(crate) turn_id_by_player: [i16; 2],
     pub(crate) turn_player: Player,
     pub(crate) phase: u32,
     pub(crate) can_shuffle: bool,
@@ -339,7 +341,7 @@ pub(crate) struct Infos {
 
 impl Default for Infos {
     fn default() -> Self {
-        Self { turn_id: 0, turn_player: Player::One, phase: 0, can_shuffle: true, event_id: 0, copy_id: 1 }
+        Self { turn_id: 0, turn_id_by_player: [0; 2], turn_player: Player::One, phase: 0, can_shuffle: true, event_id: 0, copy_id: 1 }
     }
 }
 
@@ -992,6 +994,7 @@ impl<H: Host> Duel<H> {
                 self.recharge_effects();
                 self.core.hand_adjusted = false;
                 self.infos.turn_id += 1;
+                self.infos.turn_id_by_player[usize::from(turn_player.id())] += 1;
                 self.field.turn_id = self.infos.turn_id;
                 self.infos.turn_player = turn_player;
                 emit(&mut self.out, |w| {
