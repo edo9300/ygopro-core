@@ -61,6 +61,8 @@ pub struct Card {
     pub(crate) sequence: u32,
     /// Raw position value. Upstream: `current.position`.
     pub(crate) position: u32,
+    /// Upstream: `current.pzone`: a Spell-zone card that sits in the Pendulum Zone.
+    pub(crate) pzone: bool,
     pub(crate) reason: u32,
     pub(crate) status: u32,
     pub(crate) cover: u32,
@@ -195,19 +197,22 @@ pub(crate) struct Previous {
     pub(crate) location: u8,
     pub(crate) sequence: u32,
     pub(crate) position: u32,
+    /// Upstream: `previous.pzone`, set when the card left the Pendulum Zone.
+    #[allow(dead_code)] // read once Pendulum-zone moves are ported
+    pub(crate) pzone: bool,
 }
 
 impl Default for Previous {
     /// A fresh card's `previous` state is all zero upstream, which names player 0 (it is not
     /// `PLAYER_NONE` until a move records a card that had no controller).
     fn default() -> Self {
-        Self { controller: Some(Player::One), location: 0, sequence: 0, position: 0 }
+        Self { controller: Some(Player::One), location: 0, sequence: 0, position: 0, pzone: false }
     }
 }
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, attack_announce_count: 0, equiping_target: None, pre_equip_target: None, equiping_cards: Vec::new(), immune_effect: Vec::new(), unique_pos: [0; 2], unique_code: 0, unique_location: 0, unique_fieldid: 0, unique_effect: None, attacked_count: 0, attacked_cards: AttackerMap::default(), announced_cards: AttackerMap::default(), indestructable_effects: std::collections::BTreeMap::new(), direct_attackable: false, spsummon_code: 0, attack_all_target: true, assume: std::collections::BTreeMap::new(), attack_controler: None, battled_cards: AttackerMap::default(), effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), xyz_materials: Vec::new(), overlay_target: None, pre_overlay_target: None, ov_loc: None, material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], temp_position: u32::MAX, summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, pzone: false, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, attack_announce_count: 0, equiping_target: None, pre_equip_target: None, equiping_cards: Vec::new(), immune_effect: Vec::new(), unique_pos: [0; 2], unique_code: 0, unique_location: 0, unique_fieldid: 0, unique_effect: None, attacked_count: 0, attacked_cards: AttackerMap::default(), announced_cards: AttackerMap::default(), indestructable_effects: std::collections::BTreeMap::new(), direct_attackable: false, spsummon_code: 0, attack_all_target: true, assume: std::collections::BTreeMap::new(), attack_controler: None, battled_cards: AttackerMap::default(), effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: None, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), xyz_materials: Vec::new(), overlay_target: None, pre_overlay_target: None, ov_loc: None, material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, None), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_stats: [-1; 4], temp_position: u32::MAX, summon_type: 0, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
     }
 
     /// The card's printed data.
@@ -425,6 +430,7 @@ impl Card {
             || (loc & c::LOCATION_MMZONE != 0 && l == c::LOCATION_MZONE && seq < 5)
             || (loc & c::LOCATION_STZONE != 0 && l == c::LOCATION_SZONE && seq < 5)
             || (loc & c::LOCATION_FZONE != 0 && l == c::LOCATION_SZONE && seq == 5)
+            || (loc & c::LOCATION_PZONE != 0 && l == c::LOCATION_SZONE && self.pzone)
     }
 
     pub(crate) fn is_in_mzone(&self) -> bool {

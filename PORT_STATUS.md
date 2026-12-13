@@ -1746,3 +1746,7 @@ A plain single effect with a card-id-sized custom code (between 0x100000 and 0x1
 ## Slice 94: Duel.SkipPhase for main phases
 
 `Duel.SkipPhase` now accepts PHASE_MAIN1 and PHASE_MAIN2 (EFFECT_SKIP_M1/M2); the processor already honoured those effects, only the Lua binding refused. Probe on five corpus scripts that call it: four agree, one (40785230) still refuses an unrelated effect (type 0x1a, code 1002). Whether the probe's random play actually reaches the skipped phase was not checked. The port is still unfinished.
+
+## Slice 95: Pendulum Zone foundation (inert)
+
+First step of the Pendulum Zone port: `Card.pzone` / `Previous.pzone` (upstream `current.pzone`/`previous.pzone`), a `pzone` argument on `field::add_card` (every caller passes `false`), `remove_card` and the draw path record it into `previous`, and `Card::is_location` understands `LOCATION_PZONE`. No card can be in the zone yet, so behaviour is unchanged (88 lib tests pass). Still to do for the zone: `get_pzone_index`, `get_field_card(LOCATION_PZONE)`, `is_location_useable` for pzone, activation from hand, scale getters, Pendulum Summon, queries/messages, and the `DUEL_PZONE` asserts in `api.rs`. The port is still unfinished.

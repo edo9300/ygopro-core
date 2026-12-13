@@ -198,7 +198,8 @@ impl Field {
             _ => {}
         }
         let card = &mut cards[id.0 as usize];
-        card.previous = crate::card::Previous { controller: card.controller, location: card.location, sequence: card.sequence, position: card.position };
+        card.previous = crate::card::Previous { controller: card.controller, location: card.location, sequence: card.sequence, position: card.position, pzone: card.pzone };
+        card.pzone = false;
         card.controller = None;
         card.location = 0;
         card.sequence = 0;
@@ -214,7 +215,7 @@ impl Field {
     /// Places `id` for `player` at `location`/`sequence`. Upstream: `field::add_card`.
     ///
     /// Returns `false` (and does nothing) if the card is already placed or the zone is taken.
-    pub(crate) fn add_card(&mut self, cards: &mut [Card], player: Player, id: CardId, mut location: u8, sequence: u32) -> bool {
+    pub(crate) fn add_card(&mut self, cards: &mut [Card], player: Player, id: CardId, mut location: u8, sequence: u32, pzone: bool) -> bool {
         if cards[id.0 as usize].location != 0 || !self.is_location_useable(player, location, sequence) {
             return false;
         }
@@ -239,6 +240,7 @@ impl Field {
             let card = &mut cards[id.0 as usize];
             card.controller = Some(player);
             card.location = location;
+            card.pzone = pzone;
         }
         let pf = &mut self.players[idx(player)];
         match location {
@@ -323,7 +325,7 @@ mod tests {
     fn deck_sequence_one_inserts_at_the_bottom_and_renumbers() {
         let (mut f, mut cards) = setup(4);
         for (i, seq) in [0u32, 1, 2, 3].into_iter().enumerate() {
-            assert!(f.add_card(&mut cards, Player::One, CardId(i as u32), DECK, seq));
+            assert!(f.add_card(&mut cards, Player::One, CardId(i as u32), DECK, seq, false));
         }
         // 0 pushed; 1 inserted in front; 2 and 3 pushed => [1, 0, 2, 3]
         let order: Vec<u32> = f.players[0].main.iter().map(|id| id.0).collect();
@@ -335,27 +337,27 @@ mod tests {
     #[test]
     fn a_placed_card_or_a_taken_zone_is_refused() {
         let (mut f, mut cards) = setup(3);
-        assert!(f.add_card(&mut cards, Player::One, CardId(0), MZONE, 2));
-        assert!(!f.add_card(&mut cards, Player::One, CardId(1), MZONE, 2), "zone taken");
-        assert!(!f.add_card(&mut cards, Player::One, CardId(0), DECK, 0), "already placed");
-        assert!(f.add_card(&mut cards, Player::One, CardId(2), SZONE, 2), "different zone type");
+        assert!(f.add_card(&mut cards, Player::One, CardId(0), MZONE, 2, false));
+        assert!(!f.add_card(&mut cards, Player::One, CardId(1), MZONE, 2, false), "zone taken");
+        assert!(!f.add_card(&mut cards, Player::One, CardId(0), DECK, 0, false), "already placed");
+        assert!(f.add_card(&mut cards, Player::One, CardId(2), SZONE, 2, false), "different zone type");
     }
 
     #[test]
     fn extra_deck_monsters_are_redirected_to_the_extra_deck() {
         let (mut f, mut cards) = setup(2);
         cards[0].data.card_type = c::TYPE_MONSTER as u32 | c::TYPE_FUSION as u32;
-        assert!(f.add_card(&mut cards, Player::One, CardId(0), DECK, 0));
+        assert!(f.add_card(&mut cards, Player::One, CardId(0), DECK, 0, false));
         assert_eq!(cards[0].location, EXTRA);
         // a plain monster placed in the Extra Deck goes to the main deck instead
-        assert!(f.add_card(&mut cards, Player::One, CardId(1), EXTRA, 0));
+        assert!(f.add_card(&mut cards, Player::One, CardId(1), EXTRA, 0, false));
         assert_eq!(cards[1].location, DECK);
     }
 
     #[test]
     fn extra_monster_zones_conflict_with_the_opponents_linked_slot() {
         let (mut f, mut cards) = setup(2);
-        assert!(f.add_card(&mut cards, Player::One, CardId(0), MZONE, 5));
+        assert!(f.add_card(&mut cards, Player::One, CardId(0), MZONE, 5, false));
         // player two's zone 6 faces player one's zone 5 (11 - 6)
         assert!(!f.is_location_useable(Player::Two, MZONE, 6));
         assert!(f.is_location_useable(Player::Two, MZONE, 5));

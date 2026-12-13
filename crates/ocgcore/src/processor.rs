@@ -1364,7 +1364,7 @@ impl<H: Host> Duel<H> {
                 self.core.just_sent_cards.push(id);
             }
             let card = &mut self.cards[id.0 as usize];
-            card.previous = crate::card::Previous { controller: card.controller, location: card.location, sequence: card.sequence, position: card.position };
+            card.previous = crate::card::Previous { controller: card.controller, location: card.location, sequence: card.sequence, position: card.position, pzone: card.pzone };
             card.controller = None;
             card.reason_effect = reason_effect;
             card.reason_player = Player::from_id(reason_player);

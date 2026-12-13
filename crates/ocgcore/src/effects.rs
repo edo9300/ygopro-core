@@ -1002,7 +1002,7 @@ impl<H: Host> Duel<H> {
 
     /// Places a card and applies its field effects. Upstream: `field::add_card`.
     pub(crate) fn place_card(&mut self, player: crate::types::Player, id: CardId, location: u8, sequence: u32) -> bool {
-        let placed = self.field.add_card(&mut self.cards, player, id, location, sequence);
+        let placed = self.field.add_card(&mut self.cards, player, id, location, sequence, false);
         if placed {
             let (loc, reason) = (self.cards[id.0 as usize].location, self.cards[id.0 as usize].reason);
             if !self.core.shuffle_check_disabled {
