@@ -80,7 +80,7 @@ pub enum Status {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Unit {
     Startup,
-    Turn { turn_player: Player },
+    Turn { turn_player: Player, has_performed_second_battle_phase: bool },
     Draw { player: Player, count: u32, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, drawn_set: Vec<CardId> },
     IdleCommand { phase_to_change_to: u32 },
     SelectIdleCmd { player: Player },
@@ -138,7 +138,7 @@ pub(crate) enum Unit {
     SpSummonStep { targets: Option<crate::ids::GroupId>, target: CardId, zone: u32 },
     /// Upstream: `Processors::MonsterSet`; `max_allowed` is `max_allowed_tributes`, `extra` the chosen `EFFECT_EXTRA_SET_COUNT`.
     MonsterSet { player: Player, target: CardId, zone: u32, ignore_count: bool, proc_effect: Option<crate::ids::EffectId>, min_tribute: u32, extra: Option<crate::ids::EffectId>, max_allowed: u32 },
-    BattleCommand { phase_to_change_to: u32, is_replaying_attack: bool, attack_announce_failed: bool, forced_attack: bool, forced_attack_done: bool },
+    BattleCommand { phase_to_change_to: u32, is_replaying_attack: bool, attack_announce_failed: bool, forced_attack: bool, forced_attack_done: bool, repeat_battle_phase: bool, second_battle_phase_is_optional: bool },
     /// `Duel.ForceAttack`: runs a forced attack as its own Battle Phase.
     ForcedBattle { backup_phase: u32 },
     /// `Duel.CalculateDamage`: a damage step started by an effect.
@@ -186,7 +186,7 @@ pub(crate) enum Unit {
     Release { targets: Vec<CardId>, group: Option<crate::ids::GroupId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player> },
     /// Upstream: `Processors::ReleaseReplace`.
     ReleaseReplace { group: crate::ids::GroupId, target: CardId },
-    SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId>, selfdes: bool, group: Option<crate::ids::GroupId>, predirect: Option<crate::ids::EffectId>, decktop: [bool; 2] },
+    SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId>, detach: Vec<CardId>, selfdes: bool, group: Option<crate::ids::GroupId>, predirect: Option<crate::ids::EffectId>, decktop: [bool; 2] },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
     /// `Duel.SSet` (upstream `Processors::SpellSetGroup`); `pre_set`, `done`, `used_zones` and `seqs` are
     /// upstream's `core.set_group_*`.
@@ -221,7 +221,7 @@ impl Core {
 impl Unit {
     /// A fresh `Processors::SendTo`.
     pub(crate) fn send_to(targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>) -> Self {
-        Self::SendTo { targets, reason_effect, reason, reason_player, cv: Vec::new(), cvit: 0, leave_field: Vec::new(), leave_grave: Vec::new(), selfdes: false, group: None, predirect: None, decktop: [false; 2] }
+        Self::SendTo { targets, reason_effect, reason, reason_player, cv: Vec::new(), cvit: 0, leave_field: Vec::new(), leave_grave: Vec::new(), detach: Vec::new(), selfdes: false, group: None, predirect: None, decktop: [false; 2] }
     }
 
     /// The player a prompt unit asks.
@@ -543,6 +543,8 @@ pub(crate) struct Core {
     /// Upstream: `core.self_tograve_set` and `GLOBALFLAG_SELF_TOGRAVE`.
     pub(crate) self_tograve_set: std::collections::BTreeSet<CardId>,
     pub(crate) self_tograve_flag: bool,
+    /// Upstream: `GLOBALFLAG_DETACH_EVENT`, set when an `EVENT_DETACH_MATERIAL` effect is registered.
+    pub(crate) detach_event: bool,
     /// Upstream: `GLOBALFLAG_BRAINWASHING_CHECK`, `core.remove_brainwashing` and `core.last_control_changed_id`.
     pub(crate) brainwashing_check: bool,
     /// Upstream: `GLOBALFLAG_DECK_REVERSE_CHECK` and `core.deck_reversed`.
@@ -750,7 +752,7 @@ impl<H: Host> Duel<H> {
             Unit::ActivateEffect { effect } => self.activate_effect_unit(*effect, step),
             Unit::ExecuteTarget { effect, player } => self.execute_target(*effect, *player, step),
             Unit::SolveContinuous { reason_effect, reason_player } => self.solve_continuous(reason_effect, reason_player, step),
-            Unit::Turn { turn_player } => self.turn(turn_player, step),
+            Unit::Turn { turn_player, has_performed_second_battle_phase } => self.turn(turn_player, has_performed_second_battle_phase, step),
             Unit::Draw { player, count, reason, reason_effect, reason_player, drawn_set } => self.draw(*player, count, *reason, *reason_effect, *reason_player, drawn_set, step),
             Unit::IdleCommand { phase_to_change_to } => self.idle_command(phase_to_change_to, step),
             Unit::SelectIdleCmd { player } => self.select_idle_cmd(*player, step),
@@ -794,7 +796,7 @@ impl<H: Host> Duel<H> {
             Unit::MonsterSet { player, target, zone, ignore_count, proc_effect, min_tribute, extra, max_allowed } => self.monster_set(*player, *target, zone, *ignore_count, proc_effect, min_tribute, extra, max_allowed, step),
             Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
             Unit::SelectSum { player, acc, min, max } => self.select_sum(*player, *acc, *min, *max, step),
-            Unit::BattleCommand { phase_to_change_to, is_replaying_attack, attack_announce_failed, forced_attack, forced_attack_done } => self.battle_command(phase_to_change_to, is_replaying_attack, attack_announce_failed, *forced_attack, forced_attack_done, step),
+            Unit::BattleCommand { phase_to_change_to, is_replaying_attack, attack_announce_failed, forced_attack, forced_attack_done, repeat_battle_phase, second_battle_phase_is_optional } => self.battle_command(phase_to_change_to, is_replaying_attack, attack_announce_failed, *forced_attack, forced_attack_done, repeat_battle_phase, second_battle_phase_is_optional, step),
             Unit::ForcedBattle { backup_phase } => self.forced_battle(backup_phase, step),
             Unit::DamageStep { attacker, attack_target, new_attack, backup_phase } => self.damage_step(attacker, attack_target, *new_attack, backup_phase, step),
             Unit::Destroy { targets, group, reason_effect, reason, reason_player } => self.destroy_unit(targets, group, *reason_effect, *reason, *reason_player, step),
@@ -824,8 +826,8 @@ impl<H: Host> Duel<H> {
             }
             Unit::Release { targets, group, reason_effect, reason, reason_player } => self.release_unit(targets, group, *reason_effect, *reason, *reason_player, step),
             Unit::ReleaseReplace { group, target } => self.release_replace_unit(*group, *target),
-            Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave, selfdes, group, predirect, decktop } => {
-                self.send_to_unit(targets, *reason_effect, *reason, *reason_player, *selfdes, cv, cvit, leave_field, leave_grave, group, predirect, decktop, step)
+            Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave, detach, selfdes, group, predirect, decktop } => {
+                self.send_to_unit(targets, *reason_effect, *reason, *reason_player, *selfdes, cv, cvit, leave_field, leave_grave, detach, group, predirect, decktop, step)
             }
             Unit::SpellSetGroup { setplayer, toplayer, targets, confirm, reason_effect, set_cards, pre_set, done, used_zones, seqs } => self.spell_set_group(*setplayer, *toplayer, targets, *confirm, *reason_effect, set_cards, pre_set, done, used_zones, seqs, step),
             Unit::SpellSet { setplayer, toplayer, target } => self.spell_set(*setplayer, *toplayer, *target, step),
@@ -857,7 +859,7 @@ impl<H: Host> Duel<H> {
                         self.proc.emplace(Unit::Draw { player, count, reason: c::REASON_RULE as u32, reason_effect: None, reason_player: crate::chain::PLAYER_NONE, drawn_set: Vec::new() });
                     }
                 }
-                self.proc.emplace(Unit::Turn { turn_player: Player::One });
+                self.proc.emplace(Unit::Turn { turn_player: Player::One, has_performed_second_battle_phase: false });
                 Flow::Done
             }
             _ => Flow::Done,
@@ -865,7 +867,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::Turn&)`, steps up to the Main Phase 1 prompt.
-    fn turn(&mut self, turn_player_ref: &mut Player, step: u16) -> Flow {
+    fn turn(&mut self, turn_player_ref: &mut Player, has_performed_second_battle_phase: &mut bool, step: u16) -> Flow {
         let turn_player = *turn_player_ref;
         match step {
             0 => {
@@ -1049,11 +1051,28 @@ impl<H: Host> Duel<H> {
                 self.infos.phase = c::PHASE_BATTLE_STEP as u32;
                 self.clear_pending_triggers();
                 self.core.phase_action = false;
-                self.proc.emplace(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: false, forced_attack_done: false });
+                self.proc.emplace(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: false, forced_attack_done: false, repeat_battle_phase: false, second_battle_phase_is_optional: false });
                 Flow::Next
             }
             13 => {
-                // `returns[1]` (a second Battle Phase) needs EFFECT_BP_TWICE
+                if !*has_performed_second_battle_phase && i32::from_le_bytes(self.returns[4..8].try_into().expect("returns has 8 bytes")) != 0 {
+                    // the second Battle Phase (`EFFECT_BP_TWICE`): the battle counters of every monster are cleared
+                    *has_performed_second_battle_phase = true;
+                    for p in 0..2 {
+                        let on_field: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
+                        for id in on_field {
+                            let k = &mut self.cards[id.0 as usize];
+                            k.attack_announce_count = 0;
+                            k.announce_count = 0;
+                            k.attacked_count = 0;
+                            k.announced_cards.clear();
+                            k.attacked_cards.clear();
+                            k.battled_cards.clear();
+                        }
+                    }
+                    return Flow::Jump(9);
+                }
+                *has_performed_second_battle_phase = false;
                 if self.field.is_flag(c::DUEL_NO_MAIN_PHASE_2) {
                     self.adjust_all();
                     return Flow::Jump(15);
@@ -2413,9 +2432,16 @@ impl<H: Host> Duel<H> {
             && self.card_is_affected_by_effect(id, u32::try_from(c::EFFECT_UNSUMMONABLE_CARD).expect("fits")).is_none()
     }
 
-    /// `get_summon_count_limit` without effects. Upstream: `field::get_summon_count_limit`.
-    fn summon_count_limit(&self) -> u32 {
-        if self.field.is_flag(c::DUEL_UNLIMITED_SUMMONS) { i32::MAX as u32 - 100 } else { 1 }
+    /// Upstream: `field::get_summon_count_limit`: 1, or the largest `EFFECT_SET_SUMMON_COUNT_LIMIT` value affecting the player.
+    pub(crate) fn summon_count_limit(&mut self, player: u8) -> u32 {
+        if self.field.is_flag(c::DUEL_UNLIMITED_SUMMONS) {
+            return i32::MAX as u32 - 100;
+        }
+        let mut count = 1i32;
+        for e in self.filter_player_effect(player, c::EFFECT_SET_SUMMON_COUNT_LIMIT) {
+            count = count.max(self.effect_get_value(e, None, &[]) as i32);
+        }
+        count as u32
     }
 
     /// Tributes needed for an ordinary Summon/Set: `(min, max)`. Upstream: `card::get_summon_tribute_count`.
@@ -2494,7 +2520,7 @@ impl<H: Host> Duel<H> {
         }
         let p = usize::from(player.id());
         let extra_count = self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_SUMMON_COUNT as u32).is_some();
-        if !ignore_count && (self.core.extra_summon[p] || !extra_count) && self.core.summon_count[p] >= self.summon_count_limit() {
+        if !ignore_count && (self.core.extra_summon[p] || !extra_count) && self.core.summon_count[p] >= self.summon_count_limit(p as u8) {
             return false;
         }
         if self.cards[id.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0 {

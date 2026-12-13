@@ -882,7 +882,7 @@ impl<H: Host> Duel<H> {
             }
             1 => {
                 self.infos.phase = c::PHASE_DAMAGE_CAL as u32;
-                self.proc.emplace_at(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: false, forced_attack_done: false }, 26);
+                self.proc.emplace_at(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: false, forced_attack_done: false, repeat_battle_phase: false, second_battle_phase_is_optional: false }, 26);
                 // the unit itself waits in `core.reserved` until the chain that asked for it has resolved
                 self.core.reserved = Some(Unit::DamageStep { attacker: *attacker, attack_target: *attack_target, new_attack, backup_phase: *backup_phase });
                 self.core.reserved_step = 2;
@@ -890,7 +890,7 @@ impl<H: Host> Duel<H> {
             }
             2 => {
                 self.core.effect_damage_step = 2;
-                self.proc.emplace_at(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: false, forced_attack_done: false }, 32);
+                self.proc.emplace_at(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: false, forced_attack_done: false, repeat_battle_phase: false, second_battle_phase_is_optional: false }, 32);
                 Flow::Next
             }
             _ => {
@@ -965,7 +965,7 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_BATTLE_START as u16);
                 });
-                self.proc.emplace_at(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: true, forced_attack_done: false }, 1);
+                self.proc.emplace_at(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: true, forced_attack_done: false, repeat_battle_phase: false, second_battle_phase_is_optional: false }, 1);
                 Flow::Next
             }
             _ => {
@@ -996,7 +996,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::BattleCommand&)`.
-    pub(super) fn battle_command(&mut self, phase_to_change_to: &mut u32, is_replaying_attack: &mut bool, attack_announce_failed: &mut bool, forced_attack: bool, forced_attack_done: &mut bool, step: u16) -> Flow {
+    pub(super) fn battle_command(&mut self, phase_to_change_to: &mut u32, is_replaying_attack: &mut bool, attack_announce_failed: &mut bool, forced_attack: bool, forced_attack_done: &mut bool, repeat_battle_phase: &mut bool, second_battle_phase_is_optional: &mut bool, step: u16) -> Flow {
         let tp = self.infos.turn_player;
         let ti = usize::from(tp.id());
         assert!(
@@ -1016,8 +1016,8 @@ impl<H: Host> Duel<H> {
                 self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
                 let skip_bp = self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).first().copied();
                 if skip_bp.is_some() || self.core.force_turn_end {
-                    assert!(self.filter_player_effect(tp.id(), c::EFFECT_BP_TWICE).is_empty(), "EFFECT_BP_TWICE is not ported yet");
                     *phase_to_change_to = 2;
+                    *repeat_battle_phase = !self.filter_player_effect(tp.id(), c::EFFECT_BP_TWICE).is_empty();
                     if self.core.force_turn_end || skip_bp.is_some_and(|e| self.effects[e.0 as usize].value == 0) {
                         self.reset_phase(c::PHASE_BATTLE_STEP as u32);
                         self.adjust_all();
@@ -1121,7 +1121,9 @@ impl<H: Host> Duel<H> {
                         self.core.chain_attacker_id = 0;
                     }
                     let mut costs = self.filter_player_effect(tp.id(), c::EFFECT_ATTACK_COST);
-                    costs.extend(self.card_filter_effect(attacker, c::EFFECT_ATTACK_COST as u32, true));
+                    // the card's `filter_effect` sorts the whole set (player effects included) by effect id
+                    costs.extend(self.card_filter_effect(attacker, c::EFFECT_ATTACK_COST as u32, false));
+                    costs.sort_by_key(|e| self.effects[e.0 as usize].id);
                     let costs: Vec<crate::ids::EffectId> = costs.into_iter().filter(|e| self.effects[e.0 as usize].operation != 0).collect();
                     if !costs.is_empty() {
                         self.core.attack_cancelable = false;
@@ -1805,13 +1807,34 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             41 => {
+                // normal end of the Battle Step: `EFFECT_BP_TWICE` allows a second Battle Phase (optional only when every effect's value is 1)
+                *second_battle_phase_is_optional = true;
+                let twice = self.filter_player_effect(tp.id(), c::EFFECT_BP_TWICE);
+                for &e in &twice {
+                    if self.effects[e.0 as usize].value == 0 || self.effect_get_value(e, None, &[]) != 1 {
+                        *second_battle_phase_is_optional = false;
+                        break;
+                    }
+                }
+                *repeat_battle_phase = !twice.is_empty();
                 self.infos.phase = c::PHASE_BATTLE as u32;
                 self.proc.emplace(Unit::PhaseEvent { phase: c::PHASE_BATTLE as u32, is_opponent: false, priority_passed: false });
                 self.adjust_all();
                 Flow::Next
             }
             42 => {
-                self.returns = [phase_to_change_to.to_le_bytes(), 0u32.to_le_bytes()].concat();
+                self.core.attacker = None;
+                self.core.attack_target = None;
+                if *repeat_battle_phase && *second_battle_phase_is_optional {
+                    self.proc.emplace(Unit::SelectYesNo { player: tp, description: 32 });
+                    return Flow::Next;
+                }
+                self.returns = [(*phase_to_change_to).to_le_bytes(), u32::from(*repeat_battle_phase).to_le_bytes()].concat();
+                Flow::Done
+            }
+            43 => {
+                let bp_twice = self.returns_i32();
+                self.returns = [(*phase_to_change_to).to_le_bytes(), bp_twice.to_le_bytes()].concat();
                 Flow::Done
             }
             _ => Flow::Next,

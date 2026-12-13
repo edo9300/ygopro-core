@@ -2043,3 +2043,16 @@ Ported (upstream read in `operations.cpp`, `field.cpp`, `card.cpp`, `libduel.cpp
 - New `crates/ocg-harness/tests/shapes_t2_vs_oracle.rs` (13 scenarios, all agree byte for byte): overlay replacement partial / declined / complete, `Card.RemoveOverlayCard`, LP cost paid / replaced / two replacements / change + replace, chain material, field and card-owned material check, conditional field control (with and without a face-down freeze), destroy replacement and auras from the hand. Probes over the stock cards (13032689, 32999573, 85668449, 21862633, 51194046, 36975314 and DIFF_ALL 33 / 2 / 4) agree except the known pointer-order rows and unrelated refusals.
 
 Not done / known: `save_lp_cost` / `restore_lp_cost` are commented out upstream and not needed. The freeze branch of `card_reset(RESET_TURN_SET)` is only reached by scenarios, not stock cards; the `RESET_DISABLE` permitted-counter reset in `card_reset` is still an assertion. Stock card 5267507 (`SetUniqueOnField`) differs in log text (pre-existing, unrelated). The port is still unfinished.
+
+## Slice T3: further events, summon/attack effects, BP_TWICE
+
+Ported and verified byte-identical against the oracle (`tests/shapes_t3_vs_oracle.rs`):
+- Events admitted (single and continuous/trigger/quick listeners): LEAVE_GRAVE, TOHAND_CONFIRM, CONFIRM, DISCARD, MOVE, DRAW, TOSS_COIN/DICE (+NEGATE), LEVEL_UP (raise site added in `card_add_effect` for EFFECT_UPDATE_LEVEL), DETACH_MATERIAL (raised from SendTo steps 8/9 for holders still in MZONE; `core.detach_event` gate), TO_DECK, BE_PRE_MATERIAL, SSET.
+- `phase_event_code`: EVENT_PHASE(+START)+MAIN1/MAIN2 (4100, 4608) are never raised upstream, so such effects are inert and admitted.
+- EFFECT_LIMIT_SUMMON_PROC (33) in `card_filter_summon_procedure` (returns -1/-2); EFFECT_SET_SUMMON_COUNT_LIMIT (28) via effect-aware `summon_count_limit`; EFFECT_ATTACK_COST (96) as a single effect with an operation (card + player costs, sorted by effect id); EFFECT_BP_TWICE with the optional second Battle Phase (BattleCommand steps 41-43, Turn step 13).
+- Harness: `AUTO_PASS` sentinel response in `tests/common/mod.rs` (passes chain windows, answers YesNo/Battle prompts, stops at the next Idle).
+
+Remaining / refused:
+- Hand-ranged EVENT_CHAINING and EVENT_PHASE+BATTLE (4224) field triggers stay refused: raise sites unverified.
+- Corpus probe DIFF_ALL=33 still refuses effects (type 0x2 code 55, 56; type 0x1 code 113; type 0x20a code 4224); masks 2 and 4 show no refusals. Not investigated further in this slice.
+- EVENT_SPSUMMON_COUNT_LIMIT and GRANT-effect detach listeners remain refused.
