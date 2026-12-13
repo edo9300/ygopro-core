@@ -88,7 +88,22 @@ fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
     if let Some(code) = real {
         card = code;
     }
-    let corpus = if let Some(code) = real {
+    // a script starting `-- keep scripts: <codes>` keeps those real card scripts visible
+    let corpus = if let Some(list) = s.script.strip_prefix("-- keep scripts:") {
+        let texts: Vec<(u32, String)> = list
+            .lines()
+            .next()
+            .unwrap_or("")
+            .split(',')
+            .filter_map(|t| t.trim().parse::<u32>().ok())
+            .map(|code| (code, String::from_utf8_lossy(&base.script(&format!("c{code}.lua")).expect("a listed script exists")).into_owned()))
+            .collect();
+        let mut c = base.with_card_scripts_hidden();
+        for (code, text) in texts {
+            c = c.with_script(&format!("c{code}.lua"), &text);
+        }
+        c
+    } else if let Some(code) = real {
         let text = base.script(&format!("c{code}.lua")).expect("the real card has a script");
         let text = String::from_utf8_lossy(&text).into_owned();
         base.with_card_scripts_hidden().with_script(&format!("c{code}.lua"), &text)
@@ -7740,4 +7755,21 @@ fn synchro_summon_from_the_extra_deck_with_a_tuner() {
         expect: &[0x0b],
         activations: None, draws: (0, 0),
     }, true, Some(26593852));
+}
+
+#[test]
+fn fusion_summon_by_polymerization_with_two_hand_materials() {
+    run_with(&Scenario {
+        name: "fusion summon",
+        script: "-- keep scripts: 24094653, 1641882",
+        cards: &[
+            Card { team: 0, code: 24094653, location: 0x02, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 38142739, location: 0x02, sequence: 1, position: 0x8 },
+            Card { team: 0, code: 83464209, location: 0x02, sequence: 2, position: 0x8 },
+            Card { team: 0, code: 1641882, location: 0x40, sequence: 0, position: 0x8 },
+        ],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0,0,0,0, 1,0,0,0, 0,0,0,0], vec![1,0,0,0,0,0,0,0], vec![1,0,0,0,0,0,0,0], vec![0, 0x04, 2], resp(1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    }, true, None);
 }
