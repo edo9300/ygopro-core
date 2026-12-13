@@ -225,6 +225,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn load_script_logs_errors_and_restores_no_action() {
         let mut s = fresh();
         let mut log = Vec::new();
@@ -244,6 +245,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn actions_are_forbidden_only_while_a_script_is_loading() {
         let mut s = fresh();
         s.register("guarded", guarded);
@@ -260,6 +262,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn card_class_table_is_built_and_cached() {
         let mut s = fresh();
         let mut reads = Vec::new();
@@ -285,6 +288,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn failed_card_script_still_creates_the_class_and_reports_failure() {
         let mut s = fresh();
         let mut read = |_: &mut State, _: &str| false;

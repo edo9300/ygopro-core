@@ -2090,3 +2090,11 @@ Ported from `field.cpp` (`get_release_list`, `check_release_list`), `processor.c
 - Gate (`effect_is_supported`): codes 153, 155 and 158 as single or field effects (also global field effects); `GateSig` unchanged (only `kind`, `code`, `handler` are read).
 - Probe: 59160188, 15717011, 52101615, 12800564 and the other cards naming the codes (35059553, 50281477, 68005187, 76869711, 77832858, 88696724, 91002901) agree on 6 seeds; 79844764 refuses a different effect (code 51476410, reset 0x70000200), unrelated.
 - Not done: `Duel.ReleaseRitualMaterial` / `get_ritual_material` still only know `EFFECT_EXTRA_RELEASE` (as upstream); `Duel.Release` with `REASON_SUMMON` and no reason card crashes the oracle itself (null `reason_card`), so it is not exercised.
+
+## Slice V4 - safety verification re-run (Valgrind, Miri, Helgrind/DRD, 20x suite); no core changes
+
+- Valgrind memcheck over all 18 test binaries at `bb7d340` plus the wide probe (`DIFF_ALL=33/2/4 DIFF_LIMIT=60 DIFF_SEEDS=2`): 0 memory errors anywhere; the only definite leaks (211 records) are `Box::leak` in the scenario test files, no core/Lua/oracle frame. Probe: masks 2 and 4 all agree (120 each), mask 33: 114 agree, 3 cards refused by the effect gate.
+- Miri (`-Zmiri-strict-provenance`): `ocgcore --lib` 23 pass + 65 ignored via `cfg_attr(miri, ignore)` (every one creates a Lua state, which Miri cannot run), `ocg-harness --lib` 4 pass. Miri on the Lua FFI layer is not feasible (a mock would have to be a Lua interpreter); that layer's aliasing validity is still unchecked by a tool.
+- Set-procedure segfault: Helgrind and DRD on the two scenarios in parallel report only libtest/std/SQLite-init/libgcc-unwinder noise, nothing touching the oracle's or the core's data; 960 more runs and a small-stack experiment did not reproduce it. Still unexplained.
+- Workspace suite 20x in parallel: 20/20 green (518 passed, 7 ignored per run).
+- Only source change: `#[cfg_attr(miri, ignore)]` on 65 `ocgcore` unit tests. Details in `docs/VERIFICATION.md` section 4.

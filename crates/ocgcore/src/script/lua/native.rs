@@ -601,6 +601,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn native_functions_take_arguments_and_return_values() {
         let mut s = State::new();
         s.register("add", add);
@@ -609,6 +610,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn native_errors_become_lua_errors_and_drop_locals_first() {
         let mut s = State::new();
         s.register("fail", fails_with_live_value);
@@ -625,6 +627,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn panics_are_contained_and_do_not_cross_lua_frames() {
         let mut s = State::new();
         s.register("boom", panics);
@@ -639,6 +642,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn native_yield_suspends_a_coroutine_and_resumes() {
         let mut s = State::new();
         s.register("yield_two", yield_two);
@@ -652,6 +656,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn errors_inside_a_coroutine_are_reported_not_unwound() {
         let mut s = State::new();
         s.register("fail", fails_with_live_value);
@@ -708,6 +713,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn continuation_runs_on_resume_with_the_resume_arguments() {
         let mut s = State::new();
         s.register("ask", ask);
@@ -721,6 +727,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn a_continuation_may_yield_again() {
         let mut s = State::new();
         s.register("ask_chain", ask_chain);
@@ -733,6 +740,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn errors_in_a_continuation_are_reported() {
         let mut s = State::new();
         s.register("ask_then_fail", ask_then_fail);
@@ -744,6 +752,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn plain_yield_returns_the_resume_arguments_to_the_caller() {
         let mut s = State::new();
         s.register("plain_yield", plain_yield);
@@ -755,6 +764,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn yielding_outside_a_coroutine_is_a_lua_error_not_ub() {
         let mut s = State::new();
         s.register("plain_yield", plain_yield);
@@ -767,6 +777,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn pushing_past_the_stack_limit_is_an_error_not_corruption() {
         let mut s = State::new();
         s.register("overflow", overflow);

@@ -177,6 +177,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn runs_chunks_and_reads_globals() {
         let mut s = State::new();
         s.exec(b"x = 1 + 2", "=test").unwrap();
@@ -185,6 +186,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn reports_syntax_and_runtime_errors_without_unwinding() {
         let mut s = State::new();
         assert!(matches!(s.exec(b"x =", "=t"), Err(LuaError::Syntax(_))));
@@ -198,6 +200,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn is_lua_5_4() {
         let mut s = State::new();
         s.exec(b"v = (_VERSION == 'Lua 5.4') and 1 or 0", "=t").unwrap();

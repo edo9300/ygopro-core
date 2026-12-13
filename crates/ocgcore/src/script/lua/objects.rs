@@ -523,6 +523,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn objects_round_trip_through_lua() {
         let mut s = fresh();
         let card = s.register_object(ObjKind::Card, 42, false);
@@ -547,6 +548,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn deleted_objects_are_visible_to_scripts_that_kept_them() {
         let mut s = fresh();
         let mut eff = s.register_object(ObjKind::Effect, 7, false);
@@ -563,6 +565,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn unpinned_groups_are_collected_and_reported() {
         let mut s = fresh();
         let g = s.register_object(ObjKind::Group, 99, true);
@@ -576,6 +579,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn pinned_groups_survive_collection_until_unpinned() {
         let mut s = fresh();
         let mut g = s.register_object(ObjKind::Group, 5, true);
@@ -594,6 +598,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn script_held_groups_survive_without_pins() {
         let mut s = fresh();
         let g = s.register_object(ObjKind::Group, 3, true);
@@ -617,6 +622,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn natives_called_from_gc_during_close_see_live_shared_data() {
         {
             let mut s = fresh();
