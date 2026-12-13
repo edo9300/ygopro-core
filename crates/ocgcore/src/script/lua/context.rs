@@ -730,8 +730,9 @@ pub(crate) trait DuelAccess {
     fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: crate::ids::CardId, cards: Vec<crate::ids::CardId>);
     fn start_select_unselect(&mut self, player: u8, cancelable: bool, min: u16, max: u16, finishable: bool, select: Vec<crate::ids::CardId>, unselect: Vec<crate::ids::CardId>);
     fn start_overlay(&mut self, target: crate::ids::CardId, materials: Vec<crate::ids::CardId>, send_materials_to_grave: bool);
-    fn start_remove_overlay(&mut self, reason: u32, group: Option<Vec<crate::ids::CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16) -> bool;
-    fn start_remove_overlay_would_be_replaced(&self) -> bool;
+    fn start_remove_overlay(&mut self, reason: u32, group: Option<Vec<crate::ids::CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16);
+    /// Whether an `EFFECT_OVERLAY_REMOVE_REPLACE` effect is activateable for the removal (`field::is_player_can_remove_overlay_card`).
+    fn remove_overlay_replace_available(&mut self, player: u8, min: u16, reason: u32) -> bool;
     /// `(attack_announce_count, attacked_count, attacked, attacked_count_of_groups, battled, battled_len, direct)`.
     fn card_attack_info(&self, card: crate::ids::CardId) -> AttackInfo;
     fn battled_count(&self, player: u8) -> u32;

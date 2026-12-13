@@ -534,26 +534,66 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `field::process(Processors::RemoveOverlay&)` (no `EFFECT_OVERLAY_REMOVE_REPLACE`
-    /// effects: the caller refuses to start the unit when one exists).
+    /// Upstream: `field::process(Processors::RemoveOverlay&)`, with the `EFFECT_OVERLAY_REMOVE_REPLACE` offer of steps 0 and 1.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn remove_overlay(&mut self, reason: u32, group: &Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16, step: u16) -> Flow {
+    pub(super) fn remove_overlay(&mut self, reason: u32, group: &Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16, used_replace: &mut bool, replaced: &mut i32, step: u16) -> Flow {
         match step {
             0 => {
-                self.set_returns_i32(0);
+                self.core.select_options.clear();
+                self.core.select_effects_opt.clear();
                 if self.overlay_cards_of(rplayer, own, oppo, group.clone()).len() >= usize::from(min) {
-                    Flow::Next
-                } else {
-                    Flow::Done
+                    self.core.select_options.push(12);
+                    self.core.select_effects_opt.push(None);
                 }
+                let evt = crate::chain::TEvent { event_cards: None, event_player: rplayer, event_value: u32::from(min), reason, reason_effect: self.core.reason_effect, reason_player: rplayer, ..Default::default() };
+                for peff in self.activateable_replace_effects(c::EFFECT_OVERLAY_REMOVE_REPLACE as u32, &evt) {
+                    self.core.select_options.push(self.effects[peff.0 as usize].description);
+                    self.core.select_effects_opt.push(Some(peff));
+                }
+                self.set_returns_i32(0);
+                if self.core.select_options.is_empty() {
+                    return Flow::Done;
+                }
+                let player = Player::from_id(rplayer).expect("player");
+                if self.core.select_options.len() == 1 {
+                    self.set_returns_i32(0);
+                } else if self.core.select_effects_opt[0].is_none() && self.core.select_effects_opt.len() == 2 {
+                    let card = self.effect_get_handler(self.core.select_effects_opt[1].expect("an effect")).expect("a replace effect has a handler");
+                    self.proc.emplace(Unit::SelectEffectYesNo { player, description: 219, card });
+                } else {
+                    self.proc.emplace(Unit::SelectOption { player });
+                }
+                Flow::Next
             }
-            1 => Flow::Next,
+            1 => {
+                let pick = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
+                if let Some(Some(peff)) = self.core.select_effects_opt.get(pick).copied() {
+                    let evt = crate::chain::TEvent { event_cards: None, event_player: rplayer, event_value: u32::from(min) + (u32::from(max) << 16), reason, reason_effect: self.core.reason_effect, reason_player: rplayer, ..Default::default() };
+                    self.solve_continuous_effect(rplayer, peff, evt);
+                    *used_replace = true;
+                }
+                Flow::Next
+            }
             2 => {
+                let (mut min, mut max) = (min, max);
+                let mut cancelable = false;
+                if *used_replace {
+                    let replace_count = self.returns_i32();
+                    if replace_count >= i32::from(max) {
+                        return Flow::Done;
+                    }
+                    min = min.wrapping_sub(replace_count as u16);
+                    max = max.wrapping_sub(replace_count as u16);
+                    if min == 0 {
+                        cancelable = true;
+                    }
+                    *replaced = replace_count;
+                }
                 self.core.select_cards = self.overlay_cards_of(rplayer, own, oppo, group.clone());
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(rplayer).u64(519);
                 });
-                self.proc.emplace(Unit::SelectCard { player: Player::from_id(rplayer).expect("player"), cancelable: false, min: u8::try_from(min).unwrap_or(u8::MAX), max: u8::try_from(max).unwrap_or(u8::MAX) });
+                self.proc.emplace(Unit::SelectCard { player: Player::from_id(rplayer).expect("player"), cancelable, min: min as u8, max: max as u8 });
                 Flow::Next
             }
             3 => {
@@ -561,6 +601,11 @@ impl<H: Host> Duel<H> {
                 let effect = self.core.reason_effect;
                 self.send_to_grave_by(cards, effect, reason, Player::from_id(rplayer), None);
                 Flow::Next
+            }
+            4 => {
+                let n = self.returns_i32() + *replaced;
+                self.set_returns_i32(n);
+                Flow::Done
             }
             _ => Flow::Done,
         }

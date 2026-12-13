@@ -50,7 +50,6 @@ duel::set_response
 duel::write_buffer
 effect::get_client_mode
 effect::get_label_object
-effect::get_real_handler
 effect::is_activate_check
 effect::is_fit_target_function
 effect::is_player_effect_target
@@ -61,7 +60,6 @@ field::check_lp_cost
 field::check_release_list
 field::check_spsummon_counter
 field::damage
-field::effect_replace_check
 field::equip
 field::erase_grant_effect
 field::filter_inrange_cards

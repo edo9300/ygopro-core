@@ -2285,15 +2285,9 @@ fn check_remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     let count = u16::from_lua(cx, 3)?;
-    let _reason = u32::from_lua(cx, 4)?;
+    let reason = u32::from_lua(cx, 4)?;
     let d = duel_of(cx)?;
-    let ok = if d.overlay_cards(player, false, false, Some(vec![id])).len() >= usize::from(count) {
-        true
-    } else if d.start_remove_overlay_would_be_replaced() {
-        return Err(ScriptError::new("EFFECT_OVERLAY_REMOVE_REPLACE is not ported yet"));
-    } else {
-        false
-    };
+    let ok = d.overlay_cards(player, false, false, Some(vec![id])).len() >= usize::from(count) || d.remove_overlay_replace_available(player, count, reason);
     cx.push_boolean(ok);
     Ok(Flow::Return)
 }
@@ -2309,9 +2303,7 @@ fn remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     }
     let (min, max) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
     let reason = u32::from_lua(cx, 5)?;
-    if !duel_of(cx)?.start_remove_overlay(reason, Some(vec![id]), player, false, false, min, max) {
-        return Err(ScriptError::new("EFFECT_OVERLAY_REMOVE_REPLACE is not ported yet"));
-    }
+    duel_of(cx)?.start_remove_overlay(reason, Some(vec![id]), player, false, false, min, max);
     Ok(Flow::YieldThen(remove_overlay_done))
 }
 

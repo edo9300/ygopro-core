@@ -1247,15 +1247,12 @@ fn overlay_args(cx: &mut Cx<'_>) -> Result<Option<Vec<crate::ids::CardId>>, Scri
 }
 
 /// Whether `player` can remove `count` overlay materials (`field::is_player_can_remove_overlay_card`).
-fn can_remove_overlay(cx: &mut Cx<'_>, player: u8, own: bool, oppo: bool, group: Option<Vec<crate::ids::CardId>>, count: u16) -> Result<bool, ScriptError> {
+fn can_remove_overlay(cx: &mut Cx<'_>, player: u8, own: bool, oppo: bool, group: Option<Vec<crate::ids::CardId>>, count: u16, reason: u32) -> Result<bool, ScriptError> {
     let d = duel(cx)?;
     if d.overlay_cards(player, own, oppo, group).len() >= usize::from(count) {
         return Ok(true);
     }
-    if d.start_remove_overlay_would_be_replaced() {
-        return Err(ScriptError::new("EFFECT_OVERLAY_REMOVE_REPLACE is not ported yet"));
-    }
-    Ok(false)
+    Ok(d.remove_overlay_replace_available(player, count, reason))
 }
 
 /// `Duel.CheckRemoveOverlayCard(player, self, oppo, count, reason[, group])`.
@@ -1267,9 +1264,9 @@ fn check_remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     }
     let (own, oppo) = (u8::from_lua(cx, 2)? != 0, u8::from_lua(cx, 3)? != 0);
     let count = u16::from_lua(cx, 4)?;
-    let _reason = u32::from_lua(cx, 5)?;
+    let reason = u32::from_lua(cx, 5)?;
     let group = optional_group_cards(cx, 6)?;
-    let ok = can_remove_overlay(cx, player, own, oppo, group, count)?;
+    let ok = can_remove_overlay(cx, player, own, oppo, group, count, reason)?;
     cx.push_boolean(ok);
     Ok(Flow::Return)
 }
@@ -1286,9 +1283,7 @@ fn remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (min, max) = (u16::from_lua(cx, 4)?, u16::from_lua(cx, 5)?);
     let reason = u32::from_lua(cx, 6)?;
     let group = optional_group_cards(cx, 7)?;
-    if !duel(cx)?.start_remove_overlay(reason, group, player, own, oppo, min, max) {
-        return Err(ScriptError::new("EFFECT_OVERLAY_REMOVE_REPLACE is not ported yet"));
-    }
+    duel(cx)?.start_remove_overlay(reason, group, player, own, oppo, min, max);
     Ok(Flow::YieldThen(draw_done))
 }
 

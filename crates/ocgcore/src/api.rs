@@ -1389,16 +1389,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.overlay_cards_of(player, own, oppo, group)
     }
 
-    fn start_remove_overlay_would_be_replaced(&self) -> bool {
-        !self.field.effects.continuous.range(crate::types::constants::EFFECT_OVERLAY_REMOVE_REPLACE as u32).is_empty()
+    fn remove_overlay_replace_available(&mut self, player: u8, min: u16, reason: u32) -> bool {
+        // upstream: `field::is_player_can_remove_overlay_card`, after the plain count check
+        let evt = crate::chain::TEvent { event_cards: None, event_player: player, event_value: u32::from(min), reason, reason_effect: self.core.reason_effect, reason_player: player, ..Default::default() };
+        self.effect_replace_check(crate::types::constants::EFFECT_OVERLAY_REMOVE_REPLACE as u32, &evt)
     }
 
-    fn start_remove_overlay(&mut self, reason: u32, group: Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16) -> bool {
-        if !self.field.effects.continuous.range(crate::types::constants::EFFECT_OVERLAY_REMOVE_REPLACE as u32).is_empty() {
-            return false; // EFFECT_OVERLAY_REMOVE_REPLACE is not ported
-        }
-        self.proc.emplace(crate::processor::Unit::RemoveOverlay { reason, group, rplayer, own, oppo, min, max });
-        true
+    fn start_remove_overlay(&mut self, reason: u32, group: Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16) {
+        self.proc.emplace(crate::processor::Unit::RemoveOverlay { reason, group, rplayer, own, oppo, min, max, used_replace: false, replaced: 0 });
     }
 
     fn card_set_card_target(&mut self, card: CardId, target: CardId) {
@@ -3929,13 +3927,20 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn check_lp_cost(&mut self, player: u8, cost: u32) -> bool {
         use crate::types::constants as c;
-        // LPCOST_CHANGE passes the reason effect to a value function, LPCOST_REPLACE needs the
-        // replace machinery: neither is ported yet.
-        assert!(self.filter_player_effect(player, c::EFFECT_LPCOST_CHANGE).is_empty(), "EFFECT_LPCOST_CHANGE effects are not ported yet");
-        assert!(self.filter_player_effect(player, c::EFFECT_LPCOST_REPLACE).is_empty(), "EFFECT_LPCOST_REPLACE effects are not ported yet");
-        // upstream compares the (int32) cost with the life points; a cost of 0 passes
-        let val = cost as i32;
-        val <= 0 || val <= self.field.players[usize::from(player)].lp
+        // upstream: `field::check_lp_cost`
+        let mut val = cost as i32;
+        let reason_effect = self.core.reason_effect;
+        for peff in self.filter_player_effect(player, c::EFFECT_LPCOST_CHANGE) {
+            val = self.effect_get_value_args(peff, &[crate::effects::CArg::Effect(reason_effect), crate::effects::CArg::Int(i64::from(player)), crate::effects::CArg::Int(i64::from(val))]) as i32;
+        }
+        if val <= 0 {
+            return true;
+        }
+        let evt = crate::chain::TEvent { event_cards: None, event_player: player, event_value: cost, reason: 0, reason_effect, reason_player: player, ..Default::default() };
+        if self.effect_replace_check(c::EFFECT_LPCOST_REPLACE as u32, &evt) {
+            return true;
+        }
+        val <= self.field.players[usize::from(player)].lp
     }
 
     fn life_points(&self, player: u8) -> Option<i32> {
@@ -4287,7 +4292,8 @@ impl<H: Host> Duel<H> {
             c::EFFECT_REVERSE_UPDATE, c::EFFECT_SWAP_AD, c::EFFECT_SWAP_BASE_AD, c::EFFECT_UPDATE_LEVEL, c::EFFECT_UPDATE_RANK, c::EFFECT_CHANGE_RANK,
             c::EFFECT_CHANGE_LEVEL, c::EFFECT_CHANGE_LEVEL_FINAL, c::EFFECT_CHANGE_RANK_FINAL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE,
         ];
-        let mut any = codes.iter().any(|&code| !self.cards[id.0 as usize].effects.single.range(code as u32).is_empty());
+        // upstream always runs the getters; the printed values stand in only when no single, equip or aura effect of these codes exists
+        let mut any = codes.iter().any(|&code| !self.cards[id.0 as usize].effects.single.range(code as u32).is_empty() || !self.field.effects.aura.range(code as u32).is_empty() || !self.equip_source_effects(id, code as u32).is_empty());
         // a card that became a monster through a type effect (a Trap Monster) reports the monster level, which is at least 1
         any |= u64::from(self.cards[id.0 as usize].data.card_type) & c::TYPE_MONSTER == 0 && u64::from(self.query_type(id)) & c::TYPE_MONSTER != 0;
         any.then(|| {

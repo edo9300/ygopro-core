@@ -660,6 +660,27 @@ impl<H: Host> Duel<H> {
                     }
                 }
             }
+            // a conditional or field control effect is frozen into a plain single one when the card is turned face-down
+            if any(c::RESET_TURN_SET) {
+                if let (_, Some(pe)) = self.card_refresh_control_status(card_id) {
+                    let (pkind, pcondition) = {
+                        let d = &self.effects[pe.0 as usize];
+                        (u64::from(d.kind), d.condition)
+                    };
+                    if pkind & c::EFFECT_TYPE_SINGLE == 0 || pcondition != 0 {
+                        let mut e = EffectData::new(Some(card_id), crate::chain::PLAYER_NONE);
+                        e.handler = Some(card_id);
+                        e.kind = u16::try_from(c::EFFECT_TYPE_SINGLE).expect("fits");
+                        e.code = u32::try_from(c::EFFECT_SET_CONTROL).expect("fits");
+                        e.value = self.cards[card_id.0 as usize].controller.map_or(0, |p| i32::from(p.id())) as _;
+                        e.flag[0] = 0x0000_0400; // CANNOT_DISABLE
+                        e.reset_flag = (c::RESET_EVENT | 0xec_0000) as u32;
+                        self.effects.push(e);
+                        let id = EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
+                        self.card_add_effect(card_id, id).expect("a control effect is always registrable");
+                    }
+                }
+            }
         }
         let fx = self.cards[card_id.0 as usize].effects.clone();
         let all: Vec<EffectId> = [&fx.single, &fx.field, &fx.equip, &fx.target, &fx.xmaterial].into_iter().flat_map(|k| k.0.iter().map(|&(_, e)| e)).collect();
