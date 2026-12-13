@@ -2178,3 +2178,7 @@ Mapped (existing logic, now named and callable under the upstream name; the call
 Dead or debug-only (stay in the baseline): `Processors::ControlAdjust`, `effect::is_activate_check`, `effect::is_player_effect_target`, `field::save_lp_cost`, `field::restore_lp_cost`, `field::reload_field_info`.
 
 Not covered by the new scenarios (existing tests exercise them): `Duel.Summon` / `MSet` / `SpecialSummonRule` / `Equip` / `SelectTribute` / `RemoveOverlayCard` (summons_vs_oracle, summon_paths_t4, shapes_t2), `EFFECT_REVERSE_DECK` (effects_vs_oracle), relay duels (effects_vs_oracle). The tag on those functions says which Rust function implements them; "tagged" is not a proof that the whole upstream body is verified.
+
+## Round 5 merge (W1-W4) - wide sweep
+
+Merged head after W1-W4: workspace tests green (32 result lines ok), coverage ratchet 1052/1064. Wide debug sweep (DIFF_LIMIT=2000, 3 seeds): mask 33 6000/6000 agree; mask 2 3206/3207 (the one row is 89693655, the known pointer-order MSG_CARD_HINT case that agrees when run alone); masks 4, 65538, 131074, 131076, 262146, 524290 all agree. No panics, no refusals. Still open: EFFECT_EXTRA_RELEASE (153/155/158) is not exercised by the sweep sample but remains unported; 12 upstream functions uncovered; the Set-procedure segfault is unexplained; the Lua FFI layer has no memory-error tooling. The port is not finished.
