@@ -1714,3 +1714,7 @@ A scan finds 150 `unsafe` occurrences in `crates/` (Lua FFI in `script/lua/`, th
 ## Slice 86: the unmapped-function check can fail CI
 
 `tools/check_upstream_coverage.py --ratchet` fails when a C++ function, processor unit or Lua native appears that no `/// Upstream:` tag names and that is not in `tools/uncovered_baseline.txt` (the 167 items accepted as backlog today), and when the baseline lists an item that has since been covered, so the backlog can only shrink. CI runs it. This is a ratchet, not the plan's "no unmapped function": the 167 uncovered items are still unported or untagged, and the next slices should drain the baseline. The port is still unfinished.
+
+## Slice 87: the coverage tool reads doc lines that name a member
+
+The coverage tool now also counts a doc line that names a C++ member in backticks (for example ``/// `card::add_counter`; ...``), not only lines starting `Upstream:`, and finds an `Upstream:` tag that follows other doc text. Covered items went from 897 to 932 of 1,064 and the ratchet baseline shrank to 132. This is looser bookkeeping, not new porting: a named member can still be partly ported (see the slice notes), and the tool cannot tell. Mapping a C++ item still does not mean it has been verified. The port is still unfinished.

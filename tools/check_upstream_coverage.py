@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lists the C++ functions and Lua natives of the oracle sources that no `/// Upstream:` tag mentions.
 
-Writes docs/upstream-coverage.md. A C++ item counts as covered when some tag text contains its qualified name
+Writes docs/upstream-coverage.md. A C++ item counts as covered when some tag text (a `/// ... Upstream: ...` doc line, or any doc line that names the member in backticks, e.g. `card::add_counter`) contains its qualified name
 (`field::get_cteffect`, `Card.IsSummonable`) or, for the processor units, `Processors::<Name>`. Exits 1 with
 `--strict` when anything is uncovered, and with `--ratchet` when an item is uncovered that is not listed in
 `tools/uncovered_baseline.txt` (the accepted backlog), or when the baseline lists an item that is now covered (so the
@@ -14,9 +14,12 @@ root = pathlib.Path(__file__).resolve().parent.parent
 tags = []
 for path in (root / "crates").rglob("*.rs"):
     for line in path.read_text().splitlines():
-        m = re.match(r"\s*///\s*Upstream:\s*(.+)", line)
+        m = re.match(r"\s*///.*?\bUpstream:\s*(.+)", line)
         if m:
             tags.append(m.group(1))
+        elif line.lstrip().startswith("///"):
+            # a doc line that names a C++ member in backticks (`card::add_counter`) also counts
+            tags.extend(re.findall(r"`((?:card|field|effect|duel|interpreter)::\w+)`", line))
 blob_extra = []
 
 items = []
