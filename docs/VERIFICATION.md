@@ -118,3 +118,27 @@ random play, one machine.
 The older `bench_vs_oracle` (opening only: build a duel and run to the first prompt, 2000 times) reported oracle 85.7 s (23/s) against Rust 12.3 s (162/s)
 in one run here. It is not a like-for-like comparison: the oracle path loads and executes `constant.lua` and `utility.lua` in the Lua state for each duel, the Rust path in that
 test does not, so that number mostly measures Lua startup, and is not evidence that Rust is faster.
+
+## 3. Slice S3: profiling and optimising the effect-heavy scenarios
+
+Profile (callgrind, `--toggle-collect` on `Duel::process`, line-table debug info; `perf` is unusable here, `perf_event_paranoid=2`). Hot spots of the Rust core, before:
+`effect_is_supported` re-evaluated for every registered effect on every `process` call (about 24% of the chain-heavy play phase, 6% on its giant `shape` boolean alone),
+`EffectContainer::range` doing a linear scan plus a `Vec` collect over the whole sorted multimap on every `card_filter_effect` / `card_is_affected_by_effect` / aura lookup (about 4-5%),
+and `sync_overlay_locs` allocating a holder `Vec` and scanning all cards on every processor step (about 6.7%). Lua calls, `chain_set_triggering_state` and allocator traffic are the remainder.
+
+Optimisations (behaviour unchanged): `EffectContainer::slice` uses binary search (the container is key-sorted) and `range` / the code-0-or-code `matching` helper use it;
+`process` memoises the support verdict per effect keyed on the exact inputs the gate reads (kind, code, both flag words, range, reset flag, operation, condition, handler, handler card type;
+a `debug_assert` re-checks cache hits); `sync_overlay_locs` no longer allocates. Chain-heavy play-phase instruction count fell from 863M to 664M (-23%).
+
+Same-load A/B, 100 duels per scenario, 1500 responses, identical transcripts 100/100 in every scenario (seconds, oracle / Rust, ratio):
+
+| Scenario | before | after |
+|---|---|---|
+| baseline | 0.867 / 1.095, 1.26x | 0.715 / 0.704, 0.98x |
+| 60 continuous global effects | 1.292 / 1.922, 1.49x | 1.074 / 1.195, 1.11x |
+| 40 global + per-card auras | 1.590 / 2.558, 1.61x | 1.381 / 1.373, 0.99x |
+| chain heavy | 0.256 / 0.471, 1.84x | 0.236 / 0.341, 1.44x |
+
+(The machine is shared and noisy: an earlier run of the unmodified code gave 1.35 / 1.34 / 1.59 / 1.72x.) The 10% target is met for three of four scenarios and **not** for
+chain heavy (1.44x), where Lua coroutine calls, `chain_set_triggering_state` (13 stat getters per chain link), `card_filter_effect` and cloning of `Chain` / processor frames remain.
+`real_cards_diff` (`DIFF_ALL=2 DIFF_LIMIT=300`) output is identical before and after (887 agree, same panics list); `cargo test --release --workspace` is green.

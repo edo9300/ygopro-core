@@ -612,6 +612,9 @@ pub(crate) fn emit(out: &mut Vec<u8>, build: impl FnOnce(&mut Writer)) {
     push_frame(out, &w.finish());
 }
 
+/// The inputs of `effect_is_supported` for one effect: kind, code, flags, range, reset, operation, condition, handler, handler card type.
+pub(crate) type GateSig = (u16, u32, [u32; 2], u16, u32, i32, i32, crate::ids::CardId, u64);
+
 impl<H: Host> Duel<H> {
     /// Queues the startup sequence. Upstream: `OCG_StartDuel`.
     pub fn start(&mut self) {
@@ -625,9 +628,21 @@ impl<H: Host> Duel<H> {
     /// If any effect is registered: the effect-aware processor (triggers, chains, effect
     /// activation) is not ported, so continuing would silently diverge from the C++ core.
     pub fn process(&mut self) -> Status {
-        for (i, e) in self.effects.iter().enumerate() {
+        // The support gate is a pure function of the fields in `GateSig` (and the handler's card type): an effect whose
+        // signature matches the one already verified is not re-judged. Keep `GateSig` in step with `effect_is_supported`.
+        if self.gate_sig.len() < self.effects.len() {
+            self.gate_sig.resize(self.effects.len(), None);
+        }
+        for i in 0..self.effects.len() {
+            let e = &self.effects[i];
+            let Some(h) = e.handler else { continue };
+            let sig: GateSig = (e.kind, e.code, e.flag, e.range, e.reset_flag, e.operation, e.condition, h, u64::from(self.cards[h.0 as usize].data.card_type));
+            if self.gate_sig[i] == Some(sig) {
+                debug_assert!(self.effect_is_supported(crate::ids::EffectId(i as u32)), "cached gate verdict is stale");
+                continue;
+            }
             assert!(
-                e.handler.is_none() || self.effect_is_supported(crate::ids::EffectId(u32::try_from(i).expect("effect count fits u32"))),
+                self.effect_is_supported(crate::ids::EffectId(u32::try_from(i).expect("effect count fits u32"))),
                 "an effect (type {:#x}, code {}) uses features the effect-aware processor does not port yet (flag {:#x}/{:#x}, range {:#x}, reset {:#x})",
                 e.kind,
                 e.code,
@@ -636,6 +651,7 @@ impl<H: Host> Duel<H> {
                 e.range,
                 e.reset_flag
             );
+            self.gate_sig[i] = Some(sig);
         }
         // `PointEvent` step 8 / `QuickEffect` step 2: the obsolete-ignition rulings need ignition
         // effects and are not ported.

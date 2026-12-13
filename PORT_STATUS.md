@@ -2003,3 +2003,9 @@ Also fixed: `tools/check_upstream_coverage.py --ratchet` was failing on the bran
 - `DUEL_SIMPLE_AI`: the player-2 branches of `SelectCard`, `SelectCardCodes`, `SelectUnselectCard`, `SelectPlace` / `SelectDisField` and `SelectPosition` are ported (reachable through the public API with flag 0x40); the scenario drives them all through the script natives.
 
 Not done: hand-range shapes beyond continuous field effects (field auras and destroy-replace with a hand range are still refused by the gate), `EFFECT_REMOVE_BRAINWASHING` as a single or card-field effect (only the global form is admitted), `filter_disable_related_cards` in `SwapControl` / `ControlAdjust`, the deck-reverse tag-swap messages (no tag duels). The port is still unfinished.
+
+## Slice S3: performance profiling of the effect-heavy benchmark
+
+- Profiled with callgrind (perf is blocked by `perf_event_paranoid`). Hot spots: the per-`process` effect support gate over all effects, linear-scan `EffectContainer::range`, per-step `sync_overlay_locs`.
+- Fixes: binary-search `EffectContainer::slice`/`range`/`matching`; per-effect memo of the gate verdict in `process` (`GateSig`, keyed on the fields `effect_is_supported` reads; extend `GateSig` if that function starts reading more); allocation-free `sync_overlay_locs`. No behaviour change.
+- Benchmark (Rust/oracle, same load): baseline 1.26x -> 0.98x, 60 global 1.49x -> 1.11x, auras 1.61x -> 0.99x, chain heavy 1.84x -> 1.44x. Chain heavy still misses the 10% target. Transcripts identical 100/100; `real_cards_diff` output identical; workspace tests green. Details in `docs/VERIFICATION.md` section 3.

@@ -270,11 +270,15 @@ impl<H: Host> Duel<H> {
 
     /// Refreshes every overlay material's copy of its target's place.
     pub(crate) fn sync_overlay_locs(&mut self) {
-        let holders: Vec<CardId> = self.cards.iter().enumerate().filter(|(_, k)| !k.xyz_materials.is_empty()).map(|(i, _)| CardId(i as u32)).collect();
-        for h in holders {
-            let k = &self.cards[h.0 as usize];
+        // Materials are never holders of their own materials in a way that matters here, so a holder's list is stable while it is walked.
+        for h in 0..self.cards.len() {
+            if self.cards[h].xyz_materials.is_empty() {
+                continue;
+            }
+            let k = &self.cards[h];
             let info = (k.controller, k.location, k.sequence);
-            for m in self.cards[h.0 as usize].xyz_materials.clone() {
+            for j in 0..self.cards[h].xyz_materials.len() {
+                let m = self.cards[h].xyz_materials[j];
                 self.cards[m.0 as usize].ov_loc = Some(info);
             }
         }
