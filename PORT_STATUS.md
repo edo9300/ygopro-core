@@ -1664,3 +1664,7 @@ The C++ core (`*.cpp`, `*.h`, `RNG/`) now lives in `oracle/` with its build reci
 ## Slice 75: harness answers MSG_ANNOUNCE_CARD
 
 `real_cards_diff` now answers `MSG_ANNOUNCE_CARD` by declaring the lowest code that `ocgcore::api::is_declarable` (a public wrapper over the ported `is_declarable`) accepts. On 150 official scripts that call `Duel.AnnounceCard` (2 seeds each), 62 runs completed with no divergence; the rest fail loudly on unported effect shapes (codes 946, 10, 160, 1113, a type-0 effect). The port is still unfinished: the remaining items in the earlier lists are unchanged.
+
+## Slice 76: EFFECT_PUBLIC
+
+`EFFECT_PUBLIC` (single and field forms) is accepted by the effect gate and honoured where upstream reads it: a card entering the hand (`place_card`), a draw, and the `is_public` bit of card queries (hand and field). Step 12 of Adjust already used it. On the 22 official scripts that mention it, 58 of 66 probe runs agree and the rest stop on other unported effects (1027, 20, 86, 160 on one card). All eight 400-card masks re-run with no new divergence; card 25700114 differed once inside the batch run but agrees when run alone with and without this change, so it joins 26357901 as an order-dependent oracle result. The deck-reversed draw path (`EFFECT_REVERSE_DECK`) is still unported. The port is still unfinished.

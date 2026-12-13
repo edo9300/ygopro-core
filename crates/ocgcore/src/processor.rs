@@ -1373,7 +1373,8 @@ impl<H: Host> Duel<H> {
             let placed = self.place_card(player, id, HAND, 0);
             debug_assert!(placed);
             self.card_enable_field_effect(id, true);
-            self.cards[id.0 as usize].position = c::POS_FACEDOWN as u32;
+            let public = self.card_is_affected_by_effect(id, c::EFFECT_PUBLIC as u32).is_some();
+            self.cards[id.0 as usize].position = if public { c::POS_FACEUP } else { c::POS_FACEDOWN } as u32;
             drawn.push(id);
             self.card_reset(id, c::RESET_TOHAND as u32, c::RESET_EVENT as u32);
         }

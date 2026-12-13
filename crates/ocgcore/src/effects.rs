@@ -1013,6 +1013,11 @@ impl<H: Host> Duel<H> {
                     self.core.shuffle_hand_check[usize::from(player.id())] = true;
                 }
             }
+            if loc == crate::field::HAND {
+                // upstream add_card: `sendto_param.position = EFFECT_PUBLIC ? FACEUP : FACEDOWN`
+                let public = self.card_is_affected_by_effect(id, c::EFFECT_PUBLIC as u32).is_some();
+                self.cards[id.0 as usize].sendto.position = if public { c::POS_FACEUP } else { c::POS_FACEDOWN } as u32;
+            }
             self.card_apply_field_effect(id).expect("field effects were validated at registration");
             self.mark_unique_violation(id);
         }

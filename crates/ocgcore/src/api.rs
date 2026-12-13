@@ -4281,6 +4281,12 @@ impl<H: Host> Duel<H> {
         })
     }
 
+    /// Upstream: the `EFFECT_PUBLIC` term of `is_public` in `card::get_infos`.
+    fn query_is_public_effect(&mut self, id: CardId) -> bool {
+        let loc = self.cards[id.0 as usize].location;
+        loc & (field::HAND | field::ONFIELD) != 0 && self.card_is_affected_by_effect(id, c::EFFECT_PUBLIC as u32).is_some()
+    }
+
     /// Query one card. Upstream: `OCG_DuelQuery`. Returns `None` when there is no such card
     /// (or the location is invalid).
     #[must_use]
@@ -4293,7 +4299,7 @@ impl<H: Host> Duel<H> {
         let player = Player::from_id(team)?;
         let id = self.field_card(player, u8::try_from(location).ok()?, sequence)?;
         let mut w = Writer::new();
-        let related = self.is_related_to_chains(id);
+        let related = self.is_related_to_chains(id) || self.query_is_public_effect(id);
         let stats = self.query_stats(id);
         let props = self.query_props(id);
         self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), props, stats, &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
@@ -4346,10 +4352,11 @@ impl<H: Host> Duel<H> {
                 }
             };
             let props: std::collections::HashMap<CardId, (u32, u64)> = ids.iter().map(|&id| (id, self.query_props(id))).collect();
+            let publics: std::collections::HashSet<CardId> = ids.iter().copied().filter(|&id| self.query_is_public_effect(id)).collect();
             let stats: std::collections::HashMap<CardId, [i32; 6]> = ids.into_iter().filter_map(|id| self.query_stats(id).map(|s| (id, s))).collect();
             let pf = &self.field.players[usize::from(player.id())];
             let mut one = |slot: Option<CardId>| match slot {
-                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), props[&id], stats.get(&id).copied(), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
+                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id) || publics.contains(&id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), props[&id], stats.get(&id).copied(), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
                 None => {
                     body.i16(0);
                 }
