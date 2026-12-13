@@ -1920,3 +1920,8 @@ FIELD-kind `EFFECT_MUST_ATTACK`, `MUST_ATTACK_MONSTER`, `ONLY_ATTACK_MONSTER`, `
 
 ## Slice 124 — field-level EFFECT_SELF_DESTROY / SELF_TOGRAVE
 Admitted as FIELD auras (consumers use the generic affected-by lookup); 1953925 agrees. Sweep: mask 33 +3, 262146 +3, no new differences. Port still unfinished.
+
+## Slice 125 — summon-procedure differential scenarios (Ritual, Xyz, Fusion, Pendulum)
+- New `crates/ocg-harness/tests/summons_vs_oracle.rs` (shared harness extracted to `tests/common/mod.rs`, reused by `effects_vs_oracle.rs`): Ritual Summon with a field material (Black Illusion Ritual), Ritual Summon with an extra material from the Deck (Advanced Ritual Art `extrafil`/`extraop`), Fusion Summon with field materials (Polymerization), Xyz Summon followed by a detach-as-cost ignition (King of the Feral Imps), and a Pendulum Summon (scales set by Pendulum Activation, one scale destroyed to put a Pendulum face-up in the Extra Deck, then a hand + Extra Deck summon). All five agree byte for byte with the oracle.
+- Fix: `effect_is_supported` now admits the activation of a Ritual Spell (`TYPE_SPELL | TYPE_RITUAL`) like the other Spell types; the process gate refused code 1002 on Black Illusion Ritual.
+- Not covered: a Ritual Summon that uses Xyz overlay units as material; face-up Pendulums cannot be pre-placed in the Extra Deck or Pendulum Zone by `OCG_DuelNewCard` (upstream adds them with `pzone = false`), so the scenario builds that state in play. Port still unfinished.

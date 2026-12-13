@@ -4,7 +4,7 @@
 //! scenario that exercises nothing fails instead of passing vacuously.
 
 mod common;
-
+use common::*;
 
 #[test]
 fn ignition_effect_draws_a_card() {
