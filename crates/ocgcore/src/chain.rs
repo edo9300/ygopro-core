@@ -27,7 +27,8 @@ pub(crate) const CHAIN_HAND_TRIGGER: u32 = 0x20;
 /// Events a global continuous effect may listen to: each is raised at every site of the units this core
 /// runs. See the raise-site map in `PORT_STATUS.md`.
 /// Events raised on the card itself by a ported operation (`raise_single_event`), whose card triggers run.
-const SINGLE_TRIGGER_EVENTS: [u64; 33] = [
+const SINGLE_TRIGGER_EVENTS: [u64; 39] = [
+    c::EVENT_PREDRAW, c::EVENT_EQUIP, c::EVENT_ADJUST, c::EVENT_CHAIN_DISABLED, c::EVENT_CHAIN_NEGATED, c::EVENT_BECOME_TARGET,
     c::EVENT_DESTROY,
     c::EVENT_BATTLE_CONFIRM, c::EVENT_DAMAGE, c::EVENT_RECOVER,
     c::EVENT_BE_MATERIAL, c::EVENT_BE_PRE_MATERIAL,
@@ -44,7 +45,8 @@ const SINGLE_TRIGGER_EVENTS: [u64; 33] = [
     c::EVENT_PRE_DAMAGE_CALCULATE,
 ];
 
-const CONTINUOUS_EVENTS: [u64; 45] = [
+const CONTINUOUS_EVENTS: [u64; 52] = [
+    c::EVENT_PREDRAW, c::EVENT_EQUIP, c::EVENT_ADJUST, c::EVENT_CHAIN_DISABLED, c::EVENT_CHAIN_NEGATED, c::EVENT_BECOME_TARGET, c::EVENT_BE_MATERIAL,
     c::EVENT_DESTROY, c::EVENT_PAY_LPCOST,
     c::EVENT_LEAVE_FIELD,
     c::EVENT_BATTLE_DESTROYING,
@@ -1412,7 +1414,10 @@ impl<H: Host> Duel<H> {
         let global_hint = global && kind == 0 && d.code == 0 && d.flag[0] & 0x800 != 0 && d.flag[0] & 0x0400_0000 != 0;
         let shape = if global { global_continuous || global_aura || global_hint } else { shape };
         shape
-            && d.flag[0] & (eflag::LIMIT_ZONE | eflag::EVENT_PLAYER) == 0
+            && d.flag[0] & eflag::LIMIT_ZONE == 0
+            // `EFFECT_FLAG_EVENT_PLAYER` picks the triggering player from the event; every consumer is ported, but only
+            // `EVENT_BE_MATERIAL` (whose raise sites pass the summoning player) is verified against the oracle.
+            && (d.flag[0] & eflag::EVENT_PLAYER == 0 || u64::from(d.code) == c::EVENT_BE_MATERIAL)
             && (d.flag[0] & eflag::SINGLE_RANGE == 0 || single_range_ok)
             && self.reset_is_supported(d.reset_flag)
     }

@@ -445,6 +445,9 @@ impl<H: Host> Duel<H> {
             }
         }
         self.adjust_attack_cancel();
+        // upstream step 15
+        self.raise_event(None, c::EVENT_ADJUST as u32, None, 0, crate::chain::PLAYER_NONE, crate::chain::PLAYER_NONE, 0);
+        self.process_instant_event();
         if self.core.re_adjust {
             return Flow::Restart;
         }
