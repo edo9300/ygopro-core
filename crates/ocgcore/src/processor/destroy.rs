@@ -490,7 +490,7 @@ impl<H: Host> Duel<H> {
                     k.reason = (c::REASON_EFFECT | c::REASON_DESTROY | c::REASON_REPLACE) as u32;
                     k.reason_effect = None;
                     k.reason_player = k.controller.map_or(PLAYER_NONE, Player::id);
-                    k.sendto = super::cards::SendToParam { player: Some(k.owner), position: c::POS_FACEUP as u32, location: crate::field::GRAVE, sequence: 0 };
+                    k.sendto = super::cards::SendToParam { player: Some(k.owner), position: c::POS_FACEUP as u32, location: crate::field::GRAVE, sequence: 0, check_cb: false };
                     targets.push(rep);
                 }
                 targets.sort_unstable();

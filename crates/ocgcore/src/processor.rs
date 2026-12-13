@@ -179,7 +179,7 @@ pub(crate) enum Unit {
     Release { targets: Vec<CardId>, group: Option<crate::ids::GroupId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player> },
     /// Upstream: `Processors::ReleaseReplace`.
     ReleaseReplace { group: crate::ids::GroupId, target: CardId },
-    SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId>, selfdes: bool, group: Option<crate::ids::GroupId> },
+    SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId>, selfdes: bool, group: Option<crate::ids::GroupId>, predirect: Option<crate::ids::EffectId> },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
     /// `Duel.SSet` (upstream `Processors::SpellSetGroup`); `pre_set`, `done`, `used_zones` and `seqs` are
     /// upstream's `core.set_group_*`.
@@ -214,7 +214,7 @@ impl Core {
 impl Unit {
     /// A fresh `Processors::SendTo`.
     pub(crate) fn send_to(targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>) -> Self {
-        Self::SendTo { targets, reason_effect, reason, reason_player, cv: Vec::new(), cvit: 0, leave_field: Vec::new(), leave_grave: Vec::new(), selfdes: false, group: None }
+        Self::SendTo { targets, reason_effect, reason, reason_player, cv: Vec::new(), cvit: 0, leave_field: Vec::new(), leave_grave: Vec::new(), selfdes: false, group: None, predirect: None }
     }
 
     /// The player a prompt unit asks.
@@ -785,8 +785,8 @@ impl<H: Host> Duel<H> {
             }
             Unit::Release { targets, group, reason_effect, reason, reason_player } => self.release_unit(targets, group, *reason_effect, *reason, *reason_player, step),
             Unit::ReleaseReplace { group, target } => self.release_replace_unit(*group, *target),
-            Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave, selfdes, group } => {
-                self.send_to_unit(targets, *reason_effect, *reason, *reason_player, *selfdes, cv, cvit, leave_field, leave_grave, group, step)
+            Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave, selfdes, group, predirect } => {
+                self.send_to_unit(targets, *reason_effect, *reason, *reason_player, *selfdes, cv, cvit, leave_field, leave_grave, group, predirect, step)
             }
             Unit::SpellSetGroup { setplayer, toplayer, targets, confirm, reason_effect, set_cards, pre_set, done, used_zones, seqs } => self.spell_set_group(*setplayer, *toplayer, targets, *confirm, *reason_effect, set_cards, pre_set, done, used_zones, seqs, step),
             Unit::SpellSet { setplayer, toplayer, target } => self.spell_set(*setplayer, *toplayer, *target, step),
