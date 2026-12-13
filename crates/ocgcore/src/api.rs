@@ -656,6 +656,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(out)
     }
 
+    fn release_param_sum(&mut self, cards: &[CardId]) -> u32 {
+        cards.iter().map(|&id| self.cards[id.0 as usize].release_param).sum()
+    }
+
     fn summon_release_list_lua(&mut self, target: CardId, mg: Option<Vec<CardId>>, ex: bool) -> Option<Vec<CardId>> {
         use crate::types::constants as c;
         let p = self.cards[target.0 as usize].controller.map_or(0, |p| usize::from(p.id()));
@@ -678,7 +682,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             if !self.card_is_releasable_by_summon(id, p as u8, Some(target)) {
                 continue;
             }
-            for code in [c::EFFECT_TRIPLE_TRIBUTE, c::EFFECT_DOUBLE_TRIBUTE, c::EFFECT_EXTRA_RELEASE, c::EFFECT_EXTRA_RELEASE_SUM] {
+            for code in [c::EFFECT_EXTRA_RELEASE, c::EFFECT_EXTRA_RELEASE_SUM] {
                 if self.card_is_affected_by_effect(id, code as u32).is_some() {
                     return None;
                 }
@@ -686,6 +690,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             if mg.as_ref().is_some_and(|m| !m.contains(&id)) {
                 continue;
             }
+            self.set_summon_release_param(id, target);
             out.push(id);
         }
         Some(out)
@@ -1299,7 +1304,8 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let ex = toplayer == 1 - sumplayer;
         let list = self.summon_release_list_lua(target, mg, ex)?;
         let (min, mut max) = (i32::from(min), i32::from(max));
-        max = max.min(list.len() as i32);
+        // `get_summon_release_list` returns the sum of the Tribute weights
+        max = max.min(self.release_param_sum(&list) as i32);
         if min > max {
             return Some(false);
         }
@@ -1451,9 +1457,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
                 }
             }
         }
-        let effs = self.field.effects.aura.range(c::EFFECT_CHANGE_ENVIRONMENT as u32);
-        if effs.into_iter().any(|e| self.effect_is_available(e)) {
-            return None;
+        // upstream: the last available `EFFECT_CHANGE_ENVIRONMENT` effect (sorted by effect id) names the environment
+        if let Some(&e) = self.filter_field_effect(c::EFFECT_CHANGE_ENVIRONMENT).last() {
+            let code = self.effect_get_value(e, None, &[]) as u32;
+            return Some((code, self.effect_handler_player(e)));
         }
         Some((0, 2))
     }
@@ -2567,9 +2574,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             }
         }
         if loc & (c::LOCATION_FZONE | c::LOCATION_SZONE) != 0 && !fzone_enabled {
-            let effs = self.field.effects.aura.range(c::EFFECT_CHANGE_ENVIRONMENT as u32);
-            if effs.into_iter().any(|e| self.effect_is_available(e)) {
-                return None;
+            if let Some(&e) = self.filter_field_effect(c::EFFECT_CHANGE_ENVIRONMENT).last() {
+                let owner = self.effect_handler_player(e);
+                if (player == 3 || player == owner) && i64::from(code) == i64::from(self.effect_get_value(e, None, &[]) as u32) {
+                    return Some(true);
+                }
             }
         }
         Some(false)
@@ -3328,8 +3337,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(!self.card_is_affected_by(card, Some(effect)))
     }
 
-    /// `card::is_setable_szone(player, ignore_fd)`; `None` when an `EFFECT_MONSTER_SSET`,
-    /// `EFFECT_CANNOT_SSET` or `EFFECT_SSET_COST` effect (card or player level) exists.
+    /// `card::is_setable_szone(player, ignore_fd)`; `None` when an `EFFECT_SSET_COST` effect exists.
     fn card_setable_szone(&mut self, card: CardId, player: u8, ignore_fd: bool) -> Option<bool> {
         use crate::types::constants as c;
         let i = card.0 as usize;
@@ -3340,12 +3348,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
                 return Some(false);
             }
         }
-        for code in [c::EFFECT_MONSTER_SSET, c::EFFECT_SSET_COST] {
-            if !self.card_filter_effect(card, code as u32, false).is_empty() {
-                return None;
-            }
+        if !self.card_filter_effect(card, c::EFFECT_SSET_COST as u32, false).is_empty() {
+            return None;
         }
-        if t & c::TYPE_MONSTER != 0 {
+        if t & c::TYPE_MONSTER != 0 && self.card_is_affected_by_effect(card, c::EFFECT_MONSTER_SSET as u32).is_none() {
             return Some(false);
         }
         if u64::from(self.cards[i].status) & c::STATUS_FORBIDDEN != 0 {

@@ -871,7 +871,8 @@ fn get_tribute_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let Some(cards) = duel(cx)?.summon_release_list_lua(target, mg, ex) else {
         return Err(ScriptError::new("tribute and release restriction effects are not ported yet"));
     };
-    cx.push_integer(cards.len() as i64);
+    let weight = duel(cx)?.release_param_sum(&cards);
+    cx.push_integer(i64::from(weight));
     Ok(Flow::Return)
 }
 

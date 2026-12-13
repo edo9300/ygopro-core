@@ -54,7 +54,7 @@ impl<H: Host> Duel<H> {
 
     /// The tribute part of `SummonRule` step 2 / `MonsterSet` step 2 without effects: clears
     /// `return_cards`, or emplaces a `SelectTribute` when tributes are needed and available.
-    fn select_tributes(&mut self, player: Player, zone: u32, min: u32, max: u32) {
+    fn select_tributes(&mut self, target: CardId, player: Player, zone: u32, min: u32, max: u32) {
         self.return_cards = super::cards::ReturnCards::default();
         let pf = &self.field.players[usize::from(player.id())];
         if max == 0 || pf.mzone.iter().flatten().count() == 0 {
@@ -72,7 +72,7 @@ impl<H: Host> Duel<H> {
         assert!(!(min == 0 && ct > 0 && fcount > 0), "optional tributes need SelectYesNo, not ported yet");
         let min = (min as i32).max(-fcount + 1);
         let cancelable = self.core.summon_cancelable;
-        self.proc.emplace(Unit::SelectTribute { player, cancelable, min: min as u8, max: max as u8, zone, target: None, toplayer: player.id(), from_release_cards: false, must: Vec::new() });
+        self.proc.emplace(Unit::SelectTribute { player, cancelable, min: min as u8, max: max as u8, zone, target: Some(target), toplayer: player.id(), from_release_cards: false, must: Vec::new() });
     }
 
     /// Upstream: `card::is_summonable`: the procedure's condition, called as `(e, c, min_tribute, zone, releasable, exeffect)`.
@@ -172,13 +172,13 @@ impl<H: Host> Duel<H> {
             for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true) {
                 let (new_min, new_zone, _) = self.extra_summon_params(peff, card, 0x1f);
                 let _ = new_zone & zone; // `check_tribute` does not look at zones yet
-                if self.check_tribute(player, new_min.max(min), max) {
+                if self.check_tribute(card, player, new_min.max(min), max) {
                     return (1, procs);
                 }
             }
             return (0, procs);
         }
-        (i32::from(self.check_tribute(player, min, max)), procs)
+        (i32::from(self.check_tribute(card, player, min, max)), procs)
     }
 
     /// The parameters `SummonRule` pushes before a procedure's target and operation.
@@ -274,7 +274,7 @@ impl<H: Host> Duel<H> {
                                 continue;
                             }
                             min = min.max(new_min);
-                            if !self.check_tribute(player, min, max) {
+                            if !self.check_tribute(target, player, min, max) {
                                 continue;
                             }
                         }
@@ -315,7 +315,7 @@ impl<H: Host> Duel<H> {
                     max = 0;
                 }
                 min = min.max(min_tribute);
-                self.select_tributes(player, zone, min, max);
+                self.select_tributes(target, player, zone, min, max);
                 Flow::Jump(4)
             }
             4 => {
@@ -566,7 +566,7 @@ impl<H: Host> Duel<H> {
             2 => {
                 self.core.tributes.clear();
                 let (min, max) = self.tribute_count(target);
-                self.select_tributes(player, zone, min, max);
+                self.select_tributes(target, player, zone, min, max);
                 Flow::Jump(3)
             }
             4 => {

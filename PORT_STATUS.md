@@ -1937,3 +1937,20 @@ Admitted as FIELD auras (consumers use the generic affected-by lookup); 1953925 
 - Scenarios in `effects_vs_oracle.rs` (all agree with the oracle): disable-trapmonster back to the zone (own, opponent's, `NOT_USE_ZONE` with the zone prompt, full zones to the Graveyard, too few zones with the choice prompt), Trap Monster control change (free and full Spell/Trap Zones) and swap, `ChangePos` to face-down with the choice prompt, `EFFECT_DISABLE_FIELD` with an operation and with no value, extra monster / Spell/Trap zone prompts, and the 3-column `used_location`. Probe over the 126 corpus scripts naming `EFFECT_DISABLE_TRAPMONSTER` or `AddMonsterAttribute(.. TYPE_TRAP)`: 323 agree, no divergence (the remaining four are unrelated refusals and one battle prompt).
 
 Not done: `ReturnToField` of a Trap Monster, `EFFECT_REMOVE_BRAINWASHING` and `unique_code` cards in swaps, the `SelectDisField` simple-AI path, the SelectPlace validation of `DUEL_SIMPLE_AI` players. The port is still unfinished.
+
+## Slice 127 — single-effect shapes the gate refused (MONSTER_SSET, tributes, redirect callback, ...)
+
+Each shape was ported from its upstream consumers, then admitted in `effect_is_supported`, and verified against the oracle with `real_cards_diff`.
+
+- `EFFECT_MONSTER_SSET` (18): `spell_set`, `spell_set_group`, `is_setable_szone` (processor and `Card.IsSSetable`) accept a monster that has the effect, and step 2/4 add the `EFFECT_CHANGE_TYPE` it grants (`add_monster_sset_type`); the gate admits the marker and that exact type effect. 19 cards agree (`EFFECT_SSET_COST` still asserts).
+- `EFFECT_DOUBLE_TRIBUTE` / `EFFECT_TRIPLE_TRIBUTE` (150/156), single, equip and field forms: cards carry `release_param` (`set_summon_release_param`, as `get_summon_release_list`). `check_tribute`, `SelectTribute`/`SelectTributeP` (weighted totals, per-card byte in `MSG_SELECT_TRIBUTE`, response check `sum >= min`), `Duel.GetTributeCount` and `Duel.CheckTribute` use the weights. The stock cards barely reach a tribute prompt, so the harness gained `DIFF_SCRIPT_FILE=<lua>` (replaces the card's script): a hand level 5/7 monster with a field-wide double or triple tribute aura agrees over 20 seeds.
+- `EFFECT_TO_GRAVE_REDIRECT_CB` (313): `SendTo` step 3 records the check bit (`SendToParam::check_cb`), step 5 finds the effect and asks `SelectEffectYesNo` (description 97) when a Spell/Trap Zone is free, steps 7 and 8 select the zone, move the card face-up into the Spell/Trap Zone and run the redirect operation. The Yes path is exercised and agrees (17601919, 32710364, 68215963).
+- `EFFECT_FUSION_SUBSTITUTE` (234) and `EFFECT_EXTRA_RITUAL_MATERIAL` (243), single and field: the consumers (`Card.CheckFusionSubstitute`, `ritual_material_cards`, `card_can_be_material`) were already ported; admitted.
+- `EFFECT_CHANGE_ENVIRONMENT` (290): `Duel.GetEnvironment` and `Duel.IsEnvironment` now use the last available effect (by effect id) instead of refusing.
+
+Still refused:
+- `EFFECT_SET_PROC` (36): needs the whole set-procedure machinery (`filter_set_procedure`, `check_set_procedure`, `is_setable_mzone` with procedures, the procedure steps of `MonsterSet`, `EFFECT_MSET_COST`, `EFFECT_LIMIT_SET_PROC`); the Rust `monster_set` is the effect-free ordinary Set only.
+- `EFFECT_SET_POSITION` (140) as an `EFFECT_TYPE_XMATERIAL | FIELD` effect (5205146): the Xyz-material effect mechanism is not ported (`xyz material effects are not ported yet`). The single and field shapes were already admitted.
+- Unrelated refusals seen in the probes: code 334 (81481818), code 23 (43577607, 97574404), code 32 (80230510), a custom-code field effect (34267821).
+
+The port is still unfinished.

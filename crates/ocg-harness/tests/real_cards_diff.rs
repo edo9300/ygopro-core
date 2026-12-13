@@ -39,7 +39,11 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
     monsters.sort_unstable();
     let filler = monsters[1];
     let text = base.script(&format!("c{code}.lua")).ok_or("no script")?;
-    let text = String::from_utf8_lossy(&text).into_owned();
+    let mut text = String::from_utf8_lossy(&text).into_owned();
+    // DIFF_SCRIPT_FILE=<path>: that Lua source replaces the card's script (synthetic scenarios for a real card's data)
+    if let Some(path) = std::env::var_os("DIFF_SCRIPT_FILE") {
+        text = std::fs::read_to_string(path).map_err(|e| format!("DIFF_SCRIPT_FILE: {e}"))?;
+    }
     let mut corpus = base.clone().with_card_scripts_hidden().with_script(&format!("c{code}.lua"), &text);
     // DIFF_OPP=<code>: that card, with its script, is also Set in the opponent's Spell/Trap Zone, so that a
     // chain started by `code` can be answered (Counter Traps, quick effects).

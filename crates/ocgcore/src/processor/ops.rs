@@ -1140,7 +1140,25 @@ impl<H: Host> Duel<H> {
         });
     }
 
-    /// Upstream: `field::process(Processors::SpellSet&)`, effect-free.
+    /// Upstream: the monster branch of `SpellSet` step 2 / `SpellSetGroup` step 4: a monster Set in the Spell/Trap Zone
+    /// takes the type `EFFECT_MONSTER_SSET` gives it (`EFFECT_CHANGE_TYPE`, reset with the card's events).
+    fn add_monster_sset_type(&mut self, target: CardId) {
+        if u64::from(self.cards[target.0 as usize].data.card_type) & c::TYPE_MONSTER == 0 {
+            return;
+        }
+        let pe = self.card_is_affected_by_effect(target, c::EFFECT_MONSTER_SSET as u32).expect("a monster in the Spell/Trap Zone has EFFECT_MONSTER_SSET");
+        let value = self.effect_get_value(pe, None, &[]);
+        let mut fx = crate::script::effect::EffectData::new(Some(target), crate::chain::PLAYER_NONE);
+        fx.kind = c::EFFECT_TYPE_SINGLE as u16;
+        fx.code = c::EFFECT_CHANGE_TYPE as u32;
+        fx.reset_flag = (c::RESET_EVENT + 0x1fe_0000) as u32;
+        fx.value = value as i32;
+        self.effects.push(fx);
+        let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
+        self.card_add_effect(target, id).expect("the monster set type effect is always registrable");
+    }
+
+    /// Upstream: `field::process(Processors::SpellSet&)`, without `EFFECT_SSET_COST` operations.
     pub(super) fn spell_set(&mut self, setplayer: Player, toplayer: Player, target: CardId, step: u16) -> Flow {
         let card = &self.cards[target.0 as usize];
         let is_field = u64::from(card.data.card_type) & c::TYPE_FIELD != 0;
@@ -1149,7 +1167,7 @@ impl<H: Host> Duel<H> {
                 if !is_field && self.useable_count(toplayer, SZONE, 0xff).count <= 0 {
                     return Flow::Done;
                 }
-                if u64::from(card.data.card_type) & c::TYPE_MONSTER != 0 || card.location == SZONE {
+                if u64::from(card.data.card_type) & c::TYPE_MONSTER != 0 && self.card_is_affected_by_effect(target, c::EFFECT_MONSTER_SSET as u32).is_none() || self.cards[target.0 as usize].location == SZONE {
                     return Flow::Done;
                 }
                 if self.sset_blocked(target, setplayer.id()) {
@@ -1166,6 +1184,7 @@ impl<H: Host> Duel<H> {
             _ => {
                 self.core.phase_action = true;
                 self.cards[target.0 as usize].status |= c::STATUS_SET_TURN as u32;
+                self.add_monster_sset_type(target);
                 let card = &self.cards[target.0 as usize];
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_SET as u8).u32(card.data.code);
@@ -1205,12 +1224,10 @@ impl<H: Host> Duel<H> {
             0 => {
                 self.core.operated_set.clear();
                 for &t in targets {
-                    for code in [c::EFFECT_MONSTER_SSET, c::EFFECT_SSET_COST] {
-                        assert!(self.card_filter_effect(t, code as u32, false).is_empty(), "set restriction, set cost and monster-set effects are not ported yet");
-                    }
+                    assert!(self.card_filter_effect(t, c::EFFECT_SSET_COST as u32, false).is_empty(), "set cost effects are not ported yet");
                     let (ty, location) = (u64::from(self.cards[t.0 as usize].data.card_type), self.cards[t.0 as usize].location);
                     let no_room = ty & c::TYPE_FIELD == 0 && self.useable_count_other(Some(t), toplayer.id(), SZONE, setplayer.id(), crate::zones::LOCATION_REASON_TOFIELD, 0xff).0 <= 0;
-                    if no_room || ty & c::TYPE_MONSTER != 0 || location == SZONE || self.sset_blocked(t, setplayer.id()) {
+                    if no_room || (ty & c::TYPE_MONSTER != 0 && self.card_is_affected_by_effect(t, c::EFFECT_MONSTER_SSET as u32).is_none()) || location == SZONE || self.sset_blocked(t, setplayer.id()) {
                         continue;
                     }
                     set_cards.push(t);
@@ -1277,6 +1294,7 @@ impl<H: Host> Duel<H> {
             4 => {
                 let target = pre_set.remove(0);
                 self.cards[target.0 as usize].status |= c::STATUS_SET_TURN as u32;
+                self.add_monster_sset_type(target);
                 let card = &self.cards[target.0 as usize];
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_SET as u8).u32(card.data.code);

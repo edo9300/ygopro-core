@@ -797,7 +797,7 @@ impl<H: Host> Duel<H> {
                 card.reason_player = reason_player;
             }
             card.status |= c::STATUS_DESTROY_CONFIRMED as u32;
-            card.sendto = super::cards::SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: destination, sequence: 0 };
+            card.sendto = super::cards::SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: destination, sequence: 0, check_cb: false };
         }
         self.proc.emplace(Unit::Destroy { targets, group: None, reason_effect, reason, reason_player });
     }
@@ -1555,7 +1555,7 @@ impl<H: Host> Duel<H> {
                     card.reason_card = other;
                     card.reason = c::REASON_BATTLE as u32;
                     card.reason_player = other_controller.map_or(crate::chain::PLAYER_NONE, Player::id);
-                    card.sendto = super::cards::SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
+                    card.sendto = super::cards::SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0, check_cb: false };
                     card.status |= c::STATUS_DESTROY_CONFIRMED as u32;
                     // `EFFECT_BATTLE_DESTROY_REDIRECT` on the other monster sends a destroyed monster elsewhere
                     if let Some(o) = other {

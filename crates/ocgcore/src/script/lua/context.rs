@@ -648,6 +648,8 @@ pub(crate) trait DuelAccess {
     fn card_releasable_lua(&mut self, card: crate::ids::CardId, player: u8, reason: u32, by_effect: Option<Option<crate::ids::EffectId>>) -> bool;
     fn card_summon_tribute_count(&mut self, card: crate::ids::CardId) -> Option<(u32, u32)>;
     fn release_list_lua(&mut self, player: u8, use_hand: bool, use_oppo: bool) -> Option<Vec<crate::ids::CardId>>;
+    /// The sum of the cards' `release_param` (`get_summon_release_list`'s return value).
+    fn release_param_sum(&mut self, cards: &[crate::ids::CardId]) -> u32;
     fn summon_release_list_lua(&mut self, target: crate::ids::CardId, mg: Option<Vec<crate::ids::CardId>>, ex: bool) -> Option<Vec<crate::ids::CardId>>;
     fn lua_readjust(&mut self) -> Result<(), String>;
     fn lua_adjust_instantly(&mut self);

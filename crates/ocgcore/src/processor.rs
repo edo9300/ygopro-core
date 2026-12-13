@@ -185,7 +185,7 @@ pub(crate) enum Unit {
     Release { targets: Vec<CardId>, group: Option<crate::ids::GroupId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player> },
     /// Upstream: `Processors::ReleaseReplace`.
     ReleaseReplace { group: crate::ids::GroupId, target: CardId },
-    SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId>, selfdes: bool, group: Option<crate::ids::GroupId> },
+    SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId>, selfdes: bool, group: Option<crate::ids::GroupId>, predirect: Option<crate::ids::EffectId> },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
     /// `Duel.SSet` (upstream `Processors::SpellSetGroup`); `pre_set`, `done`, `used_zones` and `seqs` are
     /// upstream's `core.set_group_*`.
@@ -220,7 +220,7 @@ impl Core {
 impl Unit {
     /// A fresh `Processors::SendTo`.
     pub(crate) fn send_to(targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>) -> Self {
-        Self::SendTo { targets, reason_effect, reason, reason_player, cv: Vec::new(), cvit: 0, leave_field: Vec::new(), leave_grave: Vec::new(), selfdes: false, group: None }
+        Self::SendTo { targets, reason_effect, reason, reason_player, cv: Vec::new(), cvit: 0, leave_field: Vec::new(), leave_grave: Vec::new(), selfdes: false, group: None, predirect: None }
     }
 
     /// The player a prompt unit asks.
@@ -795,8 +795,8 @@ impl<H: Host> Duel<H> {
             }
             Unit::Release { targets, group, reason_effect, reason, reason_player } => self.release_unit(targets, group, *reason_effect, *reason, *reason_player, step),
             Unit::ReleaseReplace { group, target } => self.release_replace_unit(*group, *target),
-            Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave, selfdes, group } => {
-                self.send_to_unit(targets, *reason_effect, *reason, *reason_player, *selfdes, cv, cvit, leave_field, leave_grave, group, step)
+            Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave, selfdes, group, predirect } => {
+                self.send_to_unit(targets, *reason_effect, *reason, *reason_player, *selfdes, cv, cvit, leave_field, leave_grave, group, predirect, step)
             }
             Unit::SpellSetGroup { setplayer, toplayer, targets, confirm, reason_effect, set_cards, pre_set, done, used_zones, seqs } => self.spell_set_group(*setplayer, *toplayer, targets, *confirm, *reason_effect, set_cards, pre_set, done, used_zones, seqs, step),
             Unit::SpellSet { setplayer, toplayer, target } => self.spell_set(*setplayer, *toplayer, *target, step),
@@ -2327,12 +2327,28 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `field::check_tribute` without effects: only the summoner's own monsters can be
-    /// tributes (no `EFFECT_EXTRA_RELEASE*`, double or triple tributes), all zones are allowed.
-    fn check_tribute(&self, player: Player, min: u32, max: u32) -> bool {
+    /// Upstream: the `release_param` assignment of `field::get_summon_release_list`: a card counts as three Tributes
+    /// under `EFFECT_TRIPLE_TRIBUTE`, two under `EFFECT_DOUBLE_TRIBUTE` (both valued per `target`), else one.
+    pub(crate) fn set_summon_release_param(&mut self, id: CardId, target: CardId) -> u32 {
+        let param = if self.card_is_affected_by_effect_for(id, c::EFFECT_TRIPLE_TRIBUTE as u32, target).is_some() {
+            3
+        } else if self.card_is_affected_by_effect_for(id, c::EFFECT_DOUBLE_TRIBUTE as u32, target).is_some() {
+            2
+        } else {
+            1
+        };
+        self.cards[id.0 as usize].release_param = param;
+        param
+    }
+
+    /// Upstream: `field::check_tribute` without extra-release effects: only the summoner's own monsters can be
+    /// tributes (each counting `release_param` times), all zones are allowed.
+    fn check_tribute(&mut self, target: CardId, player: Player, min: u32, max: u32) -> bool {
+        let own: Vec<CardId> = self.field.players[usize::from(player.id())].mzone.iter().flatten().copied().collect();
+        let weighted: u32 = own.iter().map(|&id| self.set_summon_release_param(id, target)).sum();
         let pf = &self.field.players[usize::from(player.id())];
-        let tributes = pf.mzone.iter().flatten().count() as i32;
-        let (min, mut max) = (min as i32, (max as i32).min(tributes));
+        let tributes = own.len() as i32;
+        let (min, mut max) = (min as i32, (max as i32).min(weighted as i32));
         if min > max {
             return false;
         }
@@ -2472,7 +2488,7 @@ impl<H: Host> Duel<H> {
         }
         let (min, max) = self.tribute_count(id);
         let min = min.max(min_tribute);
-        max >= min && self.check_tribute(player, min, max)
+        max >= min && self.check_tribute(id, player, min, max)
     }
 
     /// The `EFFECT_CANNOT_SSET` part of `card::is_setable_szone` / `field::is_player_can_sset`:
@@ -2495,7 +2511,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `card::is_setable_szone(playerid, FALSE)` without effects.
-    fn is_setable_szone(&self, id: CardId, player: Player) -> bool {
+    fn is_setable_szone(&mut self, id: CardId, player: Player) -> bool {
         let t = u64::from(self.cards[id.0 as usize].data.card_type);
         if t & c::TYPE_FIELD == 0 {
             let pf = &self.field.players[usize::from(player.id())];
@@ -2505,6 +2521,6 @@ impl<H: Host> Duel<H> {
             }
         }
         // a monster needs EFFECT_MONSTER_SSET
-        t & c::TYPE_MONSTER == 0
+        t & c::TYPE_MONSTER == 0 || self.card_is_affected_by_effect(id, c::EFFECT_MONSTER_SSET as u32).is_some()
     }
 }

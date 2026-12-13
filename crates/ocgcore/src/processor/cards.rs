@@ -17,6 +17,8 @@ pub(crate) struct SendToParam {
     pub(crate) position: u32,
     pub(crate) location: u8,
     pub(crate) sequence: u32,
+    /// Upstream: bit 4 of `sendto_param.playerid`: the card is affected by `EFFECT_TO_GRAVE_REDIRECT_CB`.
+    pub(crate) check_cb: bool,
 }
 
 /// Upstream: `field::return_cards`.
@@ -417,7 +419,7 @@ impl<H: Host> Duel<H> {
             } else {
                 position
             };
-            card.sendto = SendToParam { player: Some(p), position: pos, location: destination, sequence };
+            card.sendto = SendToParam { player: Some(p), position: pos, location: destination, sequence, check_cb: false };
         }
         self.proc.emplace(Unit::send_to(targets, reason_effect, reason, reason_player));
     }
@@ -439,6 +441,7 @@ impl<H: Host> Duel<H> {
         leave_field: &mut Vec<CardId>,
         leave_grave: &mut Vec<CardId>,
         group: &mut Option<crate::ids::GroupId>,
+        predirect: &mut Option<crate::ids::EffectId>,
         step: u16,
     ) -> Flow {
         // the replace sub-units edit the shared group; this unit's list follows it
@@ -527,6 +530,8 @@ impl<H: Host> Duel<H> {
                 for &id in targets.iter() {
                     let card = &self.cards[id.0 as usize];
                     let mut dest = u64::from(card.sendto.location);
+                    let check_cb = dest & c::LOCATION_GRAVE != 0 && self.card_is_affected_by_effect(id, c::EFFECT_TO_GRAVE_REDIRECT_CB as u32).is_some();
+                    let card = &self.cards[id.0 as usize];
                     let on_field = u64::from(card.location) & c::LOCATION_ONFIELD != 0
                         && card.status & (c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED) as u32 == 0;
                     let (reason_now, loc_now) = (card.reason, u64::from(card.location));
@@ -559,6 +564,9 @@ impl<H: Host> Duel<H> {
                         card.sendto.location = (redirect & 0xffff) as u8;
                         card.sendto.sequence = (redirect >> 16) as u32;
                     }
+                    if check_cb {
+                        self.cards[id.0 as usize].sendto.check_cb = true;
+                    }
                 }
                 Flow::Next
             }
@@ -567,6 +575,10 @@ impl<H: Host> Duel<H> {
                     return Flow::Jump(8);
                 }
                 let id = cv[*cvit];
+                *predirect = None;
+                if self.cards[id.0 as usize].sendto.check_cb {
+                    *predirect = self.card_is_affected_by_effect(id, c::EFFECT_TO_GRAVE_REDIRECT_CB as u32);
+                }
                 self.card_enable_field_effect(id, false);
                 let card = &self.cards[id.0 as usize];
                 if u64::from(card.data.card_type) & c::TYPE_TOKEN != 0 {
@@ -591,10 +603,19 @@ impl<H: Host> Duel<H> {
                     *cvit += 1;
                     return Flow::Jump(4);
                 }
-                self.set_returns_i32(0);
+                // an `EFFECT_TO_GRAVE_REDIRECT_CB` card may be placed in the Spell/Trap Zone instead
+                let controller = self.cards[id.0 as usize].controller.unwrap_or(self.cards[id.0 as usize].owner);
+                if predirect.is_some() && self.useable_count_other(Some(id), controller.id(), crate::field::SZONE, controller.id(), crate::zones::LOCATION_REASON_TOFIELD, 0xff).0 > 0 {
+                    self.proc.emplace(Unit::SelectEffectYesNo { player: controller, description: 97, card: id });
+                } else {
+                    self.set_returns_i32(0);
+                }
                 Flow::Next
             }
             6 => {
+                if self.returns_i32() != 0 {
+                    return Flow::Next;
+                }
                 let id = cv[*cvit];
                 let card = &self.cards[id.0 as usize];
                 let (dest, owner) = (card.sendto.location, card.sendto.player.expect("set by send_to"));
@@ -646,6 +667,55 @@ impl<H: Host> Duel<H> {
                     leave_field.push(id);
                 } else if oloc == GRAVE {
                     leave_grave.push(id);
+                }
+                *cvit += 1;
+                Flow::Jump(4)
+            }
+            7 => {
+                // the Crystal Beast redirection: choose the Spell/Trap Zone
+                let id = cv[*cvit];
+                let controller = self.cards[id.0 as usize].controller.unwrap_or(self.cards[id.0 as usize].owner);
+                let (_, flag) = self.useable_count_other(Some(id), controller.id(), crate::field::SZONE, controller.id(), crate::zones::LOCATION_REASON_TOFIELD, 0xff);
+                let flag = ((flag << 8) & 0xff00) | 0xffff_e0ff;
+                let code = self.cards[id.0 as usize].data.code;
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(controller.id()).u64(u64::from(code));
+                });
+                self.proc.emplace(Unit::SelectPlace { player: controller, flag, count: 1, disable_field: false });
+                Flow::Next
+            }
+            8 => {
+                let id = cv[*cvit];
+                let before = self.cards[id.0 as usize].clone();
+                let oloc = before.location;
+                let controller = before.controller.unwrap_or(before.owner);
+                let seq = u32::from(self.returns_byte(2));
+                if let Some(holder) = before.overlay_target {
+                    self.card_xyz_remove(holder, id);
+                }
+                self.move_card_public(controller, id, crate::field::SZONE, seq);
+                self.cards[id.0 as usize].position = c::POS_FACEUP as u32;
+                let card = &self.cards[id.0 as usize];
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_MOVE as u8).u32(before.data.code);
+                    before.write_info_location(w);
+                    card.write_info_location(w);
+                    w.u32(card.reason);
+                });
+                self.cards[id.0 as usize].status &= !(c::STATUS_LEAVE_CONFIRMED as u32);
+                if self.cards[id.0 as usize].status & (c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED) as u32 != 0 {
+                    self.cards[id.0 as usize].status &= !((c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED) as u32);
+                    self.cards[id.0 as usize].previous.location = 0;
+                } else if u64::from(oloc) & c::LOCATION_ONFIELD != 0 {
+                    self.card_reset(id, (c::RESET_LEAVE + c::RESET_MSCHANGE) as u32, c::RESET_EVENT as u32);
+                    self.card_clear_card_target(id);
+                    leave_field.push(id);
+                }
+                let pe = predirect.expect("the Spell/Trap Zone choice follows a redirect effect");
+                if self.effects[pe.0 as usize].operation != 0 {
+                    let ev = crate::chain::TEvent { event_cards: *group, event_player: controller.id(), event_value: 0, reason: self.cards[id.0 as usize].reason, reason_effect, reason_player: controller.id(), ..Default::default() };
+                    self.events.sub_solving_event.push(ev);
+                    self.proc.emplace(Unit::ExecuteOperation { effect: pe, player: controller.id() });
                 }
                 *cvit += 1;
                 Flow::Jump(4)
@@ -878,7 +948,7 @@ impl<H: Host> Duel<H> {
             card.reason = reason;
             card.reason_effect = reason_effect;
             card.reason_player = reason_player.map_or(crate::chain::PLAYER_NONE, Player::id);
-            card.sendto = SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
+            card.sendto = SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0, check_cb: false };
         }
         self.proc.emplace(Unit::Release { targets, group: None, reason_effect, reason, reason_player });
     }
@@ -1057,6 +1127,11 @@ impl<H: Host> Duel<H> {
             assert!(self.useable_count(player, MZONE, zone & 0x1f).count > 0, "tribute selection with a full field needs SelectUnselectCard, not ported yet");
             hint(self);
             self.core.select_cards = self.field.players[usize::from(player.id())].mzone.iter().flatten().copied().collect();
+            if let Some(t) = target {
+                for id in self.core.select_cards.clone() {
+                    self.set_summon_release_param(id, t);
+                }
+            }
             self.proc.emplace(Unit::SelectTributeP { player, cancelable, min, max });
             return Flow::Done;
         }
@@ -1084,7 +1159,7 @@ impl<H: Host> Duel<H> {
                         mustset.push(id);
                     }
                 }
-                let rmax = self.core.release_cards.len() as u32;
+                let rmax: u32 = self.core.release_cards.iter().map(|&id| self.cards[id.0 as usize].release_param).sum();
                 hint(self);
                 if omin > rmax {
                     if rmax > 0 {
@@ -1103,7 +1178,7 @@ impl<H: Host> Duel<H> {
             2 => {
                 let operated = self.core.operated_set.clone();
                 let rmin = operated.len() as u32;
-                let rmax = rmin;
+                let rmax: u32 = operated.iter().map(|&id| self.cards[id.0 as usize].release_param).sum();
                 let (mut nmin, mut nmax) = (omin, omax);
                 nmin = if rmax > nmin { 0 } else { nmin - rmax };
                 nmax = if rmin > nmax { 0 } else { nmax - rmin };
@@ -1134,7 +1209,7 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 let rmin = self.core.operated_set.len() as u32;
-                let rmax = rmin;
+                let rmax: u32 = self.core.operated_set.iter().map(|&id| self.cards[id.0 as usize].release_param).sum();
                 let nmin = if rmax > omin { 0 } else { omin - rmax };
                 let nmax = if rmin > omax { 0 } else { omax - rmin };
                 if (self.return_cards.canceled && nmin == 0) || nmax == 0 {
@@ -1158,7 +1233,7 @@ impl<H: Host> Duel<H> {
                 });
                 return Flow::Done;
             }
-            let total = u8::try_from(self.core.select_cards.len()).unwrap_or(u8::MAX);
+            let total = u8::try_from(self.core.select_cards.iter().map(|&id| self.cards[id.0 as usize].release_param).sum::<u32>()).unwrap_or(u8::MAX);
             *max = (*max).min(5).min(total);
             *min = (*min).min(*max);
             let mut cards = std::mem::take(&mut self.core.select_cards);
@@ -1169,7 +1244,7 @@ impl<H: Host> Duel<H> {
                 w.u8(c::MSG_SELECT_TRIBUTE as u8).u8(player.id()).u8(u8::from(cancelable || mn == 0)).u32(mn).u32(mx).u32(cards.len() as u32);
                 for id in &cards {
                     let card = &infos[id.0 as usize];
-                    w.u32(card.data.code).u8(card.controller.map_or(2, |p| p.id())).u8(card.location).u32(card.sequence).u8(1);
+                    w.u32(card.data.code).u8(card.controller.map_or(2, |p| p.id())).u8(card.location).u32(card.sequence).u8(card.release_param as u8);
                 }
             });
             self.core.select_cards = cards;
@@ -1189,7 +1264,8 @@ impl<H: Host> Duel<H> {
             return Flow::Done;
         }
         let n = self.return_cards.list.len();
-        if n > usize::from(*max) || n < usize::from(*min) {
+        let tt: u32 = self.return_cards.list.iter().map(|&id| self.cards[id.0 as usize].release_param).sum();
+        if n > usize::from(*max) || tt < u32::from(*min) {
             return retry(self);
         }
         Flow::Done
