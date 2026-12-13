@@ -788,9 +788,9 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::destroy(card_set, reason_effect, reason, reason_player, PLAYER_NONE, destination, 0)`
-    /// for destinations the port supports (the Graveyard).
+    /// (`playerid` is always `PLAYER_NONE`, so the owner receives the card).
     pub(crate) fn destroy_cards(&mut self, mut targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: u8, destination: u16) {
-        assert!(u64::from(destination) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_REMOVED) == 0, "destroying to the hand, deck or banished zone is not ported yet");
+        let destination = if u64::from(destination) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_REMOVED) == 0 { GRAVE } else { destination as u8 };
         targets.sort_unstable();
         targets.dedup();
         // `destroy_canceled` is always empty here, so a card that is already being destroyed is dropped
@@ -808,7 +808,7 @@ impl<H: Host> Duel<H> {
                 card.reason_player = Player::from_id(reason_player);
             }
             card.status |= c::STATUS_DESTROY_CONFIRMED as u32;
-            card.sendto = super::cards::SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
+            card.sendto = super::cards::SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: destination, sequence: 0 };
         }
         self.proc.emplace(Unit::Destroy { targets, group: None, reason_effect, reason, reason_player });
     }

@@ -40,7 +40,14 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
     let filler = monsters[1];
     let text = base.script(&format!("c{code}.lua")).ok_or("no script")?;
     let text = String::from_utf8_lossy(&text).into_owned();
-    let corpus = base.clone().with_card_scripts_hidden().with_script(&format!("c{code}.lua"), &text);
+    let mut corpus = base.clone().with_card_scripts_hidden().with_script(&format!("c{code}.lua"), &text);
+    // DIFF_OPP=<code>: that card, with its script, is also Set in the opponent's Spell/Trap Zone, so that a
+    // chain started by `code` can be answered (Counter Traps, quick effects).
+    let opp: Option<u32> = std::env::var("DIFF_OPP").ok().and_then(|v| v.parse().ok());
+    if let Some(o) = opp {
+        let t = base.script(&format!("c{o}.lua")).ok_or("no script for DIFF_OPP")?;
+        corpus = corpus.with_script(&format!("c{o}.lua"), &String::from_utf8_lossy(&t));
+    }
     let duel_seed = [seed, 2, 3, 4];
     let (status, duel) = lib.create_duel_with(&corpus, duel_seed, 0x100_0000, [(8000, 0, 1); 2]);
     if status != 0 {
@@ -56,6 +63,9 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
         }
     }
     let mut cards: Vec<(u8, u32, u32, u32, u32)> = vec![(0, code, 0x02, 0, 0x8), (0, filler, 0x04, 0, 0x1), (1, filler, 0x04, 0, 0x1)];
+    if let Some(o) = opp {
+        cards.push((1, o, 0x08, 0, 0x8));
+    }
     for team in 0..2u8 {
         for _ in 0..10 {
             cards.push((team, filler, 0x01, 0, 0x8));
@@ -259,7 +269,7 @@ fn real_cards_diff() {
             let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_card(&lib, &base, code, seed + 1, max)));
             let verdict = match run {
                 Ok(Ok(_)) => "agree".to_owned(),
-                Ok(Err(e)) => e.chars().take(900).collect(),
+                Ok(Err(e)) => e.chars().take(if std::env::var_os("DIFF_BYTES").is_some() { 20_000 } else { 900 }).collect(),
                 Err(e) => format!("harness/oracle panicked: {}", e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| (*s).to_owned())).unwrap_or_default()).chars().take(300).collect(),
             };
             histogram.entry(verdict).or_default().push(code);
