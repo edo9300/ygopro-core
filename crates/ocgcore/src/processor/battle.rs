@@ -758,6 +758,10 @@ impl<H: Host> Duel<H> {
                 if amount == 0 {
                     return Flow::Done;
                 }
+                // battle damage runs through `Processors::Damage` upstream with a reason card, which the effect-aware `lp_change` does not model
+                for code in [c::EFFECT_REVERSE_DAMAGE, c::EFFECT_REFLECT_DAMAGE, c::EFFECT_CHANGE_DAMAGE] {
+                    assert!(self.filter_player_effect(player.id(), code).is_empty(), "damage-modifying effects on battle damage are not ported yet");
+                }
                 Flow::Next
             }
             _ => {

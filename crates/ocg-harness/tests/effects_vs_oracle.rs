@@ -4251,6 +4251,40 @@ end",
 }
 
 #[test]
+fn damage_modifying_player_effects_agree_with_the_oracle() {
+    run(&Scenario {
+        name: "damage modifiers",
+        script: "function s.initial_effect(c)
+  local e = Effect.CreateEffect(c)
+  e:SetType(EFFECT_TYPE_IGNITION) e:SetRange(LOCATION_MZONE)
+  e:SetOperation(function(e, tp)
+    local r = Effect.CreateEffect(e:GetHandler())
+    r:SetType(EFFECT_TYPE_FIELD) r:SetCode(EFFECT_REFLECT_DAMAGE) r:SetProperty(EFFECT_FLAG_PLAYER_TARGET) r:SetTargetRange(1, 0)
+    r:SetValue(function(e, re, val, r, rp, rc) return val == 1000 end)
+    Duel.RegisterEffect(r, tp)
+    local h = Effect.CreateEffect(e:GetHandler())
+    h:SetType(EFFECT_TYPE_FIELD) h:SetCode(EFFECT_CHANGE_DAMAGE) h:SetProperty(EFFECT_FLAG_PLAYER_TARGET) h:SetTargetRange(0, 1)
+    h:SetValue(function(e, re, val, r, rp) return val // 2 end)
+    Duel.RegisterEffect(h, tp)
+    local v = Effect.CreateEffect(e:GetHandler())
+    v:SetType(EFFECT_TYPE_FIELD) v:SetCode(EFFECT_REVERSE_RECOVER) v:SetProperty(EFFECT_FLAG_PLAYER_TARGET) v:SetTargetRange(1, 0)
+    v:SetValue(function(e, re, r, rp) return true end)
+    Duel.RegisterEffect(v, tp)
+    Debug.Message('a', Duel.Damage(tp, 1000, REASON_EFFECT), Duel.GetLP(tp), Duel.GetLP(1 - tp))
+    Debug.Message('b', Duel.Damage(tp, 400, REASON_EFFECT), Duel.GetLP(tp), Duel.GetLP(1 - tp))
+    Debug.Message('c', Duel.Recover(tp, 300, REASON_EFFECT), Duel.GetLP(tp), Duel.GetLP(1 - tp))
+    Debug.Message('d', Duel.Damage(1 - tp, 600, REASON_EFFECT), Duel.GetLP(tp), Duel.GetLP(1 - tp))
+  end)
+  c:RegisterEffect(e)
+end",
+        cards: &[MZONE0],
+        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x46, 0x5b],
+        activations: Some(1), draws: (0, 0),
+    });
+}
+
+#[test]
 fn player_effect_queries_see_registered_flag_effects() {
     run(&Scenario {
         name: "player effects",

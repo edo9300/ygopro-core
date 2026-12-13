@@ -1854,3 +1854,11 @@ Not done: codes 36, 150, 243, 311, 55, 27, 63, 82, 73, 74 and others, Trap monst
 - Probe over the 395 corpus scripts naming those codes: 1042 agree, only the known `c425934` log class differs. Eight-mask sweep: agree counts equal or higher (33: 1076 → 1079, 524290: 854 → 866); only known classes differ.
 
 Not done: damage-changing effects (code 82), codes 96, 250, 313, 36, 150, 243, Trap monsters. The port is still unfinished.
+
+## Slice 112: damage- and recover-modifying player effects
+
+- `lp_change` (`Duel.Damage` / `Duel.Recover`) now follows upstream `Processors::Damage` / `Recover`: `EFFECT_REVERSE_DAMAGE` / `EFFECT_REVERSE_RECOVER` start the opposite change (`REASON_RDAMAGE` / `REASON_RRECOVER`, jumping to the return-0 step), `EFFECT_REFLECT_DAMAGE` flips the target (the unit keeps an `is_reflected` flag; the event, message and LP change hit the other player), `EFFECT_CHANGE_DAMAGE` folds the amount and returns early on 0. The final return value is the amount, or 0 when reversed or reflected, as upstream.
+- The four codes are admitted at the gate as field auras. Battle damage (`damage_unit`) is a separate effect-free unit that lacks upstream's reason card, so it asserts that none of these effects applies to the damaged player instead of silently ignoring them.
+- New scenario `damage_modifying_player_effects_agree_with_the_oracle` (reflect, halve, reverse a recover; matches the oracle). Probe over the 111 corpus scripts naming these codes: 238 agree, 11 battle-damage refusals, no divergence. Eight-mask sweep: only known classes differ, plus two loud battle-damage refusals (4848423).
+
+Not done: battle damage through those effects (needs `reason_card` in the Damage unit), `EFFECT_CANNOT_LOSE_LP`, codes 96, 250, 313, 36, 150, 243, Trap monsters. The port is still unfinished.
