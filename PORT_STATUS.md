@@ -1818,3 +1818,10 @@ Not done: the other redirect effect codes at the gate, a dedicated scenario for 
 - Eight-mask sweep: agree counts equal or higher (mask 33: 1059 → 1064); only the known pointer-order (9267769, 25700114, 21501961) and `c425934`/`oldf` log classes differ.
 
 Not done: the rest of the refusal backlog (codes 36, 90, 103, 150, 242, 243 and others), Trap monsters, redirect codes 61–64 at the gate. The port is still unfinished.
+
+## Slice 107: function-valued monster-property effects admitted
+
+- `monster_props` also admits a value function (`EFFECT_FLAG_FUNC_VALUE`): every consumer in `card_props` reads the value through `effect_get_value`, which already calls the function. Lifts the code-103 refusals (`EFFECT_SET_BASE_ATTACK` with a function, e.g. 6924874).
+- Eight-mask sweep: agree counts equal or higher (mask 33: 1064 → 1067, 262146: 745 → 754); only known classes differ (9267769, 25700114 pointer-order, `c425934`/`oldf` logs).
+
+Not done: the rest of the refusal backlog (36, 90, 150, 242, 243, ...), Trap monsters. The port is still unfinished.

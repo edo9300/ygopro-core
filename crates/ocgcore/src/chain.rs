@@ -1277,8 +1277,7 @@ impl<H: Host> Duel<H> {
             && [c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_ADD_RACE, c::EFFECT_CHANGE_LEVEL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE,
                 c::EFFECT_REMOVE_ATTRIBUTE, c::EFFECT_CHANGE_ATTRIBUTE, c::EFFECT_REMOVE_RACE, c::EFFECT_CHANGE_RACE, c::EFFECT_ADD_CODE, c::EFFECT_REMOVE_CODE, c::EFFECT_CHANGE_CODE, c::EFFECT_CHANGE_SETCODE].contains(&u64::from(d.code))
             && d.handler.is_some()
-            && d.operation == 0
-            && d.flag[0] & 0x2 == 0;
+            && d.operation == 0;
         // `EFFECT_PRE_MONSTER` on a Trap card is a Trap Monster: its Special Summon changes the disabled-location bits
         // (`refresh_location_info_instant`, not ported), so only non-Trap cards may carry it.
         let pre_monster = kind == c::EFFECT_TYPE_SINGLE
