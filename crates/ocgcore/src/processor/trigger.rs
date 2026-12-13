@@ -21,7 +21,7 @@ impl<H: Host> Duel<H> {
     }
 
     pub(crate) fn handler_of(&self, e: EffectId) -> CardId {
-        self.effects[e.0 as usize].handler.expect("an effect on a chain has a handler")
+        self.effect_get_handler(e).expect("an effect on a chain has a handler")
     }
 
     fn has_relation(&self, card: CardId, ch: &Chain) -> bool {
@@ -145,7 +145,6 @@ impl<H: Host> Duel<H> {
             let d = &self.effects[e.0 as usize];
             (u64::from(d.kind), d.flag[0], u64::from(d.range))
         };
-        assert!(kind & c::EFFECT_TYPE_XMATERIAL == 0, "xyz material effects are not ported yet");
         if flags & eflag::FIELD_ONLY == 0
             && ((kind & c::EFFECT_TYPE_SINGLE != 0
                 && flags & eflag::SINGLE_RANGE == 0
@@ -158,7 +157,7 @@ impl<H: Host> Duel<H> {
             if !self.field.is_flag(c::DUEL_TCG_SEGOC_NONPUBLIC) {
                 let k = &self.cards[handler.0 as usize];
                 let hidden_hand = u64::from(ch.triggering_location) == c::LOCATION_HAND && k.position & c::POS_FACEDOWN as u32 != 0;
-                let out_of_range = range != 0 && range & u64::from(ch.triggering_location) == 0;
+                let out_of_range = range != 0 && !self.effect_in_range_of_chain(e, u64::from(ch.triggering_location));
                 if hidden_hand || u64::from(ch.triggering_location) == c::LOCATION_DECK || out_of_range {
                     return false;
                 }

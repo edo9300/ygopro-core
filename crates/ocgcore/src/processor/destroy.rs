@@ -460,7 +460,7 @@ impl<H: Host> Duel<H> {
                         let mut sub = false;
                         for peff in eset {
                             if self.effect_check_value_condition(peff, &args) {
-                                let handler = self.effects[peff.0 as usize].handler.expect("a substitute effect has a handler");
+                                let handler = self.effect_get_handler(peff).expect("a substitute effect has a handler");
                                 if !extra.contains(&handler) {
                                     extra.push(handler);
                                 }
@@ -644,7 +644,7 @@ impl<H: Host> Duel<H> {
                     let mut sub = false;
                     for peff in self.card_filter_effect(pcard, c::EFFECT_DESTROY_SUBSTITUTE as u32, true) {
                         if self.effect_check_value_condition(peff, &args) {
-                            let handler = self.effects[peff.0 as usize].handler.expect("a substitute effect has a handler");
+                            let handler = self.effect_get_handler(peff).expect("a substitute effect has a handler");
                             if !self.core.battle_destroy_rep.contains(&handler) {
                                 self.core.battle_destroy_rep.push(handler);
                             }

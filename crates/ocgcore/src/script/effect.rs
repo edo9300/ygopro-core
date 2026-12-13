@@ -84,6 +84,8 @@ pub struct EffectData {
     pub active_sequence: u32,
     /// Upstream: `active_type`: the handler's type while the effect is on the chain.
     pub active_type: u32,
+    /// Upstream: `active_handler`: the Xyz monster a chained effect's handler was attached to when it was put on the chain.
+    pub active_handler: Option<CardId>,
     /// The effect's Lua object.
     pub lua: ObjHandle,
 }
@@ -127,6 +129,7 @@ impl EffectData {
             active_location: 0,
             active_sequence: 0,
             active_type: 0,
+            active_handler: None,
             lua: ObjHandle::default(),
         }
     }

@@ -27,15 +27,15 @@ impl<H: Host> Duel<H> {
         let pending = std::mem::take(&mut self.core.new_ochain);
         for ch in pending {
             let e = ch.triggering_effect;
-            let (delay, field_only, is_field, range, handler) = {
+            let (delay, field_only, is_field, _range, handler) = {
                 let d = &self.effects[e.0 as usize];
-                (d.flag[0] & crate::chain::eflag::DELAY != 0, d.flag[0] & crate::chain::eflag::FIELD_ONLY != 0, u64::from(d.kind) & c::EFFECT_TYPE_FIELD != 0, u64::from(d.range), d.handler.expect("a trigger has a handler"))
+                (d.flag[0] & crate::chain::eflag::DELAY != 0, d.flag[0] & crate::chain::eflag::FIELD_ONLY != 0, u64::from(d.kind) & c::EFFECT_TYPE_FIELD != 0, u64::from(d.range), self.effect_get_handler(e).expect("a trigger has a handler"))
             };
             if delay {
                 self.core.new_ochain.push(ch);
                 continue;
             }
-            if field_only || !is_field || range & u64::from(ch.triggering_location) != 0 {
+            if field_only || !is_field || self.effect_in_range_of_chain(e, u64::from(ch.triggering_location)) {
                 let (k, code) = (&self.cards[handler.0 as usize], self.cards[handler.0 as usize].data.code);
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_MISSED_EFFECT as u8);
@@ -60,14 +60,7 @@ impl<H: Host> Duel<H> {
         if max == 0 || pf.mzone.iter().flatten().count() == 0 {
             return;
         }
-        // `get_mzone_limit`
-        let mut used = (pf.used_location & 0x1f).count_ones() as i32;
-        let mut zones = 5;
-        if self.field.is_flag(c::DUEL_EMZONE) {
-            zones = 7;
-            used += i32::from(pf.mzone[5].is_some()) + i32::from(pf.mzone[6].is_some());
-        }
-        let fcount = zones - used;
+        let fcount = self.mzone_limit(player.id(), player.id(), crate::zones::LOCATION_REASON_TOFIELD);
         let ct = self.useable_count(player, MZONE, zone).count;
         assert!(!(min == 0 && ct > 0 && fcount > 0), "optional tributes need SelectYesNo, not ported yet");
         let min = (min as i32).max(-fcount + 1);
@@ -403,7 +396,7 @@ impl<H: Host> Duel<H> {
                     None => self.core.summon_count[p] += 1,
                     Some(pextra) => {
                         self.core.extra_summon[p] = true;
-                        if let Some(handler) = self.effects[pextra.0 as usize].handler {
+                        if let Some(handler) = self.effect_get_handler(pextra) {
                             let code = self.cards[handler.0 as usize].data.code;
                             emit(&mut self.out, |w| {
                                 w.u8(c::MSG_HINT as u8).u8(c::HINT_CARD as u8).u8(0).u64(u64::from(code));
@@ -553,7 +546,8 @@ impl<H: Host> Duel<H> {
         match step {
             0 => {
                 let card = &self.cards[target.0 as usize];
-                if card.location != crate::field::HAND || u64::from(card.data.card_type) & c::TYPE_MONSTER == 0 || !self.is_setable_mzone_ignoring(target, player, ignore_count) {
+                let (in_hand, monster) = (card.location == crate::field::HAND, u64::from(card.data.card_type) & c::TYPE_MONSTER != 0);
+                if !in_hand || !monster || self.card_is_affected_by_effect(target, c::EFFECT_CANNOT_MSET as u32).is_some() || !self.is_setable_mzone_ignoring(target, player, ignore_count) {
                     return Flow::Done;
                 }
                 self.returns = 0i32.to_le_bytes().to_vec();
@@ -565,7 +559,10 @@ impl<H: Host> Duel<H> {
             }
             2 => {
                 self.core.tributes.clear();
-                let (min, max) = self.tribute_count(target);
+                let (min, mut max) = self.tribute_count(target);
+                if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, player.id(), target, player.id(), true) {
+                    max = 0;
+                }
                 self.select_tributes(target, player, zone, min, max);
                 Flow::Jump(3)
             }

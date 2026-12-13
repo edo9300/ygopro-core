@@ -223,7 +223,7 @@ impl<H: Host> Duel<H> {
                 && e.range & u16::try_from(c::LOCATION_HAND).unwrap() != 0
                 && e.kind & ty(c::EFFECT_TYPE_TRIGGER_O) != 0
                 && u64::from(e.code) & c::EVENT_PHASE == 0;
-            if in_range(e, card, false) || hand_trigger {
+            if in_range(e, card, card.overlay_target.is_some()) || hand_trigger {
                 self.field_add_effect(effect_id)?;
             }
         }
@@ -280,7 +280,7 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `card::xyz_add`. The materials' `EFFECT_TYPE_XMATERIAL` field effects are refused by the gate.
+    /// Upstream: `card::xyz_add`.
     pub(crate) fn card_xyz_add(&mut self, target: CardId, mat: CardId) {
         if self.cards[mat.0 as usize].location != 0 {
             return;
@@ -294,6 +294,11 @@ impl<H: Host> Duel<H> {
         k.location = c::LOCATION_OVERLAY as u8;
         k.sequence = n;
         self.sync_overlay_locs();
+        for e in self.cards[mat.0 as usize].effects.xmaterial.0.iter().map(|&(_, e)| e).collect::<Vec<_>>() {
+            if self.effects[e.0 as usize].kind & ty(c::EFFECT_TYPE_FIELD) != 0 {
+                self.field_add_effect(e).expect("an Xyz material's field effect registers");
+            }
+        }
     }
 
     /// Upstream: `card::xyz_remove`.
@@ -317,6 +322,11 @@ impl<H: Host> Duel<H> {
         k.ov_loc = None;
         for (i, m) in self.cards[target.0 as usize].xyz_materials.clone().into_iter().enumerate() {
             self.cards[m.0 as usize].sequence = i as u32;
+        }
+        for e in self.cards[mat.0 as usize].effects.xmaterial.0.iter().map(|&(_, e)| e).collect::<Vec<_>>() {
+            if self.effects[e.0 as usize].kind & ty(c::EFFECT_TYPE_FIELD) != 0 {
+                self.field_remove_effect(e);
+            }
         }
     }
 
@@ -869,7 +879,7 @@ impl<H: Host> Duel<H> {
     fn registers_on_field(&self, effect_id: EffectId, card_id: CardId) -> bool {
         let e = &self.effects[effect_id.0 as usize];
         let card = &self.cards[card_id.0 as usize];
-        in_range(e, card, false)
+        in_range(e, card, card.overlay_target.is_some())
             || (e.range & u16::try_from(c::LOCATION_HAND).unwrap() != 0
                 && e.kind & ty(c::EFFECT_TYPE_TRIGGER_O) != 0
                 && u64::from(e.code) & c::EVENT_PHASE == 0)
@@ -984,7 +994,7 @@ impl<H: Host> Duel<H> {
         let renumber = |ids: &EffectContainer, only_in_range: bool, single_range_only: bool, effects: &mut Vec<EffectData>, field: &mut crate::field::Field, card: &Card| {
             for &(_, e) in &ids.0 {
                 let data = &mut effects[e.0 as usize];
-                let ok = (!single_range_only || data.flag[0] & FLAG_SINGLE_RANGE != 0) && (!only_in_range || in_range(data, card, false));
+                let ok = (!single_range_only || data.flag[0] & FLAG_SINGLE_RANGE != 0) && (!only_in_range || in_range(data, card, card.overlay_target.is_some()));
                 if ok {
                     data.id = field.next_field_id();
                 }
