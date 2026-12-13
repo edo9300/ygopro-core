@@ -58,7 +58,9 @@ impl<H: Host> Duel<H> {
         if !self.check_spsummon_cost_condition(card, playerid, sumtype) {
             return false;
         }
-        assert!(self.filter_player_effect(playerid, c::EFFECT_DEVINE_LIGHT).is_empty(), "EFFECT_DEVINE_LIGHT is not ported yet");
+        if sumpos & c::POS_FACEDOWN as u32 != 0 && !self.filter_player_effect(playerid, c::EFFECT_DEVINE_LIGHT).is_empty() {
+            sumpos = (sumpos & c::POS_FACEUP as u32) | ((sumpos & c::POS_FACEDOWN as u32) >> 1);
+        }
         for eff in self.filter_player_effect(playerid, c::EFFECT_CANNOT_SPECIAL_SUMMON) {
             let target = self.effects[eff.0 as usize].target;
             if target == 0 {
@@ -103,7 +105,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `card::is_can_be_special_summoned`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn card_can_be_special_summoned(&mut self, card: CardId, reason_effect: EffectId, sumtype: u32, sumpos: u32, sumplayer: u8, toplayer: u8, nocheck: bool, nolimit: bool, zone: u32) -> bool {
+    pub(crate) fn card_can_be_special_summoned(&mut self, card: CardId, reason_effect: EffectId, sumtype: u32, mut sumpos: u32, sumplayer: u8, toplayer: u8, nocheck: bool, nolimit: bool, zone: u32) -> bool {
         if self.effect_get_handler(reason_effect) == Some(card) {
             self.effects[reason_effect.0 as usize].status |= c::EFFECT_STATUS_SUMMON_SELF as u16;
         }
@@ -131,7 +133,9 @@ impl<H: Host> Duel<H> {
         if faceup_extra_pendulum && (st == 0x4300_0000 || st == 0x4600_0000 || st == 0x4900_0000) {
             return false;
         }
-        assert!(self.filter_player_effect(sumplayer.min(1), c::EFFECT_DEVINE_LIGHT).is_empty(), "EFFECT_DEVINE_LIGHT is not ported yet");
+        if sumpos & c::POS_FACEDOWN as u32 != 0 && !self.filter_player_effect(sumplayer.min(1), c::EFFECT_DEVINE_LIGHT).is_empty() {
+            sumpos = (sumpos & c::POS_FACEUP as u32) | ((sumpos & c::POS_FACEDOWN as u32) >> 1);
+        }
         let sumtype = sumtype | SUMMON_TYPE_SPECIAL;
         if sumplayer <= 1 && !self.is_player_can_spsummon(Some(reason_effect), sumtype, sumpos, sumplayer, toplayer, card) {
             return false;
@@ -193,7 +197,10 @@ impl<H: Host> Duel<H> {
     pub(crate) fn special_summon(&mut self, targets: Vec<CardId>, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32) {
         assert!(!self.field.is_flag(c::DUEL_EMZONE), "the Extra Monster Zone rules are not ported yet");
         assert!(!self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD), "the old special summon counting is not ported yet");
-        assert!(positions & c::POS_FACEDOWN as u32 == 0 || self.filter_player_effect(sumplayer, c::EFFECT_DEVINE_LIGHT).is_empty(), "EFFECT_DEVINE_LIGHT is not ported yet");
+        let mut positions = positions;
+        if positions & c::POS_FACEDOWN as u32 != 0 && !self.filter_player_effect(sumplayer, c::EFFECT_DEVINE_LIGHT).is_empty() {
+            positions = (positions & c::POS_FACEUP as u32) | ((positions & c::POS_FACEDOWN as u32) >> 1);
+        }
         let forced = self.filter_player_effect(sumplayer, c::EFFECT_FORCE_SPSUMMON_POSITION);
         let mut sorted = targets;
         sorted.sort_unstable();
@@ -211,7 +218,10 @@ impl<H: Host> Duel<H> {
     pub(crate) fn special_summon_step(&mut self, target: CardId, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32) {
         assert!(!self.field.is_flag(c::DUEL_EMZONE), "the Extra Monster Zone rules are not ported yet");
         assert!(!self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD), "the old special summon counting is not ported yet");
-        assert!(positions & c::POS_FACEDOWN as u32 == 0 || self.filter_player_effect(sumplayer, c::EFFECT_DEVINE_LIGHT).is_empty(), "EFFECT_DEVINE_LIGHT is not ported yet");
+        let mut positions = positions;
+        if positions & c::POS_FACEDOWN as u32 != 0 && !self.filter_player_effect(sumplayer, c::EFFECT_DEVINE_LIGHT).is_empty() {
+            positions = (positions & c::POS_FACEUP as u32) | ((positions & c::POS_FACEDOWN as u32) >> 1);
+        }
         let forced = self.filter_player_effect(sumplayer, c::EFFECT_FORCE_SPSUMMON_POSITION);
         self.prepare_special_summon(target, sumtype, sumplayer, playerid, nocheck, nolimit, positions, &forced);
         self.proc.emplace(Unit::SpSummonStep { targets: None, target, zone });

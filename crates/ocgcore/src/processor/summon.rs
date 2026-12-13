@@ -591,7 +591,14 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             9 => {
-                let mut positions = if self.field.is_flag(c::DUEL_NORMAL_SUMMON_FACEUP_DEF) { c::POS_FACEUP as u32 } else { c::POS_FACEUP_ATTACK as u32 };
+                let mut positions = if self.field.is_flag(c::DUEL_NORMAL_SUMMON_FACEUP_DEF)
+                    || !self.filter_player_effect(player.id(), c::EFFECT_NORMAL_SUMMON_FACEUP_DEFENSE).is_empty()
+                    || !self.filter_player_effect(player.id(), c::EFFECT_DEVINE_LIGHT).is_empty()
+                {
+                    c::POS_FACEUP as u32
+                } else {
+                    c::POS_FACEUP_ATTACK as u32
+                };
                 let mut targetplayer = player;
                 if let Some(pe) = *proc_effect {
                     let d = &self.effects[pe.0 as usize];

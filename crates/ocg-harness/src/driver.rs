@@ -66,14 +66,19 @@ impl Responder {
                 }
                 unreachable!()
             }
-            Prompt::Battle { attackers, to_m2, to_ep, .. } => {
+            Prompt::Battle { activate, attackers, to_m2, to_ep, .. } => {
                 if attackers > 0 && self.below(10) < 8 {
                     prompt::command_response(1, self.below(attackers))
                 } else if to_m2 {
                     prompt::command_response(2, 0)
-                } else {
-                    assert!(to_ep, "battle prompt with no way out");
+                } else if to_ep {
                     prompt::command_response(3, 0)
+                } else if attackers > 0 {
+                    // a forced attack (`EFFECT_MUST_ATTACK`): neither phase change is offered, so the only way out is to attack
+                    prompt::command_response(1, self.below(attackers))
+                } else {
+                    assert!(activate > 0, "battle prompt with no way out");
+                    prompt::command_response(0, self.below(activate))
                 }
             }
             Prompt::Place { player, count, flag } => {

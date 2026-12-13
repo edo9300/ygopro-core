@@ -498,7 +498,7 @@ pub(crate) trait DuelAccess {
     fn card_data_type(&self, card: crate::ids::CardId) -> u32;
     fn start_remove_counter(&mut self, card: crate::ids::CardId, rplayer: u8, kind: u16, count: u16);
     fn card_remove_all_counters(&mut self, card: crate::ids::CardId) -> u32;
-    fn card_can_remove_counter(&self, card: crate::ids::CardId, kind: u16, count: u16) -> Option<bool>;
+    fn card_can_remove_counter(&mut self, player: u8, card: crate::ids::CardId, kind: u16, count: u16, reason: u32) -> bool;
     fn card_counter(&self, card: crate::ids::CardId, kind: u16) -> u32;
     fn card_all_counters(&self, card: crate::ids::CardId) -> Vec<(u16, u32)>;
     fn add_counter_effect(&mut self, card: crate::ids::CardId, code: u64, value: i32, target: i32) -> crate::ids::EffectId;
@@ -707,7 +707,7 @@ pub(crate) trait DuelAccess {
     fn card_by_card_id(&self, id: u32) -> Option<crate::ids::CardId>;
     /// `Duel.IsCanAddCounter` / `IsCanRemoveCounter`; `None` while the effects they consult exist.
     fn player_can_place_counter(&mut self, player: u8, kind: u16, count: u16, card: crate::ids::CardId) -> Option<bool>;
-    fn player_can_remove_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16) -> Option<bool>;
+    fn player_can_remove_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16, reason: u32) -> bool;
     /// `Duel.RemoveCounter`.
     fn start_remove_field_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16, reason: u32);
     /// `Duel.SelectDisableField` (`all_field` is its sixth argument): queues the zone prompt, or returns

@@ -2838,11 +2838,9 @@ fn counter_args(cx: &mut Cx<'_>) -> Result<Option<(u8, bool, bool, u16, u16, u32
 
 /// `Duel.IsCanRemoveCounter(player, own, opponent, type, count, reason)`.
 fn is_can_remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let Some((p, own, opponent, kind, count, _reason)) = counter_args(cx)? else { return Ok(Flow::Return) };
-    match duel(cx)?.player_can_remove_counter(p, own, opponent, kind, count) {
-        Some(b) => cx.push_boolean(b),
-        None => return Err(ScriptError::new("EFFECT_RCOUNTER_REPLACE effects are not ported yet")),
-    }
+    let Some((p, own, opponent, kind, count, reason)) = counter_args(cx)? else { return Ok(Flow::Return) };
+    let can = duel(cx)?.player_can_remove_counter(p, own, opponent, kind, count, reason);
+    cx.push_boolean(can);
     Ok(Flow::Return)
 }
 

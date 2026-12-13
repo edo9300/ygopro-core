@@ -985,12 +985,12 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.filter_player_effect(player, crate::types::constants::EFFECT_CANNOT_PLACE_COUNTER).is_empty().then_some(true)
     }
 
-    fn player_can_remove_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16) -> Option<bool> {
+    fn player_can_remove_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16, reason: u32) -> bool {
+        // upstream: `field::is_player_can_remove_counter` (the plain count, then any activateable `EFFECT_RCOUNTER_REPLACE` effect)
         if self.field_counter_total(player, own, opponent, kind) >= u32::from(count) {
-            return Some(true);
+            return true;
         }
-        let replace = crate::types::constants::EFFECT_RCOUNTER_REPLACE as u32 + u32::from(kind);
-        self.field.effects.continuous.range(replace).is_empty().then_some(false)
+        self.rcounter_replace_check(player, kind, count, reason)
     }
 
     fn start_remove_field_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16, reason: u32) {
@@ -2557,12 +2557,12 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         if u64::from(k.position) & c::POS_FACEDOWN != 0 {
             return Some(false);
         }
-        if !self.card_filter_effect(card, c::EFFECT_CANNOT_TURN_SET as u32, false).is_empty() {
-            return None;
+        if self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_TURN_SET as u32).is_some() {
+            return Some(false);
         }
         let rp = self.core.reason_player;
         if rp < 2 && !self.filter_player_effect(rp, c::EFFECT_CANNOT_TURN_SET).is_empty() {
-            return None;
+            return Some(false);
         }
         Some(true)
     }
@@ -2582,8 +2582,19 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             return Some(false);
         }
         let p = player.unwrap_or(self.core.reason_player);
-        if p < 2 && !self.filter_player_effect(p, c::EFFECT_CANNOT_DISCARD_HAND).is_empty() {
-            return None;
+        // upstream: `field::is_player_can_discard_hand`
+        if p < 2 {
+            let reason_effect = self.core.reason_effect;
+            for peff in self.filter_player_effect(p, c::EFFECT_CANNOT_DISCARD_HAND) {
+                let target = self.effects[peff.0 as usize].target;
+                if target == 0 {
+                    return Some(false);
+                }
+                let args = [crate::effects::CArg::Effect(Some(peff)), crate::effects::CArg::Card(card), crate::effects::CArg::Effect(reason_effect), crate::effects::CArg::Int(i64::from(reason))];
+                if self.check_condition_args(target, &args) {
+                    return Some(false);
+                }
+            }
         }
         Some(true)
     }
@@ -3309,7 +3320,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(!self.card_is_affected_by(card, Some(effect)))
     }
 
-    /// `card::is_setable_szone(player, ignore_fd)`; `None` when an `EFFECT_SSET_COST` effect exists.
+    /// `card::is_setable_szone(player, ignore_fd)`.
     fn card_setable_szone(&mut self, card: CardId, player: u8, ignore_fd: bool) -> Option<bool> {
         use crate::types::constants as c;
         let i = card.0 as usize;
@@ -3320,16 +3331,16 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
                 return Some(false);
             }
         }
-        if !self.card_filter_effect(card, c::EFFECT_SSET_COST as u32, false).is_empty() {
-            return None;
-        }
         if t & c::TYPE_MONSTER != 0 && self.card_is_affected_by_effect(card, c::EFFECT_MONSTER_SSET as u32).is_none() {
             return Some(false);
         }
         if u64::from(self.cards[i].status) & c::STATUS_FORBIDDEN != 0 {
             return Some(false);
         }
-        Some(!self.sset_blocked(card, player))
+        if self.sset_blocked(card, player) {
+            return Some(false);
+        }
+        Some(self.check_cost_condition(card, c::EFFECT_SSET_COST as u32, player))
     }
 
     fn spell_set_group(&mut self, setplayer: u8, toplayer: u8, cards: Vec<CardId>, confirm: bool) {
@@ -3460,13 +3471,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         total
     }
 
-    /// `field::is_player_can_remove_counter` for a card; `None` when `EFFECT_RCOUNTER_REPLACE` effects exist.
-    fn card_can_remove_counter(&self, card: CardId, kind: u16, count: u16) -> Option<bool> {
+    /// `field::is_player_can_remove_counter` for a card.
+    fn card_can_remove_counter(&mut self, player: u8, card: CardId, kind: u16, count: u16, reason: u32) -> bool {
         if self.card_counter(card, kind) >= u32::from(count) {
-            return Some(true);
+            return true;
         }
-        if self.field.effects.continuous.range(crate::types::constants::EFFECT_RCOUNTER_REPLACE as u32 + u32::from(kind)).is_empty() { Some(false) } else { None }
+        self.rcounter_replace_check(player, kind, count, reason)
     }
+
 
     fn card_counter(&self, card: CardId, kind: u16) -> u32 {
         self.cards[card.0 as usize].counters.get(&kind).map_or(0, |n| u32::from(n[0]) + u32::from(n[1]))
@@ -4245,33 +4257,14 @@ impl<H: Host> Duel<H> {
 
     /// `card::get_type` for a query: the unconditional, plain-valued type effects (`Duel.Equip`'s
     /// type change; the support gate admits no others) applied to the printed type.
-    fn query_type(&self, id: CardId) -> u32 {
+    fn query_type(&mut self, id: CardId) -> u32 {
         use crate::types::constants as c;
         let k = &self.cards[id.0 as usize];
         if k.location == field::SZONE && k.pzone {
             return (c::TYPE_PENDULUM + c::TYPE_SPELL) as u32;
         }
-        let mut kind = k.data.card_type;
-        let single = &k.effects.single;
-        let mut effects: Vec<crate::ids::EffectId> = single.range(c::EFFECT_ADD_TYPE as u32);
-        effects.extend(single.range(c::EFFECT_REMOVE_TYPE as u32));
-        let mut changes: Vec<crate::ids::EffectId> = single.range(c::EFFECT_CHANGE_TYPE as u32);
-        changes.sort_by_key(|e| self.effects[e.0 as usize].id);
-        effects.extend(changes);
-        for e in effects {
-            let d = &self.effects[e.0 as usize];
-            if d.operation != 0 {
-                continue; // summon-conditional: only the summon-context `get_type` applies it
-            }
-            assert!(d.flag[0] & 0x0002 == 0 && d.condition == 0, "a type effect with a function value or condition is not supported in queries");
-            let value = d.value as u32;
-            kind = match u64::from(d.code) {
-                c::EFFECT_ADD_TYPE => kind | value,
-                c::EFFECT_REMOVE_TYPE => kind & !value,
-                _ => value,
-            };
-        }
-        kind
+        // upstream `card::get_infos` reports `get_type()`: single, aura and equip type effects all apply
+        self.card_get_type(id)
     }
 
     /// The stats a query reports for a card with stat or level effects; `None` for the printed values.
@@ -4324,7 +4317,8 @@ impl<H: Host> Duel<H> {
         let related = self.is_related_to_chains(id) || self.query_is_public_effect(id);
         let stats = self.query_stats(id);
         let props = self.query_props(id);
-        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), props, stats, &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
+        let qtype = self.query_type(id);
+        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), qtype, props, stats, &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
         Some(w.finish())
     }
 
@@ -4374,11 +4368,12 @@ impl<H: Host> Duel<H> {
                 }
             };
             let props: std::collections::HashMap<CardId, (u32, u64, [u32; 2])> = ids.iter().map(|&id| (id, self.query_props(id))).collect();
+            let types: std::collections::HashMap<CardId, u32> = ids.iter().map(|&id| (id, self.query_type(id))).collect();
             let publics: std::collections::HashSet<CardId> = ids.iter().copied().filter(|&id| self.query_is_public_effect(id)).collect();
             let stats: std::collections::HashMap<CardId, [i32; 6]> = ids.into_iter().filter_map(|id| self.query_stats(id).map(|s| (id, s))).collect();
             let pf = &self.field.players[usize::from(player.id())];
             let mut one = |slot: Option<CardId>| match slot {
-                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id) || publics.contains(&id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), self.query_type(id), props[&id], stats.get(&id).copied(), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
+                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id) || publics.contains(&id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), types[&id], props[&id], stats.get(&id).copied(), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
                 None => {
                     body.i16(0);
                 }
