@@ -37,7 +37,7 @@ fn group_get_lua_ref(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 fn effect_get_lua_ref(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = crate::ids::EffectId::from_lua(cx, 1)?;
-    let h = duel(cx)?.effect_handle(id);
+    let h = super::card::effect_object(cx, id)?;
     cx.push_integer(i64::from(h.strong));
     Ok(Flow::Return)
 }

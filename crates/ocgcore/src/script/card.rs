@@ -549,7 +549,11 @@ fn set_status(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn get_card_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     let code: u32 = cx.int_or(2, 0);
-    let handles = duel_of(cx)?.card_get_card_effect(id, code);
+    let effects = duel_of(cx)?.card_get_card_effect(id, code);
+    let mut handles = Vec::new();
+    for e in effects {
+        handles.push(effect_object(cx, e)?);
+    }
     if handles.is_empty() {
         cx.push_nil();
         return Ok(Flow::Return);
@@ -563,8 +567,9 @@ fn get_card_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Card:GetOwnEffects()`.
 fn get_own_effects(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
-    for h in &duel_of(cx)?.card_get_own_effects(id) {
-        cx.push_object(h);
+    for e in duel_of(cx)?.card_get_own_effects(id) {
+        let h = effect_object(cx, e)?;
+        cx.push_object(&h);
     }
     Ok(Flow::Return)
 }
@@ -677,9 +682,18 @@ fn is_gemini_state(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// native (markers, counter and Gemini effects) need one too, or scripts that list the card's
 /// effects (`GetOwnEffects`, `GetCardEffect`, `IsHasEffect`) get nil for them.
 fn give_lua_object(cx: &mut Cx<'_>, effect: EffectId) -> Result<(), ScriptError> {
+    if duel_of(cx)?.effect_handle(effect).strong != 0 {
+        return Ok(());
+    }
     let handle = cx.register_object(crate::script::lua::ObjKind::Effect, effect.0, false);
     duel_of(cx)?.effect_mut(effect).ok_or_else(|| ScriptError::new("Attempting to access deleted object."))?.lua = handle;
     Ok(())
+}
+
+/// The effect's Lua object, created now when the core built the effect without one (upstream creates it in `duel::new_effect`).
+pub(super) fn effect_object(cx: &mut Cx<'_>, effect: EffectId) -> Result<crate::script::lua::ObjHandle, ScriptError> {
+    give_lua_object(cx, effect)?;
+    Ok(duel_of(cx)?.effect_handle(effect))
 }
 
 /// `Card:EnableGeminiState()`.
@@ -693,8 +707,9 @@ fn enable_gemini_state(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Card:GetActivateEffect()`.
 fn get_activate_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
-    for h in &duel_of(cx)?.card_activate_effects(id) {
-        cx.push_object(h);
+    for e in duel_of(cx)?.card_activate_effects(id) {
+        let h = effect_object(cx, e)?;
+        cx.push_object(&h);
     }
     Ok(Flow::Return)
 }
@@ -972,7 +987,7 @@ fn check_activate_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let Some((e, ev)) = duel_of(cx)?.check_activate_effect(card, neglect_con, neglect_cost, copy_info, apply) else {
         return Ok(Flow::Return);
     };
-    let h = duel_of(cx)?.effect_handle(e);
+    let h = effect_object(cx, e)?;
     cx.push_object(&h);
     if !copy_info || u64::from(ev.event_code) == c::EVENT_FREE_CHAIN {
         return Ok(Flow::Return);
@@ -988,7 +1003,7 @@ fn check_activate_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.push_integer(i64::from(ev.event_value));
     match ev.reason_effect {
         Some(r) => {
-            let h = duel_of(cx)?.effect_handle(r);
+            let h = effect_object(cx, r)?;
             cx.push_object(&h);
         }
         None => cx.push_nil(),
@@ -1247,7 +1262,10 @@ fn is_has_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if check_player != 2 {
         effects.retain(|&e| duel.effect_check_count(e, check_player));
     }
-    let handles: Vec<_> = effects.into_iter().map(|e| duel.effect_handle(e)).collect();
+    let mut handles = Vec::new();
+    for e in effects {
+        handles.push(effect_object(cx, e)?);
+    }
     if handles.is_empty() {
         cx.push_nil();
     }
@@ -1968,7 +1986,7 @@ fn get_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let e = card_of(cx, id)?.reason_effect;
     match e {
         Some(e) => {
-            let h = duel_of(cx)?.effect_handle(e);
+            let h = effect_object(cx, e)?;
             cx.push_object(&h);
         }
         None => cx.push_nil(),

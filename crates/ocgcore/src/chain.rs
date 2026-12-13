@@ -633,6 +633,7 @@ impl<H: Host> Duel<H> {
                 data.value = i32::from(chain_id);
                 data.reset_flag = (c::RESET_CHAIN | c::RESET_EVENT) as u32 | reset_flag;
                 self.effects.push(data);
+                self.register_pushed_effect();
                 self.card_add_effect(card, neg)?;
             }
         }
@@ -652,6 +653,7 @@ impl<H: Host> Duel<H> {
         data.value = i32::from(chain_id);
         data.reset_flag = (if reset_chain { c::RESET_CHAIN as u32 } else { 0 }) | c::RESET_EVENT as u32 | value as u32;
         self.effects.push(data);
+        self.register_pushed_effect();
         self.card_add_effect(handler, neg).expect("a disable-chain mark can be registered");
     }
 
@@ -1504,10 +1506,10 @@ impl<H: Host> Duel<H> {
         // `EFFECT_TO_GRAVE_REDIRECT_CB` on a card: read by the `SendTo` unit (steps 3, 5, 7 and 8).
         let to_grave_redirect_cb = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_TO_GRAVE_REDIRECT_CB && d.handler.is_some();
         // Plain single effects whose consumers all go through `card_is_affected_by_effect` / `card_filter_effect`:
-        // `EFFECT_CANNOT_CHANGE_CONTROL` (`is_control_can_be_changed`), `EFFECT_ADD_EXTRA_TRIBUTE` (tribute lists),
+        // `EFFECT_CANNOT_CHANGE_CONTROL` (`is_control_can_be_changed`), `EFFECT_ADD_EXTRA_TRIBUTE` (tribute lists), `EFFECT_DECREASE_TRIBUTE` / `_SET` (`tribute_count`, `set_tribute_count`), `EFFECT_CANNOT_MSET` (`card_is_setable_mzone`),
         // `EFFECT_ATTACK_COST` (attack announcement) and the type effects (`card_get_type`).
         let single_misc = kind == c::EFFECT_TYPE_SINGLE
-            && [c::EFFECT_CANNOT_CHANGE_CONTROL, c::EFFECT_ADD_EXTRA_TRIBUTE, c::EFFECT_ATTACK_COST, c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_CANNOT_TRIGGER].contains(&u64::from(d.code))
+            && [c::EFFECT_CANNOT_CHANGE_CONTROL, c::EFFECT_ADD_EXTRA_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE_SET, c::EFFECT_CANNOT_MSET, c::EFFECT_ATTACK_COST, c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_CANNOT_TRIGGER].contains(&u64::from(d.code))
             && d.handler.is_some()
             && (d.operation == 0 || u64::from(d.code) == c::EFFECT_ATTACK_COST);
         // `EFFECT_SET_CONTROL` / `EFFECT_CANNOT_TRIGGER` granted by an Equip Spell: both are read through `filter_effect` / `is_affected_by_effect`.
@@ -2243,6 +2245,7 @@ impl<H: Host> Duel<H> {
                 hint.description = 65;
                 hint.reset_flag = c::RESET_CHAIN as u32;
                 self.effects.push(hint);
+                self.register_pushed_effect();
                 let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
                 self.card_add_effect(handler, id).expect("a chain hint effect is always registrable");
                 Flow::Next

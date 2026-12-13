@@ -72,6 +72,19 @@ impl<H: Host> Duel<H> {
         self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm, ret: 0, location_reason: 0, pzone: false });
     }
 
+    /// `field::move_to_field(..., rule = FALSE, reason)` for a Normal Summon or Set (`LOCATION_REASON::SUMMON` / `SET`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn move_to_field_reason(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, zone: u32, location_reason: u32) {
+        if positions == 0 {
+            return;
+        }
+        let card = &self.cards[target.0 as usize];
+        if location == card.location && Some(player) == card.controller {
+            return;
+        }
+        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable: false, zone, confirm: true, ret: 0, location_reason, pzone: false });
+    }
+
     /// `field::move_to_field(..., ret = 2)`: a Trap Monster turned face-down returns to the Spell/Trap Zone.
     pub(crate) fn move_trap_monster_back(&mut self, target: CardId, player: Player, positions: u32) {
         self.proc.emplace(Unit::MoveToField { target, move_player: player, player, location: SZONE, positions, enable: false, zone: 0xff, confirm: true, ret: 2, location_reason: 0, pzone: false });
@@ -401,6 +414,7 @@ impl<H: Host> Duel<H> {
                 fx.kind = c::EFFECT_TYPE_SINGLE as u16;
                 fx.code = c::EFFECT_ATTACK_DISABLED as u32;
                 self.effects.push(fx);
+                self.register_pushed_effect();
                 let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
                 self.card_add_effect(a, id).expect("the attack-disabled marker is always registrable");
                 self.cards[a.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
@@ -487,6 +501,7 @@ impl<H: Host> Duel<H> {
                     fx.flag[0] = 0x400;
                     fx.reset_flag = (c::RESET_EVENT + 0x17e_0000) as u32;
                     self.effects.push(fx);
+                    self.register_pushed_effect();
                     let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
                     self.card_add_effect(equip_card, id).expect("the equip type effect is always registrable");
                 }
@@ -1233,6 +1248,7 @@ impl<H: Host> Duel<H> {
         fx.reset_flag = (c::RESET_EVENT + 0x1fe_0000) as u32;
         fx.value = value as i32;
         self.effects.push(fx);
+        self.register_pushed_effect();
         let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
         self.card_add_effect(target, id).expect("the monster set type effect is always registrable");
     }
@@ -1502,8 +1518,13 @@ impl<H: Host> Duel<H> {
                     self.proc.emplace(Unit::SelectPlace { player: move_player, flag, count: 1, disable_field: false });
                     return Flow::Next;
                 }
+                use crate::zones::{LOCATION_REASON_SET, LOCATION_REASON_SPSUMMON, LOCATION_REASON_SUMMON};
                 let real_reason = if location_reason != 0 {
-                    location_reason
+                    if location_reason != LOCATION_REASON_SUMMON && location_reason != LOCATION_REASON_SPSUMMON && location_reason != LOCATION_REASON_SET {
+                        location_reason
+                    } else {
+                        crate::zones::LOCATION_REASON_TOFIELD
+                    }
                 } else if self.cards[target.0 as usize].location == MZONE {
                     crate::zones::LOCATION_REASON_CONTROL
                 } else {
@@ -1692,6 +1713,7 @@ impl<H: Host> Duel<H> {
         fx.reset_flag = (c::RESET_EVENT + 0x1fc_0000) as u32;
         fx.value = (c::TYPE_MONSTER | kind) as i32;
         self.effects.push(fx);
+        self.register_pushed_effect();
         let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
         self.card_add_effect(target, id).expect("the type effect is always registrable");
         if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE) && kind & c::TYPE_TRAPMONSTER != 0 {
@@ -1704,6 +1726,7 @@ impl<H: Host> Duel<H> {
             fx.reset_flag = (c::RESET_EVENT + 0x1fe_0000) as u32;
             fx.value = 1 + (0x1_0000i32 << seq);
             self.effects.push(fx);
+            self.register_pushed_effect();
             let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
             self.card_add_effect(target, id).expect("the zone effect is always registrable");
         }

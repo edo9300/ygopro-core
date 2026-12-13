@@ -52,20 +52,40 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// The tribute part of `SummonRule` step 2 / `MonsterSet` step 2 without effects: clears
-    /// `return_cards`, or emplaces a `SelectTribute` when tributes are needed and available.
-    fn select_tributes(&mut self, target: CardId, player: Player, zone: u32, min: u32, max: u32) {
-        self.return_cards = super::cards::ReturnCards::default();
-        let pf = &self.field.players[usize::from(player.id())];
-        if max == 0 || pf.mzone.iter().flatten().count() == 0 {
-            return;
+    /// The tribute part of `SummonRule` step 2 / `MonsterSet` step 2: clears `return_cards`, asks `SelectYesNo` (description 90) when
+    /// the Tributes are optional (returns `true`; the caller's next step is step 3) or emplaces a `SelectTribute` over
+    /// `get_summon_release_list` (returns `false`).
+    #[allow(clippy::too_many_arguments)]
+    fn select_tributes(&mut self, target: CardId, player: Player, zone: u32, min: u32, max: u32, releasable: u32, max_allowed: &mut u32) -> bool {
+        self.core.select_cards.clear();
+        self.core.release_cards.clear();
+        let (list, _, rcount, _) = self.get_summon_release_list(target, None, false, releasable);
+        self.core.release_cards = list;
+        if rcount == 0 {
+            self.return_cards = super::cards::ReturnCards::default();
+            return false;
         }
+        let ct = self.tofield_count(Some(target), player.id(), MZONE, player.id(), crate::zones::LOCATION_REASON_TOFIELD, zone).0;
         let fcount = self.mzone_limit(player.id(), player.id(), crate::zones::LOCATION_REASON_TOFIELD);
-        let ct = self.useable_count(player, MZONE, zone).count;
-        assert!(!(min == 0 && ct > 0 && fcount > 0), "optional tributes need SelectYesNo, not ported yet");
+        if min == 0 && ct > 0 && fcount > 0 {
+            self.proc.emplace(Unit::SelectYesNo { player, description: 90 });
+            *max_allowed = max;
+            return true;
+        }
         let min = (min as i32).max(-fcount + 1);
         let cancelable = self.core.summon_cancelable;
-        self.proc.emplace(Unit::SelectTribute { player, cancelable, min: min as u8, max: max as u8, zone, target: Some(target), toplayer: player.id(), from_release_cards: false, must: Vec::new() });
+        self.proc.emplace(Unit::SelectTribute { player, cancelable, min: min as u8, max: max as u8, zone, target: Some(target), toplayer: player.id(), from_release_cards: true, must: Vec::new() });
+        false
+    }
+
+    /// Step 3 of `SummonRule` / `MonsterSet`: the answer of the optional-Tribute question.
+    fn optional_tributes_answer(&mut self, target: CardId, player: Player, zone: u32, max_allowed: u32) {
+        if self.returns_i32() != 0 {
+            self.return_cards = super::cards::ReturnCards::default();
+        } else {
+            let cancelable = self.core.summon_cancelable;
+            self.proc.emplace(Unit::SelectTribute { player, cancelable, min: 1, max: max_allowed as u8, zone, target: Some(target), toplayer: player.id(), from_release_cards: true, must: Vec::new() });
+        }
     }
 
     /// Upstream: `card::is_summonable`: the procedure's condition, called as `(e, c, min_tribute, zone, releasable, exeffect)`.
@@ -88,17 +108,17 @@ impl<H: Host> Duel<H> {
         result
     }
 
-    /// The `(min_tribute, zone, releasable)` an `EFFECT_EXTRA_SUMMON_COUNT` effect's value returns (`default_zone` when it omits one).
-    /// A `releasable` mask other than the default is not ported: the tribute checks ignore it.
+    /// The `(min_tribute, zone, releasable)` an `EFFECT_EXTRA_SUMMON_COUNT` / `EFFECT_EXTRA_SET_COUNT` effect's value returns
+    /// (`default_zone` when it omits one; a negative third value is subtracted from the default release mask).
     fn extra_summon_params(&mut self, peff: EffectId, card: CardId, default_zone: u32) -> (u32, u32, u32) {
         let rv = self.effect_get_values(peff, Some(card), &[]);
         let min = rv.first().map_or(0, |&v| u32::from(v as u8));
         let zone = rv.get(1).map_or(default_zone, |&v| v as u32);
+        let mut releasable = 0xff_00ffu32;
         if let Some(&r) = rv.get(2) {
-            let releasable = if r < 0 { 0xff_00ffu32.wrapping_add(r as i32 as u32) } else { r as u32 };
-            assert!(releasable == 0xff_00ff, "an EFFECT_EXTRA_SUMMON_COUNT release mask is not ported yet");
+            releasable = if r < 0 { releasable.wrapping_add(r as i32 as u32) } else { r as u32 };
         }
-        (min, zone, 0xff_00ff)
+        (min, zone, releasable)
     }
 
     /// Upstream: `card::check_summon_procedure`. A card with `EFFECT_EXTRA_SUMMON_COUNT` after the summon count is used up is refused.
@@ -171,15 +191,16 @@ impl<H: Host> Duel<H> {
         }
         if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit(p) {
             for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true) {
-                let (new_min, new_zone, _) = self.extra_summon_params(peff, card, 0x1f);
-                let _ = new_zone & zone; // `check_tribute` does not look at zones yet
-                if self.check_tribute(card, player, new_min.max(min), max) {
+                let (mut new_min, mut new_zone, releasable) = self.extra_summon_params(peff, card, 0x1f);
+                new_min = new_min.max(min);
+                new_zone &= zone;
+                if self.check_tribute(card, player, new_min, max, new_zone, releasable) {
                     return (1, procs);
                 }
             }
             return (0, procs);
         }
-        (i32::from(self.check_tribute(card, player, min, max)), procs)
+        (i32::from(self.check_tribute(card, player, min, max, zone, 0xff_00ff)), procs)
     }
 
     /// Upstream: `card::get_set_tribute_count`: the `(min, max)` Tributes of an ordinary Set, after `EFFECT_DECREASE_TRIBUTE_SET`.
@@ -262,15 +283,16 @@ impl<H: Host> Duel<H> {
         }
         if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit(p) {
             for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SET_COUNT as u32, true) {
-                let (new_min, new_zone, _) = self.extra_summon_params(peff, card, 0x1f);
-                let _ = new_zone & zone; // `check_tribute` does not look at zones or the Set position yet
-                if self.check_tribute(card, player, new_min.max(min), max) {
+                let (mut new_min, mut new_zone, releasable) = self.extra_summon_params(peff, card, 0x1f);
+                new_min = new_min.max(min);
+                new_zone &= zone;
+                if self.check_tribute(card, player, new_min, max, new_zone, releasable) {
                     return (1, procs);
                 }
             }
             return (0, procs);
         }
-        (i32::from(self.check_tribute(card, player, min, max)), procs)
+        (i32::from(self.check_tribute(card, player, min, max, zone, 0xff_00ff)), procs)
     }
 
     /// Upstream: `card::is_setable_mzone`: an ordinary Set, or one by `peffect` when given.
@@ -317,7 +339,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process(Processors::SummonRule&)`.
-    pub(super) fn summon_rule(&mut self, player: Player, target: CardId, zone_arg: &mut u32, ignore_count: bool, proc_effect: &mut Option<EffectId>, min_arg: &mut u32, extra: &mut Option<EffectId>, step: u16) -> Flow {
+    pub(super) fn summon_rule(&mut self, player: Player, target: CardId, zone_arg: &mut u32, ignore_count: bool, proc_effect: &mut Option<EffectId>, min_arg: &mut u32, extra: &mut Option<EffectId>, max_allowed: &mut u32, step: u16) -> Flow {
         let p = usize::from(player.id());
         // upstream reads `arg.zone` / `arg.min_tribute` once per call, so step 2's update is seen from the next step on
         let (zone, min_tribute) = (*zone_arg, *min_arg);
@@ -403,7 +425,7 @@ impl<H: Host> Duel<H> {
                                 continue;
                             }
                             min = min.max(new_min);
-                            if !self.check_tribute(target, player, min, max) {
+                            if !self.check_tribute(target, player, min, max, new_zone, releasable) {
                                 continue;
                             }
                         }
@@ -422,8 +444,10 @@ impl<H: Host> Duel<H> {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 let pextra = *self.core.summon_choices.get(choice).expect("the selected option names the ordinary count or an extra effect");
                 *extra = pextra;
+                let mut releasable = 0xff_00ffu32;
                 if let Some(pe) = pextra {
-                    let (new_min, mut new_zone, _) = self.extra_summon_params(pe, target, 0x1f_001f);
+                    let (new_min, mut new_zone, rel) = self.extra_summon_params(pe, target, 0x1f_001f);
+                    releasable = rel;
                     if min_tribute < new_min {
                         *min_arg = new_min;
                     }
@@ -444,7 +468,17 @@ impl<H: Host> Duel<H> {
                     max = 0;
                 }
                 min = min.max(min_tribute);
-                self.select_tributes(target, player, zone, min, max);
+                if max == 0 {
+                    self.return_cards = super::cards::ReturnCards::default();
+                    return Flow::Jump(4);
+                }
+                if self.select_tributes(target, player, zone, min, max, releasable, max_allowed) {
+                    return Flow::Next;
+                }
+                Flow::Jump(4)
+            }
+            3 => {
+                self.optional_tributes_answer(target, player, zone, *max_allowed);
                 Flow::Jump(4)
             }
             4 => {
@@ -489,12 +523,16 @@ impl<H: Host> Duel<H> {
             }
             6 => {
                 let tributes = std::mem::take(&mut self.core.tributes);
+                self.spend_decrease_tribute(target, tributes.len());
                 {
                     let k = &mut self.cards[target.0 as usize];
                     k.summon_location = crate::field::HAND;
                     k.summon_type = 0x1000_0000; // SUMMON_TYPE_NORMAL
                 }
                 if !tributes.is_empty() {
+                    for &t in &tributes {
+                        self.cards[t.0 as usize].reason_card = Some(target);
+                    }
                     crate::script::lua::DuelAccess::card_set_material(self, target, tributes.clone());
                     self.release(tributes, None, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, Some(player));
                     self.cards[target.0 as usize].summon_type |= 0x0100_0000; // SUMMON_TYPE_ADVANCE
@@ -560,7 +598,7 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 self.card_enable_field_effect(target, false);
-                self.move_to_field(target, player, targetplayer, MZONE, positions, false, zone);
+                self.move_to_field_reason(target, player, targetplayer, MZONE, positions, zone, crate::zones::LOCATION_REASON_SUMMON);
                 Flow::Jump(11)
             }
             12 => {
@@ -759,7 +797,7 @@ impl<H: Host> Duel<H> {
                                 continue;
                             }
                             min = min.max(new_min);
-                            if !self.check_tribute(target, player, min, max) {
+                            if !self.check_tribute(target, player, min, max, new_zone, releasable) {
                                 continue;
                             }
                         }
@@ -778,8 +816,10 @@ impl<H: Host> Duel<H> {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 let pextra = *self.core.summon_choices.get(choice).expect("the selected option names the ordinary count or an extra effect");
                 *extra = pextra;
+                let mut releasable = 0xff_00ffu32;
                 if let Some(pe) = pextra {
-                    let (new_min, mut new_zone, _) = self.extra_summon_params(pe, target, 0x1f_001f);
+                    let (new_min, mut new_zone, rel) = self.extra_summon_params(pe, target, 0x1f_001f);
+                    releasable = rel;
                     if min_tribute < new_min {
                         *min_arg = new_min;
                     }
@@ -800,9 +840,18 @@ impl<H: Host> Duel<H> {
                 if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, player.id(), target, player.id(), true) {
                     max = 0;
                 }
-                *max_allowed = max;
-                self.select_tributes(target, player, zone, min, max);
+                if max == 0 {
+                    self.return_cards = super::cards::ReturnCards::default();
+                    return Flow::Jump(3);
+                }
+                if self.select_tributes(target, player, zone, min, max, releasable, max_allowed) {
+                    return Flow::Next;
+                }
                 Flow::Jump(3)
+            }
+            3 => {
+                self.optional_tributes_answer(target, player, zone, *max_allowed);
+                Flow::Next
             }
             4 => {
                 if proc_effect.is_none() {
@@ -911,7 +960,7 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 self.card_enable_field_effect(target, false);
-                self.move_to_field(target, player, targetplayer, MZONE, positions, false, zone);
+                self.move_to_field_reason(target, player, targetplayer, MZONE, positions, zone, crate::zones::LOCATION_REASON_SET);
                 Flow::Next
             }
             10 => {

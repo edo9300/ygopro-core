@@ -79,6 +79,7 @@ impl<H: Host> Duel<H> {
             e.reset_count = u16::from(reset_count);
         }
         self.effects.push(e);
+        self.register_pushed_effect();
         let id = EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
         self.card_add_effect(card, id).expect("a control effect is always registrable");
         self.cards[card.0 as usize].controller = Player::from_id(player);

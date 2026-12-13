@@ -127,7 +127,7 @@ pub(crate) enum Unit {
     SortDeck { sort_player: Player, target_player: Player, count: u16, bottom: bool },
     FlipSummon { player: Player, target: CardId },
     ChangePos { targets: Vec<(CardId, u32)>, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, enable: bool, oppo_selection: bool },
-    SummonRule { player: Player, target: CardId, zone: u32, ignore_count: bool, proc_effect: Option<crate::ids::EffectId>, min_tribute: u32, extra: Option<crate::ids::EffectId> },
+    SummonRule { player: Player, target: CardId, zone: u32, ignore_count: bool, proc_effect: Option<crate::ids::EffectId>, min_tribute: u32, extra: Option<crate::ids::EffectId>, max_allowed: u32 },
     /// Upstream: `Processors::SpSummonRule` (without the `EFFECT_SPSUMMON_PROC_G` steps).
     SpSummonRule { sumplayer: u8, target: CardId, summon_type: u32, proc_effect: Option<crate::ids::EffectId>, is_mid_chain: bool, group: Option<crate::ids::GroupId>, it: usize },
     /// Upstream: `Processors::SpSummonRuleGroup` (`Duel.PendulumSummon`, `Duel.ProcedureSummonGroup`).
@@ -788,7 +788,7 @@ impl<H: Host> Duel<H> {
             Unit::SelectYesNo { player, description } => self.select_yes_no(*player, *description, step),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
             Unit::ChangePos { targets, reason_effect, reason_player, enable, oppo_selection } => self.change_pos(targets, *reason_effect, *reason_player, *enable, oppo_selection, step),
-            Unit::SummonRule { player, target, zone, ignore_count, proc_effect, min_tribute, extra } => self.summon_rule(*player, *target, zone, *ignore_count, proc_effect, min_tribute, extra, step),
+            Unit::SummonRule { player, target, zone, ignore_count, proc_effect, min_tribute, extra, max_allowed } => self.summon_rule(*player, *target, zone, *ignore_count, proc_effect, min_tribute, extra, max_allowed, step),
             Unit::SpSummonRule { sumplayer, target, summon_type, proc_effect, is_mid_chain, group, it } => self.sp_summon_rule(*sumplayer, *target, *summon_type, proc_effect, *is_mid_chain, group, it, step),
             Unit::SpSummonRuleGroup { sumplayer, summon_type } => self.sp_summon_rule_group(*sumplayer, *summon_type, step),
             Unit::SpSummon { reason_effect, reason_player, targets, zone } => self.sp_summon(*reason_effect, *reason_player, *targets, *zone, step),
@@ -1766,7 +1766,7 @@ impl<H: Host> Duel<H> {
                 if ctype == 0 {
                     self.core.summon_cancelable = true;
                     let target = self.core.summonable[(choice >> 16) as usize];
-                    self.proc.emplace(Unit::SummonRule { player: self.infos.turn_player, target, zone: 0x1f, ignore_count: false, proc_effect: None, min_tribute: 0, extra: None });
+                    self.proc.emplace(Unit::SummonRule { player: self.infos.turn_player, target, zone: 0x1f, ignore_count: false, proc_effect: None, min_tribute: 0, extra: None, max_allowed: 0 });
                     return Flow::Restart;
                 }
                 if ctype == 3 {
@@ -2445,11 +2445,79 @@ impl<H: Host> Duel<H> {
     }
 
     /// Tributes needed for an ordinary Summon/Set: `(min, max)`. Upstream: `card::get_summon_tribute_count`.
-    fn tribute_count(&mut self, id: CardId) -> (u32, u32) {
-        match self.card_get_level(id) {
-            0..=4 => (0, 0),
+    pub(crate) fn tribute_count(&mut self, id: CardId) -> (u32, u32) {
+        let (mut min, mut max): (i32, i32) = match self.card_get_level(id) {
+            0..=4 => return (0, 0),
             5..=6 => (1, 1),
             _ => (2, 2),
+        };
+        let (mut minul, mut maxul) = (0i32, 0i32);
+        for e in self.card_filter_effect(id, c::EFFECT_DECREASE_TRIBUTE as u32, true) {
+            let dec = self.effect_get_value(e, Some(id), &[]) as i32;
+            let d = &self.effects[e.0 as usize];
+            if d.flag[0] & crate::chain::eflag::COUNT_LIMIT == 0 {
+                minul = minul.max(dec & 0xffff);
+                maxul = maxul.max(dec >> 16);
+            } else if d.count_limit > 0 {
+                min -= dec & 0xffff;
+                max -= dec >> 16;
+            }
+        }
+        min -= minul;
+        max -= maxul;
+        min = min.max(0);
+        max = max.max(min);
+        (min as u32, max as u32)
+    }
+
+    /// `SummonRule` step 6's Tribute shortfall: the `EFFECT_DECREASE_TRIBUTE` effects that made up for Tributes not paid
+    /// (hints for the effects used, count-limited ones are spent).
+    fn spend_decrease_tribute(&mut self, target: CardId, paid: usize) {
+        let mut min = match self.card_get_level(target) {
+            0..=4 => 0,
+            5..=6 => 1,
+            _ => 2,
+        } - paid as i32;
+        if min <= 0 {
+            return;
+        }
+        let hint = |this: &mut Self, e: crate::ids::EffectId| {
+            if let Some(h) = this.effects[e.0 as usize].handler {
+                let code = this.cards[h.0 as usize].data.code;
+                emit(&mut this.out, |w| {
+                    w.u8(c::MSG_HINT as u8).u8(c::HINT_CARD as u8).u8(0).u64(u64::from(code));
+                });
+            }
+        };
+        let effects = self.card_filter_effect(target, c::EFFECT_DECREASE_TRIBUTE as u32, true);
+        let limited = |this: &Self, e: crate::ids::EffectId| this.effects[e.0 as usize].flag[0] & crate::chain::eflag::COUNT_LIMIT != 0;
+        let (mut minul, mut pdec) = (0i32, None);
+        for &e in &effects {
+            if !limited(self, e) {
+                let dec = self.effect_get_value(e, Some(target), &[]) as i32;
+                if minul < (dec & 0xffff) {
+                    minul = dec & 0xffff;
+                    pdec = Some(e);
+                }
+            }
+        }
+        if let Some(e) = pdec {
+            min -= minul;
+            hint(self, e);
+        }
+        for with_target in [true, false] {
+            for &e in &effects {
+                let d = &self.effects[e.0 as usize];
+                if limited(self, e) && d.count_limit > 0 && (d.target != 0) == with_target {
+                    let dec = self.effect_get_value(e, Some(target), &[]) as i32;
+                    min -= dec & 0xffff;
+                    self.effect_dec_count(e, crate::chain::PLAYER_NONE);
+                    hint(self, e);
+                    if min <= 0 {
+                        break;
+                    }
+                }
+            }
         }
     }
 
@@ -2467,35 +2535,96 @@ impl<H: Host> Duel<H> {
         param
     }
 
-    /// Upstream: `field::check_tribute` without extra-release effects: only the summoner's own monsters can be
-    /// tributes (each counting `release_param` times), all zones are allowed.
-    fn check_tribute(&mut self, target: CardId, player: Player, min: u32, max: u32) -> bool {
-        let own: Vec<CardId> = self.field.players[usize::from(player.id())].mzone.iter().flatten().copied().collect();
-        let weighted: u32 = own.iter().map(|&id| self.set_summon_release_param(id, target)).sum();
-        let pf = &self.field.players[usize::from(player.id())];
-        let tributes = own.len() as i32;
-        let (min, mut max) = (min as i32, (max as i32).min(weighted as i32));
+    /// Upstream: `field::get_summon_release_list` for `ex_list_oneof` omitted: `(release_list, ex_list, rcount, unsupported)`.
+    /// `unsupported` is set when an extra-release effect (`EFFECT_EXTRA_RELEASE`, `EFFECT_EXTRA_RELEASE_SUM`) put a card
+    /// in an extra list; `EFFECT_ADD_EXTRA_TRIBUTE` (`filter_inrange_cards`) is not ported and is ignored.
+    pub(crate) fn get_summon_release_list(&mut self, target: CardId, mg: Option<&[CardId]>, ex: bool, releasable: u32) -> (Vec<CardId>, Vec<CardId>, u32, bool) {
+        let p = self.cards[target.0 as usize].controller.map_or(0, |q| usize::from(q.id()));
+        let (mut release, mut ex_list, mut rcount, mut unsupported, mut oneof_max) = (Vec::new(), Vec::new(), 0u32, false, 0u32);
+        let own: Vec<CardId> = self.field.players[p].mzone.iter().flatten().copied().collect();
+        for id in own {
+            let seq = self.cards[id.0 as usize].sequence;
+            if (releasable >> seq) & 1 == 0 || !self.card_is_releasable_by_summon(id, p as u8, Some(target)) {
+                continue;
+            }
+            if mg.is_some_and(|m| !m.contains(&id)) {
+                continue;
+            }
+            release.push(id);
+            rcount += self.set_summon_release_param(id, target);
+        }
+        let theirs: Vec<CardId> = self.field.players[1 - p].mzone.iter().flatten().copied().collect();
+        for id in theirs {
+            let seq = self.cards[id.0 as usize].sequence;
+            if (releasable >> (seq + 16)) & 1 == 0 || !self.card_is_releasable_by_summon(id, p as u8, Some(target)) {
+                continue;
+            }
+            if mg.is_some_and(|m| !m.contains(&id)) {
+                continue;
+            }
+            let weight = self.set_summon_release_param(id, target);
+            if self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_RELEASE as u32).is_some() {
+                ex_list.push(id);
+                rcount += weight;
+                unsupported = true;
+            } else if ex {
+                release.push(id);
+                rcount += weight;
+            } else if let Some(pe) = self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_RELEASE_SUM as u32) {
+                let d = &self.effects[pe.0 as usize];
+                if d.flag[0] & crate::chain::eflag::COUNT_LIMIT != 0 && d.count_limit == 0 {
+                    continue;
+                }
+                oneof_max = oneof_max.max(weight);
+                unsupported = true;
+            }
+        }
+        (release, ex_list, rcount + oneof_max, unsupported)
+    }
+
+    /// Upstream: `field::check_tribute`: can `min..=max` Tributes (weighted by `release_param`) be found for `target`
+    /// within `zone`, given the `releasable` mask? Returns the verdict and whether an unported extra-release list was involved.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn check_tribute_full(&mut self, target: CardId, min: i32, max: i32, mg: Option<&[CardId]>, toplayer: u8, zone: u32, releasable: u32) -> (bool, bool) {
+        let sumplayer = self.cards[target.0 as usize].controller.map_or(0, |q| q.id());
+        let ex = toplayer == 1 - sumplayer;
+        let (release, ex_list, m, unsupported) = self.get_summon_release_list(target, mg, ex, releasable);
+        let max = max.min(m as i32);
         if min > max {
-            return false;
+            return (false, unsupported);
         }
-        let mut ct = 5 - ((pf.disabled_location | pf.used_location) & 0x1f).count_ones() as i32;
+        let reason = crate::zones::LOCATION_REASON_TOFIELD;
+        let zone = zone & 0x1f & self.forced_zones(Some(target), toplayer, c::LOCATION_MZONE as u8, sumplayer, reason);
+        let mut ct = self.tofield_count(Some(target), toplayer, c::LOCATION_MZONE as u8, sumplayer, reason, zone).0;
         if ct <= 0 && max <= 0 {
-            return false;
+            return (false, unsupported);
         }
-        for (seq, slot) in pf.mzone.iter().enumerate() {
-            if slot.is_some() && seq < 5 {
-                ct += 1;
+        let to_check = if !ex_list.is_empty() && ex_list.len() as i32 >= min { &ex_list } else { &release };
+        let mut s = 0;
+        for id in to_check {
+            let k = &self.cards[id.0 as usize];
+            if u64::from(k.location) == c::LOCATION_MZONE && k.controller.is_some_and(|q| q.id() == toplayer) {
+                s += 1;
+                if (zone >> k.sequence) & 1 != 0 {
+                    ct += 1;
+                }
             }
         }
         if ct <= 0 {
-            return false;
+            return (false, unsupported);
         }
-        let fcount = self.mzone_limit(player.id(), player.id(), crate::zones::LOCATION_REASON_TOFIELD);
-        if tributes < -fcount + 1 {
-            return false;
+        let max = max - ex_list.len() as i32;
+        let fcount = self.mzone_limit(toplayer, sumplayer, reason);
+        if s < -fcount + 1 {
+            return (false, unsupported);
         }
-        max = max.max(0);
-        max >= -fcount + 1
+        let max = max.max(0);
+        (max >= -fcount + 1, unsupported)
+    }
+
+    /// `field::check_tribute(target, min, max, nullptr, controler, zone, releasable, pos)`.
+    pub(crate) fn check_tribute(&mut self, target: CardId, player: Player, min: u32, max: u32, zone: u32, releasable: u32) -> bool {
+        self.check_tribute_full(target, min as i32, max as i32, None, player.id(), zone, releasable).0
     }
 
     /// Upstream: `card::is_can_be_summoned(playerid, FALSE, nullptr, 0)` without effects.

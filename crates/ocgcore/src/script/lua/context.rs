@@ -311,6 +311,10 @@ pub(crate) trait DuelAccess {
     fn filter_effect(&mut self, card: crate::ids::CardId, code: u32) -> Vec<crate::ids::EffectId>;
     /// Upstream: `effect::get_handler_player`.
     fn effect_handler_player(&self, effect: crate::ids::EffectId) -> u8;
+    /// `effect::get_handler`: the Xyz monster for an Xyz-material effect, else the registered handler.
+    fn effect_handler_card(&self, effect: crate::ids::EffectId) -> Option<crate::ids::CardId>;
+    /// `effect::get_owner`: the Xyz monster for an Xyz-material effect, else the owner.
+    fn effect_owner_card(&self, effect: crate::ids::EffectId) -> Option<crate::ids::CardId>;
     /// The Lua object of an effect.
     fn effect_handle(&self, effect: crate::ids::EffectId) -> super::ObjHandle;
     /// A player's life points; `None` unless the player is 0 or 1.
@@ -657,8 +661,8 @@ pub(crate) trait DuelAccess {
     fn card_set_turn_counter(&mut self, card: crate::ids::CardId, count: u16);
     fn card_get_pre_set_card(&mut self, card: crate::ids::CardId) -> Vec<u16>;
     /// `Card:GetCardEffect(code)`, `Card:GetOwnEffects()` and `Card:GetEffectCount(code)`.
-    fn card_get_card_effect(&mut self, card: crate::ids::CardId, code: u32) -> Vec<super::ObjHandle>;
-    fn card_get_own_effects(&self, card: crate::ids::CardId) -> Vec<super::ObjHandle>;
+    fn card_get_card_effect(&mut self, card: crate::ids::CardId, code: u32) -> Vec<crate::ids::EffectId>;
+    fn card_get_own_effects(&self, card: crate::ids::CardId) -> Vec<crate::ids::EffectId>;
     fn card_effect_count(&mut self, card: crate::ids::CardId, code: u32) -> usize;
     fn card_set_status(&mut self, card: crate::ids::CardId, status: u32, enable: bool);
     /// `Card:CreateRelation` / `ReleaseRelation` / `IsRelateToCard` (card to card).
@@ -675,7 +679,7 @@ pub(crate) trait DuelAccess {
     /// `Card:EnableGeminiState`.
     fn card_enable_gemini_state(&mut self, card: crate::ids::CardId) -> crate::ids::EffectId;
     /// `Card:GetActivateEffect`: the card's `EFFECT_TYPE_ACTIVATE` effects.
-    fn card_activate_effects(&self, card: crate::ids::CardId) -> Vec<super::ObjHandle>;
+    fn card_activate_effects(&self, card: crate::ids::CardId) -> Vec<crate::ids::EffectId>;
     fn card_is_gemini_state(&mut self, card: crate::ids::CardId) -> bool;
     /// `Card:IsSummonable(ignore_count)` / `Card:IsMSetable(ignore_count)` for the default procedure
     /// (no summon-procedure effect, no minimum tribute count, the default zones), as the reason player.
