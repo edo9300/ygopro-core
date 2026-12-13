@@ -116,7 +116,7 @@ impl<H: Host> Duel<H> {
         if crate::script::lua::DuelAccess::check_unique_onfield(self, card, toplayer, c::LOCATION_MZONE as u32, None) {
             return false;
         }
-        if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit() {
+        if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit(p) {
             for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true) {
                 let (mut new_min, mut new_zone, releasable) = self.extra_summon_params(peff, card, 0x1f_001f);
                 new_min = new_min.max(min_tribute);
@@ -138,7 +138,15 @@ impl<H: Host> Duel<H> {
     /// ordinary Summon (`1` possible, `0` not, `-1` replaced by a limiting procedure, `-2` no limiting procedure fits).
     pub(crate) fn card_filter_summon_procedure(&mut self, card: CardId, player: Player, ignore_count: bool, min_tribute: u32, zone: u32) -> (i32, Vec<EffectId>) {
         let limits = self.card_filter_effect(card, c::EFFECT_LIMIT_SUMMON_PROC as u32, true);
-        assert!(limits.is_empty(), "EFFECT_LIMIT_SUMMON_PROC summons are not ported yet");
+        if !limits.is_empty() {
+            let mut procs = Vec::new();
+            for e in limits {
+                if self.card_check_summon_procedure(card, e, player, ignore_count, min_tribute, zone) {
+                    procs.push(e);
+                }
+            }
+            return (if procs.is_empty() { -2 } else { -1 }, procs);
+        }
         let mut procs = Vec::new();
         for e in self.card_filter_effect(card, c::EFFECT_SUMMON_PROC as u32, true) {
             if self.card_check_summon_procedure(card, e, player, ignore_count, min_tribute, zone) {
@@ -161,7 +169,7 @@ impl<H: Host> Duel<H> {
         if max < min {
             return (0, procs);
         }
-        if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit() {
+        if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit(p) {
             for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true) {
                 let (new_min, new_zone, _) = self.extra_summon_params(peff, card, 0x1f);
                 let _ = new_zone & zone; // `check_tribute` does not look at zones yet
@@ -203,7 +211,7 @@ impl<H: Host> Duel<H> {
         if !crate::script::lua::DuelAccess::player_can_summon_card(self, value, p, card, toplayer, true) {
             return false;
         }
-        if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit() {
+        if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit(p) {
             for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SET_COUNT as u32, true) {
                 let (mut new_min, mut new_zone, releasable) = self.extra_summon_params(peff, card, 0x1f_001f);
                 let d = &self.effects[peffect.0 as usize];
@@ -252,7 +260,7 @@ impl<H: Host> Duel<H> {
         if max < min {
             return (0, procs);
         }
-        if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit() {
+        if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit(p) {
             for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SET_COUNT as u32, true) {
                 let (new_min, new_zone, _) = self.extra_summon_params(peff, card, 0x1f);
                 let _ = new_zone & zone; // `check_tribute` does not look at zones or the Set position yet
@@ -288,7 +296,7 @@ impl<H: Host> Duel<H> {
         let p = usize::from(player.id());
         if !ignore_count
             && (self.core.extra_summon[p] || self.card_is_affected_by_effect(card, c::EFFECT_EXTRA_SET_COUNT as u32).is_none())
-            && self.core.summon_count[p] >= self.summon_count_limit()
+            && self.core.summon_count[p] >= self.summon_count_limit(p as u8)
         {
             return false;
         }
@@ -366,7 +374,7 @@ impl<H: Host> Duel<H> {
                 }
                 self.core.summon_choices.clear();
                 self.core.select_options.clear();
-                if ignore_count || self.core.summon_count[p] < self.summon_count_limit() {
+                if ignore_count || self.core.summon_count[p] < self.summon_count_limit(p as u8) {
                     self.core.summon_choices.push(None);
                     self.core.select_options.push(1);
                 }
@@ -722,7 +730,7 @@ impl<H: Host> Duel<H> {
                 }
                 self.core.summon_choices.clear();
                 self.core.select_options.clear();
-                if ignore_count || self.core.summon_count[p] < self.summon_count_limit() {
+                if ignore_count || self.core.summon_count[p] < self.summon_count_limit(p as u8) {
                     self.core.summon_choices.push(None);
                     self.core.select_options.push(1);
                 }

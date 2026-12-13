@@ -360,8 +360,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
                 return true;
             }
         }
-        let limit = if self.field.is_flag(crate::types::constants::DUEL_UNLIMITED_SUMMONS) { i32::MAX as u32 - 100 } else { 1 };
-        self.core.summon_count.get(p).is_some_and(|&n| n < limit)
+        if p > 1 {
+            return false;
+        }
+        let limit = self.summon_count_limit(self.core.reason_player);
+        self.core.summon_count[p] < limit
     }
 
     fn increase_summoned_count(&mut self, card: Option<CardId>) -> Result<(), String> {

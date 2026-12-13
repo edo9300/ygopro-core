@@ -471,6 +471,7 @@ impl<H: Host> Duel<H> {
         cvit: &mut usize,
         leave_field: &mut Vec<CardId>,
         leave_grave: &mut Vec<CardId>,
+        detach: &mut Vec<CardId>,
         group: &mut Option<crate::ids::GroupId>,
         predirect: &mut Option<crate::ids::EffectId>,
         decktop: &mut [bool; 2],
@@ -694,7 +695,10 @@ impl<H: Host> Duel<H> {
                     let before = card.clone();
                     let seq = card.sendto.sequence;
                     if let Some(holder) = before.overlay_target {
-                        // `EVENT_DETACH_MATERIAL` (`GLOBALFLAG_DETACH_EVENT`) is not raised yet
+                        if !detach.contains(&holder) {
+                            detach.push(holder);
+                            detach.sort_by_key(|h| h.0);
+                        }
                         self.card_xyz_remove(holder, id);
                     }
                     self.move_card_public(owner, id, dest, seq);
@@ -751,6 +755,10 @@ impl<H: Host> Duel<H> {
                 let controller = before.controller.unwrap_or(before.owner);
                 let seq = u32::from(self.returns_byte(2));
                 if let Some(holder) = before.overlay_target {
+                    if !detach.contains(&holder) {
+                        detach.push(holder);
+                        detach.sort_by_key(|h| h.0);
+                    }
                     self.card_xyz_remove(holder, id);
                 }
                 self.move_card_public(controller, id, crate::field::SZONE, seq);
@@ -822,11 +830,22 @@ impl<H: Host> Duel<H> {
                         self.raise_single_event(id, None, code as u32, e, r, p, 0, 0);
                     }
                 }
+                if self.core.detach_event {
+                    for &id in detach.iter() {
+                        if u64::from(self.cards[id.0 as usize].location) & c::LOCATION_MZONE != 0 {
+                            self.raise_single_event(id, None, c::EVENT_DETACH_MATERIAL as u32, reason_effect, reason, rp, 0, 0);
+                        }
+                    }
+                }
                 self.process_single_event();
                 for (list, code) in [(std::mem::take(leave_field), c::EVENT_LEAVE_FIELD), (std::mem::take(leave_grave), c::EVENT_LEAVE_GRAVE)] {
                     if !list.is_empty() {
                         self.raise_event_cards(Some(list), code as u32, reason_effect, reason, rp, 0, 0);
                     }
+                }
+                let holders = std::mem::take(detach);
+                if self.core.detach_event && !holders.is_empty() {
+                    self.raise_event_cards(Some(holders), c::EVENT_DETACH_MATERIAL as u32, reason_effect, reason, rp, 0, 0);
                 }
                 self.process_instant_event();
                 self.adjust_instant();

@@ -131,8 +131,11 @@ impl<H: Host> Duel<H> {
         if code64 == c::EFFECT_SELF_TOGRAVE {
             self.core.self_tograve_flag = true;
         }
-        if code64 == c::EVENT_DETACH_MATERIAL || kind & ty(c::EFFECT_TYPE_GRANT) != 0 {
-            return unsupported("an effect that sets a global flag or grants effects");
+        if kind & ty(c::EFFECT_TYPE_GRANT) != 0 {
+            return unsupported("an effect that grants effects");
+        }
+        if code64 == c::EVENT_DETACH_MATERIAL {
+            self.core.detach_event = true;
         }
         let single = kind & ty(c::EFFECT_TYPE_SINGLE) != 0;
         if single && flag & FLAG_SINGLE_RANGE == 0 {
@@ -264,6 +267,13 @@ impl<H: Host> Duel<H> {
         if flag & FLAG_CLIENT_HINT != 0 {
             let description = self.effects[effect_id.0 as usize].description;
             self.emit_card_hint(card_id, c::CHINT_DESC_ADD as u8, description);
+        }
+        if target == 0 && code64 == c::EFFECT_UPDATE_LEVEL && flag & FLAG_SINGLE_RANGE == 0 {
+            let val = self.effect_get_value(effect_id, Some(card_id), &[]) as i32;
+            if val > 0 {
+                self.raise_single_event(card_id, None, c::EVENT_LEVEL_UP as u32, Some(effect_id), 0, 0, 0, val as u32);
+                self.process_single_event();
+            }
         }
         Ok(id)
     }
@@ -856,6 +866,9 @@ impl<H: Host> Duel<H> {
         }
         if code64 == c::EFFECT_REVERSE_DECK && kind & ty(c::EFFECT_TYPE_ACTIONS) == 0 {
             self.core.deck_reverse_check = true;
+        }
+        if code64 == c::EVENT_DETACH_MATERIAL {
+            self.core.detach_event = true;
         }
         let fe = &mut self.field.effects;
         let t = |x: u64| kind & ty(x) != 0;

@@ -236,6 +236,22 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
                     assert!(oq == rq, "{label}: team {team} location {loc:#x} query differs at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", oq.len(), rq.len(), &oq[at.saturating_sub(120)..oq.len().min(at + 24)], &rq[at.saturating_sub(120)..rq.len().min(at + 24)]);
                 }
             }
+            // a response `[0xff]` means "pass every chain window (forced ones take the first option) until the next idle prompt"
+            if next < s.responses.len() && s.responses[next] == AUTO_PASS {
+                let frames = ocgcore::wire::frames(&ob).unwrap();
+                let frame = frames.iter().rev().find(|f| ocg_harness::prompt::is_select(f[0])).expect("a prompt frame");
+                let answer = match ocg_harness::prompt::decode(frame).expect("decodable prompt") {
+                    ocg_harness::prompt::Prompt::Idle { .. } => {
+                        next += 1;
+                        break;
+                    }
+                    ocg_harness::prompt::Prompt::Chain { forced: true, .. } => resp(0),
+                    _ => resp(-1),
+                };
+                oracle.set_response(&answer);
+                rust.respond(&answer);
+                continue;
+            }
             if next == s.responses.len() {
                 break;
             }
@@ -250,6 +266,9 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
         assert!(seen.contains(m), "{}: the oracle never produced message {m:#x} (saw {seen:02x?})", s.name);
     }
 }
+
+/// Response marker handled by `run_full`: pass chain windows automatically until the next idle prompt.
+pub const AUTO_PASS: [u8; 1] = [0xff];
 
 pub fn resp(v: i32) -> Vec<u8> {
     v.to_le_bytes().to_vec()
