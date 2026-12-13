@@ -5,15 +5,12 @@ Debug.ReloadFieldEnd
 Group.__gc
 Processors::ControlAdjust
 Processors::Recover
-Processors::RefreshLoc
 Processors::RefreshRelay
-Processors::TrapMonsterAdjust
 card::check_set_procedure
 card::clear_relate_effect
 card::copy_effect
 card::count_turn
 card::create_relation
-card::destination_redirect
 card::filter_set_procedure
 card::filter_single_effect
 card::get_counter
@@ -38,7 +35,6 @@ card::is_has_relation
 card::is_link_marker
 card::is_not_tuner
 card::is_removeable_as_cost
-card::leave_field_redirect
 card::recreate
 card::release_relation
 card::replace_effect
@@ -71,15 +67,12 @@ field::damage
 field::effect_replace_check
 field::equip
 field::erase_grant_effect
-field::filter_field_effect
 field::filter_inrange_cards
 field::get_draw_count
 field::get_linked_cards
 field::get_overlay_count
-field::get_pzone_index
 field::get_pzone_zones_flag
 field::get_release_list
-field::get_summon_release_list
 field::get_useable_count_fromex_rule4
 field::has_separate_pzone
 field::is_able_to_enter_bp
@@ -101,7 +94,6 @@ field::is_player_can_spsummon_count
 field::is_player_can_summon
 field::mset
 field::recover
-field::refresh_location_info_instant
 field::reload_field_info
 field::remove_counter
 field::remove_overlay_card
