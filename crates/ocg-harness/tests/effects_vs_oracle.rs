@@ -2228,6 +2228,60 @@ end",
 }
 
 #[test]
+fn swap_control_of_a_unique_monster_moves_its_uniqueness_to_the_new_controller() {
+    run(&Scenario {
+        name: "swap control unique",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local b = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    a:SetUniqueOnField(1, 0, 38142739, LOCATION_MZONE)
+    Debug.Message('u1', a:CheckUniqueOnField(tp), a:CheckUniqueOnField(1 - tp), b:CheckUniqueOnField(tp), b:CheckUniqueOnField(1 - tp))
+    Debug.Message('swap', Duel.SwapControl(a, b), a:GetControler(), a:GetSequence(), b:GetControler(), b:GetSequence())
+    Debug.Message('u2', a:CheckUniqueOnField(tp), a:CheckUniqueOnField(1 - tp), b:CheckUniqueOnField(tp), b:CheckUniqueOnField(1 - tp))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, Card { team: 0, code: 38142739, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 38142739, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 1], vec![1, 0x04, 2], resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn remove_brainwashing_returns_stolen_monsters_to_their_owners() {
+    run(&Scenario {
+        name: "remove brainwashing",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local mc = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    Debug.Message('got', Duel.GetControl(mc, tp), mc:GetControler(), mc:GetSequence())
+    local e2 = Effect.CreateEffect(e:GetHandler())
+    e2:SetType(EFFECT_TYPE_FIELD)
+    e2:SetCode(EFFECT_REMOVE_BRAINWASHING)
+    e2:SetTargetRange(LOCATION_MZONE, LOCATION_MZONE)
+    Duel.RegisterEffect(e2, tp)
+    Duel.Readjust()
+    Debug.Message('after', mc:GetControler(), mc:GetSequence())
+    Debug.Message('again', Duel.GetControl(mc, tp), mc:GetControler(), mc:GetSequence())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 1], vec![1, 0x04, 2], resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn reset_negate_effect_removes_effects_owned_by_a_card_code() {
     run(&Scenario {
         name: "reset negate",
@@ -4255,6 +4309,21 @@ fn battle_damage_modifiers_agree_with_the_oracle() {
     d("also", "add(mine, EFFECT_ALSO_BATTLE_DAMAGE, 1)");
     battle_damage_variant_ex("no damage", "add(mine, EFFECT_NO_BATTLE_DAMAGE)", 0x1, true, &[0x0b]);
     battle_damage_variant_ex("avoid player", "local pe = Effect.CreateEffect(mine) pe:SetType(EFFECT_TYPE_FIELD) pe:SetCode(EFFECT_AVOID_BATTLE_DAMAGE) pe:SetProperty(EFFECT_FLAG_PLAYER_TARGET) pe:SetTargetRange(0, 1) pe:SetValue(1) Duel.RegisterEffect(pe, 0)", 0x1, true, &[0x0b]);
+}
+
+#[test]
+fn battle_damage_that_becomes_effect_damage_and_the_pre_damage_event() {
+    let listener = "local pe = Effect.CreateEffect(mine) pe:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) pe:SetCode(EVENT_PRE_BATTLE_DAMAGE)
+    pe:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('pre', tp, ep, ev, r, rp, eg and eg:GetCount()) end) Duel.RegisterEffect(pe, 0)
+    local se = Effect.CreateEffect(mine) se:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS) se:SetCode(EVENT_PRE_BATTLE_DAMAGE)
+    se:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('pre single', tp, ep, ev, r, rp) end) mine:RegisterEffect(se)
+    ";
+    let d = |name: &'static str, setup: &str| battle_damage_variant_ex(name, setup, 0x1, true, &[0x0b, 0x5b]);
+    d("pre damage", &format!("{listener}add(mine, EFFECT_CHANGE_BATTLE_DAMAGE, 300)"));
+    d("to effect", "add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT)");
+    d("to effect listener", &format!("{listener}add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT)"));
+    battle_damage_variant_ex("to effect reverse", "add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT) local pe = Effect.CreateEffect(mine) pe:SetType(EFFECT_TYPE_FIELD) pe:SetCode(EFFECT_REVERSE_DAMAGE) pe:SetProperty(EFFECT_FLAG_PLAYER_TARGET) pe:SetTargetRange(0, 1) pe:SetValue(1) Duel.RegisterEffect(pe, 0)", 0x1, true, &[0x0b, 0x5c]);
+    battle_damage_variant_ex("to effect monster", &format!("{listener}add(mine, EFFECT_CHANGE_BATTLE_STAT, 5000) add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT)"), 0x1, false, &[0x0b, 0x5b]);
 }
 
 #[test]
@@ -7713,6 +7782,29 @@ fn a_trap_monster_can_be_swapped_for_a_monster() {
     run(&Scenario { name: "swap trap monster", script, cards, responses: &[vec![1, 0x04, 0], vec![1, 0x04, 2], vec![0, 0x04, 3], vec![0, 0x08, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
 }
 
+const RETURN_TRAP_MONSTER: &str = "Debug.Message('rm', Duel.Remove(tc, POS_FACEUP, REASON_EFFECT+REASON_TEMPORARY), tc:GetLocation(), tc:GetType(), tc:IsReason(REASON_TEMPORARY))
+    Debug.Message('ret', Duel.ReturnToField(tc), tc:GetLocation(), tc:GetControler(), tc:GetSequence(), tc:GetType(), tc:IsReason(REASON_TEMPORARY))
+    Debug.Message('again', Duel.ReturnToField(tc))";
+
+#[test]
+fn return_to_field_of_a_temporarily_banished_trap_monster() {
+    let script = trap_monster_script(0, 0, RETURN_TRAP_MONSTER);
+    // the plain Trap comes back to its Monster Zone and is sent to the Graveyard
+    run(&Scenario { name: "return trap monster", script, cards: trap_cards(0, &[]), responses: &[vec![0, 0x04, 0], vec![0, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn return_to_field_of_a_trap_monster_without_zone_reservation() {
+    let script = trap_monster_script(0, 0, RETURN_TRAP_MONSTER);
+    run_full(&Scenario { name: "return trap monster notusezone", script, cards: trap_cards(0, &[]), responses: &[vec![0, 0x04, 0], vec![0, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, false, None, 0x100_0000 | 0x8000);
+}
+
+#[test]
+fn return_to_field_of_a_trap_monster_of_the_opponent() {
+    let script = trap_monster_script(1, 1, RETURN_TRAP_MONSTER);
+    run(&Scenario { name: "return trap monster opponent", script, cards: trap_cards(1, &[]), responses: &[vec![1, 0x04, 0], vec![1, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
 // ---- `RefreshLoc`: zone choices of `EFFECT_DISABLE_FIELD` and the extra-zone effects, and the 3-column `used_location` ----
 
 fn refresh_loc_script(register: &str) -> &'static str {
@@ -7884,4 +7976,135 @@ end",
         true,
         None,
     );
+}
+
+// ---- `EFFECT_REVERSE_DECK` and `Card.ReverseInDeck`: the deck-top messages ----
+
+fn reverse_deck_cards() -> &'static [Card] {
+    let mut cards = vec![SPELL_HAND, Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 }];
+    for sequence in 0..5 {
+        cards.push(Card { team: 0, code: 1, location: 0x01, sequence, position: 0x8 });
+        cards.push(Card { team: 1, code: 1, location: 0x01, sequence, position: 0x8 });
+    }
+    Box::leak(cards.into_boxed_slice())
+}
+
+fn reverse_deck_script(prepare: &str, body: &str) -> &'static str {
+    let script = format!(
+        "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    {prepare}
+    Duel.Readjust()
+    local hd = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(function(c) return c ~= e:GetHandler() end, nil):GetFirst()
+    {body}
+  end)
+  c:RegisterEffect(e1)
+end"
+    );
+    Box::leak(script.into_boxed_str())
+}
+
+const REVERSE_DECK_EFFECT: &str = "local er = Effect.CreateEffect(e:GetHandler())
+    er:SetType(EFFECT_TYPE_FIELD) er:SetCode(EFFECT_REVERSE_DECK) er:SetProperty(EFFECT_FLAG_PLAYER_TARGET) er:SetTargetRange(1, 1)
+    Duel.RegisterEffect(er, tp)";
+
+#[test]
+fn a_reversed_deck_shows_its_top_card_after_every_change() {
+    let body = "Debug.Message('draw', Duel.Draw(tp, 2, REASON_EFFECT))
+    Duel.ConfirmDecktop(tp, 2)
+    Duel.ConfirmDecktop(1 - tp, 5)
+    Duel.ShuffleDeck(tp)
+    Debug.Message('discard', Duel.DiscardDeck(tp, 1, REASON_EFFECT), Duel.DiscardDeck(1 - tp, 2, REASON_EFFECT))
+    Debug.Message('todeck', Duel.SendtoDeck(hd, nil, SEQ_DECKTOP, REASON_EFFECT))
+    Debug.Message('todeck2', Duel.SendtoDeck(hd, nil, SEQ_DECKSHUFFLE, REASON_EFFECT))
+    Debug.Message('grave', Duel.SendtoGrave(Duel.GetDecktopGroup(1 - tp, 1), REASON_EFFECT))
+    Debug.Message('hand', Duel.SendtoHand(Duel.GetDecktopGroup(tp, 1), nil, REASON_EFFECT))";
+    let script = reverse_deck_script(REVERSE_DECK_EFFECT, body);
+    run(&Scenario { name: "reverse deck", script, cards: reverse_deck_cards(), responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)], expect: &[0x0b, 0x25, 0x26], activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn a_card_turned_face_up_in_the_deck_shows_the_top() {
+    let prepare = "local top = Duel.GetDecktopGroup(tp, 1):GetFirst()
+    top:ReverseInDeck()
+    Duel.GetDecktopGroup(1 - tp, 1):GetFirst():ReverseInDeck()";
+    let body = "Debug.Message('draw', Duel.Draw(tp, 1, REASON_EFFECT))
+    Duel.ShuffleDeck(1 - tp)
+    Debug.Message('discard', Duel.DiscardDeck(1 - tp, 1, REASON_EFFECT))
+    Debug.Message('todeck', Duel.SendtoDeck(hd, nil, SEQ_DECKTOP, REASON_EFFECT))
+    Debug.Message('rev', Duel.GetDecktopGroup(tp, 1):GetFirst():IsPosition(POS_FACEUP_DEFENSE))";
+    let script = reverse_deck_script(prepare, body);
+    run(&Scenario { name: "reverse in deck", script, cards: reverse_deck_cards(), responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)], expect: &[0x0b, 0x26], activations: None, draws: (0, 0) });
+}
+
+// ---- `DUEL_SIMPLE_AI`: the opponent answers the card, position and zone prompts itself ----
+
+#[test]
+fn the_simple_ai_answers_card_position_and_zone_prompts() {
+    let script = "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local hg = Duel.GetFieldGroup(1, LOCATION_HAND, 0)
+    local sel = hg:Select(1, 1, 2, nil)
+    Debug.Message('sel', sel:GetCount(), sel:GetFirst():GetSequence())
+    local a = hg:SelectUnselect(Group.CreateGroup(), 1, false, false, 1, 2)
+    Debug.Message('u', a ~= nil and a:GetSequence())
+    local b = hg:SelectUnselect(Group.FromCards(hg:GetFirst()), 1, true, false, 1, 2)
+    Debug.Message('u2', b == nil)
+    local tc = hg:GetFirst()
+    Debug.Message('pos', Duel.SelectPosition(1, tc, POS_FACEUP_DEFENSE + POS_FACEDOWN_DEFENSE), Duel.SelectPosition(1, tc, POS_FACEUP_ATTACK + POS_FACEDOWN_DEFENSE + POS_FACEUP_DEFENSE), Duel.SelectPosition(1, tc, POS_FACEDOWN_DEFENSE + POS_FACEUP_ATTACK))
+    Debug.Message('pos2', Duel.SelectPosition(1, tc, POS_FACEDOWN_DEFENSE + POS_FACEUP_DEFENSE))
+    local z1 = Duel.SelectDisableField(1, 1, LOCATION_MZONE, LOCATION_MZONE, 0)
+    local z2 = Duel.SelectDisableField(1, 1, 0, LOCATION_SZONE, 0)
+    local z3 = Duel.SelectDisableField(1, 1, LOCATION_SZONE, 0, 0)
+    Debug.Message('zones', z1, z2, z3)
+  end)
+  c:RegisterEffect(e1)
+end";
+    let hand = |sequence| Card { team: 1, code: 1, location: 0x02, sequence, position: 0x8 };
+    let cards: &'static [Card] = Box::leak(vec![SPELL_HAND, hand(0), hand(1), hand(2)].into_boxed_slice());
+    run_full(&Scenario { name: "simple ai", script, cards, responses: &[resp(5), vec![0, 0x08, 0], resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) }, false, None, 0x100_0000 | 0x40);
+}
+
+// ---- field effects whose range includes the hand ----
+
+fn hand_range_script(body: &str) -> &'static str {
+    let script = format!(
+        "function s.initial_effect(c)
+  {body}
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('act', c:GetLocation())
+    Debug.Message('draw', Duel.Draw(tp, 1, REASON_EFFECT))
+    Debug.Message('hand', Duel.GetFieldGroupCount(tp, LOCATION_HAND, 0))
+  end)
+  c:RegisterEffect(e1)
+end"
+    );
+    Box::leak(script.into_boxed_str())
+}
+
+#[test]
+fn a_continuous_field_effect_in_the_hand_listens_to_events() {
+    let script = hand_range_script(
+        "local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_DRAW) e2:SetRange(LOCATION_HAND)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('drawn', e:GetHandler():GetLocation(), eg:GetCount(), ep, r) end)
+  c:RegisterEffect(e2)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_PHASE_START+PHASE_MAIN1) e3:SetRange(LOCATION_HAND)
+  e3:SetOperation(function(e, tp) Debug.Message('main1', e:GetHandler():GetLocation()) end)
+  c:RegisterEffect(e3)",
+    );
+    let deck = Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 };
+    let cards: &'static [Card] = Box::leak(vec![SPELL_HAND, deck].into_boxed_slice());
+    run(&Scenario { name: "hand continuous", script, cards, responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) });
 }

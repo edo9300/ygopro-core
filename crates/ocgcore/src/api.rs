@@ -2778,7 +2778,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         use crate::types::constants as c;
         let main = &self.field.players[usize::from(player)].main;
         let count = (count as usize).min(main.len());
-        // `deck_reversed` is only set by `EFFECT_REVERSE_DECK`, which registration refuses
+        if self.core.deck_reversed && main.len() > count {
+            let ptop = main[main.len() - 1 - count];
+            self.emit_deck_top(player, count as u32, ptop);
+        }
+        let main = &self.field.players[usize::from(player)].main;
         let top: Vec<CardId> = main.iter().rev().take(count).copied().collect();
         let infos: Vec<_> = top.iter().map(|id| self.cards[id.0 as usize].clone()).collect();
         crate::processor::emit(&mut self.out, |w| {
@@ -2836,6 +2840,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let (Some(player), location) = (k.previous.controller, k.previous.location) else { return false };
         self.card_enable_field_effect(card, false);
         self.adjust_instant();
+        self.refresh_location_info_instant();
         self.return_to_field(card, player, location, pos, zone);
         true
     }
@@ -3737,11 +3742,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn reverse_in_deck(&mut self, card: CardId) {
         use crate::types::constants as c;
-        let k = &mut self.cards[card.0 as usize];
-        if u64::from(k.location) != c::LOCATION_DECK {
+        if u64::from(self.cards[card.0 as usize].location) != c::LOCATION_DECK {
             return;
         }
-        // GLOBALFLAG_DECK_REVERSE_CHECK only matters for EFFECT_REVERSE_DECK, which registration refuses.
+        self.core.deck_reverse_check = true;
+        let k = &mut self.cards[card.0 as usize];
         k.position = c::POS_FACEUP_DEFENSE as u32;
         let (Some(ctrl), seq, code, pos) = (k.controller, k.sequence, k.data.code, k.position) else { return };
         if seq as usize + 1 == self.field.players[usize::from(ctrl.id())].main.len() {

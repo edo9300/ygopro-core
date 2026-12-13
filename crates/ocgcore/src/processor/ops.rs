@@ -608,6 +608,16 @@ impl<H: Host> Duel<H> {
                 let mut from_grave = Vec::new();
                 let mut des: Vec<CardId> = Vec::new();
                 let (re, rp) = (self.core.reason_effect, self.core.reason_player);
+                let prev_size = [self.field.players[0].main.len(), self.field.players[1].main.len()];
+                let mut decktop_msg = [false; 2];
+                if self.core.deck_reverse_check {
+                    for p in 0..2 {
+                        if let Some(&top) = self.field.players[p].main.last() {
+                            decktop_msg[p] = materials.contains(&top);
+                        }
+                    }
+                }
+                let decktop_at = self.out.len();
                 for id in cv {
                     self.cards[id.0 as usize].reason = (c::REASON_XYZ | c::REASON_MATERIAL) as u32;
                     self.card_reset(id, (c::RESET_LEAVE | c::RESET_OVERLAY) as u32, c::RESET_EVENT as u32);
@@ -638,6 +648,25 @@ impl<H: Host> Duel<H> {
                         after.write_info_location(w);
                         w.u32(after.reason);
                     });
+                }
+                if decktop_msg[0] || decktop_msg[1] {
+                    // upstream creates `MSG_DECK_TOP` before the moves and fills it afterwards (empty when the top is not visible)
+                    let mut frames = Vec::new();
+                    for p in 0..2usize {
+                        if !decktop_msg[p] {
+                            continue;
+                        }
+                        let Some(&ptop) = self.field.players[p].main.last() else { continue };
+                        if !self.core.deck_reversed && self.cards[ptop.0 as usize].position != c::POS_FACEUP_DEFENSE as u32 {
+                            continue;
+                        }
+                        let (code, position) = (self.cards[ptop.0 as usize].data.code, self.cards[ptop.0 as usize].position);
+                        let taken = (prev_size[p] - self.field.players[p].main.len()) as u32;
+                        emit(&mut frames, |w| {
+                            w.u8(c::MSG_DECK_TOP as u8).u8(p as u8).u32(taken).u32(code).u32(position);
+                        });
+                    }
+                    self.out.splice(decktop_at..decktop_at, frames);
                 }
                 if !from_grave.is_empty() {
                     self.raise_event_cards(Some(from_grave), c::EVENT_LEAVE_GRAVE as u32, re, 0, rp, 0, 0);
@@ -1122,6 +1151,11 @@ impl<H: Host> Duel<H> {
                         d.field.reset_sequence(&mut d.cards, target_player, DECK);
                     });
                 }
+                if self.core.deck_reverse_check {
+                    if let Some(&ptop) = self.field.players[tp].main.last() {
+                        self.emit_deck_top_if_visible(target_player.id(), 0, ptop);
+                    }
+                }
                 Flow::Done
             }
         }
@@ -1385,7 +1419,6 @@ impl<H: Host> Duel<H> {
                 self.set_returns_i32(0);
                 if ret == 1 {
                     let k = &self.cards[target.0 as usize];
-                    assert!(k.unique_code == 0, "unique cards returning to the field are not ported yet");
                     let same_owner = k.reason & c::REASON_TEMPORARY as u32 != 0
                         && k.reason_effect.and_then(|e| self.effects[e.0 as usize].owner) == self.core.reason_effect.and_then(|e| self.effects[e.0 as usize].owner);
                     if !same_owner {
@@ -1437,7 +1470,11 @@ impl<H: Host> Duel<H> {
                 if location == SZONE {
                     flag |= !zone;
                 }
-                if ret == 1 && (count <= 0 || self.cards[target.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0) {
+                if ret == 1
+                    && (count <= 0
+                        || self.cards[target.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0
+                        || (positions & c::POS_FACEDOWN as u32 == 0 && crate::script::lua::DuelAccess::check_unique_onfield(self, target, player.id(), u32::from(location), None)))
+                {
                     // cannot return: the card goes to the Graveyard and the move reports failure
                     let (re, rp) = (self.core.reason_effect, Player::from_id(self.core.reason_player));
                     self.send_to_grave_by(vec![target], re, c::REASON_RULE as u32, rp, None);
@@ -1486,7 +1523,8 @@ impl<H: Host> Duel<H> {
                     if u64::from(cur) & c::LOCATION_ONFIELD != 0 {
                         resetflag |= c::RESET_LEAVE;
                     }
-                    if u64::from(location) & c::LOCATION_ONFIELD != 0 && u64::from(cur) & c::LOCATION_ONFIELD != 0 {
+                    let pre_trap = self.card_is_affected_by_effect(target, c::EFFECT_PRE_MONSTER as u32).is_some_and(|e| self.effects[e.0 as usize].value as u32 as u64 & c::TYPE_TRAP != 0);
+                    if u64::from(location) & c::LOCATION_ONFIELD != 0 && u64::from(cur) & c::LOCATION_ONFIELD != 0 && !pre_trap && ret != 2 {
                         resetflag |= c::RESET_MSCHANGE;
                     }
                     self.card_reset(target, resetflag as u32, c::RESET_EVENT as u32);
@@ -1516,6 +1554,15 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             2 => {
+                if self.core.deck_reverse_check && self.cards[target.0 as usize].location == DECK {
+                    let k = &self.cards[target.0 as usize];
+                    let (curp, curs) = (k.controller.map_or(0, Player::id), k.sequence as usize);
+                    let main = &self.field.players[usize::from(curp)].main;
+                    if curs > 0 && curs == main.len() - 1 {
+                        let ptop = main[curs - 1];
+                        self.emit_deck_top_if_visible(curp, 1, ptop);
+                    }
+                }
                 let before = self.cards[target.0 as usize].clone();
                 let seq = before.temp_sequence;
                 let moved = self.move_card(player, target, location, seq, pzone);
@@ -1626,7 +1673,10 @@ impl<H: Host> Duel<H> {
                 });
                 return Flow::Done;
             }
-            assert!(!(player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI)), "the simple AI is not ported yet");
+            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+                self.simple_ai_place(flag);
+                return Flow::Done;
+            }
             let msg = if disable_field { c::MSG_SELECT_DISFIELD } else { c::MSG_SELECT_PLACE };
             emit(&mut self.out, |w| {
                 w.u8(msg as u8).u8(player.id()).u8(count).u32(flag);
@@ -1663,6 +1713,39 @@ impl<H: Host> Duel<H> {
         Flow::Done
     }
 
+    /// Upstream: the `DUEL_SIMPLE_AI` branch of `SelectPlace`: the AI takes the first free zone in a fixed preference order.
+    fn simple_ai_place(&mut self, flag: u32) {
+        let flag = !flag;
+        let (who, location, filter, pzone);
+        if flag & 0x7f != 0 {
+            (who, location, filter, pzone) = (1u8, MZONE, flag & 0x7f, false);
+        } else if flag & 0x1f00 != 0 {
+            (who, location, filter, pzone) = (1, SZONE, (flag >> 8) & 0x1f, false);
+        } else if flag & 0xc000 != 0 {
+            (who, location, filter, pzone) = (1, SZONE, (flag >> 14) & 0x3, true);
+        } else if flag & 0x7f_0000 != 0 {
+            (who, location, filter, pzone) = (0, MZONE, (flag >> 16) & 0x7f, false);
+        } else if flag & 0x1f00_0000 != 0 {
+            (who, location, filter, pzone) = (0, SZONE, (flag >> 24) & 0x1f, false);
+        } else {
+            (who, location, filter, pzone) = (0, SZONE, (flag >> 30) & 0x3, true);
+        }
+        self.set_returns_byte(0, who);
+        self.set_returns_byte(1, location);
+        if !pzone {
+            for (bit, seq) in [(0x40u32, 6u8), (0x20, 5), (0x4, 2), (0x2, 1), (0x8, 3), (0x1, 0), (0x10, 4)] {
+                if filter & bit != 0 {
+                    self.set_returns_byte(2, seq);
+                    break;
+                }
+            }
+        } else if filter & 0x1 != 0 {
+            self.set_returns_byte(2, 6);
+        } else if filter & 0x2 != 0 {
+            self.set_returns_byte(2, 7);
+        }
+    }
+
     /// Upstream: `field::process(Processors::SelectPosition&)`.
     pub(super) fn select_position(&mut self, player: Player, code: u32, positions: u32, step: u16) -> Flow {
         if step == 0 {
@@ -1675,7 +1758,19 @@ impl<H: Host> Duel<H> {
                 self.set_returns_i32(positions as i32);
                 return Flow::Done;
             }
-            assert!(!(player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI)), "the simple AI is not ported yet");
+            if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+                let pick = if positions & 0x4 != 0 {
+                    0x4
+                } else if positions & 0x1 != 0 {
+                    0x1
+                } else if positions & 0x8 != 0 {
+                    0x8
+                } else {
+                    0x2
+                };
+                self.set_returns_i32(pick);
+                return Flow::Done;
+            }
             emit(&mut self.out, |w| {
                 w.u8(c::MSG_SELECT_POSITION as u8).u8(player.id()).u32(code).u8(positions as u8);
             });
