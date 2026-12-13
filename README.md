@@ -23,7 +23,7 @@ cargo test --release --workspace             # unit tests and differential scena
 cargo test --release -p ocg-harness --test real_cards_diff -- --ignored --nocapture   # card probe; env: DIFF_ALL=<card type>, DIFF_CODES, DIFF_SEEDS, DIFF_FUZZ, DIFF_OPP, DIFF_TRACE
 ```
 
-On NixOS get missing tools (g++, python3, sqlite) with `nix-shell -p <package> --run "<cmd>"`; the repository has no `devenv.nix` or flake.
+On NixOS get missing tools (g++, python3, sqlite) with `nix-shell -p <package> --run "<cmd>"`; the repository tracks no `devenv.nix` or flake (a local devenv setup, if present, is untracked).
 
 ## Building the C++ core
 A C++17 compliant compiler is needed (Visual Studio 2017, GCC 7, Clang 5.0.0 or any newer version)

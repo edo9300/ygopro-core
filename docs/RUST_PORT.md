@@ -28,7 +28,7 @@ bash tools/fetch_corpus.sh               # corpus/CardScripts and corpus/BabelCD
 cargo build --release --workspace
 ```
 
-On NixOS get missing tools with `nix-shell -p <package> --run "<cmd>"`; the repository has no `devenv.nix` or flake.
+On NixOS get missing tools with `nix-shell -p <package> --run "<cmd>"`; the repository tracks no `devenv.nix` or flake (a local devenv setup, if present, is untracked).
 
 ## Running tests
 
