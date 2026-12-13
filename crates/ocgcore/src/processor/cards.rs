@@ -524,6 +524,16 @@ impl<H: Host> Duel<H> {
                     self.card_enable_field_effect(id, false);
                 }
                 self.adjust_disable_check_list();
+                for &id in targets.iter() {
+                    // An effect registered while the duel runs (for example on a tributed card by a material check) escapes the
+                    // start-of-`process` gate, so refuse here the redirects this unit does not port.
+                    for code in [c::EFFECT_LEAVE_FIELD_REDIRECT, c::EFFECT_TO_HAND_REDIRECT, c::EFFECT_TO_DECK_REDIRECT, c::EFFECT_TO_GRAVE_REDIRECT, c::EFFECT_REMOVE_REDIRECT] {
+                        assert!(
+                            self.card_filter_effect(id, code as u32, false).is_empty(),
+                            "a redirect effect (code {code}) on a card being sent is not ported yet"
+                        );
+                    }
+                }
                 Flow::Next
             }
             5 => {

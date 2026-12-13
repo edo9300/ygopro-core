@@ -1795,3 +1795,11 @@ Two more whole-procedure scenarios in `effects_vs_oracle.rs`, built like the Xyz
 ## Slice 103: Fusion Summon by Polymerization agrees with the oracle
 
 `fusion_summon_by_polymerization_with_two_hand_materials`: Polymerization (real script) activated from the hand, the Fusion monster chosen (`SelectCard`), both hand materials picked one at a time (`SelectUnselectCard`), the zone and position prompts, `MSG_SPSUMMONING`/`SPSUMMONED`, the material move to the Graveyard and the chain windows agree frame by frame with the oracle, no code changes needed. The scenario runner gained a `-- keep scripts: <codes>` marker that leaves only those real card scripts visible (the default hides every card script, and showing all of them pulls in fillers such as c425934 that the gate refuses). Not covered: Ritual Summon, Xyz material detach, Fusion with field materials or substitutes. The port is still unfinished.
+
+## Slice 104: `EFFECT_SUMMON_COST` admitted; unported redirects now refuse loudly
+
+- The gate's `flipsummon_cost` shape also admits `EFFECT_SUMMON_COST` (the processor already runs summon costs through `summon_cost_effects`/`check_cost_condition`). Probing the 60 corpus scripts that mention it: 24 agree; the rest are refusals for other unported shapes (codes 131, 36, 90, 91, 103).
+- Found a silent divergence: Fantastic Striborg (79176962) registers `EFFECT_LEAVE_FIELD_REDIRECT` on its tributes from a material check, i.e. *while a duel is running*, so the start-of-`process` gate never sees it and the tribute went to the Graveyard instead of the hand. Redirect handling (`card::leave_field_redirect` / `destination_redirect`, `SendTo` step 3) is still not ported, so `send_to_unit` step 3 now asserts that no target has a leave-field, to-hand, to-deck, to-grave or banish redirect effect. 79176962 now panics instead of disagreeing.
+- Regression check: workspace tests pass; the eight-mask sweep shows only the known pointer-order and `c425934`/`SetUniqueOnField`/`oldf` log classes (agree counts 816–1170 per mask).
+
+Not done: redirect effects themselves (the next slice that unblocks 79176962-style cards), plus the backlog above. The port is still unfinished.

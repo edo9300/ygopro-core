@@ -1263,8 +1263,8 @@ impl<H: Host> Duel<H> {
         let self_destroy = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_SELF_DESTROY, c::EFFECT_SELF_TOGRAVE].contains(&u64::from(d.code)) && d.handler.is_some();
         // `EFFECT_SPSUMMON_COST` on a card: read by the summon units and `check_spsummon_cost_condition`.
         let spsummon_cost = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_SPSUMMON_COST && d.handler.is_some();
-        // `EFFECT_FLIPSUMMON_COST` on a card: read by `is_can_be_flip_summoned` and the flip summon unit.
-        let flipsummon_cost = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_FLIPSUMMON_COST && d.handler.is_some();
+        // `EFFECT_FLIPSUMMON_COST` / `EFFECT_SUMMON_COST` on a card: read by `is_can_be_flip_summoned`, `is_can_be_summoned` and the (flip) summon units.
+        let flipsummon_cost = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_FLIPSUMMON_COST, c::EFFECT_SUMMON_COST].contains(&u64::from(d.code)) && d.handler.is_some();
         // `EFFECT_FUSION_MATERIAL` on a card: only its condition is read (`fusion_check`, `fusion_filter_valid`), and the operation by `SelectFusion`.
         let fusion_material = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_FUSION_MATERIAL && d.handler.is_some();
         // A special summon procedure on a card (`EFFECT_SPSUMMON_PROC`, not the group form): read by `card_filter_spsummon_procedure`.
