@@ -72,6 +72,11 @@ impl<H: Host> Duel<H> {
         self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm, ret: 0, location_reason: 0, pzone: false });
     }
 
+    /// `field::move_to_field(..., ret = 2)`: a Trap Monster turned face-down returns to the Spell/Trap Zone.
+    pub(crate) fn move_trap_monster_back(&mut self, target: CardId, player: Player, positions: u32) {
+        self.proc.emplace(Unit::MoveToField { target, move_player: player, player, location: SZONE, positions, enable: false, zone: 0xff, confirm: true, ret: 2, location_reason: 0, pzone: false });
+    }
+
     /// `field::move_to_field(..., LOCATION_PZONE, ...)`: puts a Pendulum card into a free Pendulum Zone.
     /// `zone` bit 0 allows the left zone, bit 1 the right one.
     #[allow(clippy::too_many_arguments)]
@@ -430,6 +435,7 @@ impl<H: Host> Duel<H> {
                     to_grave = true;
                 }
                 if self.cards[equip_card.0 as usize].location != SZONE {
+                    self.refresh_location_info(true);
                     let (count, _) = self.useable_count_other(Some(equip_card), equip_player, SZONE, equip_player, crate::zones::LOCATION_REASON_TOFIELD, 0xff);
                     if count <= 0 {
                         to_grave = true;
@@ -1428,6 +1434,12 @@ impl<H: Host> Duel<H> {
                     self.set_returns_byte(2, seq);
                     return Flow::Next;
                 }
+                // a Trap Monster turned face-down goes back to the Spell/Trap Zone of the sequence it occupied
+                if ret == 2 && !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE) {
+                    let seq = self.cards[target.0 as usize].previous.sequence as u8;
+                    self.set_returns_byte(2, seq);
+                    return Flow::Next;
+                }
                 let flag = if move_player == player {
                     if location == SZONE { ((flag & 0xff) << 8) | 0xffff_00ff } else { (flag & 0xff) | 0xffff_ff00 }
                 } else if location == SZONE {
@@ -1517,6 +1529,12 @@ impl<H: Host> Duel<H> {
                 if u64::from(self.cards[target.0 as usize].previous.location) == c::LOCATION_SZONE && self.cards[target.0 as usize].equiping_target.is_some() {
                     self.card_unequip(target);
                 }
+                if self.cards[target.0 as usize].location == MZONE {
+                    self.must_use_mzone_spend(target, move_player.id(), location_reason);
+                    if let Some(pre) = self.card_is_affected_by_effect(target, c::EFFECT_PRE_MONSTER as u32) {
+                        self.pre_monster_to_monster(target, pre);
+                    }
+                }
                 if enable || (ret == 1 && self.cards[target.0 as usize].position as u64 & c::POS_FACEUP != 0) {
                     self.card_enable_field_effect(target, true);
                 }
@@ -1546,6 +1564,38 @@ impl<H: Host> Duel<H> {
                 self.set_returns_i32(1);
                 Flow::Done
             }
+        }
+    }
+
+    /// Upstream: `MoveToField` step 2, a card with `EFFECT_PRE_MONSTER` that reached the Monster Zone: it becomes a monster for good
+    /// (`EFFECT_CHANGE_TYPE`), and a Trap Monster also takes the Spell/Trap Zone of the same sequence (`EFFECT_USE_EXTRA_SZONE`).
+    fn pre_monster_to_monster(&mut self, target: CardId, pre: crate::ids::EffectId) {
+        let mut kind = self.effects[pre.0 as usize].value as u32 as u64;
+        if kind & c::TYPE_TRAP != 0 {
+            kind |= c::TYPE_TRAPMONSTER | u64::from(self.cards[target.0 as usize].data.card_type);
+        }
+        self.card_reset(target, c::EFFECT_PRE_MONSTER as u32, c::RESET_CODE as u32);
+        let mut fx = crate::script::effect::EffectData::new(Some(target), crate::chain::PLAYER_NONE);
+        fx.kind = c::EFFECT_TYPE_SINGLE as u16;
+        fx.code = c::EFFECT_CHANGE_TYPE as u32;
+        fx.flag[0] = 0x400; // EFFECT_FLAG_CANNOT_DISABLE
+        fx.reset_flag = (c::RESET_EVENT + 0x1fc_0000) as u32;
+        fx.value = (c::TYPE_MONSTER | kind) as i32;
+        self.effects.push(fx);
+        let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
+        self.card_add_effect(target, id).expect("the type effect is always registrable");
+        if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE) && kind & c::TYPE_TRAPMONSTER != 0 {
+            let seq = self.cards[target.0 as usize].previous.sequence;
+            let mut fx = crate::script::effect::EffectData::new(Some(target), crate::chain::PLAYER_NONE);
+            fx.kind = c::EFFECT_TYPE_FIELD as u16;
+            fx.range = c::LOCATION_MZONE as u16;
+            fx.code = c::EFFECT_USE_EXTRA_SZONE as u32;
+            fx.flag[0] = 0x400;
+            fx.reset_flag = (c::RESET_EVENT + 0x1fe_0000) as u32;
+            fx.value = 1 + (0x1_0000i32 << seq);
+            self.effects.push(fx);
+            let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
+            self.card_add_effect(target, id).expect("the zone effect is always registrable");
         }
     }
 

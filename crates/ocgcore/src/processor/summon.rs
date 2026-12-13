@@ -763,18 +763,47 @@ impl<H: Host> Duel<H> {
                         reason_effect.is_none() || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POS_E as u32).is_none(),
                         "EFFECT_CANNOT_CHANGE_POS_E is not ported yet"
                     );
-                    assert!(!(faceup_to_down && t & c::TYPE_TRAPMONSTER != 0), "turning trap monsters face-down is not ported yet");
                     kept.push((id, param));
                 }
                 *targets = kept;
                 Flow::Next
             }
-            // 1-3: trap monsters and the opponent's selection; nothing to do
-            1..=3 => Flow::Next,
+            // 1-3: Trap Monsters turned face-down need Spell/Trap Zones; both players' selections run in this one step. The
+            // choice prompt for more Trap Monsters than zones is not ported.
+            1 => {
+                self.core.pos_to_grave.clear();
+                if reason_player > 1 {
+                    return Flow::Next;
+                }
+                for playerid in [reason_player, 1 - reason_player] {
+                    let mut ssets = Vec::new();
+                    for &(id, param) in targets.iter() {
+                        let (position, controller) = (self.cards[id.0 as usize].position, self.cards[id.0 as usize].controller.map(Player::id));
+                        if position & c::POS_FACEUP as u32 != 0 && param & 0xff & c::POS_FACEDOWN as u32 != 0 && self.card_get_type(id) as u64 & c::TYPE_TRAPMONSTER != 0 && controller == Some(playerid) {
+                            ssets.push(id);
+                        }
+                    }
+                    if ssets.is_empty() {
+                        continue;
+                    }
+                    self.refresh_location_info(true);
+                    let (fcount, _) = self.useable_count_other(None, playerid, crate::field::SZONE, playerid, 0, 0xff);
+                    if fcount <= 0 {
+                        for id in ssets {
+                            self.core.pos_to_grave.push(id);
+                            targets.retain(|t| t.0 != id);
+                        }
+                    } else {
+                        assert!(ssets.len() as i32 <= fcount, "choosing which Trap Monsters to turn face-down is not ported yet");
+                    }
+                }
+                Flow::Jump(3)
+            }
+            2 | 3 => Flow::Next,
             4 => {
                 let mut cv: Vec<(CardId, u32)> = targets.clone();
                 cv.sort_by(|a, b| self.card_operation_less(a.0, b.0));
-                let (mut flips, mut changed, mut equipings) = (Vec::new(), Vec::new(), Vec::new());
+                let (mut flips, mut changed, mut equipings, mut ssets) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
                 for (id, param) in cv {
                     let (opos, mut npos, flag) = (self.cards[id.0 as usize].position, param & 0xff, param >> 16);
                     if u64::from(self.cards[id.0 as usize].data.card_type) & c::TYPE_TOKEN != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
@@ -822,7 +851,9 @@ impl<H: Host> Duel<H> {
                         self.raise_single_event(id, None, c::EVENT_CHANGE_POS as u32, reason_effect, 0, reason_player, 0, 0);
                         changed.push(id);
                     }
+                    let mut trapmonster = false;
                     if opos & c::POS_FACEUP as u32 != 0 && npos & c::POS_FACEDOWN as u32 != 0 {
+                        trapmonster = self.card_get_type(id) as u64 & c::TYPE_TRAPMONSTER != 0;
                         self.card_reset(id, c::RESET_TURN_SET as u32, c::RESET_EVENT as u32);
                         self.card_clear_card_target(id);
                         self.cards[id.0 as usize].status |= c::STATUS_SET_TURN as u32;
@@ -838,11 +869,21 @@ impl<H: Host> Duel<H> {
                             self.card_unequip(id);
                         }
                     }
+                    if trapmonster {
+                        self.refresh_location_info(true);
+                        let controller = self.cards[id.0 as usize].controller.expect("on the field");
+                        self.move_trap_monster_back(id, controller, c::POS_FACEDOWN as u32);
+                        self.raise_single_event(id, None, c::EVENT_SSET as u32, reason_effect, 0, reason_player, 0, 0);
+                        ssets.push(id);
+                    }
                 }
                 self.adjust_instant();
                 self.process_single_event();
                 if !flips.is_empty() {
                     self.raise_event_cards(Some(flips), c::EVENT_FLIP as u32, reason_effect, 0, reason_player, 0, 0);
+                }
+                if !ssets.is_empty() {
+                    self.raise_event_cards(Some(ssets), c::EVENT_SSET as u32, reason_effect, 0, reason_player, 0, 0);
                 }
                 if !changed.is_empty() {
                     self.raise_event_cards(Some(changed), c::EVENT_CHANGE_POS as u32, reason_effect, 0, reason_player, 0, 0);
@@ -852,6 +893,10 @@ impl<H: Host> Duel<H> {
                     equipings.sort_unstable();
                     equipings.dedup();
                     self.destroy_cards(equipings, None, (c::REASON_LOST_TARGET | c::REASON_RULE) as u32, crate::chain::PLAYER_NONE, 0);
+                }
+                let to_grave = std::mem::take(&mut self.core.pos_to_grave);
+                if !to_grave.is_empty() {
+                    self.send_to_grave(to_grave, c::REASON_RULE as u32, None, None);
                 }
                 Flow::Next
             }

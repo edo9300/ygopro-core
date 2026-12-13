@@ -362,6 +362,7 @@ impl<H: Host> Duel<H> {
                 }
             }
             self.adjust_disable_check_list();
+            self.refresh_location_info(false);
             self.control_adjust();
             return Flow::Next;
         }

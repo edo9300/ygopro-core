@@ -1883,3 +1883,12 @@ Not done: the damage-change branch of battle step 27 (`damage_change_effect`), c
 - Probe over the 103 corpus scripts naming them: 237 → 284 agree, no divergence. Eight-mask sweep: only known pointer-order classes differ (33: 1082 → 1085, 524290: 869 → 878). Workspace tests pass.
 
 Not done: codes 36, 150, 243 (core-read), 1113-style event codes and the rest of the refusal backlog, Trap monsters. The port is still unfinished.
+
+## Slice 116: Trap Monsters and the disabled-zone refresh
+
+- `MoveToField` step 2, for a card that arrives in the Monster Zone: `EFFECT_MUST_USE_MZONE` effects whose forced zones contain the sequence spend a use (`must_use_mzone_spend`), and an `EFFECT_PRE_MONSTER` card becomes a monster for good (`pre_monster_to_monster`: an `EFFECT_CHANGE_TYPE`; a Trap Monster also gets the `EFFECT_USE_EXTRA_SZONE` effect that reserves the Spell/Trap Zone of its old sequence). The gate no longer refuses `EFFECT_PRE_MONSTER` on Traps and admits `EFFECT_DISABLE_FIELD` / `EFFECT_USE_EXTRA_MZONE` / `EFFECT_USE_EXTRA_SZONE` as auras.
+- New `refresh_location_info(instant)` (upstream `refresh_location_info_instant` and the effect-only part of `Processors::RefreshLoc`): rebuilds both players' `disabled_location` from those effects and emits `MSG_FIELD_DISABLED` on a change. It runs in `Adjust` after the disable check and before `Equip` step 0, `ChangePos` and the Trap Monster return. Shapes that need a zone prompt (a disable-field effect with an operation, repeat or no value, or an extra-zone effect naming fewer zones than it asks for) assert.
+- `ChangePos` now implements the face-down Trap Monster path: steps 1–3 check the Spell/Trap Zone space (the prompt for more Trap Monsters than zones asserts), step 4 returns the card to its Spell/Trap Zone with `MoveToField ret = 2` and raises `EVENT_SSET`; the ones that do not fit go to the Graveyard. The old assertion tested the printed type and never fired.
+- Oracle probe over the 76 `AddMonsterAttribute` corpus scripts: 122 → 201 agree, no divergence (Metamorphortress 43959432 and Cyber Shadow Gardna 90440725 exercise the summon, equip and turn-set paths). Mask 131076 (Continuous Traps): 1024 → 1074 agree; the code-250 refusals are gone from the sweep. Workspace tests pass.
+
+Not done: `EFFECT_DISABLE_TRAPMONSTER` (`Adjust` step 3 / `TrapMonsterAdjust`), trap monsters in control changes (still assert), `ReturnToField` and `DUEL_TRAP_MONSTERS_NOT_USE_ZONE` scenarios, `EFFECT_DISABLE_FIELD` zone prompts, `RefreshLoc`'s 3-column `used_location` step. The port is still unfinished.

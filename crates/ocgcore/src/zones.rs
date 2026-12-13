@@ -12,10 +12,14 @@ use crate::types::constants as c;
 const FLAG_COUNT_LIMIT: u32 = 0x4;
 const FLAG_ABSOLUTE_TARGET: u32 = 0x40;
 const FLAG_PLAYER_TARGET: u32 = 0x800;
+const FLAG_REPEAT: u32 = 0x20_0000;
 
 /// Why a location is being counted. Upstream: `LOCATION_REASON`.
 pub(crate) const LOCATION_REASON_TOFIELD: u32 = 1;
 pub(crate) const LOCATION_REASON_CONTROL: u32 = 2;
+pub(crate) const LOCATION_REASON_SUMMON: u32 = 0x10;
+pub(crate) const LOCATION_REASON_SPSUMMON: u32 = 0x11;
+pub(crate) const LOCATION_REASON_SET: u32 = 0x12;
 
 impl<H: Host> Duel<H> {
     /// Upstream: `effect::is_target_player`.
@@ -104,6 +108,91 @@ impl<H: Host> Duel<H> {
             res & 0xff
         } else {
             (res >> 16) & 0xff
+        }
+    }
+
+    /// Upstream: `field::filter_field_effect(code)`: the available aura effects of `code`, in id order.
+    pub(crate) fn filter_field_effect(&mut self, code: u64) -> Vec<EffectId> {
+        let mut out = Vec::new();
+        for e in self.field.effects.aura.range(u32::try_from(code).unwrap_or(0)) {
+            if self.effect_is_available(e) {
+                out.push(e);
+            }
+        }
+        out.sort_by_key(|e| self.effects[e.0 as usize].id);
+        out
+    }
+
+    /// Upstream: `field::refresh_location_info_instant` and the effect-only part of `Processors::RefreshLoc` (`instant == false`
+    /// refuses the shapes that need a zone prompt: an `EFFECT_DISABLE_FIELD` with an operation, a repeat or no value, and an
+    /// extra-zone effect that asks for more zones than it names). Rebuilds both players' disabled-location bits and reports a
+    /// change with `MSG_FIELD_DISABLED`.
+    pub(crate) fn refresh_location_info(&mut self, instant: bool) {
+        let before = (self.field.players[0].disabled_location & 0xffff) | (self.field.players[1].disabled_location << 16);
+        self.field.players[0].disabled_location = 0;
+        self.field.players[1].disabled_location = 0;
+        for e in self.filter_field_effect(c::EFFECT_DISABLE_FIELD) {
+            let value = self.effect_get_value(e, None, &[]) as i32 as u32;
+            let (repeat, operation) = (self.effects[e.0 as usize].flag[0] & FLAG_REPEAT != 0, self.effects[e.0 as usize].operation);
+            assert!(instant || (value != 0 && !repeat && operation == 0), "EFFECT_DISABLE_FIELD effects that choose their zones are not ported yet");
+            self.field.players[0].disabled_location |= value & 0xff7f;
+            self.field.players[1].disabled_location |= (value >> 16) & 0xff7f;
+        }
+        for (code, shift, mask) in [(c::EFFECT_USE_EXTRA_MZONE, 16, 0x1fu32), (c::EFFECT_USE_EXTRA_SZONE, 8, 0x1f00u32)] {
+            for e in self.filter_field_effect(code) {
+                let p = usize::from(self.effect_handler_player(e));
+                let value = self.effect_get_value(e, None, &[]) as i32 as u32;
+                let named = ((value >> 16) & 0x1f).count_ones();
+                assert!(instant || named >= (value & 0xffff), "extra zone effects that choose their zones are not ported yet");
+                if p < 2 {
+                    self.field.players[p].disabled_location |= (value >> shift) & mask;
+                }
+            }
+        }
+        let d1 = self.field.players[1].disabled_location;
+        self.field.players[0].disabled_location |= (((d1 >> 5) & 1) << 6) | (((d1 >> 6) & 1) << 5);
+        let d0 = self.field.players[0].disabled_location;
+        self.field.players[1].disabled_location |= (((d0 >> 5) & 1) << 6) | (((d0 >> 6) & 1) << 5);
+        let after = self.field.players[0].disabled_location | (self.field.players[1].disabled_location << 16);
+        if before != after {
+            crate::processor::emit(&mut self.out, |w| {
+                w.u8(c::MSG_FIELD_DISABLED as u8).u32(after);
+            });
+        }
+    }
+
+    /// Upstream: `MoveToField` step 1, the part for a card that has just arrived in the Monster Zone: every
+    /// `EFFECT_MUST_USE_MZONE` effect whose forced zones contain the card's sequence spends one use.
+    pub(crate) fn must_use_mzone_spend(&mut self, target: CardId, move_player: u8, location_reason: u32) {
+        let controller = self.cards[target.0 as usize].controller.map_or(0, |p| p.id());
+        let sequence = self.cards[target.0 as usize].sequence;
+        let mut effects = self.filter_player_effect(0, c::EFFECT_MUST_USE_MZONE);
+        effects.extend(self.filter_player_effect(1, c::EFFECT_MUST_USE_MZONE));
+        effects.extend(self.card_filter_effect(target, c::EFFECT_MUST_USE_MZONE as u32, false));
+        let real_reason = if location_reason != 0 && location_reason != LOCATION_REASON_SUMMON && location_reason != LOCATION_REASON_SPSUMMON && location_reason != LOCATION_REASON_SET {
+            location_reason
+        } else if location_reason == 0 {
+            LOCATION_REASON_CONTROL
+        } else {
+            LOCATION_REASON_TOFIELD
+        };
+        let ints = [i64::from(controller), i64::from(move_player), i64::from(real_reason)];
+        for e in effects {
+            let d = &self.effects[e.0 as usize];
+            if d.flag[0] & FLAG_COUNT_LIMIT != 0 && d.count_limit == 0 {
+                continue;
+            }
+            let (operation, player_target) = (d.operation, d.flag[0] & FLAG_PLAYER_TARGET != 0);
+            if operation != 0 && !self.check_effect_condition(operation, e, &ints) {
+                continue;
+            }
+            let mut value = self.effect_get_value(e, if player_target { None } else { Some(target) }, &ints) as i32 as u32;
+            if self.effect_handler_player(e) != controller {
+                value >>= 16;
+            }
+            if value & (1u32 << sequence) != 0 {
+                self.effect_dec_count(e, crate::chain::PLAYER_NONE);
+            }
         }
     }
 

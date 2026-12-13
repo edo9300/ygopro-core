@@ -464,6 +464,8 @@ pub(crate) struct Core {
     pub(crate) summon_choices: Vec<Option<crate::ids::EffectId>>,
     /// Upstream: `SummonRule::summon_cost_effects` (the `EFFECT_SUMMON_COST` effects of the card being summoned).
     pub(crate) summon_cost_effects: Vec<crate::ids::EffectId>,
+    /// Upstream: `ChangePos::to_grave_set`: Trap Monsters that cannot return to the Spell/Trap Zone.
+    pub(crate) pos_to_grave: Vec<CardId>,
     /// Upstream: the parameters a caller pushes (`lua->add_param`) before `ExecuteTarget`/`ExecuteOperation`;
     /// they follow the event parameters in the function's argument list.
     pub(crate) proc_params: Vec<ProcParam>,
