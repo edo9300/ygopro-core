@@ -81,24 +81,27 @@ exhaustive; the file is the authority):
 
 ## Upstream items that are dead in this build (kept in the coverage baseline)
 
-Each is defined in the C++ sources but nothing reachable from `OCG_*` or a script calls it, so there is nothing to port.
+Slice Y1 re-verified each of the 12 entries of `tools/uncovered_baseline.txt` by grepping every definition and every use (word match) in `oracle/*.cpp` and `oracle/*.h` (the whole upstream build: `ocgapi.cpp`, `lib*.cpp` registration tables, `processor*.cpp`, macros, function pointers) and the Lua-visible names in `corpus/CardScripts` (23029 scripts, 0 hits for any of the names or their PascalCase spellings). Method: `grep -n -w <name> oracle/*.cpp oracle/*.h`. Result: all 12 are unreachable from `OCG_*` and from any script, so nothing is ported. (Earlier text said `check_matching_table` was "never defined"; it is defined, but only dead code calls it.)
 
-- `card::filter_single_effect`: declared and defined, never called (effect lookup goes through `filter_effect` and `get_effect`).
-- `card::is_destructable_by_battle`: defined, never called (battle destruction uses `is_destructable_by_effect` and the battle-step checks).
-- `duel::clear_buffer`: only the removed `OCG_DuelGetMessage` buffer path used it; messages are drained by `generate_buffer`.
-- `duel::delete_card`: never called; cards live until `duel::clear` or the duel is destroyed.
-- `interpreter::check_matching_table`: declared in `interpreter.h`, never defined or called.
-- `interpreter::pushExpandedTable`: declared in `interpreter.h`, never defined or called.
-- `Card.lua_name`: an artifact of the `LUA_FUNCTION` macro expansion, not a script function.
+| Item | Definition | Callers | Why a script or `OCG_*` cannot reach it |
+|---|---|---|---|
+| `Card.lua_name` | `oracle/libcard.cpp:2156-2157` (`#define CARD_INFO_FUNC(lua_name,attr)` / `LUA_FUNCTION(lua_name)`); same pattern `libduel.cpp:4197` | none | `lua_name` is a macro parameter, substituted by `Code` / `Alias` (`libcard.cpp:2165-2166`); no function or `luaL_Reg` entry is named `lua_name`. |
+| `Processors::ControlAdjust` | `oracle/processor_unit.h:581`, `operations.cpp:1339` (`field::process`), `field.h:653`, variant slot `processor_unit.h:759` | no `emplace_process<Processors::ControlAdjust>` anywhere (only 4 mentions, all declarations) | `Adjust` step 4 (`processor.cpp:4796-4823`) fills `core.control_adjust_set` and calls `get_control(...)` directly (`processor.cpp:4822-4823`); `emplace_process` (`field.h:562-567`) is only ever instantiated with a literal type. |
+| `card::filter_single_effect` | decl `card.h:298`, def `card.cpp:2442` | none (grep finds only decl + def) | Effect lookup uses `filter_effect` / `get_effect` / direct `single_effect.equal_range`; no `Card.*` native maps to it. |
+| `card::is_destructable_by_battle` | decl `card.h:336`, def `card.cpp:3464` | none | `Card.IsDestructable` (`libcard.cpp:1358`) calls only `is_destructable_by_effect` (`libcard.cpp:1363`). |
+| `duel::clear_buffer` | decl `duel.h:101`, def `duel.cpp:125` | none | `ocgapi.cpp` has no message-buffer API that calls it; messages drain through `generate_buffer`. |
+| `duel::delete_card` | decl `duel.h:95`, def `duel.cpp:90` | none | Cards are freed when the duel is destroyed; no script native removes a card object. |
+| `effect::is_activate_check` | decl `effect.h:77`, def `effect.cpp:415` | none | Every caller uses `is_activateable` / `is_activate_ready`. |
+| `effect::is_player_effect_target` | decl `effect.h:81`, def `effect.cpp:490` | none | Player effects are filtered with `is_target_player` / `is_available`. |
+| `field::save_lp_cost` | `field.h:511` is an empty inline `{}`; the `.cpp` body (`field.cpp:2393-2399`) is inside the `/* ... */` block at `field.cpp:2392-2407` | ~20 call sites (e.g. `effect.cpp:290`, `card.cpp:2791`, `processor.cpp:1561`, `libduel.cpp:3890`) call the empty inline | The only definition that compiles does nothing, so there is no behaviour to port (the call sites are ported as no-ops). |
+| `field::restore_lp_cost` | `field.h:512` empty inline `{}`; commented `.cpp` body `field.cpp:2400-2406` | ~35 call sites (e.g. `effect.cpp:302`, `card.cpp:3137`, `field.cpp:2833`, `libduel.cpp:3897`) | Same: no-op. |
+| `interpreter::check_matching_table` | decl `interpreter.h:95`, def `interpreter.cpp:464` | none (every `check_matching` hit in `libgroup.cpp` / `field.cpp` is the non-table variant at `interpreter.cpp:451`) | Not registered in any Lua table and not used by C++; dead. |
+| `interpreter::pushExpandedTable` | decl `interpreter.h:112`, def `interpreter.cpp:675` | only `interpreter.cpp:470`, inside the dead `check_matching_table` | Reachable only through a dead function. |
 
 ## Upstream functions with no Rust counterpart on purpose
 
-These `field::*`, `effect::*` and `Processors::*` items stay in `tools/uncovered_baseline.txt` because nothing in the upstream build reaches them, or only the debug library does (checked against `oracle/*.cpp`, slice W1):
+One further item is not in the baseline because the Rust core has no Debug library:
 
-- `Processors::ControlAdjust` (operations.cpp): declared and implemented, but no `emplace_process<Processors::ControlAdjust>` exists; `Adjust` step 4 calls `get_control` directly (ported as `control_adjust`).
-- `effect::is_activate_check`: defined in effect.cpp and declared in effect.h, but never called; every caller uses `is_activateable` / `is_activate_ready`.
-- `effect::is_player_effect_target`: never called (player effects are filtered by `is_target_player` and `is_available`).
-- `field::save_lp_cost` / `field::restore_lp_cost`: their `.cpp` bodies sit in a block comment; field.h defines both as empty inline functions, so the `EFFECT_LPCOST_CHANGE` bookkeeping they once did does not exist.
 - `field::reload_field_info`: only `Debug.ReloadFieldEnd` calls it (puzzle loading, together with `Debug.ReloadFieldBegin` and `duel::clear`); neither Debug native is registered in the Rust core. No card script or duel flow reaches it.
 
 ## Known non-reproducible divergences
