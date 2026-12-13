@@ -63,7 +63,7 @@ impl<H: Host> Duel<H> {
         if (self.core.remove_brainwashing && self.card_is_affected_by_effect(card, c::EFFECT_REMOVE_BRAINWASHING as u32).is_some()) || self.card_refresh_control_status(card).0 == player {
             return;
         }
-        let owner = self.core.reason_effect.and_then(|e| self.effects[e.0 as usize].handler).unwrap_or(card);
+        let owner = self.core.reason_effect.and_then(|e| self.effect_get_handler(e)).unwrap_or(card);
         let mut e = EffectData::new(Some(owner), PLAYER_NONE);
         e.handler = Some(card);
         e.kind = u16::try_from(c::EFFECT_TYPE_SINGLE).expect("fits");

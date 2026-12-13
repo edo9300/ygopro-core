@@ -104,7 +104,7 @@ impl<H: Host> Duel<H> {
     /// Upstream: `card::is_can_be_special_summoned`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn card_can_be_special_summoned(&mut self, card: CardId, reason_effect: EffectId, sumtype: u32, sumpos: u32, sumplayer: u8, toplayer: u8, nocheck: bool, nolimit: bool, zone: u32) -> bool {
-        if self.effects[reason_effect.0 as usize].handler == Some(card) {
+        if self.effect_get_handler(reason_effect) == Some(card) {
             self.effects[reason_effect.0 as usize].status |= c::EFFECT_STATUS_SUMMON_SELF as u16;
         }
         let k = &self.cards[card.0 as usize];
@@ -543,7 +543,7 @@ impl<H: Host> Duel<H> {
             }
         }
         for peff in procs {
-            let Some(card) = self.effects[peff.0 as usize].handler else { continue };
+            let Some(card) = self.effect_get_handler(peff) else { continue };
             let controller = self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, Player::id);
             if !self.effect_check_count_limit(peff, controller) {
                 continue;
@@ -554,7 +554,7 @@ impl<H: Host> Duel<H> {
         }
         let group_procs: Vec<EffectId> = self.field.effects.aura.range(t(c::EFFECT_SPSUMMON_PROC_G)).into_iter().filter(|&e| self.effect_is_available(e)).collect();
         for peff in group_procs {
-            let Some(card) = self.effects[peff.0 as usize].handler else { continue };
+            let Some(card) = self.effect_get_handler(peff) else { continue };
             if !self.effect_check_count_limit(peff, tp) {
                 continue;
             }
@@ -1086,7 +1086,7 @@ impl<H: Host> Duel<H> {
             if self.effect_get_value(peff, None, &[]) as u32 != summon_type {
                 continue;
             }
-            let Some(pcard) = self.effects[peff.0 as usize].handler else { continue };
+            let Some(pcard) = self.effect_get_handler(peff) else { continue };
             let controller = self.cards[pcard.0 as usize].controller.map_or(PLAYER_NONE, Player::id);
             if controller != sumplayer && self.effects[peff.0 as usize].flag[0] & crate::chain::eflag::BOTH_SIDE == 0 {
                 continue;
@@ -1129,7 +1129,7 @@ impl<H: Host> Duel<H> {
             1 => {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 let peffect = *self.core.select_effects.get(choice).expect("the selected option names a procedure");
-                let handler = self.effects[peffect.0 as usize].handler.expect("a procedure has a handler");
+                let handler = self.effect_get_handler(peffect).expect("a procedure has a handler");
                 self.proc.emplace_at(Unit::SpSummonRule { sumplayer, target: handler, summon_type, proc_effect: Some(peffect), is_mid_chain: true, group: None, it: 0 }, 20);
                 Flow::Done
             }

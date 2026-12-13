@@ -3508,7 +3508,7 @@ fn check_location(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if player > 1 {
         return Ok(Flow::Return);
     }
-    let v = duel(cx)?.location_useable(player, location as u8, sequence);
+    let v = duel(cx)?.location_useable(player, location, sequence);
     cx.push_boolean(v);
     Ok(Flow::Return)
 }

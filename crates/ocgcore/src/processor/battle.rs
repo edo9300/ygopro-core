@@ -1010,6 +1010,22 @@ impl<H: Host> Duel<H> {
                 self.core.attack_target = None;
                 self.core.select_chains.clear();
                 self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
+                let skip_bp = self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).first().copied();
+                if skip_bp.is_some() || self.core.force_turn_end {
+                    assert!(self.filter_player_effect(tp.id(), c::EFFECT_BP_TWICE).is_empty(), "EFFECT_BP_TWICE is not ported yet");
+                    *phase_to_change_to = 2;
+                    if self.core.force_turn_end || skip_bp.is_some_and(|e| self.effects[e.0 as usize].value == 0) {
+                        self.reset_phase(c::PHASE_BATTLE_STEP as u32);
+                        self.adjust_all();
+                        self.infos.phase = c::PHASE_BATTLE as u32;
+                        self.proc.emplace(Unit::PhaseEvent { phase: c::PHASE_BATTLE as u32, is_opponent: false, priority_passed: false });
+                    } else {
+                        self.core.hint_timing[ti] = 0;
+                        self.reset_phase(c::PHASE_BATTLE as u32);
+                        self.adjust_all();
+                    }
+                    return Flow::Jump(41);
+                }
                 {
                     let fe = &self.field.effects;
                     assert!(fe.continuous.range(c::EVENT_FREE_CHAIN as u32).is_empty(), "free-chain continuous effects are not ported yet");
@@ -1153,7 +1169,7 @@ impl<H: Host> Duel<H> {
             2 => {
                 // the chain started by a battle-command activation resolves, then the command window restarts
                 self.clear_chain_limit();
-                let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
+                let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effect_get_handler(ch.triggering_effect)).collect();
                 for h in chained {
                     self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
                 }
@@ -1759,6 +1775,7 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_DAMAGE_STEP_END as u8);
                 });
+                self.reset_phase(c::PHASE_DAMAGE as u32);
                 self.adjust_all();
                 if forced_attack {
                     *forced_attack_done = true;
@@ -1772,7 +1789,7 @@ impl<H: Host> Duel<H> {
             40 => {
                 self.clear_chain_limit();
                 if !self.core.current_chain.is_empty() {
-                    let handlers: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
+                    let handlers: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effect_get_handler(ch.triggering_effect)).collect();
                     for h in handlers {
                         self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
                     }

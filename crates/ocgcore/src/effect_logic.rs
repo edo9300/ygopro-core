@@ -76,13 +76,46 @@ impl<H: Host> Duel<H> {
         !(u64::from(d.code) == c::EFFECT_CHANGE_CODE || ctr == c::EFFECT_COUNTER_PERMIT || ctr == c::EFFECT_COUNTER_LIMIT)
     }
 
+    /// Upstream: `effect::get_real_handler`: the Xyz monster a chained effect belongs to, or the monster a material's
+    /// `EFFECT_TYPE_XMATERIAL` effect is granted to.
+    pub(crate) fn effect_get_real_handler(&self, e: EffectId) -> Option<CardId> {
+        let d = &self.effects[e.0 as usize];
+        if d.active_handler.is_some() {
+            return d.active_handler;
+        }
+        if d.kind & t(c::EFFECT_TYPE_XMATERIAL) != 0 {
+            let k = &self.cards[d.handler?.0 as usize];
+            return k.overlay_target.or(k.pre_overlay_target);
+        }
+        None
+    }
+
+    /// Upstream: `effect::get_handler`.
+    pub(crate) fn effect_get_handler(&self, e: EffectId) -> Option<CardId> {
+        self.effect_get_real_handler(e).or(self.effects[e.0 as usize].handler)
+    }
+
+    /// Upstream: `effect::get_owner`.
+    pub(crate) fn effect_get_owner(&self, e: EffectId) -> Option<CardId> {
+        self.effect_get_real_handler(e).or(self.effects[e.0 as usize].owner)
+    }
+
+    /// Upstream: `effect::in_range(const chain&)`.
+    pub(crate) fn effect_in_range_of_chain(&self, e: EffectId, triggering_location: u64) -> bool {
+        let d = &self.effects[e.0 as usize];
+        if d.kind & t(c::EFFECT_TYPE_XMATERIAL) != 0 {
+            return d.handler.is_some_and(|h| self.cards[h.0 as usize].overlay_target.is_some());
+        }
+        u64::from(d.range) & triggering_location != 0
+    }
+
     /// Upstream: `effect::get_handler_player`.
     pub(crate) fn effect_handler_player(&self, e: EffectId) -> u8 {
         let d = &self.effects[e.0 as usize];
         if d.flag[0] & flag::FIELD_ONLY != 0 {
             return d.effect_owner;
         }
-        d.handler.and_then(|h| self.cards[h.0 as usize].controller).map_or(PLAYER_NONE, |p| p.id())
+        self.effect_get_handler(e).and_then(|h| self.cards[h.0 as usize].controller).map_or(PLAYER_NONE, |p| p.id())
     }
 
     /// Upstream: `effect::is_in_range_of_symbolic_mzone`.
@@ -96,7 +129,8 @@ impl<H: Host> Duel<H> {
     }
 
     fn effect_in_range(&self, e: EffectId, card: CardId) -> bool {
-        crate::effects::in_range(&self.effects[e.0 as usize], &self.cards[card.0 as usize], false)
+        let overlay = self.effects[e.0 as usize].handler.is_some_and(|h| self.cards[h.0 as usize].overlay_target.is_some());
+        crate::effects::in_range(&self.effects[e.0 as usize], &self.cards[card.0 as usize], overlay)
     }
 
     /// Upstream: `interpreter::check_condition(function, n)` with `(effect, card?)` parameters.
@@ -127,8 +161,8 @@ impl<H: Host> Duel<H> {
         if kind & t(c::EFFECT_TYPE_ACTIONS) != 0 {
             return false;
         }
-        let Some(handler) = d.handler else { return false };
-        let owner = d.owner.unwrap_or(handler);
+        let Some(handler) = self.effect_get_handler(e) else { return false };
+        let owner = self.effect_get_owner(e).unwrap_or(handler);
         let (hc, oc) = (&self.cards[handler.0 as usize], &self.cards[owner.0 as usize]);
         let faceup = |card: &crate::card::Card| card.position & st(c::POS_FACEUP) != 0;
         let has = |card: &crate::card::Card, s: u64| card.status & st(s) != 0;

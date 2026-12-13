@@ -916,6 +916,13 @@ impl<H: Host> Duel<H> {
                 if !self.field.is_flag(c::DUEL_RELAY) && self.infos.turn_id != 1 {
                     self.tag_swap(turn_player.id());
                 }
+                if !self.filter_player_effect(turn_player.id(), c::EFFECT_SKIP_TURN).is_empty() {
+                    self.reset_phase(c::PHASE_DRAW as u32);
+                    self.reset_phase(c::PHASE_STANDBY as u32);
+                    self.reset_phase(c::PHASE_END as u32);
+                    self.adjust_all();
+                    return Flow::Jump(18);
+                }
                 self.infos.phase = c::PHASE_DRAW as u32;
                 self.core.phase_action = false;
                 self.core.hand_adjusted = false;
@@ -1017,6 +1024,13 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_BATTLE_START as u16);
                 });
+                if !self.filter_player_effect(turn_player.id(), c::EFFECT_SKIP_BP).is_empty() || self.core.force_turn_end {
+                    self.reset_phase(c::PHASE_BATTLE_START as u32);
+                    self.reset_phase(c::PHASE_BATTLE_STEP as u32);
+                    self.reset_phase(c::PHASE_BATTLE as u32);
+                    self.adjust_all();
+                    return Flow::Jump(15);
+                }
                 self.raise_event(None, (c::EVENT_PHASE_START + c::PHASE_BATTLE_START) as u32, None, 0, 0, turn_player.id(), 0);
                 self.process_instant_event();
                 self.adjust_all();
@@ -1657,7 +1671,7 @@ impl<H: Host> Duel<H> {
                     let mut newchain = self.core.select_chains.remove(sel);
                     let e = newchain.triggering_effect;
                     assert!(u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS == 0, "continuous effects in the idle list are not ported yet");
-                    let handler = self.effects[e.0 as usize].handler.expect("an activated effect has a handler");
+                    let handler = self.effect_get_handler(e).expect("an activated effect has a handler");
                     newchain.flag = 0;
                     newchain.chain_id = u16::try_from(self.field.next_field_id() & 0xffff).expect("masked");
                     newchain.evt = crate::chain::TEvent { event_code: self.effects[e.0 as usize].code, event_player: crate::chain::PLAYER_NONE, reason_player: crate::chain::PLAYER_NONE, ..Default::default() };
@@ -1742,7 +1756,7 @@ impl<H: Host> Duel<H> {
             }
             2 => {
                 self.clear_chain_limit();
-                let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
+                let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effect_get_handler(ch.triggering_effect)).collect();
                 for h in chained {
                     self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
                 }
@@ -1753,7 +1767,7 @@ impl<H: Host> Duel<H> {
                 // end announce: a chain started in the Battle/End Phase window is resolved first
                 self.clear_chain_limit();
                 if !self.core.current_chain.is_empty() {
-                    let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
+                    let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effect_get_handler(ch.triggering_effect)).collect();
                     for h in chained {
                         self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
                     }
@@ -1783,7 +1797,7 @@ impl<H: Host> Duel<H> {
     fn activate_effect_unit(&mut self, e: crate::ids::EffectId, step: u16) -> Flow {
         match step {
             0 => {
-                let handler = self.effects[e.0 as usize].handler.expect("an activated effect has a handler");
+                let handler = self.effect_get_handler(e).expect("an activated effect has a handler");
                 let player = self.cards[handler.0 as usize].controller.expect("on the field or in hand").id();
                 self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
                 let nil_event = self.core.nil_event.clone();
@@ -1806,7 +1820,7 @@ impl<H: Host> Duel<H> {
             }
             _ => {
                 self.clear_chain_limit();
-                let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
+                let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effect_get_handler(ch.triggering_effect)).collect();
                 for h in chained {
                     self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
                 }
@@ -2097,7 +2111,7 @@ impl<H: Host> Duel<H> {
             }
             3 => {
                 self.clear_chain_limit();
-                let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
+                let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effect_get_handler(ch.triggering_effect)).collect();
                 for h in chained {
                     self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
                 }
@@ -2181,7 +2195,7 @@ impl<H: Host> Duel<H> {
 
     /// The trigger and quick effects (in range) on the handler's field-effect list, keyed by event code.
     fn cteffect_candidates(&self, e: crate::ids::EffectId) -> Vec<(u32, crate::ids::EffectId)> {
-        let handler = self.effects[e.0 as usize].handler.expect("a Continuous Trap activation has a handler");
+        let handler = self.effect_get_handler(e).expect("a Continuous Trap activation has a handler");
         let want = c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_QUICK_O;
         self.cards[handler.0 as usize]
             .effects
@@ -2413,14 +2427,7 @@ impl<H: Host> Duel<H> {
         if ct <= 0 {
             return false;
         }
-        // `get_mzone_limit`
-        let mut used = (pf.used_location & 0x1f).count_ones() as i32;
-        let mut zones = 5;
-        if self.field.is_flag(c::DUEL_EMZONE) {
-            zones = 7;
-            used += i32::from(pf.mzone[5].is_some()) + i32::from(pf.mzone[6].is_some());
-        }
-        let fcount = zones - used;
+        let fcount = self.mzone_limit(player.id(), player.id(), crate::zones::LOCATION_REASON_TOFIELD);
         if tributes < -fcount + 1 {
             return false;
         }

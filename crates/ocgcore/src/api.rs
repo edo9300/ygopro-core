@@ -342,7 +342,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let effects: Vec<_> = self.core.current_chain.iter().map(|c| c.triggering_effect).collect();
         effects
             .into_iter()
-            .map(|e| match self.effects[e.0 as usize].handler {
+            .map(|e| match self.effect_get_handler(e) {
                 Some(h) => Duel::card_get_code(self, h),
                 None => 0,
             })
@@ -700,7 +700,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn lua_readjust(&mut self) -> Result<(), String> {
-        let handler = self.core.reason_effect.and_then(|e| self.effects[e.0 as usize].handler).ok_or("Duel.Readjust needs a reason effect with a handler")?;
+        let handler = self.core.reason_effect.and_then(|e| self.effect_get_handler(e)).ok_or("Duel.Readjust needs a reason effect with a handler")?;
         let n = self.core.readjust_map.entry(handler).or_insert(0);
         *n += 1;
         if *n > 3 {
@@ -2731,8 +2731,8 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.rng.next_in_range(lo, hi)
     }
 
-    fn location_useable(&self, player: u8, location: u8, sequence: u32) -> bool {
-        crate::types::Player::from_id(player).is_some_and(|p| self.field.is_location_useable(p, location, sequence))
+    fn location_useable(&self, player: u8, location: u16, sequence: u32) -> bool {
+        crate::types::Player::from_id(player).is_some_and(|p| self.field.is_location_useable_wide(p, u32::from(location), sequence))
     }
 
     fn random_select(&mut self, player: u8, cards: &[CardId], count: usize) -> Vec<CardId> {
@@ -3109,7 +3109,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.core.uncopy.clear();
         let card_type = u64::from(self.cards[card.0 as usize].data.card_type);
         if card_type & c::TYPE_MONSTER != 0 && card_type & c::TYPE_EFFECT == 0 {
-            let owner = self.core.reason_effect.and_then(|r| self.effects[r.0 as usize].handler).unwrap_or(card);
+            let owner = self.core.reason_effect.and_then(|r| self.effect_get_handler(r)).unwrap_or(card);
             let mut e = crate::script::effect::EffectData::new(Some(owner), 0);
             e.kind = c::EFFECT_TYPE_SINGLE as u16;
             e.code = c::EFFECT_ADD_TYPE as u32;
@@ -3169,7 +3169,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.core.uncopy.clear();
         let card_type = u64::from(self.cards[card.0 as usize].data.card_type);
         if card_type & c::TYPE_MONSTER != 0 && card_type & c::TYPE_EFFECT == 0 {
-            let owner = self.core.reason_effect.and_then(|r| self.effects[r.0 as usize].handler).unwrap_or(card);
+            let owner = self.core.reason_effect.and_then(|r| self.effect_get_handler(r)).unwrap_or(card);
             let mut e = crate::script::effect::EffectData::new(Some(owner), 0);
             e.kind = c::EFFECT_TYPE_SINGLE as u16;
             e.code = c::EFFECT_ADD_TYPE as u32;
@@ -4344,7 +4344,7 @@ impl<H: Host> Duel<H> {
         let card = &self.cards[id.0 as usize];
         card.status & c::STATUS_CHAINING as u32 != 0
             && self.core.current_chain.iter().any(|ch| {
-                self.effects[ch.triggering_effect.0 as usize].handler == Some(id) && card.relate_effect.iter().any(|&(e, _)| e == ch.triggering_effect)
+                self.effect_get_handler(ch.triggering_effect) == Some(id) && card.relate_effect.iter().any(|&(e, _)| e == ch.triggering_effect)
             })
     }
 

@@ -102,14 +102,26 @@ fn phase_event_code(code: u64) -> bool {
 /// `EFFECT_FORCE_MZONE` (= `EFFECT_MUST_USE_MZONE`) by `forced_zones`, which is ported.
 /// Effect codes the upstream core never reads (only scripts do, through `Card.IsHasEffect` / `Duel.IsPlayerAffectedByEffect`):
 /// registering one changes nothing in the engine, so the gate treats them like script-defined markers.
-const SCRIPT_ONLY_CODES: [u64; 17] = [
+const SCRIPT_ONLY_CODES: [u64; 18] = [
+    358, // EFFECT_EXTRA_MATERIAL (a script constant the core never reads)
     c::EFFECT_XYZ_MATERIAL, c::EFFECT_SYNCHRO_MATERIAL_CUSTOM, c::EFFECT_SPIRIT_DONOT_RETURN, c::EFFECT_SPIRIT_MAYNOT_RETURN, c::EFFECT_NECRO_VALLEY,
     c::EFFECT_NECRO_VALLEY_IM, c::EFFECT_SYNCHRO_CHECK, c::EFFECT_MUST_BE_SMATERIAL, c::EFFECT_MUST_BE_FMATERIAL, c::EFFECT_MUST_BE_XMATERIAL,
     c::EFFECT_MUST_BE_LMATERIAL, c::EFFECT_NO_EFFECT_DAMAGE, c::EFFECT_DISCARD_COST_CHANGE, c::EFFECT_HAND_SYNCHRO, c::EFFECT_REMOVE_SETCODE,
     c::EFFECT_EXTRA_PENDULUM_SUMMON, c::EFFECT_IRON_WALL,
 ];
 
-const AURA_CODES: [u64; 70] = [c::EFFECT_DISABLE_TRAPMONSTER, c::EFFECT_CHANGE_ENVIRONMENT, c::EFFECT_DIRECT_ATTACK, c::EFFECT_CANNOT_DIRECT_ATTACK, c::EFFECT_PIERCE, c::EFFECT_DISABLE_FIELD, c::EFFECT_USE_EXTRA_MZONE, c::EFFECT_USE_EXTRA_SZONE, c::EFFECT_CANNOT_LOSE_LP, c::EFFECT_REVERSE_DAMAGE, c::EFFECT_REFLECT_DAMAGE, c::EFFECT_CHANGE_DAMAGE, c::EFFECT_REVERSE_RECOVER, c::EFFECT_ACTIVATE_COST, c::EFFECT_EXTRA_SUMMON_COUNT, c::EFFECT_CANNOT_SUMMON, c::EFFECT_IMMUNE_EFFECT, c::EFFECT_DISABLE, c::EFFECT_CANNOT_DISABLE, c::EFFECT_FORBIDDEN, c::EFFECT_AVOID_BATTLE_DAMAGE, c::EFFECT_REFLECT_BATTLE_DAMAGE, c::EFFECT_ALSO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_DAMAGE, c::EFFECT_NO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_STAT, c::EFFECT_CANNOT_SSET, c::EFFECT_CANNOT_INACTIVATE, c::EFFECT_CANNOT_DISEFFECT, c::EFFECT_CANNOT_CHANGE_POSITION, c::EFFECT_CANNOT_FLIP_SUMMON, c::EFFECT_CANNOT_BE_EFFECT_TARGET, c::EFFECT_CANNOT_SELECT_EFFECT_TARGET, c::EFFECT_CANNOT_SPECIAL_SUMMON, c::EFFECT_CANNOT_TO_HAND, c::EFFECT_CANNOT_TO_GRAVE, c::EFFECT_CANNOT_TO_DECK, c::EFFECT_CANNOT_REMOVE, c::EFFECT_CANNOT_RELEASE, c::EFFECT_UNRELEASABLE_SUM, c::EFFECT_UNRELEASABLE_NONSUM, c::EFFECT_UNRELEASABLE_EFFECT, c::EFFECT_TRIBUTE_LIMIT, c::EFFECT_INDESTRUCTABLE, c::EFFECT_INDESTRUCTABLE_BATTLE, c::EFFECT_INDESTRUCTABLE_EFFECT, c::EFFECT_INDESTRUCTABLE_COUNT, c::EFFECT_DESTROY_SUBSTITUTE, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_PATRICIAN_OF_DARKNESS, c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE, c::EFFECT_CANNOT_SELECT_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET];
+/// Property, stat and procedure codes a global field effect (`Duel.RegisterEffect`) may carry: every one is read through
+/// `card_filter_effect` / `card_is_affected_by_effect`, which look at the field's aura effects (`card::filter_effect`).
+const GLOBAL_CARD_CODES: [u64; 34] = [
+    c::EFFECT_UPDATE_ATTACK, c::EFFECT_SET_ATTACK, c::EFFECT_SET_ATTACK_FINAL, c::EFFECT_UPDATE_DEFENSE, c::EFFECT_SET_DEFENSE, c::EFFECT_SET_DEFENSE_FINAL,
+    c::EFFECT_REVERSE_UPDATE, c::EFFECT_SWAP_AD, c::EFFECT_SWAP_BASE_AD, c::EFFECT_UPDATE_LEVEL, c::EFFECT_UPDATE_RANK, c::EFFECT_CHANGE_RANK,
+    c::EFFECT_CHANGE_LEVEL_FINAL, c::EFFECT_CHANGE_RANK_FINAL, c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_ADD_RACE, c::EFFECT_CHANGE_LEVEL, c::EFFECT_SET_BASE_ATTACK,
+    c::EFFECT_SET_BASE_DEFENSE, c::EFFECT_REMOVE_ATTRIBUTE, c::EFFECT_CHANGE_ATTRIBUTE, c::EFFECT_REMOVE_RACE, c::EFFECT_CHANGE_RACE, c::EFFECT_ADD_CODE,
+    c::EFFECT_REMOVE_CODE, c::EFFECT_CHANGE_CODE, c::EFFECT_CHANGE_SETCODE, c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE,
+    c::EFFECT_PUBLIC, c::EFFECT_SET_POSITION, c::EFFECT_SUMMON_PROC, c::EFFECT_EXTRA_SUMMON_COUNT,
+];
+
+const AURA_CODES: [u64; 86] = [c::EFFECT_CANNOT_TRIGGER, c::EFFECT_ADD_SETCODE, c::EFFECT_CANNOT_MSET, c::EFFECT_CANNOT_DRAW, c::EFFECT_TO_HAND_REDIRECT, c::EFFECT_TO_DECK_REDIRECT, c::EFFECT_TO_GRAVE_REDIRECT, c::EFFECT_REMOVE_REDIRECT, c::EFFECT_MAX_MZONE, c::EFFECT_MAX_SZONE, c::EFFECT_DRAW_COUNT, c::EFFECT_LPCOST_CHANGE, c::EFFECT_DECREASE_TRIBUTE, c::EFFECT_REVERSE_DECK, c::EFFECT_LEFT_SPSUMMON_COUNT, c::EFFECT_SKIP_TURN, c::EFFECT_DISABLE_TRAPMONSTER, c::EFFECT_CHANGE_ENVIRONMENT, c::EFFECT_DIRECT_ATTACK, c::EFFECT_CANNOT_DIRECT_ATTACK, c::EFFECT_PIERCE, c::EFFECT_DISABLE_FIELD, c::EFFECT_USE_EXTRA_MZONE, c::EFFECT_USE_EXTRA_SZONE, c::EFFECT_CANNOT_LOSE_LP, c::EFFECT_REVERSE_DAMAGE, c::EFFECT_REFLECT_DAMAGE, c::EFFECT_CHANGE_DAMAGE, c::EFFECT_REVERSE_RECOVER, c::EFFECT_ACTIVATE_COST, c::EFFECT_EXTRA_SUMMON_COUNT, c::EFFECT_CANNOT_SUMMON, c::EFFECT_IMMUNE_EFFECT, c::EFFECT_DISABLE, c::EFFECT_CANNOT_DISABLE, c::EFFECT_FORBIDDEN, c::EFFECT_AVOID_BATTLE_DAMAGE, c::EFFECT_REFLECT_BATTLE_DAMAGE, c::EFFECT_ALSO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_DAMAGE, c::EFFECT_NO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_STAT, c::EFFECT_CANNOT_SSET, c::EFFECT_CANNOT_INACTIVATE, c::EFFECT_CANNOT_DISEFFECT, c::EFFECT_CANNOT_CHANGE_POSITION, c::EFFECT_CANNOT_FLIP_SUMMON, c::EFFECT_CANNOT_BE_EFFECT_TARGET, c::EFFECT_CANNOT_SELECT_EFFECT_TARGET, c::EFFECT_CANNOT_SPECIAL_SUMMON, c::EFFECT_CANNOT_TO_HAND, c::EFFECT_CANNOT_TO_GRAVE, c::EFFECT_CANNOT_TO_DECK, c::EFFECT_CANNOT_REMOVE, c::EFFECT_CANNOT_RELEASE, c::EFFECT_UNRELEASABLE_SUM, c::EFFECT_UNRELEASABLE_NONSUM, c::EFFECT_UNRELEASABLE_EFFECT, c::EFFECT_TRIBUTE_LIMIT, c::EFFECT_INDESTRUCTABLE, c::EFFECT_INDESTRUCTABLE_BATTLE, c::EFFECT_INDESTRUCTABLE_EFFECT, c::EFFECT_INDESTRUCTABLE_COUNT, c::EFFECT_DESTROY_SUBSTITUTE, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_PATRICIAN_OF_DARKNESS, c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE, c::EFFECT_CANNOT_SELECT_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET];
 
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {
@@ -269,7 +281,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `effect::set_activate_location`.
     pub(crate) fn effect_set_activate_location(&mut self, e: EffectId) {
-        let Some(h) = self.effects[e.0 as usize].handler else { return };
+        let Some(h) = self.effect_get_handler(e) else { return };
         let (loc, seq) = (u32::from(self.cards[h.0 as usize].location), self.cards[h.0 as usize].sequence);
         let d = &mut self.effects[e.0 as usize];
         d.active_location = loc;
@@ -278,7 +290,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `effect::set_active_type`.
     pub(crate) fn effect_set_active_type(&mut self, e: EffectId) {
-        let Some(h) = self.effects[e.0 as usize].handler else { return };
+        let Some(h) = self.effect_get_handler(e) else { return };
         let mut t = self.card_get_type(h);
         if u64::from(t) & c::TYPE_TRAPMONSTER != 0 {
             t &= !(c::TYPE_TRAP as u32);
@@ -306,7 +318,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `effect::get_speed`.
     pub(crate) fn effect_get_speed(&mut self, e: EffectId) -> u32 {
-        let (kind, handler) = (u64::from(self.effects[e.0 as usize].kind), self.effects[e.0 as usize].handler);
+        let (kind, handler) = (u64::from(self.effects[e.0 as usize].kind), self.effect_get_handler(e));
         if kind & c::EFFECT_TYPE_ACTIONS == 0 {
             return 0;
         }
@@ -364,7 +376,7 @@ impl<H: Host> Duel<H> {
             self.field.effects.oath.retain(|&(o, _)| o != e);
             if self.effects[e.0 as usize].flag[0] & eflag::FIELD_ONLY != 0 {
                 self.field_remove_global_effect(e);
-            } else if let Some(h) = self.effects[e.0 as usize].handler {
+            } else if let Some(h) = self.effect_get_handler(e) {
                 self.card_remove_effect(h, e).expect("a registered oath effect can be removed");
             }
         }
@@ -384,7 +396,7 @@ impl<H: Host> Duel<H> {
         let Some(count) = self.resolve_chain_index(chaincount) else { return false };
         let ch = self.core.current_chain[count - 1].clone();
         let e = ch.triggering_effect;
-        let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+        let handler = self.effect_get_handler(e).expect("a chained effect has a handler");
         if ch.flag & CHAIN_DISABLE_ACTIVATE != 0 || !self.is_chain_negatable(ch.chain_count) || !self.card_is_affected_by(handler, self.core.reason_effect) {
             return false;
         }
@@ -410,7 +422,7 @@ impl<H: Host> Duel<H> {
     pub(crate) fn disable_chain(&mut self, chaincount: u8) -> bool {
         let Some(count) = self.resolve_chain_index(chaincount) else { return false };
         let ch = self.core.current_chain[count - 1].clone();
-        let handler = self.effects[ch.triggering_effect.0 as usize].handler.expect("a chained effect has a handler");
+        let handler = self.effect_get_handler(ch.triggering_effect).expect("a chained effect has a handler");
         if ch.flag & CHAIN_DISABLE_EFFECT != 0 || !self.is_chain_disablable(ch.chain_count) || !self.card_is_affected_by(handler, self.core.reason_effect) {
             return false;
         }
@@ -479,7 +491,7 @@ impl<H: Host> Duel<H> {
         }
         let e = if chaincount == 0 { self.core.current_chain.last() } else { self.core.current_chain.get(usize::from(chaincount) - 1) };
         let Some(e) = e.map(|ch| ch.triggering_effect) else { return false };
-        let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+        let handler = self.effect_get_handler(e).expect("a chained effect has a handler");
         if self.cards[handler.0 as usize].status & c::STATUS_FORBIDDEN as u32 == 0 {
             if self.effects[e.0 as usize].flag[0] & eflag::CANNOT_DISABLE != 0 {
                 return false;
@@ -501,7 +513,7 @@ impl<H: Host> Duel<H> {
         if ch.flag & CHAIN_DISABLE_EFFECT != 0 {
             return true;
         }
-        let handler = self.effects[ch.triggering_effect.0 as usize].handler.expect("a chained effect has a handler");
+        let handler = self.effect_get_handler(ch.triggering_effect).expect("a chained effect has a handler");
         let marks: Vec<EffectId> = self.cards[handler.0 as usize].effects.single.range(c::EFFECT_DISABLE_CHAIN as u32);
         for m in marks {
             if self.effects[m.0 as usize].value == i32::from(ch.chain_id) {
@@ -585,7 +597,7 @@ impl<H: Host> Duel<H> {
         let idx = if chaincount == 0 || usize::from(chaincount) > len { len - 1 } else { usize::from(chaincount) - 1 };
         self.core.current_chain[idx].replace_op = replacement;
         let e = self.core.current_chain[idx].triggering_effect;
-        let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+        let handler = self.effect_get_handler(e).expect("a chained effect has a handler");
         if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0 && u64::from(self.cards[handler.0 as usize].location) == c::LOCATION_SZONE {
             self.cards[handler.0 as usize].status |= c::STATUS_LEAVE_CONFIRMED as u32;
         }
@@ -598,8 +610,8 @@ impl<H: Host> Duel<H> {
         }
         let links: Vec<(EffectId, u16)> = self.core.current_chain.iter().rev().map(|ch| (ch.triggering_effect, ch.chain_id)).collect();
         for (e, chain_id) in links {
-            if self.effects[e.0 as usize].handler == Some(card) && self.cards[card.0 as usize].relate_effect.contains(&(e, chain_id)) {
-                let owner = self.core.reason_effect.and_then(|r| self.effects[r.0 as usize].handler);
+            if self.effect_get_handler(e) == Some(card) && self.cards[card.0 as usize].relate_effect.contains(&(e, chain_id)) {
+                let owner = self.core.reason_effect.and_then(|r| self.effect_get_handler(r));
                 let neg = EffectId(u32::try_from(self.effects.len()).expect("effect count fits u32"));
                 let mut data = crate::script::effect::EffectData::new(owner, self.core.reason_player);
                 data.kind = c::EFFECT_TYPE_SINGLE as u16;
@@ -786,6 +798,34 @@ impl<H: Host> Duel<H> {
         result
     }
 
+    /// Upstream: `effect::get_value(7)` called with `(player, eg, ep, ev, re, r, rp)` for an `EFFECT_FLAG_LIMIT_ZONE` effect:
+    /// the zones (a bit mask) the activated card may go to.
+    fn effect_limit_zone(&mut self, e: EffectId, player: u8, evt: &TEvent) -> u32 {
+        if self.effects[e.0 as usize].flag[0] & 0x0002 == 0 {
+            return self.effects[e.0 as usize].value as u32;
+        }
+        let function = self.effects[e.0 as usize].value;
+        let (eh, gh, rh) = (self.handle_of_effect(Some(e)), self.handle_of_group(evt.event_cards), self.handle_of_effect(evt.reason_effect));
+        let mut errors = Vec::new();
+        let out = self.with_lua(|lua| {
+            let params = vec![
+                Param::Object(&eh),
+                Param::Int(i64::from(player)),
+                Param::Object(&gh),
+                Param::Int(i64::from(evt.event_player)),
+                Param::Int(i64::from(evt.event_value)),
+                Param::Object(&rh),
+                Param::Int(i64::from(evt.reason)),
+                Param::Int(i64::from(evt.reason_player)),
+            ];
+            lua.call_value_function(function, &params, &mut |m| errors.push(m.to_owned()))
+        });
+        for m in errors {
+            self.host_mut().log(LogKind::Error, &m);
+        }
+        out.and_then(|v| v.first().copied()).unwrap_or(0) as u32
+    }
+
     /// Upstream: `field::check_chain_target`.
     pub(crate) fn check_chain_target(&mut self, chaincount: u8, card: CardId) -> bool {
         let n = self.core.current_chain.len();
@@ -880,7 +920,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `effect::is_activate_ready`: condition, cost (`chk = 0`) and target (`chk = 0`).
     pub(crate) fn effect_is_activate_ready(&mut self, e: EffectId, player: u8, evt: &TEvent, neglect_cond: bool, neglect_cost: bool, neglect_target: bool) -> bool {
-        let handler = self.effects[e.0 as usize].handler.expect("an activated effect has a handler");
+        let handler = self.effect_get_handler(e).expect("an activated effect has a handler");
         if !self.effect_in_symbolic_mzone_range(e, handler) {
             return false;
         }
@@ -939,12 +979,12 @@ impl<H: Host> Duel<H> {
                 return false;
             }
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
-            let handler = self.effects[e.0 as usize].handler.expect("an activated effect has a handler");
-            if !self.activate_card_checks(e, handler, player, neglect_loc) {
+            let handler = self.effect_get_handler(e).expect("an activated effect has a handler");
+            if !self.activate_card_checks(e, handler, player, neglect_loc, evt) {
                 return false;
             }
         } else if kind & c::EFFECT_TYPE_CONTINUOUS != 0 {
-            let handler = self.effects[e.0 as usize].handler.expect("a card effect has a handler");
+            let handler = self.effect_get_handler(e).expect("a card effect has a handler");
             let k = &self.cards[handler.0 as usize];
             let (status, onfield, faceup) = (u64::from(k.status), u64::from(k.location) & c::LOCATION_ONFIELD != 0, k.position & c::POS_FACEUP as u32 != 0);
             let single_range = flags & eflag::SINGLE_RANGE != 0;
@@ -975,7 +1015,7 @@ impl<H: Host> Duel<H> {
                 return false;
             }
         } else {
-            let handler = self.effects[e.0 as usize].handler.expect("an activated effect has a handler");
+            let handler = self.effect_get_handler(e).expect("an activated effect has a handler");
             let ptype = self.card_get_type(handler);
             let aty = self.effect_get_active_type(e);
             if !self.field.is_flag(c::DUEL_TRIGGER_WHEN_PRIVATE_KNOWLEDGE) && u64::from(ptype) & c::TYPE_MONSTER == 0 && u64::from(aty) & c::TYPE_MONSTER != 0 {
@@ -1046,7 +1086,7 @@ impl<H: Host> Duel<H> {
     /// [`Duel::effect_is_supported`] admits (no unique, `EFFECT_FLAG_LIMIT_ZONE`, Field, Pendulum
     /// or Counter cards, and no continuous trap whose `get_cteffect` could allow a Damage Step
     /// activation).
-    fn activate_card_checks(&mut self, e: EffectId, handler: CardId, player: u8, neglect_loc: bool) -> bool {
+    fn activate_card_checks(&mut self, e: EffectId, handler: CardId, player: u8, neglect_loc: bool, evt: &TEvent) -> bool {
         let (flags, code, value) = {
             let d = &self.effects[e.0 as usize];
             (d.flag[0], d.code, d.value)
@@ -1064,20 +1104,40 @@ impl<H: Host> Duel<H> {
         {
             return false;
         }
+        let limit_zone = flags & eflag::LIMIT_ZONE != 0;
+        let mut zone = 0xffu32;
+        if htype & (c::TYPE_FIELD | c::TYPE_PENDULUM) == 0 && limit_zone {
+            zone = self.effect_limit_zone(e, player, evt);
+            if zone == 0 {
+                return false;
+            }
+        }
         if location == c::LOCATION_SZONE {
             if position & c::POS_FACEUP as u32 != 0 {
                 return false;
             }
+            if self.cards[handler.0 as usize].equiping_target.is_some() {
+                return false;
+            }
+            if htype & (c::TYPE_FIELD | c::TYPE_PENDULUM) == 0 && limit_zone && zone & (1u32 << self.cards[handler.0 as usize].sequence) == 0 {
+                return false;
+            }
         } else {
-            assert!(value as u32 & c::LOCATION_MZONE as u32 == 0, "activating into the monster zone is not ported yet");
-            if (value as u32) & (c::LOCATION_FZONE | c::LOCATION_HAND) as u32 == 0 && (htype & c::TYPE_PENDULUM != 0 || value as u32 & c::LOCATION_PZONE as u32 != 0) {
-                if !self.field.pzone_useable(crate::types::Player::from_id(player).expect("a player"), 0) && !self.field.pzone_useable(crate::types::Player::from_id(player).expect("a player"), 1) {
-                    return false;
-                }
-            } else if (value as u32) & (c::LOCATION_FZONE | c::LOCATION_HAND) as u32 == 0 {
-                let (count, _) = self.useable_count_other(Some(handler), player, c::LOCATION_SZONE as u8, player, crate::zones::LOCATION_REASON_TOFIELD, 0xff);
-                if count <= 0 {
-                    return false;
+            let v = value as u32;
+            let skip = (htype & c::TYPE_FIELD != 0 && !limit_zone && value <= 0) || (!limit_zone && v & (c::LOCATION_FZONE | c::LOCATION_HAND) as u32 != 0);
+            if !skip {
+                if !limit_zone && v & c::LOCATION_MZONE as u32 != 0 {
+                    panic!("activating into the monster zone is not ported yet");
+                } else if htype & c::TYPE_PENDULUM != 0 || (!limit_zone && v & c::LOCATION_PZONE as u32 != 0) {
+                    let pl = crate::types::Player::from_id(player).expect("a player");
+                    if !self.field.pzone_useable(pl, 0) && !self.field.pzone_useable(pl, 1) {
+                        return false;
+                    }
+                } else {
+                    let (count, _) = self.useable_count_other(Some(handler), player, c::LOCATION_SZONE as u8, player, crate::zones::LOCATION_REASON_TOFIELD, zone);
+                    if count <= 0 {
+                        return false;
+                    }
                 }
             }
         }
@@ -1148,7 +1208,7 @@ impl<H: Host> Duel<H> {
                 return false;
             }
         }
-        let handler = effect.and_then(|e| self.effects[e.0 as usize].handler).expect("targeting needs a reason effect");
+        let handler = effect.and_then(|e| self.effect_get_handler(e)).expect("targeting needs a reason effect");
         for peff in self.card_filter_effect(handler, c::EFFECT_CANNOT_SELECT_EFFECT_TARGET as u32, false) {
             if self.effect_get_value_args(peff, &[crate::effects::CArg::Effect(effect), crate::effects::CArg::Card(card)]) != 0 {
                 return false;
@@ -1232,6 +1292,14 @@ impl<H: Host> Duel<H> {
         let mut kind = u64::from(d.kind);
         // A Continuous Trap's own quick or trigger effect carries a transient `EFFECT_TYPE_ACTIVATE` bit while it is the
         // chain link (AddChain step 5 sets it, chain-solved step 10 clears it): judge the shape without it.
+        // An Xyz material's effect (`EFFECT_TYPE_XMATERIAL`) is the same shape as its single / field twin: it is stored on the material,
+        // looked up through the Xyz monster's filters, put on the field while attached, and its handler is the Xyz monster.
+        if kind & c::EFFECT_TYPE_XMATERIAL != 0 {
+            kind &= !c::EFFECT_TYPE_XMATERIAL;
+            if kind & c::EFFECT_TYPE_FIELD == 0 {
+                kind |= c::EFFECT_TYPE_SINGLE;
+            }
+        }
         let own_speed = c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F;
         if kind & c::EFFECT_TYPE_ACTIVATE != 0 && kind & own_speed != 0 {
             kind &= !c::EFFECT_TYPE_ACTIVATE;
@@ -1333,7 +1401,9 @@ impl<H: Host> Duel<H> {
             .contains(&u64::from(d.code))
             && d.handler.is_some();
         // A field aura on a card whose consumers are ported: the hand limit (end phase) and `EFFECT_CANNOT_ATTACK` (`card_is_capable_attack`).
-        let card_aura = (kind == c::EFFECT_TYPE_FIELD || (kind == c::EFFECT_TYPE_EQUIP && u64::from(d.code) == c::EFFECT_CANNOT_ATTACK)) && [c::EFFECT_DISABLE_TRAPMONSTER, c::EFFECT_CHANGE_ENVIRONMENT, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_ACTIVATE_COST, c::EFFECT_DISABLE_FIELD, c::EFFECT_USE_EXTRA_MZONE, c::EFFECT_USE_EXTRA_SZONE, c::EFFECT_CANNOT_LOSE_LP, c::EFFECT_REVERSE_DAMAGE, c::EFFECT_REFLECT_DAMAGE, c::EFFECT_CHANGE_DAMAGE, c::EFFECT_REVERSE_RECOVER, c::EFFECT_CANNOT_SPECIAL_SUMMON, c::EFFECT_CANNOT_RELEASE, c::EFFECT_CANNOT_TO_HAND, c::EFFECT_CANNOT_TO_GRAVE, c::EFFECT_CANNOT_TO_DECK, c::EFFECT_CANNOT_REMOVE, c::EFFECT_CANNOT_TRIGGER, c::EFFECT_CANNOT_SUMMON, c::EFFECT_CANNOT_ATTACK_ANNOUNCE].contains(&u64::from(d.code)) && d.handler.is_some();
+        let card_aura = (kind == c::EFFECT_TYPE_FIELD || (kind == c::EFFECT_TYPE_EQUIP && u64::from(d.code) == c::EFFECT_CANNOT_ATTACK)) && [c::EFFECT_DISABLE_TRAPMONSTER, c::EFFECT_CHANGE_ENVIRONMENT, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_ACTIVATE_COST, c::EFFECT_DISABLE_FIELD, c::EFFECT_USE_EXTRA_MZONE, c::EFFECT_USE_EXTRA_SZONE, c::EFFECT_CANNOT_LOSE_LP, c::EFFECT_REVERSE_DAMAGE, c::EFFECT_REFLECT_DAMAGE, c::EFFECT_CHANGE_DAMAGE, c::EFFECT_REVERSE_RECOVER, c::EFFECT_CANNOT_SPECIAL_SUMMON, c::EFFECT_CANNOT_RELEASE, c::EFFECT_CANNOT_TO_HAND, c::EFFECT_CANNOT_TO_GRAVE, c::EFFECT_CANNOT_TO_DECK, c::EFFECT_CANNOT_REMOVE, c::EFFECT_CANNOT_TRIGGER, c::EFFECT_CANNOT_SUMMON, c::EFFECT_CANNOT_ATTACK_ANNOUNCE].contains(&u64::from(d.code)) && d.handler.is_some()
+            // every global aura's consumer looks the player / card effects up through the generic field lookups, so the card-owned form is the same shape
+            || (kind == c::EFFECT_TYPE_FIELD && AURA_CODES.contains(&u64::from(d.code)) && d.handler.is_some());
         // Single stat effects: read only by the stat and level getters of `card_props` (`stat_effects`, `level_or_rank`).
         let stat_effect = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD || kind == c::EFFECT_TYPE_EQUIP)
             && [
@@ -1393,10 +1463,19 @@ impl<H: Host> Duel<H> {
             && d.handler.is_some();
         // `EFFECT_TO_GRAVE_REDIRECT_CB` on a card: read by the `SendTo` unit (steps 3, 5, 7 and 8).
         let to_grave_redirect_cb = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_TO_GRAVE_REDIRECT_CB && d.handler.is_some();
-        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (tribute_weight || fusion_substitute || extra_ritual_material || battle_damage_effect || leave_redirect || level_effect || custom_marker || xyz_check || scale_effect || public_effect || monster_props || stat_effect || disable_effect || summon_proc || set_proc || summon_limit || battle_restriction || material_marker || self_destroy || (destroy_effect && d.operation == 0))
+        // Plain single effects whose consumers all go through `card_is_affected_by_effect` / `card_filter_effect`:
+        // `EFFECT_CANNOT_CHANGE_CONTROL` (`is_control_can_be_changed`), `EFFECT_ADD_EXTRA_TRIBUTE` (tribute lists),
+        // `EFFECT_ATTACK_COST` (attack announcement) and the type effects (`card_get_type`).
+        let single_misc = kind == c::EFFECT_TYPE_SINGLE
+            && [c::EFFECT_CANNOT_CHANGE_CONTROL, c::EFFECT_ADD_EXTRA_TRIBUTE, c::EFFECT_ATTACK_COST, c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_CANNOT_TRIGGER].contains(&u64::from(d.code))
+            && d.handler.is_some()
+            && d.operation == 0;
+        // `EFFECT_SET_CONTROL` / `EFFECT_CANNOT_TRIGGER` granted by an Equip Spell: both are read through `filter_effect` / `is_affected_by_effect`.
+        let equip_misc = kind == c::EFFECT_TYPE_EQUIP && [c::EFFECT_SET_CONTROL, c::EFFECT_CANNOT_TRIGGER, c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_ADD_SETCODE].contains(&u64::from(d.code)) && d.handler.is_some() && d.operation == 0;
+        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (set_proc || single_misc || setcode_effect || tribute_weight || fusion_substitute || extra_ritual_material || battle_damage_effect || leave_redirect || level_effect || custom_marker || xyz_check || scale_effect || public_effect || monster_props || stat_effect || disable_effect || summon_proc || summon_limit || battle_restriction || material_marker || self_destroy || (destroy_effect && d.operation == 0))
             // a destroy replacement on the card itself (`EFFECT_TYPE_SINGLE | CONTINUOUS`, ranged): `destroy_replace_unit` runs it
             || (destroy_effect && kind == c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && u64::from(d.code) == c::EFFECT_DESTROY_REPLACE);
-        let shape = if to_grave_redirect_cb || tribute_weight || fusion_substitute || extra_ritual_material || monster_sset || monster_sset_type || leave_redirect || custom_marker || xyz_check || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || disable_trapmonster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || set_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || scale_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        let shape = if set_proc || equip_misc || single_misc || to_grave_redirect_cb || tribute_weight || fusion_substitute || extra_ritual_material || monster_sset || monster_sset_type || leave_redirect || custom_marker || xyz_check || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || disable_trapmonster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || scale_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
@@ -1418,7 +1497,7 @@ impl<H: Host> Duel<H> {
             // a field trigger on `EVENT_DRAW` or on an event whose raise sites are all ported (the single-trigger list)
             (
             kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0 && kind & !(c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0
-                && (u64::from(d.code) == c::EVENT_DRAW || u64::from(d.code) == c::EVENT_PAY_LPCOST || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || custom_event || phase_event_code(u64::from(d.code)))
+                && (u64::from(d.code) == c::EVENT_DRAW || u64::from(d.code) == c::EVENT_PAY_LPCOST || u64::from(d.code) == c::EVENT_CHAIN_END || SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || custom_event || phase_event_code(u64::from(d.code)))
                 && u64::from(d.range) & (c::LOCATION_DECK | c::LOCATION_EXTRA) == 0 // deck and extra triggers are not ported
             )
             || (kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS
@@ -1430,29 +1509,23 @@ impl<H: Host> Duel<H> {
         // ported, or an aura whose consumers are all ported. Count limits are modelled for these (`SolveContinuous`).
         let global = d.flag[0] & eflag::FIELD_ONLY != 0;
         let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || u64::from(d.code) == c::EFFECT_DESTROY_REPLACE || u64::from(d.code) == c::EFFECT_SEND_REPLACE || u64::from(d.code) == c::EFFECT_RELEASE_REPLACE || custom_event || phase_event_code(u64::from(d.code)));
-        let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || u64::from(d.code) == c::EFFECT_REMOVE_BRAINWASHING || u64::from(d.code) == c::EFFECT_REVERSE_DECK || SCRIPT_ONLY_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
+        let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || (GLOBAL_CARD_CODES.contains(&u64::from(d.code)) && d.operation == 0) || u64::from(d.code) == c::EFFECT_REMOVE_BRAINWASHING || u64::from(d.code) == c::EFFECT_REVERSE_DECK || SCRIPT_ONLY_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
         // `aux.RegisterClientHint`: a typeless global effect that only carries a player hint (`MSG_PLAYER_HINT` on add and reset).
         let global_hint = global && kind == 0 && d.code == 0 && d.flag[0] & 0x800 != 0 && d.flag[0] & 0x0400_0000 != 0;
         let shape = if global { global_continuous || global_aura || global_hint } else { shape };
         shape
-            && d.flag[0] & eflag::LIMIT_ZONE == 0
             // `EFFECT_FLAG_EVENT_PLAYER` picks the triggering player from the event; every consumer is ported, but only
             // `EVENT_BE_MATERIAL` (whose raise sites pass the summoning player) is verified against the oracle.
             && (d.flag[0] & eflag::EVENT_PLAYER == 0 || u64::from(d.code) == c::EVENT_BE_MATERIAL)
-            && (d.flag[0] & eflag::SINGLE_RANGE == 0 || single_range_ok)
+            // `EFFECT_FLAG_SINGLE_RANGE` is only read for single effects (`effect::is_available`, `card::filter_effect`)
+            && (d.flag[0] & eflag::SINGLE_RANGE == 0 || single_range_ok || kind & c::EFFECT_TYPE_FIELD != 0)
             && self.reset_is_supported(d.reset_flag)
     }
 
-    /// Whether every reset the effect asks for fires at a ported site: `RESET_PHASE` only for the
-    /// draw, standby, main and end phases (the battle phases' `reset_phase` calls are not ported
-    /// in full), `RESET_EVENT` only for events a ported operation raises (to the Graveyard, leaving
-    /// the field, turning face-down).
-    fn reset_is_supported(&self, reset_flag: u32) -> bool {
-        let flag = u64::from(reset_flag);
-        let phases = c::PHASE_DRAW | c::PHASE_STANDBY | c::PHASE_MAIN1 | c::PHASE_MAIN2 | c::PHASE_END;
-        if flag & c::RESET_PHASE != 0 && flag & 0x3ff & !phases != 0 {
-            return false;
-        }
+    /// Whether every reset the effect asks for fires at a ported site. Every upstream `reset_phase` call site
+    /// (all five main phases, the four battle sub-phases and the skipped-turn / skipped-phase branches) is ported.
+    #[allow(clippy::unused_self)]
+    fn reset_is_supported(&self, _reset_flag: u32) -> bool {
         true
     }
 
@@ -1499,7 +1572,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::process_single_event`: the effects of the cards an event was raised on.
-    /// Not modelled: Xyz materials' effects, the delayed Flip bookkeeping (`flip_delayed`) and the
+    /// Not modelled: the delayed Flip bookkeeping (`flip_delayed`) and the
     pub(crate) fn process_single_event(&mut self) {
         let events = std::mem::take(&mut self.events.single_event);
         if events.is_empty() {
@@ -1511,6 +1584,14 @@ impl<H: Host> Duel<H> {
             let effects: Vec<EffectId> = self.cards[card.0 as usize].effects.single.range(ev.event_code);
             for e in effects {
                 self.process_single_event_effect(e, ev, &mut tp, &mut ntp);
+            }
+            for material in self.cards[card.0 as usize].xyz_materials.clone() {
+                for e in self.cards[material.0 as usize].effects.xmaterial.range(ev.event_code) {
+                    if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_FIELD != 0 {
+                        continue;
+                    }
+                    self.process_single_event_effect(e, ev, &mut tp, &mut ntp);
+                }
             }
         }
         for ch in tp.into_iter().chain(ntp) {
@@ -1551,7 +1632,7 @@ impl<H: Host> Duel<H> {
             }
             return;
         }
-        let handler = self.effects[e.0 as usize].handler.expect("a card effect has a handler");
+        let handler = self.effect_get_handler(e).expect("a card effect has a handler");
         let controller = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
         if !self.effect_is_condition_check(e, controller, ev) {
             return;
@@ -1627,7 +1708,7 @@ impl<H: Host> Duel<H> {
             }
             // instant_f
             for e in self.field.effects.quick_f.range(code) {
-                let handler = self.effects[e.0 as usize].handler.expect("a quick effect has a handler");
+                let handler = self.effect_get_handler(e).expect("a quick effect has a handler");
                 self.effect_set_activate_location(e);
                 let controller = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
                 if self.effect_is_activateable(e, controller, ev, [false; 5]) {
@@ -1650,7 +1731,7 @@ impl<H: Host> Duel<H> {
             self.events.delayed_activate_event.push(ev.clone());
             // delayed quick effect
             for e in self.field.effects.quick_o.range(code) {
-                let handler = self.effects[e.0 as usize].handler.expect("a quick effect has a handler");
+                let handler = self.effect_get_handler(e).expect("a quick effect has a handler");
                 let controller = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
                 if self.effects[e.0 as usize].flag[0] & eflag::DELAY != 0 && self.effect_is_condition_check(e, controller, ev) && !self.core.delayed_quick_tmp.iter().any(|(k, kev)| *k == e && kev == ev) {
                     self.core.delayed_quick_tmp.push((e, ev.clone()));
@@ -1755,7 +1836,7 @@ impl<H: Host> Duel<H> {
 
     /// The body of `process_instant_event`'s trigger loops for one effect and event.
     fn queue_trigger(&mut self, e: EffectId, ev: &TEvent, forced: bool) {
-        let handler = self.effects[e.0 as usize].handler.expect("a field trigger has a handler");
+        let handler = self.effect_get_handler(e).expect("a field trigger has a handler");
         let controller = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
         let (flags, flag2, range) = {
             let d = &self.effects[e.0 as usize];
@@ -1957,7 +2038,7 @@ impl<H: Host> Duel<H> {
                     return Flow::Next;
                 }
                 let e = self.core.new_chains[0].triggering_effect;
-                let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                let handler = self.effect_get_handler(e).expect("a chained effect has a handler");
                 let (location, controller, htype) = {
                     let k = &self.cards[handler.0 as usize];
                     (u64::from(k.location), k.controller.expect("on the field or in hand"), u64::from(k.data.card_type))
@@ -1973,7 +2054,14 @@ impl<H: Host> Duel<H> {
                     self.change_position_one(handler, c::POS_FACEUP as u32, reason_player, false);
                 } else {
                     // a Field Spell from the hand goes to the Field Zone (`LOCATION_FZONE`: Spell zone, sequence 5)
-                    let zone = if htype & c::TYPE_FIELD != 0 { 1 << 5 } else { 0xff };
+                    let mut zone = if htype & c::TYPE_FIELD != 0 { 1 << 5 } else { 0xff };
+                    if htype & (c::TYPE_FIELD | c::TYPE_PENDULUM) == 0 && self.effects[e.0 as usize].flag[0] & eflag::LIMIT_ZONE != 0 {
+                        let (tp, evt) = (self.core.new_chains[0].triggering_player, self.core.new_chains[0].evt.clone());
+                        zone = self.effect_limit_zone(e, tp, &evt);
+                        if zone == 0 {
+                            return Flow::Done;
+                        }
+                    }
                     assert!(self.effects[e.0 as usize].flag[1] & eflag::FLAG2_FORCE_ACTIVATE_LOCATION == 0, "EFFECT_FLAG2_FORCE_ACTIVATE_LOCATION is not ported yet");
                     self.card_enable_field_effect(handler, false);
                     if location == c::LOCATION_HAND && htype & c::TYPE_PENDULUM != 0 {
@@ -1987,7 +2075,7 @@ impl<H: Host> Duel<H> {
             2 => {
                 let mut clit = self.core.new_chains.remove(0);
                 let e = clit.triggering_effect;
-                let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                let handler = self.effect_get_handler(e).expect("a chained effect has a handler");
                 let kind = u64::from(self.effects[e.0 as usize].kind);
                 if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
                     self.chain_set_triggering_state(&mut clit, handler);
@@ -2017,6 +2105,7 @@ impl<H: Host> Duel<H> {
                 } else {
                     self.effect_set_active_type(e);
                 }
+                self.effects[e.0 as usize].active_handler = self.effects[e.0 as usize].handler.and_then(|h| self.cards[h.0 as usize].overlay_target);
                 clit.chain_count = u8::try_from(self.core.current_chain.len()).expect("chain depth fits u8") + 1;
                 clit.target_cards = None;
                 clit.target_player = PLAYER_NONE;
@@ -2055,7 +2144,7 @@ impl<H: Host> Duel<H> {
                         self.set_returns_i32(1);
                         return Flow::Next;
                     }
-                    let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                    let handler = self.effect_get_handler(e).expect("a chained effect has a handler");
                     self.proc.emplace(Unit::SelectEffectYesNo { player: crate::types::Player::from_id(player).expect("a player"), description: 94, card: handler });
                 } else {
                     self.set_returns_i32(0);
@@ -2085,7 +2174,7 @@ impl<H: Host> Duel<H> {
                     (clit.triggering_player, clit.chain_id)
                 };
                 let fe = ch.triggering_effect;
-                let handler = self.effects[fe.0 as usize].handler.expect("a chained effect has a handler");
+                let handler = self.effect_get_handler(fe).expect("a chained effect has a handler");
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_OPSELECTED as u8).u8(player).u64(65);
                 });
@@ -2135,7 +2224,7 @@ impl<H: Host> Duel<H> {
                 self.break_effect(false);
                 let clit = self.core.current_chain.last().expect("chained").clone();
                 let e = clit.triggering_effect;
-                let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                let handler = self.effect_get_handler(e).expect("a chained effect has a handler");
                 if let Some(tg) = clit.target_cards {
                     let targets = self.groups[tg.0 as usize].container.clone();
                     if !targets.is_empty() && self.effects[e.0 as usize].flag[0] & eflag::CARD_TARGET != 0 {
@@ -2193,7 +2282,7 @@ impl<H: Host> Duel<H> {
             10 => {
                 self.core.is_activated_effect = true;
                 let e = self.core.new_chains[0].triggering_effect;
-                let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                let handler = self.effect_get_handler(e).expect("a chained effect has a handler");
                 let (location, controller, htype, status) = {
                     let k = &self.cards[handler.0 as usize];
                     (u64::from(k.location), k.controller.expect("in a zone").id(), u64::from(k.data.card_type), k.status)
@@ -2240,7 +2329,7 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_CHAIN_SOLVING as u8).u8(cait.chain_count);
                 });
-                if let Some(h) = self.effects[e.0 as usize].handler {
+                if let Some(h) = self.effect_get_handler(e) {
                     self.add_to_disable_check_list(h);
                 }
                 self.adjust_instant();
@@ -2281,7 +2370,7 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             2 => {
-                let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                let handler = self.effect_get_handler(e).expect("a chained effect has a handler");
                 let related = self.cards[handler.0 as usize].relate_effect.contains(&(e, cait.chain_id));
                 if cait.flag & CHAIN_CONTINUOUS_CARD != 0 && !related {
                     return Flow::Jump(3);
@@ -2310,7 +2399,7 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             3 => {
-                let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                let handler = self.effect_get_handler(e).expect("a chained effect has a handler");
                 if cait.flag & CHAIN_CONTINUOUS_CARD != 0 && !self.cards[handler.0 as usize].relate_effect.contains(&(e, cait.chain_id)) {
                     return Flow::Next;
                 }
@@ -2351,7 +2440,7 @@ impl<H: Host> Duel<H> {
                 emit(&mut self.out, |w| {
                     w.u8(c::MSG_CHAIN_SOLVED as u8).u8(cait.chain_count);
                 });
-                let handler = self.effects[e.0 as usize].handler.expect("a chained effect has a handler");
+                let handler = self.effect_get_handler(e).expect("a chained effect has a handler");
                 let kind = u64::from(self.effects[e.0 as usize].kind);
                 if kind & c::EFFECT_TYPE_ACTIVATE != 0 && cait.flag & CHAIN_ACTIVATING != 0 {
                     self.effects[e.0 as usize].kind &= !(c::EFFECT_TYPE_ACTIVATE as u16);
@@ -2374,6 +2463,7 @@ impl<H: Host> Duel<H> {
                     self.cards[handler.0 as usize].status |= c::STATUS_LEAVE_CONFIRMED as u32;
                 }
                 self.effects[e.0 as usize].active_type = 0;
+                self.effects[e.0 as usize].active_handler = None;
                 self.cards[handler.0 as usize].relate_effect.remove(&(e, cait.chain_id));
                 for card in std::mem::take(&mut self.core.delayed_enable_set) {
                     if u64::from(self.cards[card.0 as usize].location) == c::LOCATION_MZONE {

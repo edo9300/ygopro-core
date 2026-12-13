@@ -2009,3 +2009,14 @@ Not done: hand-range shapes beyond continuous field effects (field auras and des
 - Profiled with callgrind (perf is blocked by `perf_event_paranoid`). Hot spots: the per-`process` effect support gate over all effects, linear-scan `EffectContainer::range`, per-step `sync_overlay_locs`.
 - Fixes: binary-search `EffectContainer::slice`/`range`/`matching`; per-effect memo of the gate verdict in `process` (`GateSig`, keyed on the fields `effect_is_supported` reads; extend `GateSig` if that function starts reading more); allocation-free `sync_overlay_locs`. No behaviour change.
 - Benchmark (Rust/oracle, same load): baseline 1.26x -> 0.98x, 60 global 1.49x -> 1.11x, auras 1.61x -> 0.99x, chain heavy 1.84x -> 1.44x. Chain heavy still misses the 10% target. Transcripts identical 100/100; `real_cards_diff` output identical; workspace tests green. Details in `docs/VERIFICATION.md` section 3.
+
+## Slice S2 - refused effect shapes: Xyz-material effects, LIMIT_ZONE, CANNOT_MSET, battle-phase resets and more auras
+
+Ported (each consumer read in `oracle/*.cpp` and checked with the `DIFF_ALL` corpus probe, masks 33 2 4 65538 131074 131076 262146 524290):
+- Xyz-material effects (EFFECT_TYPE_XMATERIAL, including XMATERIAL|FIELD such as 5205146): `get_handler`/`get_real_handler`/`active_handler` helpers, field-kind material effects added/removed in xyz attach/detach, `in_range` as "handler has an overlay target", single-kind material triggers in `process_single_event`.
+- LIMIT_ZONE activation (1002 variants) via `get_value` with the event arguments; CANNOT_MSET (23); SKIP_TURN and SKIP_BP branches; battle-phase resets; MAX_MZONE-aware `mzone_limit` in tribute checks.
+- Auras/codes admitted: 334, 32 (global SUMMON_PROC), 63/61/62/64 card-owned, 183, 100, 263, 271, 427, 358; all reset flags now accepted.
+- Hand-ranged continuous effects and CHAIN_END field triggers (24857466).
+- Fixes: `is_location_useable` now handles Pendulum/Field zones (`is_location_useable_wide`; fixes the 33656832 Acrobatic Magician divergence); tribute checks honour MAX_MZONE (35059553).
+
+Still refused: EFFECT_SET_PROC (36) and LIMIT_SUMMON_PROC (33) (set/summon procedure machinery unported; the largest group); EFFECT_SET_SUMMON_COUNT_LIMIT (28) (no Rust consumer); ATTACK_COST (96) on single effects with an operation; field-kind SET_CONTROL with conditions; EVENT_LEAVE_GRAVE, EVENT_TOHAND_CONFIRM and hand-ranged EVENT_CHAINING (unverified raise sites); DESTROY_REPLACE with hand range, OVERLAY_REMOVE_REPLACE, LPCOST_REPLACE, CHAIN_MATERIAL, field-kind MATERIAL_CHECK; custom-code effects with flag2 0x80000000 and custom field codes with a range (75402014, 84012625, 51476410); BP_TWICE remains asserted.
