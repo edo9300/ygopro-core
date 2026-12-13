@@ -1668,3 +1668,7 @@ The C++ core (`*.cpp`, `*.h`, `RNG/`) now lives in `oracle/` with its build reci
 ## Slice 76: EFFECT_PUBLIC
 
 `EFFECT_PUBLIC` (single and field forms) is accepted by the effect gate and honoured where upstream reads it: a card entering the hand (`place_card`), a draw, and the `is_public` bit of card queries (hand and field). Step 12 of Adjust already used it. On the 22 official scripts that mention it, 58 of 66 probe runs agree and the rest stop on other unported effects (1027, 20, 86, 160 on one card). All eight 400-card masks re-run with no new divergence; card 25700114 differed once inside the batch run but agrees when run alone with and without this change, so it joins 26357901 as an order-dependent oracle result. The deck-reversed draw path (`EFFECT_REVERSE_DECK`) is still unported. The port is still unfinished.
+
+## Slice 77: EFFECT_SET_POSITION
+
+Adjust now runs upstream step 11: the last `EFFECT_SET_POSITION` effect on each non-Link monster forces its position through a `ChangePos` (setting `STATUS_CONTINUOUS_POS`/`STATUS_JUST_POS` as upstream), and the effect passes the gate in single and field form. On the 15 official scripts that mention it, 30 of 45 probe runs agree and the rest stop on other unported effects (946, 140 with a different type, 191, 23, 7). `EFFECT_CANNOT_CHANGE_POS_E` is read here; its use inside `ChangePos` still asserts. Workspace tests pass. The port is still unfinished.

@@ -391,6 +391,40 @@ impl<H: Host> Duel<H> {
             }
             return Flow::Next;
         }
+        if step == 4 {
+            // upstream step 11: `EFFECT_SET_POSITION` forces a monster's battle position
+            let mut tp = usize::from(self.infos.turn_player.id());
+            let mut adjust: Vec<(CardId, u32)> = Vec::new();
+            for _ in 0..2 {
+                let row: Vec<CardId> = self.field.players[tp].mzone.iter().flatten().copied().collect();
+                for id in row {
+                    let t = u64::from(self.cards[id.0 as usize].data.card_type);
+                    if t & c::TYPE_LINK != 0 && t & c::TYPE_MONSTER != 0 {
+                        continue;
+                    }
+                    if self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POS_E as u32).is_some() {
+                        continue;
+                    }
+                    let eset = self.card_filter_effect(id, c::EFFECT_SET_POSITION as u32, true);
+                    let Some(&last) = eset.last() else { continue };
+                    let pos = self.effect_get_value(last, None, &[]) as u32;
+                    let card = &mut self.cards[id.0 as usize];
+                    if pos & 0xff != card.position {
+                        adjust.push((id, pos));
+                        card.status = if card.status & c::STATUS_JUST_POS as u32 != 0 { card.status | c::STATUS_CONTINUOUS_POS as u32 } else { card.status & !(c::STATUS_CONTINUOUS_POS as u32) };
+                    } else {
+                        card.status &= !(c::STATUS_CONTINUOUS_POS as u32);
+                    }
+                    card.status &= !(c::STATUS_JUST_POS as u32);
+                }
+                tp = 1 - tp;
+            }
+            if !adjust.is_empty() {
+                self.core.re_adjust = true;
+                self.change_position_effect(adjust, None, crate::chain::PLAYER_NONE, true);
+            }
+            return Flow::Next;
+        }
         // step 12: hand cards are face-down unless public; a face-up card that is not public
         // asks for a shuffle of that hand
         for p in 0..2usize {
