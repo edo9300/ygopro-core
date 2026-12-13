@@ -933,6 +933,7 @@ impl<H: Host> Duel<H> {
         e.description = description;
         e.reset_flag = reset_flag;
         self.effects.push(e);
+        self.register_pushed_effect();
         let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
         self.card_add_effect(card, id).expect("a hint effect is always registrable");
     }

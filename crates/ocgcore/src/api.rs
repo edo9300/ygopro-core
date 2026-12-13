@@ -620,16 +620,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn card_summon_tribute_count(&mut self, card: CardId) -> Option<(u32, u32)> {
-        use crate::types::constants as c;
-        let level = self.card_get_level(card);
-        if level < 5 {
-            return Some((0, 0));
-        }
-        if !self.card_filter_effect(card, c::EFFECT_DECREASE_TRIBUTE as u32, false).is_empty() {
-            return None;
-        }
-        let n = if level < 7 { 1 } else { 2 };
-        Some((n, n))
+        Some(self.tribute_count(card))
     }
 
     fn release_list_lua(&mut self, player: u8, use_hand: bool, use_oppo: bool) -> Option<Vec<CardId>> {
@@ -723,12 +714,12 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::card_get_pre_set_card(self, card)
     }
 
-    fn card_get_card_effect(&mut self, card: CardId, code: u32) -> Vec<crate::script::lua::ObjHandle> {
-        Duel::card_get_card_effect(self, card, code).into_iter().map(|e| self.effects[e.0 as usize].lua.clone()).collect()
+    fn card_get_card_effect(&mut self, card: CardId, code: u32) -> Vec<crate::ids::EffectId> {
+        Duel::card_get_card_effect(self, card, code)
     }
 
-    fn card_get_own_effects(&self, card: CardId) -> Vec<crate::script::lua::ObjHandle> {
-        Duel::card_get_own_effects(self, card).into_iter().map(|e| self.effects[e.0 as usize].lua.clone()).collect()
+    fn card_get_own_effects(&self, card: CardId) -> Vec<crate::ids::EffectId> {
+        Duel::card_get_own_effects(self, card)
     }
 
     fn card_effect_count(&mut self, card: CardId, code: u32) -> usize {
@@ -795,14 +786,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         id
     }
 
-    fn card_activate_effects(&self, card: CardId) -> Vec<crate::script::lua::ObjHandle> {
+    fn card_activate_effects(&self, card: CardId) -> Vec<crate::ids::EffectId> {
         self.cards[card.0 as usize]
             .effects
             .field
             .0
             .iter()
             .filter(|&&(_, e)| u64::from(self.effects[e.0 as usize].kind) & crate::types::constants::EFFECT_TYPE_ACTIVATE != 0)
-            .map(|&(_, e)| self.effects[e.0 as usize].lua.clone())
+            .map(|&(_, e)| e)
             .collect()
     }
 
@@ -844,7 +835,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let unit = if set {
             crate::processor::Unit::MonsterSet { player: p, target: card, zone, ignore_count, proc_effect: peffect, min_tribute, extra: None, max_allowed: 0 }
         } else {
-            crate::processor::Unit::SummonRule { player: p, target: card, zone, ignore_count, proc_effect: peffect, min_tribute, extra: None }
+            crate::processor::Unit::SummonRule { player: p, target: card, zone, ignore_count, proc_effect: peffect, min_tribute, extra: None, max_allowed: 0 }
         };
         self.proc.emplace(unit);
         if !self.core.current_chain.is_empty() {
@@ -1304,42 +1295,15 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn check_tribute_lua(&mut self, target: CardId, min: u16, max: u16, mg: Option<Vec<CardId>>, toplayer: u8, zone: u32) -> Option<bool> {
         use crate::types::constants as c;
-        let sumplayer = self.cards[target.0 as usize].controller.map_or(0, |p| p.id());
-        let ex = toplayer == 1 - sumplayer;
-        let list = self.summon_release_list_lua(target, mg, ex)?;
-        let (min, mut max) = (i32::from(min), i32::from(max));
-        // `get_summon_release_list` returns the sum of the Tribute weights
-        max = max.min(self.release_param_sum(&list) as i32);
-        if min > max {
-            return Some(false);
+        if !self.card_filter_effect(target, c::EFFECT_ADD_EXTRA_TRIBUTE as u32, false).is_empty() {
+            return None;
         }
-        let reason = crate::zones::LOCATION_REASON_TOFIELD;
-        let zone = zone & 0x1f & self.forced_zones(Some(target), toplayer, c::LOCATION_MZONE as u8, sumplayer, reason);
-        let (mut ct, _) = self.tofield_count(Some(target), toplayer, c::LOCATION_MZONE as u8, sumplayer, reason, zone);
-        if ct <= 0 && max <= 0 {
-            return Some(false);
+        let (ok, unsupported) = self.check_tribute_full(target, i32::from(min), i32::from(max), mg.as_deref(), toplayer, zone, 0xff_00ff);
+        if unsupported {
+            return None;
         }
-        let mut s = 0;
-        for id in &list {
-            let k = &self.cards[id.0 as usize];
-            if u64::from(k.location) == c::LOCATION_MZONE && k.controller.is_some_and(|p| p.id() == toplayer) {
-                s += 1;
-                if (zone >> k.sequence) & 1 != 0 {
-                    ct += 1;
-                }
-            }
-        }
-        if ct <= 0 {
-            return Some(false);
-        }
-        let fcount = self.mzone_limit(toplayer, sumplayer, reason);
-        if s < -fcount + 1 {
-            return Some(false);
-        }
-        let max = max.max(0);
-        Some(max >= -fcount + 1)
+        Some(ok)
     }
-
 
     fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: CardId, cards: Vec<CardId>) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
@@ -1613,6 +1577,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn effect_handle(&self, effect: crate::ids::EffectId) -> crate::script::lua::ObjHandle {
         self.effects.get(effect.0 as usize).map(|e| e.lua.clone()).unwrap_or_default()
+    }
+
+    fn effect_handler_card(&self, effect: crate::ids::EffectId) -> Option<CardId> {
+        self.effect_get_handler(effect)
+    }
+
+    fn effect_owner_card(&self, effect: crate::ids::EffectId) -> Option<CardId> {
+        self.effect_get_owner(effect)
     }
 
     fn effect_handler_player(&self, effect: crate::ids::EffectId) -> u8 {
@@ -4084,6 +4056,18 @@ impl<H: Host> Duel<H> {
         self.lua.as_mut().expect("the interpreter is only taken out during run_script")
     }
 
+    /// Upstream: `duel::new_effect` registers every effect with the interpreter. Gives the effect just pushed on `effects`
+    /// its Lua object when the interpreter is at hand; inside a native function (the interpreter is lent out) the script
+    /// layer creates the object when the effect first becomes visible (`script::card::effect_object`).
+    pub(crate) fn register_pushed_effect(&mut self) {
+        if self.lua.is_none() {
+            return;
+        }
+        let id = self.effects.len() - 1;
+        let handle = self.lua_mut().register_object(crate::script::lua::ObjKind::Effect, u32::try_from(id).expect("effect count fits u32"), false);
+        self.effects[id].lua = handle;
+    }
+
     /// Runs `f` with the interpreter while this duel is lent to native functions. The
     /// interpreter is moved out of the duel meanwhile, and `f` gets no duel reference, so the
     /// only path to the duel during `f` is the lent handle.
@@ -4287,7 +4271,12 @@ impl<H: Host> Duel<H> {
             c::EFFECT_REVERSE_UPDATE, c::EFFECT_SWAP_AD, c::EFFECT_SWAP_BASE_AD, c::EFFECT_UPDATE_LEVEL, c::EFFECT_UPDATE_RANK, c::EFFECT_CHANGE_RANK,
             c::EFFECT_CHANGE_LEVEL, c::EFFECT_CHANGE_LEVEL_FINAL, c::EFFECT_CHANGE_RANK_FINAL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE,
         ];
-        let mut any = codes.iter().any(|&code| !self.cards[id.0 as usize].effects.single.range(code as u32).is_empty());
+        // a stat effect can come from the card itself, an aura, an equip or target source, or an Xyz material
+        let k = &self.cards[id.0 as usize];
+        let mut any = !k.equiping_cards.is_empty()
+            || !k.target_owner.is_empty()
+            || !k.xyz_materials.is_empty()
+            || codes.iter().any(|&code| !k.effects.single.range(code as u32).is_empty() || !self.field.effects.aura.range(code as u32).is_empty());
         // a card that became a monster through a type effect (a Trap Monster) reports the monster level, which is at least 1
         any |= u64::from(self.cards[id.0 as usize].data.card_type) & c::TYPE_MONSTER == 0 && u64::from(self.query_type(id)) & c::TYPE_MONSTER != 0;
         any.then(|| {
@@ -4427,9 +4416,10 @@ impl<H: Host> Duel<H> {
         w.u32(u32::try_from(self.core.current_chain.len()).expect("fits"));
         for ch in &self.core.current_chain {
             let d = &self.effects[ch.triggering_effect.0 as usize];
-            let k = &self.cards[d.handler.expect("a chained effect has a handler").0 as usize];
+            // `get_handler()`: the Xyz monster for an Xyz-material effect
+            let k = &self.cards[self.effect_get_handler(ch.triggering_effect).expect("a chained effect has a handler").0 as usize];
             w.u32(k.data.code);
-            w.u8(k.controller.map_or(2, |p| p.id())).u8(k.location).u32(k.sequence).u32(k.position);
+            k.write_info_location(&mut w);
             w.u8(ch.triggering_controler).u8(ch.triggering_location as u8).u32(ch.triggering_sequence).u64(d.description);
         }
         w.finish()

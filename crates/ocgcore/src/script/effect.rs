@@ -471,7 +471,8 @@ fn get_property(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Effect:GetOwner()`.
 fn get_owner(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
-    let owner = effect(cx, id)?.owner;
+    effect(cx, id)?;
+    let owner = duel(cx)?.effect_owner_card(id);
     match owner {
         Some(card) => {
             let h = duel(cx)?.card_handle(card);
@@ -650,7 +651,8 @@ fn get_hint_timing(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// consults the chain's "real handler", which does not exist until chains are ported.)
 fn get_handler(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
-    match effect(cx, id)?.handler {
+    effect(cx, id)?;
+    match duel(cx)?.effect_handler_card(id) {
         Some(card) => {
             let h = duel(cx)?.card_handle(card);
             cx.push_object(&h);

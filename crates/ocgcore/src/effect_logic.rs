@@ -295,8 +295,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `card::is_affected_by_effect(code)`: the first available effect with that code
-    /// that applies to the card (single effects, then the field's aura effects; the equip, target
-    /// and Xyz-material sources are not modelled).
+    /// that applies to the card (single effects, equip, target and Xyz-material sources, then the field's aura effects).
     pub(crate) fn card_is_affected_by_effect(&mut self, card: CardId, code: u32) -> Option<EffectId> {
         for e in self.cards[card.0 as usize].effects.single.range(code) {
             if self.effect_is_available(e) && (!self.eflag(e, flag::SINGLE_RANGE) || self.card_is_affected_by(card, Some(e))) {
@@ -307,6 +306,9 @@ impl<H: Host> Duel<H> {
             if self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) {
                 return Some(e);
             }
+        }
+        if let Some(&e) = self.target_and_material_effects(card, code, false).first() {
+            return Some(e);
         }
         for e in self.field.effects.aura.range(code) {
             if !self.eflag(e, flag::PLAYER_TARGET) && self.effect_is_target(e, card) && self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) {
@@ -322,6 +324,30 @@ impl<H: Host> Duel<H> {
         self.cards[card.0 as usize].equiping_cards.iter().flat_map(|&q| self.cards[q.0 as usize].effects.equip.range(code)).collect()
     }
 
+    /// The effects the cards that target `card` (`effect_target_owner` -> `target_effect`) and its Xyz materials
+    /// (`xyz_materials` -> `xmaterial_effect`, the single kind) give it, as `card::filter_effect` / `get_card_effect`
+    /// collect them: available, affecting the card, and (target effects) targeting it. `get_card_effect` looks the target
+    /// effects up with `equal_range(code)` even for code 0 and the material effects with the code-0 wildcard.
+    fn target_and_material_effects(&mut self, card: CardId, code: u32, any_code_for_materials: bool) -> Vec<EffectId> {
+        let mut out = Vec::new();
+        for owner in self.cards[card.0 as usize].target_owner.clone() {
+            for e in self.cards[owner.0 as usize].effects.target.range(code) {
+                if self.effect_is_available(e) && self.effect_is_target(e, card) && self.card_is_affected_by(card, Some(e)) {
+                    out.push(e);
+                }
+            }
+        }
+        for m in self.cards[card.0 as usize].xyz_materials.clone() {
+            let list = if any_code_for_materials { self.cards[m.0 as usize].effects.xmaterial.matching(code) } else { self.cards[m.0 as usize].effects.xmaterial.range(code) };
+            for e in list {
+                if self.effects[e.0 as usize].kind & t(c::EFFECT_TYPE_FIELD) == 0 && self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) {
+                    out.push(e);
+                }
+            }
+        }
+        out
+    }
+
     /// Upstream: `card::is_affected_by_effect(code, target)`: as [`Self::card_is_affected_by_effect`],
     /// but the effect's value must also be non-zero for `target` (equip sources are not modelled).
     pub(crate) fn card_is_affected_by_effect_for(&mut self, card: CardId, code: u32, target: CardId) -> Option<EffectId> {
@@ -335,6 +361,11 @@ impl<H: Host> Duel<H> {
                 return Some(e);
             }
         }
+        for e in self.target_and_material_effects(card, code, false) {
+            if self.effect_get_value(e, Some(target), &[]) != 0 {
+                return Some(e);
+            }
+        }
         for e in self.field.effects.aura.range(code) {
             if !self.eflag(e, flag::PLAYER_TARGET) && self.effect_is_available(e) && self.effect_is_target(e, card) && self.card_is_affected_by(card, Some(e)) && self.effect_get_value(e, Some(target), &[]) != 0 {
                 return Some(e);
@@ -344,8 +375,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `card::get_card_effect(code)` (`code` 0 means every code): the card's single and
-    /// field effects, then the field's aura effects that apply to it. The equip, target and
-    /// Xyz-material sources are not modelled.
+    /// field effects, the equip, target and Xyz-material sources, then the field's aura effects that apply to it.
     pub(crate) fn card_get_card_effect(&mut self, card: CardId, code: u32) -> Vec<EffectId> {
         let mut out = Vec::new();
         let singles: Vec<EffectId> = self.cards[card.0 as usize].effects.single.matching(code);
@@ -366,6 +396,7 @@ impl<H: Host> Duel<H> {
                 out.push(e);
             }
         }
+        out.extend(self.target_and_material_effects(card, code, true));
         let auras: Vec<EffectId> = self.field.effects.aura.matching(code);
         for e in auras {
             if !self.eflag(e, flag::PLAYER_TARGET) && self.effect_is_target(e, card) && self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) {
@@ -398,6 +429,7 @@ impl<H: Host> Duel<H> {
                 out.push(e);
             }
         }
+        out.extend(self.target_and_material_effects(card, code, false));
         for e in self.field.effects.aura.range(code) {
             if !self.eflag(e, flag::PLAYER_TARGET) && self.effect_is_available(e) && self.effect_is_target(e, card) && self.card_is_affected_by(card, Some(e)) {
                 out.push(e);

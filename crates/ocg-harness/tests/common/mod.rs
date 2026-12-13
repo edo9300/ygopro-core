@@ -227,7 +227,9 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
         }
         if os == OStatus::Awaiting {
             // the visible state must agree at every prompt
-            assert!(oracle.query_field() == rust.query_field(), "{label}: field query differs");
+            let (of, rf) = (oracle.query_field(), rust.query_field());
+            let at = of.iter().zip(&rf).position(|(a, b)| a != b).unwrap_or(of.len().min(rf.len()));
+            assert!(of == rf, "{label}: field query differs at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", of.len(), rf.len(), &of[at.saturating_sub(16)..of.len().min(at + 32)], &rf[at.saturating_sub(16)..rf.len().min(at + 32)]);
             for team in 0..2u8 {
                 for loc in [0x01u32, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40] {
                     assert_eq!(oracle.query_count(team, loc), rust.query_count(team, loc), "{label}: team {team} location {loc:#x} count");

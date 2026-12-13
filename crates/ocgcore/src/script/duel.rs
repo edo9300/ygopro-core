@@ -1075,7 +1075,7 @@ fn is_player_affected_by_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let d = duel(cx)?;
     let first = d.player_effects_with_code(p, code).first().copied();
     let handle = match first {
-        Some(e) => duel(cx)?.effect_handle(e),
+        Some(e) => super::card::effect_object(cx, e)?,
         None => crate::script::lua::ObjHandle::default(),
     };
     cx.push_object(&handle);
@@ -1097,7 +1097,7 @@ fn get_player_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     for e in effects {
-        let handle = duel(cx)?.effect_handle(e);
+        let handle = super::card::effect_object(cx, e)?;
         cx.push_object(&handle);
     }
     Ok(Flow::Return)
@@ -1186,7 +1186,7 @@ fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Duel.GetReasonEffect()`: the effect being resolved, or nil.
 fn get_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let handle = match duel(cx)?.reason_effect() {
-        Some(e) => duel(cx)?.effect_handle(e),
+        Some(e) => super::card::effect_object(cx, e)?,
         None => crate::script::lua::ObjHandle::default(),
     };
     cx.push_object(&handle);
@@ -1439,7 +1439,7 @@ fn check_event(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         cx.push_integer(i64::from(ev.event_value));
         match ev.reason_effect {
             Some(e) => {
-                let h = duel(cx)?.effect_handle(e);
+                let h = super::card::effect_object(cx, e)?;
                 cx.push_object(&h);
             }
             None => cx.push_nil(),
@@ -2082,7 +2082,7 @@ fn get_chain_event(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.push_integer(i64::from(ev.event_value));
     match ev.reason_effect {
         Some(e) => {
-            let h = duel(cx)?.effect_handle(e);
+            let h = super::card::effect_object(cx, e)?;
             cx.push_object(&h);
         }
         None => cx.push_nil(),
@@ -2656,7 +2656,7 @@ fn get_chain_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     }
     let effects = duel(cx)?.player_effects_with_code(p, crate::types::constants::EFFECT_CHAIN_MATERIAL as u32);
     let Some(&first) = effects.first() else { return Ok(Flow::Return) };
-    let handle = duel(cx)?.effect_handle(first);
+    let handle = super::card::effect_object(cx, first)?;
     cx.push_object(&handle);
     Ok(Flow::Return)
 }
@@ -3222,7 +3222,7 @@ fn get_chain_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         match duel(cx)?.chain_info(ct, flag) {
             ChainInfo::Int(v) => cx.push_integer(v),
             ChainInfo::Effect(Some(e)) => {
-                let h = duel(cx)?.effect_handle(e);
+                let h = super::card::effect_object(cx, e)?;
                 cx.push_object(&h);
             }
             ChainInfo::Group(Some(g)) => {
