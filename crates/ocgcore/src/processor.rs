@@ -1342,15 +1342,43 @@ impl<H: Host> Duel<H> {
     fn remove_counter_unit(&mut self, card: Option<CardId>, rplayer: u8, sides: (bool, bool), countertype: u16, count: u16, reason: u32, step: u16) -> Flow {
         match step {
             0 => {
-                assert!(self.field.effects.continuous.range(c::EFFECT_RCOUNTER_REPLACE as u32 + u32::from(countertype)).is_empty(), "EFFECT_RCOUNTER_REPLACE effects are not ported yet");
-                self.set_returns_i32(0);
+                self.core.select_options.clear();
+                self.core.select_effects_opt.clear();
                 let available = match card {
                     Some(card) => self.card_counter_total(card, countertype) >= u32::from(count),
                     None => self.field_counter_total(rplayer, sides.0, sides.1, countertype) != 0,
                 };
-                if available { Flow::Next } else { Flow::Done }
+                if available {
+                    self.core.select_options.push(10);
+                    self.core.select_effects_opt.push(None);
+                }
+                let evt = crate::chain::TEvent { event_cards: None, event_player: rplayer, event_value: u32::from(count), reason, reason_effect: self.core.reason_effect, reason_player: rplayer, ..Default::default() };
+                for peff in self.activateable_replace_effects(c::EFFECT_RCOUNTER_REPLACE as u32 + u32::from(countertype), &evt) {
+                    self.core.select_options.push(self.effects[peff.0 as usize].description);
+                    self.core.select_effects_opt.push(Some(peff));
+                }
+                self.set_returns_i32(0);
+                if self.core.select_options.is_empty() {
+                    return Flow::Done;
+                }
+                let player = Player::from_id(rplayer).expect("rplayer is 0 or 1");
+                if self.core.select_options.len() == 1 {
+                    self.set_returns_i32(0);
+                } else if self.core.select_effects_opt[0].is_none() && self.core.select_effects_opt.len() == 2 {
+                    let handler = self.effect_get_handler(self.core.select_effects_opt[1].expect("an effect")).expect("a replace effect has a handler");
+                    self.proc.emplace(Unit::SelectEffectYesNo { player, description: 220, card: handler });
+                } else {
+                    self.proc.emplace(Unit::SelectOption { player });
+                }
+                Flow::Next
             }
             1 => {
+                let pick = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
+                if let Some(Some(peff)) = self.core.select_effects_opt.get(pick).copied() {
+                    let evt = crate::chain::TEvent { event_cards: None, event_player: rplayer, event_value: u32::from(count), reason, reason_effect: self.core.reason_effect, reason_player: rplayer, ..Default::default() };
+                    self.solve_continuous_effect(rplayer, peff, evt);
+                    return Flow::Jump(3);
+                }
                 match card {
                     Some(card) => {
                         let removed = self.card_remove_counter(card, countertype, count);

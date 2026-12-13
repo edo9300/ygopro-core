@@ -1543,11 +1543,9 @@ fn is_can_remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     let (kind, count) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
-    let _reason = u32::from_lua(cx, 5)?;
-    match duel_of(cx)?.card_can_remove_counter(card, kind, count) {
-        Some(b) => cx.push_boolean(b),
-        None => return Err(ScriptError::new("EFFECT_RCOUNTER_REPLACE effects are not ported yet")),
-    }
+    let reason = u32::from_lua(cx, 5)?;
+    let can = duel_of(cx)?.card_can_remove_counter(player, card, kind, count, reason);
+    cx.push_boolean(can);
     Ok(Flow::Return)
 }
 

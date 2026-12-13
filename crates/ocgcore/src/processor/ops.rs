@@ -1253,7 +1253,7 @@ impl<H: Host> Duel<H> {
         self.card_add_effect(target, id).expect("the monster set type effect is always registrable");
     }
 
-    /// Upstream: `field::process(Processors::SpellSet&)`, without `EFFECT_SSET_COST` operations.
+    /// Upstream: `field::process(Processors::SpellSet&)`.
     pub(super) fn spell_set(&mut self, setplayer: Player, toplayer: Player, target: CardId, step: u16) -> Flow {
         let card = &self.cards[target.0 as usize];
         let is_field = u64::from(card.data.card_type) & c::TYPE_FIELD != 0;
@@ -1267,6 +1267,12 @@ impl<H: Host> Duel<H> {
                 }
                 if self.sset_blocked(target, setplayer.id()) {
                     return Flow::Done;
+                }
+                for e in self.card_filter_effect(target, c::EFFECT_SSET_COST as u32, false) {
+                    if self.effects[e.0 as usize].operation != 0 {
+                        self.events.sub_solving_event.push(crate::chain::TEvent::default());
+                        self.proc.emplace(Unit::ExecuteOperation { effect: e, player: setplayer.id() });
+                    }
                 }
                 Flow::Next
             }
@@ -1319,7 +1325,6 @@ impl<H: Host> Duel<H> {
             0 => {
                 self.core.operated_set.clear();
                 for &t in targets {
-                    assert!(self.card_filter_effect(t, c::EFFECT_SSET_COST as u32, false).is_empty(), "set cost effects are not ported yet");
                     let (ty, location) = (u64::from(self.cards[t.0 as usize].data.card_type), self.cards[t.0 as usize].location);
                     let no_room = ty & c::TYPE_FIELD == 0 && self.useable_count_other(Some(t), toplayer.id(), SZONE, setplayer.id(), crate::zones::LOCATION_REASON_TOFIELD, 0xff).0 <= 0;
                     if no_room || (ty & c::TYPE_MONSTER != 0 && self.card_is_affected_by_effect(t, c::EFFECT_MONSTER_SSET as u32).is_none()) || location == SZONE || self.sset_blocked(t, setplayer.id()) {
@@ -1332,6 +1337,14 @@ impl<H: Host> Duel<H> {
                 if set_cards.is_empty() {
                     self.set_returns_i32(0);
                     return Flow::Done;
+                }
+                for &t in set_cards.iter() {
+                    for e in self.card_filter_effect(t, c::EFFECT_SSET_COST as u32, false) {
+                        if self.effects[e.0 as usize].operation != 0 {
+                            self.events.sub_solving_event.push(crate::chain::TEvent::default());
+                            self.proc.emplace(Unit::ExecuteOperation { effect: e, player: setplayer.id() });
+                        }
+                    }
                 }
                 pre_set.clear();
                 done.clear();

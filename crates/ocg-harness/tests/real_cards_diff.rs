@@ -242,6 +242,60 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
                     responses += 1;
                     continue;
                 }
+                if frame[0] == 0x17 {
+                    // MSG_SELECT_SUM: player, mode (1 when max == 0), acc, min, max, the mandatory cards, the candidates (code, location info, sum parameter)
+                    let rd = |o: usize| u32::from_le_bytes(frame[o..o + 4].try_into().unwrap());
+                    let (exact_mode, acc, min, max, mcount) = (frame[2] != 0, rd(3) as i32, rd(7) as i32, rd(11) as i32, rd(15) as usize);
+                    let params_at = |base: usize, n: usize| -> Vec<i32> { (0..n).map(|i| rd(base + 18 * i + 14) as i32).collect() };
+                    let must = params_at(19, mcount);
+                    let ccount = rd(19 + 18 * mcount) as usize;
+                    let cands = params_at(23 + 18 * mcount, ccount);
+                    // upstream `select_sum_check1`
+                    fn check1(oparam: &[i32], index: usize, acc: i32) -> bool {
+                        if acc == 0 || index == oparam.len() {
+                            return false;
+                        }
+                        let (o1, o2) = (oparam[index] & 0xffff, oparam[index] >> 16);
+                        if index == oparam.len() - 1 {
+                            return acc == o1 || acc == o2;
+                        }
+                        (acc > o1 && check1(oparam, index + 1, acc - o1)) || (o2 > 0 && acc > o2 && check1(oparam, index + 1, acc - o2))
+                    }
+                    let mut valid: Vec<Vec<usize>> = Vec::new();
+                    for mask in 1u32..(1 << ccount.min(16)) {
+                        let chosen: Vec<usize> = (0..ccount.min(16)).filter(|i| mask & (1 << i) != 0).collect();
+                        let tot = chosen.len() as i32;
+                        let oparam: Vec<i32> = must.iter().copied().chain(chosen.iter().map(|&i| cands[i])).collect();
+                        let ok = if !exact_mode {
+                            let max = max.max(min);
+                            tot >= min && tot <= max && check1(&oparam, 0, acc)
+                        } else {
+                            let (mut sum, mut mx, mut mn) = (0i32, 0i32, i32::MAX);
+                            for &op in &oparam {
+                                let (o1, o2) = (op & 0xffff, op >> 16);
+                                let ms = if o2 != 0 && o2 < o1 { o2 } else { o1 };
+                                sum += ms;
+                                mx += if o2 > o1 { o2 } else { o1 };
+                                mn = mn.min(ms);
+                            }
+                            !(mx < acc || sum - mn >= acc)
+                        };
+                        if ok {
+                            valid.push(chosen);
+                        }
+                    }
+                    if valid.is_empty() {
+                        return Err("harness found no valid MSG_SELECT_SUM answer".into());
+                    }
+                    let chosen = &valid[pick.below(valid.len() as u32) as usize];
+                    let mut resp = vec![2u8, 0, 0, 0];
+                    resp.extend((chosen.len() as u32).to_le_bytes());
+                    resp.extend(chosen.iter().map(|&i| i as u8));
+                    oracle.set_response(&resp);
+                    rust.respond(&resp);
+                    responses += 1;
+                    continue;
+                }
                 let p = prompt::decode(frame).map_err(|_| "undecodable prompt")?;
                 if let Prompt::Other { id } = p {
                     return Err(format!("harness does not answer prompt {id:#x}"));
