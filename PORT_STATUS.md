@@ -1902,3 +1902,6 @@ Not done: the rest of the refusal backlog (1002/1113/1121/1040 event codes, 63, 
 
 ## Slice 118 — transient ACTIVATE bit on Continuous Trap quick effects
 AddChain step 5 (a Continuous Trap's own quick/trigger effect replacing the activation) ORs `EFFECT_TYPE_ACTIVATE` into the effect's type until chain-solved step 10 clears it, exactly as upstream. The gate saw type 0x11a mid-chain and refused. `effect_is_supported` now judges IGNITION/QUICK/TRIGGER effects without that transient bit. The `process()` refusal message also prints flag/range/reset. Port is still unfinished (see the unported list above).
+
+## Slice 119 — EFFECT_BATTLE_DESTROY_REDIRECT as a field aura
+The battle-destroy redirect (code 204) was already ported for single effects; the gate now also admits it as a FIELD aura (12385638 agrees). Eight-mask sweep: only the known non-reproducible classes differ. Port still unfinished.
