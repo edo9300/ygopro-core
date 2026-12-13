@@ -748,18 +748,21 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `field::process(Processors::SelectRelease&)` with empty extra-release lists.
+    /// Upstream: `field::process(Processors::SelectRelease&)` over `core.release_cards`, `release_cards_ex` (always released)
+    /// and `release_cards_ex_oneof` (at most one; its `EFFECT_EXTRA_RELEASE_NONSUM` effect is reserved in `dec_count_reserve`).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn select_release(&mut self, player: Player, cancelable: bool, min: u16, max: u16, check_field: bool, to_check: Option<CardId>, toplayer: u8, zone: u32, must: &mut Option<Vec<CardId>>, step: u16) -> Flow {
+    pub(super) fn select_release(&mut self, player: Player, cancelable: bool, min: u16, max: u16, check_field: bool, to_check: Option<CardId>, toplayer: u8, zone: u32, must: &mut Option<Vec<CardId>>, extra_release_nonsum_effect: &mut Option<crate::ids::EffectId>, step: u16) -> Flow {
+        let hint = |this: &mut Self| {
+            emit(&mut this.out, |w| {
+                w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(500);
+            });
+        };
         match step {
             0 => {
                 if check_field {
                     let reason = crate::zones::LOCATION_REASON_TOFIELD;
                     let zone = zone & 0x1f & self.forced_zones(to_check, toplayer, c::LOCATION_MZONE as u8, player.id(), reason);
-                    let ct = match to_check {
-                        Some(card) if u64::from(self.cards[card.0 as usize].location) == c::LOCATION_EXTRA => self.useable_count_fromex(card, toplayer, player.id(), zone).0,
-                        _ => self.useable_count_other(to_check, toplayer, c::LOCATION_MZONE as u8, player.id(), reason, zone).0,
-                    };
+                    let ct = self.release_useable_count(to_check, toplayer, player.id(), zone);
                     if ct < i32::from(min) {
                         *must = Some(
                             self.core
@@ -776,15 +779,27 @@ impl<H: Host> Duel<H> {
                 }
                 self.core.operated_set.clear();
                 self.return_cards = crate::processor::ReturnCards::default();
-                if must.is_some() {
+                let (nrel, nex, noneof) = (self.core.release_cards.len(), self.core.release_cards_ex.len(), self.core.release_cards_ex_oneof.len());
+                let allminimum = noneof <= 1 && nex + nrel + noneof == usize::from(min);
+                let allmust = nex >= usize::from(max) || nrel + noneof == 0;
+                let onlyself = nex + noneof == 0;
+                if (!allminimum && !allmust && !onlyself) || must.is_some() {
                     return Flow::Jump(1);
                 }
-                let allmust = max == 0 || self.core.release_cards.is_empty();
-                let smin = if allmust { 0 } else { min };
-                self.core.select_cards = self.core.release_cards.clone();
-                emit(&mut self.out, |w| {
-                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(500);
-                });
+                let mut sel = self.core.release_cards_ex.clone();
+                let mut smin = min;
+                if nex < usize::from(max) {
+                    // upstream inserts each list at the front: one-of cards, then the ordinary cards, then the extra-release cards
+                    let mut v = self.core.release_cards_ex_oneof.clone();
+                    v.extend(self.core.release_cards.iter().copied());
+                    v.extend(sel);
+                    sel = v;
+                }
+                if allmust {
+                    smin = nex as u16;
+                }
+                self.core.select_cards = sel;
+                hint(self);
                 self.proc.emplace(Unit::SelectCard { player, cancelable, min: smin as u8, max: max as u8 });
                 Flow::Next
             }
@@ -794,46 +809,66 @@ impl<H: Host> Duel<H> {
                 }
                 let count = self.return_cards.list.len();
                 self.core.operated_set = self.return_cards.list.clone();
+                self.core.operated_set.sort_unstable();
+                self.core.operated_set.dedup();
                 if usize::from(min) > count {
                     self.return_cards = crate::processor::ReturnCards::default();
                     self.return_cards.canceled = true;
+                } else if let Some(&first) = self.core.release_cards_ex_oneof.first() {
+                    if let Some(e) = self.card_is_affected_by_effect(first, c::EFFECT_EXTRA_RELEASE_NONSUM as u32) {
+                        self.core.dec_count_reserve.push(e);
+                    }
                 }
                 Flow::Done
             }
             2 => {
                 let must_set = must.clone().unwrap_or_default();
                 self.core.unselect_cards = self.core.operated_set.clone();
-                let operated = self.core.operated_set.len() as i32;
-                let mut finishable = operated >= i32::from(min);
-                let mut must_chosen = false;
-                if self.core.operated_set.iter().any(|id| must_set.contains(id)) {
+                let mut finishable = self.core.operated_set.len() >= usize::from(min);
+                let mut must_chosen = must.is_none();
+                let mut to_select = 0i32;
+                for id in &self.core.release_cards_ex {
+                    if !self.core.operated_set.contains(id) {
+                        finishable = false;
+                        to_select += 1;
+                    }
+                }
+                if !must_chosen && self.core.operated_set.iter().any(|id| must_set.contains(id)) {
                     must_chosen = true;
                 }
-                let mut curmax = i32::from(max) - operated;
+                let mut curmax = i32::from(max) - self.core.operated_set.len() as i32;
                 if !must_chosen {
                     curmax -= 1;
                 }
+                curmax -= to_select;
                 finishable = finishable && must_chosen;
-                let mut diff: Vec<CardId> = Vec::new();
+                let mut diff: Vec<CardId> = self.core.release_cards_ex.clone();
                 if curmax <= 0 {
                     if !must_chosen {
-                        diff = must_set.clone();
+                        if curmax == 0 {
+                            diff.extend(must_set.iter().copied());
+                        } else {
+                            diff = must_set.clone();
+                        }
                     }
                 } else {
                     diff.extend(self.core.release_cards.iter().copied());
+                    if extra_release_nonsum_effect.is_none() {
+                        diff.extend(self.core.release_cards_ex_oneof.iter().copied());
+                    }
                 }
                 diff.sort_unstable();
-                diff.dedup();
                 self.core.select_cards = diff.into_iter().filter(|id| !self.core.unselect_cards.contains(id)).collect();
-                emit(&mut self.out, |w| {
-                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(500);
-                });
+                hint(self);
                 self.proc.emplace(Unit::SelectUnselectCard { player, cancelable: finishable || self.core.operated_set.is_empty(), min, max, finishable });
                 Flow::Next
             }
             _ => {
                 let operated = self.core.operated_set.len();
                 if self.return_cards.canceled && (operated == 0 || operated >= usize::from(min)) {
+                    if let Some(e) = *extra_release_nonsum_effect {
+                        self.core.dec_count_reserve.push(e);
+                    }
                     self.return_cards.list = self.core.operated_set.clone();
                     if operated > 0 {
                         self.return_cards.canceled = false;
@@ -841,14 +876,24 @@ impl<H: Host> Duel<H> {
                     return Flow::Done;
                 }
                 let pick = self.return_cards.list[0];
+                let in_oneof = self.core.release_cards_ex_oneof.contains(&pick);
                 if let Some(at) = self.core.operated_set.iter().position(|&x| x == pick) {
                     self.core.operated_set.remove(at);
+                    if in_oneof {
+                        *extra_release_nonsum_effect = None;
+                    }
                 } else {
                     self.core.operated_set.push(pick);
                     self.core.operated_set.sort_unstable();
+                    if in_oneof {
+                        *extra_release_nonsum_effect = self.card_is_affected_by_effect(pick, c::EFFECT_EXTRA_RELEASE_NONSUM as u32);
+                    }
                 }
                 if self.core.operated_set.len() == usize::from(max) {
                     self.return_cards.list = self.core.operated_set.clone();
+                    if let Some(e) = *extra_release_nonsum_effect {
+                        self.core.dec_count_reserve.push(e);
+                    }
                     return Flow::Done;
                 }
                 Flow::Jump(1)

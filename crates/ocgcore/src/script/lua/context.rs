@@ -653,7 +653,6 @@ pub(crate) trait DuelAccess {
     fn reason_effect_value(&self) -> Option<crate::ids::EffectId>;
     fn card_releasable_lua(&mut self, card: crate::ids::CardId, player: u8, reason: u32, by_effect: Option<Option<crate::ids::EffectId>>) -> bool;
     fn card_summon_tribute_count(&mut self, card: crate::ids::CardId) -> Option<(u32, u32)>;
-    fn release_list_lua(&mut self, player: u8, use_hand: bool, use_oppo: bool) -> Option<Vec<crate::ids::CardId>>;
     /// `field::get_summon_release_list(target, ..., mg, ex)`: `(release_list, ex_list, ex_list_oneof, return value)`.
     fn summon_release_lists_lua(&mut self, target: crate::ids::CardId, mg: Option<Vec<crate::ids::CardId>>, ex: bool) -> (Vec<crate::ids::CardId>, Vec<crate::ids::CardId>, Vec<crate::ids::CardId>, u32);
     fn lua_readjust(&mut self) -> Result<(), String>;
@@ -728,11 +727,18 @@ pub(crate) trait DuelAccess {
     fn start_announce_mask(&mut self, player: u8, count: u8, available: u64, attribute: bool);
     fn start_select_card_codes(&mut self, player: u8, min: u16, max: u16, cancelable: bool, codes: Vec<u32>);
     fn return_card_codes(&self) -> (bool, Vec<(u32, u32)>);
-    fn release_candidates(&mut self, player: u8, use_hand: bool, use_oppo: bool, filtered: bool, exclude: &[crate::ids::CardId]) -> Option<Vec<(crate::ids::CardId, bool)>>;
-    fn release_field_check(&mut self, to_check: Option<crate::ids::CardId>, player: u8, uplayer: u8, zone: u32, cards: &[crate::ids::CardId]) -> (i32, Vec<crate::ids::CardId>);
-    fn start_select_release(&mut self, player: u8, cancelable: bool, min: u16, max: u16, cards: Vec<crate::ids::CardId>, check_field: bool, to_check: Option<crate::ids::CardId>, toplayer: u8, zone: u32);
+    /// The cards `field::get_release_list` considers before its filter function: `(card, extra)` where `extra` marks the
+    /// opponent's monsters that only an extra-release effect can make available.
+    fn release_candidates(&mut self, player: u8, use_hand: bool, use_oppo: bool, filtered: bool, exclude: &[crate::ids::CardId], reason: u32) -> Vec<(crate::ids::CardId, bool)>;
+    /// The lists `field::get_release_list` builds from the candidates that passed the filter.
+    fn release_lists_from(&mut self, cands: &[(crate::ids::CardId, bool)], reason: u32) -> crate::processor::SummonReleaseList;
+    /// `field::check_release_list` over `lists`.
+    #[allow(clippy::too_many_arguments)]
+    fn check_release_list_lua(&mut self, player: u8, min: u16, lists: crate::processor::SummonReleaseList, check_field: bool, to_check: Option<crate::ids::CardId>, toplayer: u8, zone: u32) -> bool;
+    #[allow(clippy::too_many_arguments)]
+    fn start_select_release(&mut self, player: u8, cancelable: bool, min: u16, max: u16, lists: crate::processor::SummonReleaseList, check_field: bool, to_check: Option<crate::ids::CardId>, toplayer: u8, zone: u32);
     fn check_tribute_lua(&mut self, target: crate::ids::CardId, min: u16, max: u16, mg: Option<Vec<crate::ids::CardId>>, toplayer: u8, zone: u32) -> bool;
-    fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: crate::ids::CardId, cards: Vec<crate::ids::CardId>);
+    fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: crate::ids::CardId, lists: crate::processor::SummonReleaseList);
     fn start_select_unselect(&mut self, player: u8, cancelable: bool, min: u16, max: u16, finishable: bool, select: Vec<crate::ids::CardId>, unselect: Vec<crate::ids::CardId>);
     fn start_overlay(&mut self, target: crate::ids::CardId, materials: Vec<crate::ids::CardId>, send_materials_to_grave: bool);
     fn start_remove_overlay(&mut self, reason: u32, group: Option<Vec<crate::ids::CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16);

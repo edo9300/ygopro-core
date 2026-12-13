@@ -59,9 +59,13 @@ impl<H: Host> Duel<H> {
     fn select_tributes(&mut self, target: CardId, player: Player, zone: u32, min: u32, max: u32, releasable: u32, pos: u32, max_allowed: &mut u32) -> bool {
         self.core.select_cards.clear();
         self.core.release_cards.clear();
+        self.core.release_cards_ex.clear();
+        self.core.release_cards_ex_oneof.clear();
         let l = self.get_summon_release_list(target, None, false, releasable, pos);
         let rcount = l.rcount;
         self.core.release_cards = l.release;
+        self.core.release_cards_ex = l.ex_list;
+        self.core.release_cards_ex_oneof = l.oneof;
         if rcount == 0 {
             self.return_cards = super::cards::ReturnCards::default();
             return false;
@@ -75,7 +79,7 @@ impl<H: Host> Duel<H> {
         }
         let min = (min as i32).max(-fcount + 1);
         let cancelable = self.core.summon_cancelable;
-        self.proc.emplace(Unit::SelectTribute { player, cancelable, min: min as u8, max: max as u8, zone, target: Some(target), toplayer: player.id(), from_release_cards: true, must: Vec::new() });
+        self.proc.emplace(Unit::SelectTribute { player, cancelable, min: min as u8, max: max as u8, zone, target: Some(target), toplayer: player.id(), must: Vec::new(), extra_release_effect: None });
         false
     }
 
@@ -85,7 +89,7 @@ impl<H: Host> Duel<H> {
             self.return_cards = super::cards::ReturnCards::default();
         } else {
             let cancelable = self.core.summon_cancelable;
-            self.proc.emplace(Unit::SelectTribute { player, cancelable, min: 1, max: max_allowed as u8, zone, target: Some(target), toplayer: player.id(), from_release_cards: true, must: Vec::new() });
+            self.proc.emplace(Unit::SelectTribute { player, cancelable, min: 1, max: max_allowed as u8, zone, target: Some(target), toplayer: player.id(), must: Vec::new(), extra_release_effect: None });
         }
     }
 

@@ -1521,7 +1521,12 @@ impl<H: Host> Duel<H> {
         let cannot_disable_summon = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && u64::from(d.code) == c::EFFECT_CANNOT_DISABLE_SUMMON && d.handler.is_some();
         // `EFFECT_TYPE_FIELD | EFFECT_TYPE_GRANT`: copies its label-object effect onto the cards it affects (`field::adjust_grant_effect`, `Adjust` step 8).
         let grant = kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_GRANT && d.handler.is_some();
-        let shape = if grant || cannot_disable_summon || set_proc || equip_misc || single_misc || to_grave_redirect_cb || tribute_weight || fusion_substitute || extra_ritual_material || monster_sset || monster_sset_type || leave_redirect || custom_marker || xyz_check || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || disable_trapmonster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || scale_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        // `EFFECT_EXTRA_RELEASE` / `_SUM` / `_NONSUM` on a card or as an aura: read by `get_release_list` / `get_summon_release_list`
+        // (through `card_is_affected_by_effect`), the SelectRelease / SelectTribute units and the Release unit (`dec_count_reserve`).
+        let extra_release = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD)
+            && [c::EFFECT_EXTRA_RELEASE, c::EFFECT_EXTRA_RELEASE_SUM, c::EFFECT_EXTRA_RELEASE_NONSUM].contains(&u64::from(d.code))
+            && d.handler.is_some();
+        let shape = if extra_release || grant || cannot_disable_summon || set_proc || equip_misc || single_misc || to_grave_redirect_cb || tribute_weight || fusion_substitute || extra_ritual_material || monster_sset || monster_sset_type || leave_redirect || custom_marker || xyz_check || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || disable_trapmonster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || scale_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
@@ -1559,7 +1564,7 @@ impl<H: Host> Duel<H> {
         // `aux.RegisterClientHint`: a typeless global effect that only carries a player hint (`MSG_PLAYER_HINT` on add and reset).
         let global_hint = global && kind == 0 && d.code == 0 && d.flag[0] & 0x800 != 0 && d.flag[0] & 0x0400_0000 != 0;
         let global_grant = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_GRANT;
-        let shape = if global { global_continuous || global_aura || global_hint || global_grant } else { shape };
+        let shape = if global { global_continuous || global_aura || global_hint || global_grant || (extra_release && kind == c::EFFECT_TYPE_FIELD) } else { shape };
         shape
             // `EFFECT_FLAG_EVENT_PLAYER` picks the triggering player from the event; every consumer is ported, but only
             // `EVENT_BE_MATERIAL` (whose raise sites pass the summoning player) is verified against the oracle.

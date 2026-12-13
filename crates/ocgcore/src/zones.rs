@@ -397,6 +397,14 @@ impl<H: Host> Duel<H> {
         (count, flag)
     }
 
+    /// Upstream: `field::get_useable_count(to_check, player, LOCATION_MZONE, uplayer, TOFIELD, zone)`.
+    pub(crate) fn release_useable_count(&mut self, to_check: Option<CardId>, player: u8, uplayer: u8, zone: u32) -> i32 {
+        match to_check {
+            Some(card) if u64::from(self.cards[card.0 as usize].location) == c::LOCATION_EXTRA => self.useable_count_fromex(card, player, uplayer, zone).0,
+            _ => self.useable_count_other(to_check, player, c::LOCATION_MZONE as u8, uplayer, LOCATION_REASON_TOFIELD, zone).0,
+        }
+    }
+
     /// Upstream: `field::get_useable_count_other`: the zone count, capped by the limit effects.
     pub(crate) fn useable_count_other(&mut self, card: Option<CardId>, player: u8, location: u8, uplayer: u8, reason: u32, zone: u32) -> (i32, u32) {
         let (count, list) = self.tofield_count(card, player, location, uplayer, reason, zone);

@@ -115,8 +115,9 @@ pub(crate) enum Unit {
     XyzOverlay { target: CardId, materials: Vec<CardId>, send_materials_to_grave: bool },
     /// One pick of a select-or-unselect prompt over `core.select_cards` and `core.unselect_cards`.
     SelectUnselectCard { player: Player, cancelable: bool, min: u16, max: u16, finishable: bool },
-    /// `Duel.SelectReleaseGroup` over `core.release_cards`; the extra-release lists are empty.
-    SelectRelease { player: Player, cancelable: bool, min: u16, max: u16, check_field: bool, to_check: Option<CardId>, toplayer: u8, zone: u32, must: Option<Vec<CardId>> },
+    /// `Duel.SelectReleaseGroup` over `core.release_cards`, `release_cards_ex` and `release_cards_ex_oneof`
+    /// (`must` is upstream's `must_choose_one`, `extra_release_nonsum_effect` the `EFFECT_EXTRA_RELEASE_NONSUM` effect of the chosen one-of card).
+    SelectRelease { player: Player, cancelable: bool, min: u16, max: u16, check_field: bool, to_check: Option<CardId>, toplayer: u8, zone: u32, must: Option<Vec<CardId>>, extra_release_nonsum_effect: Option<crate::ids::EffectId> },
     /// `Duel.SelectCardsFromCodes` over `core.select_cards_codes`.
     SelectCardCodes { player: Player, cancelable: bool, min: u16, max: u16 },
     /// `Duel.TossCoin`.
@@ -178,7 +179,7 @@ pub(crate) enum Unit {
     SelectCard { player: Player, cancelable: bool, min: u8, max: u8 },
     /// `Processors::SelectSum` over `core.select_cards` with the values in `core.sum_params`.
     SelectSum { player: Player, acc: u32, min: i32, max: i32 },
-    SelectTribute { player: Player, cancelable: bool, min: u8, max: u8, zone: u32, target: Option<CardId>, toplayer: u8, from_release_cards: bool, must: Vec<CardId> },
+    SelectTribute { player: Player, cancelable: bool, min: u8, max: u8, zone: u32, target: Option<CardId>, toplayer: u8, must: Vec<CardId>, extra_release_effect: Option<crate::ids::EffectId> },
     SelectTributeP { player: Player, cancelable: bool, min: u8, max: u8 },
     DiscardDeck { player: Player, count: u16, reason: u32 },
     SwapControl { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, targets1: Vec<CardId>, targets2: Vec<CardId>, reset_phase: u16, reset_count: u8, self_selected_sequence: u8, index: usize },
@@ -394,8 +395,12 @@ pub(crate) struct Core {
     pub(crate) select_cards: Vec<CardId>,
     /// Upstream: `core.unselect_cards`.
     pub(crate) unselect_cards: Vec<CardId>,
-    /// Upstream: `core.release_cards` (the extra-release lists are always empty here).
+    /// Upstream: `core.release_cards`, `release_cards_ex` (`EFFECT_EXTRA_RELEASE`), `release_cards_ex_oneof` (`EFFECT_EXTRA_RELEASE_NONSUM` / `_SUM`), each in `cardid` order.
     pub(crate) release_cards: Vec<CardId>,
+    pub(crate) release_cards_ex: Vec<CardId>,
+    pub(crate) release_cards_ex_oneof: Vec<CardId>,
+    /// Upstream: `core.dec_count_reserve`: the count-limited extra-release effects spent when the Release step 4 runs.
+    pub(crate) dec_count_reserve: Vec<crate::ids::EffectId>,
     /// Upstream: `core.select_cards_codes` as (code, 1-based index), and `field::return_card_codes`.
     pub(crate) select_cards_codes: Vec<(u32, u32)>,
     pub(crate) return_card_codes: (bool, Vec<(u32, u32)>),
@@ -780,7 +785,7 @@ impl<H: Host> Duel<H> {
             Unit::Equip { equip_player, equip_card, target, faceup, is_step } => self.equip(*equip_player, *equip_card, *target, *faceup, *is_step, step),
             Unit::XyzOverlay { target, materials, send_materials_to_grave } => self.xyz_overlay(*target, materials, *send_materials_to_grave, step),
             Unit::SelectUnselectCard { player, cancelable, min, max, finishable } => self.select_unselect_card(*player, *cancelable, *min, *max, *finishable, step),
-            Unit::SelectRelease { player, cancelable, min, max, check_field, to_check, toplayer, zone, must } => self.select_release(*player, *cancelable, *min, *max, *check_field, *to_check, *toplayer, *zone, must, step),
+            Unit::SelectRelease { player, cancelable, min, max, check_field, to_check, toplayer, zone, must, extra_release_nonsum_effect } => self.select_release(*player, *cancelable, *min, *max, *check_field, *to_check, *toplayer, *zone, must, extra_release_nonsum_effect, step),
             Unit::SelectCardCodes { player, cancelable, min, max } => self.select_card_codes(*player, *cancelable, min, max, step),
             Unit::TossCoin { reason_effect, reason_player, player, count } => self.toss_coin(*reason_effect, *reason_player, *player, *count, step),
             Unit::TossDice { reason_effect, reason_player, player, count1, count2 } => self.toss_dice(*reason_effect, *reason_player, *player, *count1, *count2, step),
@@ -815,7 +820,7 @@ impl<H: Host> Duel<H> {
             Unit::SelfToGrave => self.self_to_grave_unit(step),
             Unit::SelfDestroyUnique { unique_card, playerid } => self.self_destroy_unique_unit(*unique_card, playerid, step),
             Unit::SelectBattleCmd { player } => self.select_battle_cmd(*player, step),
-            Unit::SelectTribute { player, cancelable, min, max, zone, target, toplayer, from_release_cards, must } => self.select_tribute(*player, *cancelable, *min, *max, *zone, *target, *toplayer, *from_release_cards, must, step),
+            Unit::SelectTribute { player, cancelable, min, max, zone, target, toplayer, must, extra_release_effect } => self.select_tribute(*player, *cancelable, *min, *max, *zone, *target, *toplayer, must, extra_release_effect, step),
             Unit::SelectTributeP { player, cancelable, min, max } => self.select_tribute_p(*player, *cancelable, min, max, step),
             Unit::DiscardDeck { player, count, reason } => self.discard_deck_unit(*player, *count, *reason, step),
             Unit::SwapControl { reason_effect, reason_player, targets1, targets2, reset_phase, reset_count, self_selected_sequence, index } => {
@@ -2778,7 +2783,8 @@ impl<H: Host> Duel<H> {
     }
 }
 
-/// The result of `field::get_summon_release_list`.
+/// The result of `field::get_summon_release_list` / `get_release_list`.
+#[derive(Default, Clone)]
 pub(crate) struct SummonReleaseList {
     /// `release_list`.
     pub(crate) release: Vec<CardId>,
