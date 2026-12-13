@@ -1825,3 +1825,11 @@ Not done: the rest of the refusal backlog (codes 36, 90, 103, 150, 242, 243 and 
 - Eight-mask sweep: agree counts equal or higher (mask 33: 1064 → 1067, 262146: 745 → 754); only known classes differ (9267769, 25700114 pointer-order, `c425934`/`oldf` logs).
 
 Not done: the rest of the refusal backlog (36, 90, 150, 242, 243, ...), Trap monsters. The port is still unfinished.
+
+## Slice 108: `EFFECT_ACTIVATE_COST` and field custom-code markers
+
+- Chain step 1 (`AddChain`) now runs the player-level `EFFECT_ACTIVATE_COST` effects' operations (target check with the three upstream parameters, `ExecuteOperation` with the event and the pushed `(effect, triggering effect, player)`), replacing the assertion. The activation check (`effect_is_action_check`) was already ported. The gate admits `EFFECT_ACTIVATE_COST` as a field aura.
+- The gate's `custom_marker` shape also admits a Field effect with a script-defined code and no operation (read only by `Duel.IsPlayerAffectedByEffect` / `Card.IsHasEffect`, which resolve auras through `filter_effect`).
+- Probe over the 8 corpus scripts naming `EFFECT_ACTIVATE_COST`: 15 agree, 3 refuse on other shapes (codes 311, 55, 91 field). Eight-mask sweep: agree counts equal or higher (33: 1067→1073, 131074: 1036→1057, 524290: 821→854); only known classes differ.
+
+Not done: multiple simultaneous activate-cost operations share one parameter list (upstream behaves the same way, untested), the remaining refusals (36, 150, 242, 243, ...), Trap monsters. The port is still unfinished.
