@@ -53,7 +53,6 @@ effect::get_label_object
 effect::is_activate_check
 effect::is_fit_target_function
 effect::is_player_effect_target
-field::adjust_grant_effect
 field::change_target_param
 field::change_target_player
 field::check_lp_cost
@@ -61,7 +60,6 @@ field::check_release_list
 field::check_spsummon_counter
 field::damage
 field::equip
-field::erase_grant_effect
 field::filter_inrange_cards
 field::get_draw_count
 field::get_linked_cards
@@ -104,9 +102,7 @@ field::swap_deck_and_grave
 field::xyz_overlay
 interpreter::call_function
 interpreter::check_matching_table
-interpreter::clone_lua_ref
 interpreter::get_function_value
-interpreter::get_ref_object
 interpreter::pushExpandedTable
 interpreter::push_param
 interpreter::push_weak_ref
