@@ -60,8 +60,6 @@ field::check_release_list
 field::check_spsummon_counter
 field::damage
 field::equip
-field::filter_inrange_cards
-field::get_draw_count
 field::get_linked_cards
 field::get_overlay_count
 field::get_pzone_zones_flag
