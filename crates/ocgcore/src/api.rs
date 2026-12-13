@@ -2727,8 +2727,8 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.rng.next_in_range(lo, hi)
     }
 
-    fn location_useable(&self, player: u8, location: u8, sequence: u32) -> bool {
-        crate::types::Player::from_id(player).is_some_and(|p| self.field.is_location_useable(p, location, sequence))
+    fn location_useable(&self, player: u8, location: u16, sequence: u32) -> bool {
+        crate::types::Player::from_id(player).is_some_and(|p| self.field.is_location_useable_wide(p, u32::from(location), sequence))
     }
 
     fn random_select(&mut self, player: u8, cards: &[CardId], count: usize) -> Vec<CardId> {

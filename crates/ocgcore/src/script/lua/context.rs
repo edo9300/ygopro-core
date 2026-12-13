@@ -380,7 +380,7 @@ pub(crate) trait DuelAccess {
     fn send_to_any(&mut self, cards: Vec<crate::ids::CardId>, destination: u8, reason: u32, player: u8, sequence: u32, position: u32, reason_player: Option<u8>);
     fn remove_cards(&mut self, cards: Vec<crate::ids::CardId>);
     fn random_in_range(&mut self, lo: i32, hi: i32) -> i32;
-    fn location_useable(&self, player: u8, location: u8, sequence: u32) -> bool;
+    fn location_useable(&self, player: u8, location: u16, sequence: u32) -> bool;
     /// `Group:RandomSelect`: draws from the duel RNG and emits `MSG_RANDOM_SELECTED`.
     fn random_select(&mut self, player: u8, cards: &[crate::ids::CardId], count: usize) -> Vec<crate::ids::CardId>;
     fn set_shuffle_check_disabled(&mut self, disabled: bool);

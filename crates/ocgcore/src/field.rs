@@ -140,12 +140,29 @@ impl Field {
         (p.disabled_location | p.used_location) & (0x100 << self.pzone_index(side)) == 0
     }
 
-    /// Upstream: `field::is_location_useable` for the zones supported so far.
+    /// Upstream: `field::is_location_useable` for a one-byte location.
     pub(crate) fn is_location_useable(&self, player: Player, location: u8, sequence: u32) -> bool {
+        self.is_location_useable_wide(player, u32::from(location), sequence)
+    }
+
+    /// Upstream: `field::is_location_useable`: the given slot of `LOCATION_MZONE` / `SZONE` (or the symbolic zones) is free.
+    pub(crate) fn is_location_useable_wide(&self, player: Player, mut location: u32, mut sequence: u32) -> bool {
         let p = &self.players[idx(player)];
         let flag = p.disabled_location | p.used_location;
-        match location {
-            MZONE => {
+        if u64::from(location) == c::LOCATION_EMZONE {
+            sequence += 5;
+            location = c::LOCATION_MZONE as u32;
+        }
+        if u64::from(location) == c::LOCATION_MMZONE {
+            location = c::LOCATION_MZONE as u32;
+            sequence += u32::from(self.is_flag(c::DUEL_3_COLUMNS_FIELD));
+        }
+        if u64::from(location) == c::LOCATION_STZONE {
+            location = c::LOCATION_SZONE as u32;
+            sequence += u32::from(self.is_flag(c::DUEL_3_COLUMNS_FIELD));
+        }
+        match u64::from(location) {
+            c::LOCATION_MZONE => {
                 if sequence >= 32 || flag & (1 << sequence) != 0 {
                     return false;
                 }
@@ -158,7 +175,9 @@ impl Field {
                 }
                 true
             }
-            SZONE => sequence < 24 && flag & (0x100 << sequence) == 0,
+            c::LOCATION_SZONE => sequence < 24 && flag & (0x100 << sequence) == 0,
+            c::LOCATION_FZONE => sequence < 19 && flag & (0x100 << (5 + sequence)) == 0,
+            c::LOCATION_PZONE => self.pzone_useable(player, sequence),
             _ => true,
         }
     }
