@@ -38,14 +38,27 @@ fn st(x: u64) -> u32 {
 impl EffectContainer {
     /// The effects stored under `code`, in container order. Upstream: `equal_range(code)`.
     #[must_use]
+    #[inline(always)]
     pub fn range(&self, code: u32) -> Vec<EffectId> {
+        if self.1 >> (code & 127) & 1 == 0 {
+            return Vec::new();
+        }
+        self.range_slow(code)
+    }
+
+    #[inline(never)]
+    fn range_slow(&self, code: u32) -> Vec<EffectId> {
         self.slice(code).iter().map(|&(_, e)| e).collect()
     }
 
     /// The entries stored under `code` (the container is sorted by key): a binary search, no scan.
     #[must_use]
+    #[inline]
     pub fn slice(&self, code: u32) -> &[(u32, EffectId)] {
         let v = &self.0[..];
+        if self.1 >> (code & 127) & 1 == 0 {
+            return &[];
+        }
         if v.len() <= 8 {
             // the common case (a card or the field holds a few effects): one short scan beats two binary searches
             let Some(lo) = v.iter().position(|&(k, _)| k >= code) else { return &[] };
@@ -53,8 +66,12 @@ impl EffectContainer {
             return &v[lo..lo + n];
         }
         let lo = v.partition_point(|&(k, _)| k < code);
-        let hi = lo + v[lo..].partition_point(|&(k, _)| k <= code);
-        &v[lo..hi]
+        if lo == v.len() || v[lo].0 != code {
+            return &[];
+        }
+        // equal keys are adjacent and few: walk them rather than binary searching the end
+        let n = v[lo..].iter().take_while(|&&(k, _)| k == code).count();
+        &v[lo..lo + n]
     }
 
     /// `slice(code)`, or every entry when `code == 0`, collected (callers mutate the duel while walking it).
@@ -376,6 +393,7 @@ impl<H: Host> Duel<H> {
 
     /// The `EFFECT_TYPE_EQUIP` effects with `code` that the cards equipped to `card` give it
     /// (`card::equiping_cards` -> `equip_effect`).
+    #[inline]
     pub(crate) fn equip_source_effects(&self, card: CardId, code: u32) -> Vec<EffectId> {
         if self.cards[card.0 as usize].equiping_cards.is_empty() {
             return Vec::new();
@@ -387,11 +405,17 @@ impl<H: Host> Duel<H> {
     /// (`xyz_materials` -> `xmaterial_effect`, the single kind) give it, as `card::filter_effect` / `get_card_effect`
     /// collect them: available, affecting the card, and (target effects) targeting it. `get_card_effect` looks the target
     /// effects up with `equal_range(code)` even for code 0 and the material effects with the code-0 wildcard.
+    #[inline]
     fn target_and_material_effects(&mut self, card: CardId, code: u32, any_code_for_materials: bool) -> Vec<EffectId> {
-        let mut out = Vec::new();
         if self.cards[card.0 as usize].target_owner.is_empty() && self.cards[card.0 as usize].xyz_materials.is_empty() {
-            return out;
+            return Vec::new();
         }
+        self.target_and_material_effects_slow(card, code, any_code_for_materials)
+    }
+
+    #[inline(never)]
+    fn target_and_material_effects_slow(&mut self, card: CardId, code: u32, any_code_for_materials: bool) -> Vec<EffectId> {
+        let mut out = Vec::new();
         for owner in self.cards[card.0 as usize].target_owner.clone() {
             for e in self.cards[owner.0 as usize].effects.target.range(code) {
                 if self.effect_is_available(e) && self.effect_is_target(e, card) && self.card_is_affected_by(card, Some(e)) {

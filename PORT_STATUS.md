@@ -2129,3 +2129,11 @@ Remaining (refused, with reason):
 - Global `EVENT_FREE_CHAIN` continuous effects (85602018, 2 rows): upstream resolves them in PhaseEvent, PointEvent steps 29-33, IdleCommand and BattleCommand; the Rust units assert instead. Left refused.
 - `EFFECT_FLAG_EVENT_PLAYER` on other events than custom, `EVENT_DRAW`, `EVENT_BE_MATERIAL` and phase codes stays refused (raise sites not verified).
 - 25700114 and 21501961 are the known non-reproducible divergences.
+
+## Slice W4 - baseline and 40-global-aura benchmark scenarios
+
+Rust `Duel::process` over 10 baseline duels: 582M -> 417M instructions (oracle 418M). Same-session alternating A/B wall clock: baseline 1.27x / 1.26x -> 0.97x / 0.95x of the oracle, 40 global + auras 1.12x / 1.16x -> 0.93x / 0.91x (60-continuous and chain heavy also improved; load 5-27 from other jobs, see docs/VERIFICATION.md section 6). The 10% target is met in all four scenarios.
+- `EffectContainer`: 128-bit Bloom filter of inserted codes; `range` / `slice` return immediately on a miss (the common case: 2.1M lookups per 10 duels, nearly all misses); `target_and_material_effects` inlined emptiness guard.
+- `Duel::effects` is an `EffectStore` (`Deref` / `DerefMut` wrapper of the `Vec`) with a generation counter bumped by every mutable access; `process` skips the support-gate scan while the generation equals `gate_gen` (debug builds cross-check with `gate_cross_check`). The handler card type (the one gate input outside the store) calls `EffectStore::touch` where card data is rewritten (`recreate_card_data`, `overwrite_card_data`).
+- Verified: `cargo test --release --workspace` green, `real_cards_diff` DIFF_ALL=2 DIFF_LIMIT=300 output identical before/after (900 agree), benchmark transcripts 100/100 identical in every scenario.
+- Not done: boxing `Unit` (memcpy 4% of baseline), `chain_set_triggering_state` getters. Any new code that changes the gate inputs through something other than `self.effects[..]` (e.g. a new card-type rewrite) must call `self.effects.touch()`.

@@ -254,3 +254,29 @@ Chain heavy and 60-continuous now meet the 10% target. **Baseline (1.27x) and 40
 table above for the same code (S3 reported 0.98x for baseline), i.e. this machine/session shows the Rust side slower relative to the oracle by 1.3-1.7x on the unchanged code, so cross-session ratios are not comparable;
 only the before/after pair of one session is. The baseline scenario was not profiled in this slice. `real_cards_diff` (`DIFF_ALL=2 DIFF_LIMIT=300`): output byte-identical before and after (898 agree, same panics list);
 `cargo test --release --workspace` green.
+
+### 6. Slice W4: baseline and 40-global-aura scenarios (follows section 5)
+
+Callgrind (`--toggle-collect` on the Rust `Duel::process`, baseline scenario, 10 duels; the oracle's `OCG_DuelProcess` over the same duels is 418M instructions): Rust **582M -> 417M (-28%)**.
+Hot spots of the 582M: the effect lookups (`card_filter_effect`, `card_is_affected_by_effect[_for]`, `target_and_material_effects`, `EffectContainer::range` / `slice`) about 35% inclusive,
+reached about 2.1M times (most through `adjust_unit`, `card_refresh_disable_status`, `level_or_rank`, `get_summon_release_list`, `forced_zones`) and nearly always for a code the container does not hold (about 25 instructions each
+of call, slice scan and `Vec` construction, 100M in `range` + `slice` alone); the per-`process` gate scan 34M (about 6%); `Unit` moves in `memcpy` 18M (3%); `process_loop` 25M. The 13 stat getters of
+`chain_set_triggering_state` do not appear in these scenarios.
+
+Changes (behaviour unchanged): `EffectContainer` carries a 128-bit Bloom filter of the codes ever inserted (`1 << (code & 127)`, stale bits after removals are harmless: it is a superset), and `range` / `slice` return at once on a miss (`range` is
+`inline(always)`, the hit path is out of line); `slice` on large containers does one binary search plus a short walk instead of two; `target_and_material_effects` is an inlined emptiness check in front of the real function.
+`Duel::effects` is now an `EffectStore` (a `Vec<EffectData>` behind `Deref` / `DerefMut`) whose generation counter is bumped by every mutable access (indexing for write, `push`, `iter_mut`); `process` runs the gate scan only when the
+generation differs from the one it last verified (`gate_gen`), so no write site needed instrumenting and none can be missed. The handler card type, the one gate input that lives outside the store, bumps it through `EffectStore::touch` at the two
+card-data rewrite sites (`recreate_card_data`, `overwrite_card_data`). Debug builds cross-check the skip (`gate_cross_check`: every effect's packed signature must equal the verified one).
+Not done: shrinking / boxing `Unit` (memcpy is now 4% of the baseline phase), the stat getters of `chain_set_triggering_state`.
+
+Same-session A/B (old and new test binaries alternated, 100 duels, 1500 responses, transcripts identical 100/100; oracle / Rust seconds and ratio). Machine load was 5 to 27 (other agents), so only the quiet pairs below are quoted:
+
+| Scenario | before (2 runs) | after (2 runs) |
+|---|---|---|
+| baseline | 0.292 / 0.371 = 1.27x, 0.288 / 0.363 = 1.26x | 0.293 / 0.283 = 0.97x, 0.287 / 0.273 = 0.95x |
+| 40 global + per-card auras | 0.598 / 0.667 = 1.12x, 0.572 / 0.664 = 1.16x | 0.572 / 0.532 = 0.93x, 0.582 / 0.528 = 0.91x |
+| 60 continuous (loaded run, ratio only) | 1.09x, 1.05x, 1.02x | 0.81x, 0.83x, 0.78x |
+| chain heavy (loaded run, ratio only) | 0.87x, 0.84x, 0.76x | 0.73x, 0.73x, 0.48x (heavily loaded) |
+
+All four scenarios are now within the 10% target (at or below the oracle). `cargo test --release --workspace` green; `real_cards_diff` (`DIFF_ALL=2 DIFF_LIMIT=300`) output identical before and after (900 agree, same lines).
