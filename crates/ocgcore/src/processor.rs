@@ -1615,8 +1615,18 @@ impl<H: Host> Duel<H> {
                 Flow::Restart
             }
             10 => {
+                // end announce: a chain started in the Battle/End Phase window is resolved first
+                self.clear_chain_limit();
+                if !self.core.current_chain.is_empty() {
+                    let chained: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
+                    for h in chained {
+                        self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
+                    }
+                    self.proc.emplace(Unit::SolveChain { skip_trigger: false, skip_freechain: false, skip_new: false });
+                    return Flow::Restart;
+                }
                 self.reset_phase(self.infos.phase);
-                self.adjust_all(); // no chain
+                self.adjust_all();
                 Flow::Next
             }
             11 => {

@@ -1676,3 +1676,13 @@ Adjust now runs upstream step 11: the last `EFFECT_SET_POSITION` effect on each 
 ## Slice 78: response fuzzing against the oracle
 
 `tests/response_fuzz.rs` answers up to 300 requests per duel with random bytes (short, long, small integers, negative values, card-select shapes), sending the identical bytes to the oracle and the Rust core and requiring identical frames and status; the Rust core may not panic. It found one real divergence on the first run: `returns.at<int32_t>(0)` in C++ yields 0 when the response is shorter than four bytes, while the Rust core read the partial bytes. Fixed in `Duel::returns_i32`. After the fix 3,000 duels (896,117 `MSG_RETRY` frames) agree. Limits: the decks are script-free and the duels stay in the main phase, so effect prompts (chains, select-card with real cards, announce) are only fuzzed through the card-probe harness, not here. The port is still unfinished.
+
+## Slice 79: fuzzed card probe, and the bugs it found
+
+`real_cards_diff` gained `DIFF_FUZZ=1`: at about a third of the prompts it sends random garbage (0 to 13 bytes) to both cores and then resumes with the real answer; both must react identically (usually `MSG_RETRY`), and the unexpected-retry check is relaxed. `DIFF_TRACE=1` prints fuzz and answer bytes. Running all eight masks (6 seeds, ~16,000 runs) found four real bugs, all fixed:
+
+- `BattleCommand` step 40 and `IdleCommand` step 10 were stubs that assumed no chain was open; a chain started in the Battle Phase or in the Battle/End Phase window was never resolved. Both now resolve it like upstream (`clear_chain_limit`, clear `STATUS_CHAINING`, emplace `SolveChain`, restart).
+- `SelectUnselectCard` read the card index from a response shorter than eight bytes instead of treating it as 0 (`returns.at<int32_t>(1)`).
+- `AnnounceRace`/`AnnounceAttribute` accepted a response shorter than its type instead of reading 0.
+
+Remaining fuzzed rows: 21501961 and 25700114 differ in the order of two `MSG_CARD_HINT` frames (effects applied in an order that depends on C++ pointer ordering, the same class as 26357901), plus the known `EFFECT_TYPE_GRANT` log rows. Workspace tests pass. The port is still unfinished.

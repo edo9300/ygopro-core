@@ -1729,7 +1729,16 @@ impl<H: Host> Duel<H> {
                 Flow::Restart
             }
             40 => {
-                // no chain to resolve
+                self.clear_chain_limit();
+                if !self.core.current_chain.is_empty() {
+                    let handlers: Vec<CardId> = self.core.current_chain.iter().filter_map(|ch| self.effects[ch.triggering_effect.0 as usize].handler).collect();
+                    for h in handlers {
+                        self.cards[h.0 as usize].status &= !(c::STATUS_CHAINING as u32);
+                    }
+                    self.proc.emplace(Unit::SolveChain { skip_trigger: false, skip_freechain: false, skip_new: false });
+                    return if forced_attack { Flow::Next } else { Flow::Restart };
+                }
+                self.reset_phase(c::PHASE_BATTLE_STEP as u32);
                 self.adjust_all();
                 Flow::Next
             }

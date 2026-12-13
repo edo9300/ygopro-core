@@ -71,6 +71,8 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
     oracle.start();
     rust.start();
     let (mut responder, mut pick) = (Responder::new(seed), Responder::new(seed ^ 0xABCD));
+    let fuzz = std::env::var_os("DIFF_FUZZ").is_some();
+    let mut pending: Vec<u8> = Vec::new();
     let mut responses = 0;
     let mut frames_seen = std::collections::BTreeSet::new();
     for call in 0..2000 {
@@ -109,7 +111,7 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
         let frames = ocgcore::wire::frames(&ob).unwrap();
         for f in &frames {
             frames_seen.insert(f[0]);
-            if f[0] == 0x01 {
+            if f[0] == 0x01 && !fuzz {
                 return Err("oracle sent MSG_RETRY (harness responder bug)".into());
             }
             if f[0] == 0x05 {
@@ -123,7 +125,25 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
                 if responses >= max_responses {
                     return Ok(frames_seen.len());
                 }
-                let frame = frames.iter().rev().find(|f| prompt::is_select(f[0])).ok_or("awaiting without a prompt")?;
+                if let Some(f) = frames.iter().rev().find(|f| prompt::is_select(f[0])) {
+                    pending = f.to_vec();
+                }
+                if fuzz && !pending.is_empty() && pick.below(3) == 0 {
+                    // DIFF_FUZZ: garbage instead of an answer; both cores must react identically (usually MSG_RETRY)
+                    let len = [0u32, 1, 2, 3, 4, 5, 8, 13][pick.below(8) as usize];
+                    let resp: Vec<u8> = (0..len).map(|_| pick.below(256) as u8).collect();
+                    if std::env::var_os("DIFF_TRACE").is_some() {
+                        eprintln!("  fuzz response {resp:02x?} to prompt {:#x}", pending[0]);
+                    }
+                    oracle.set_response(&resp);
+                    rust.respond(&resp);
+                    responses += 1;
+                    continue;
+                }
+                if pending.is_empty() {
+                    return Err("awaiting without a prompt".into());
+                }
+                let frame: &[u8] = &pending;
                 if frame[0] == 0x0e {
                     // MSG_SELECT_OPTION: player, count, then the options; the answer is an option index
                     let resp = i32::try_from(pick.below(u32::from(frame[2]).max(1))).unwrap().to_le_bytes().to_vec();
@@ -203,6 +223,9 @@ fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses:
                     return Err(format!("harness does not answer prompt {id:#x}"));
                 }
                 let resp = answer(&mut responder, &mut pick, &p);
+                if std::env::var_os("DIFF_TRACE").is_some() {
+                    eprintln!("  answer {resp:02x?} to {p:?}");
+                }
                 oracle.set_response(&resp);
                 rust.respond(&resp);
                 responses += 1;

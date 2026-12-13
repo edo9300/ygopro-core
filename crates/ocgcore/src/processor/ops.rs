@@ -331,11 +331,12 @@ impl<H: Host> Duel<H> {
             });
             return Flow::Next;
         }
-        let mut raw = [0u8; 8];
-        for (i, b) in raw.iter_mut().enumerate() {
-            *b = self.returns_byte(i);
-        }
-        let selected = if attribute { u64::from(u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]])) } else { u64::from_le_bytes(raw) };
+        // `returns.at<uint64_t>(0)` / `at<uint32_t>(0)`: zero when the response is shorter than the type
+        let selected = if attribute {
+            self.returns.first_chunk::<4>().map_or(0, |b| u64::from(u32::from_le_bytes(*b)))
+        } else {
+            self.returns.first_chunk::<8>().map_or(0, |b| u64::from_le_bytes(*b))
+        };
         if selected & !available != 0 || selected.count_ones() != u32::from(count) {
             emit(&mut self.out, |w| {
                 w.u8(c::MSG_RETRY as u8);

@@ -147,7 +147,7 @@ impl<H: Host> Duel<H> {
         if ty == 0 || ty > 1 {
             return retry(self);
         }
-        let retval = i32::from_le_bytes([4, 5, 6, 7].map(|k| self.returns_byte(k)));
+        let retval = self.returns.get(4..8).map_or(0, |b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])); // `returns.at<int32_t>(1)`: 0 unless all four bytes exist
         let (ns, nu) = (self.core.select_cards.len() as i32, self.core.unselect_cards.len() as i32);
         if retval < 0 || retval >= ns + nu {
             emit(&mut self.out, |w| {
