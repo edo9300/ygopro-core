@@ -395,6 +395,11 @@ impl<H: crate::api::Host> crate::api::Duel<H> {
                 if loc & c::LOCATION_FZONE != 0 {
                     out.extend(p.szone[5]);
                 }
+                if loc & c::LOCATION_PZONE != 0 {
+                    for side in 0..2 {
+                        out.extend(p.szone[self.field.pzone_index(side)].filter(|id| self.cards[id.0 as usize].pzone));
+                    }
+                }
             }
             if loc & c::LOCATION_HAND != 0 {
                 out.extend(p.hand.iter().copied());
@@ -420,7 +425,6 @@ impl<H: crate::api::Host> crate::api::Duel<H> {
 impl<H: crate::api::Host> crate::api::Duel<H> {
     /// The cards `Duel.GetMatchingGroup` and friends test, in upstream's iteration order and with
     /// its per-zone status filters. Upstream: the traversal of `field::filter_matching_card`.
-    /// The pendulum zone is not tracked, so `LOCATION_PZONE` yields nothing.
     pub(crate) fn matching_candidates(&self, player: u8, location1: u16, location2: u16) -> Vec<crate::ids::CardId> {
         use crate::types::constants as c;
         if player > 1 {
@@ -456,6 +460,11 @@ impl<H: crate::api::Host> crate::api::Duel<H> {
                 if loc & c::LOCATION_FZONE != 0 {
                     out.extend(p.szone[5].into_iter().filter(sz_ok));
                 }
+                if loc & c::LOCATION_PZONE != 0 {
+                    for side in 0..2 {
+                        out.extend(p.szone[self.field.pzone_index(side)].into_iter().filter(|id| self.cards[id.0 as usize].pzone).filter(sz_ok));
+                    }
+                }
             }
             if loc & c::LOCATION_DECK != 0 {
                 out.extend(p.main.iter().copied());
@@ -478,7 +487,7 @@ impl<H: crate::api::Host> crate::api::Duel<H> {
     }
 
     /// The card at a location and sequence, with upstream's symbolic zones. Upstream:
-    /// `field::get_field_card`. The pendulum zone is not tracked, so it yields nothing.
+    /// `field::get_field_card`.
     pub(crate) fn field_card_at(&self, player: u8, location: u16, sequence: u32) -> Option<crate::ids::CardId> {
         use crate::types::constants as c;
         let p = self.field.players.get(usize::from(player))?;
