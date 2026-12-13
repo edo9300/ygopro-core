@@ -495,7 +495,7 @@ fn register_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Duel.SkipPhase(player, phase, reset, count[, value])`: draw, standby, battle and end phases only.
+/// `Duel.SkipPhase(player, phase, reset, count[, value])`: every phase that has a skip effect.
 fn skip_phase(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     use crate::script::lua::ObjKind;
     use crate::types::constants as c;
@@ -516,7 +516,8 @@ fn skip_phase(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         c::PHASE_STANDBY => c::EFFECT_SKIP_SP,
         c::PHASE_BATTLE => c::EFFECT_SKIP_BP,
         c::PHASE_END => c::EFFECT_SKIP_EP,
-        c::PHASE_MAIN1 | c::PHASE_MAIN2 => return Err(ScriptError::new("skipping a main phase is not ported yet")),
+        c::PHASE_MAIN1 => c::EFFECT_SKIP_M1,
+        c::PHASE_MAIN2 => c::EFFECT_SKIP_M2,
         _ => return Ok(Flow::Return),
     };
     let temp = match duel(cx)?.temp_card() {

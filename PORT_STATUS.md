@@ -1742,3 +1742,7 @@ A plain single effect with a card-id-sized custom code (between 0x100000 and 0x1
 ## Slice 93: README section for the Rust port
 
 `README.md` now has a "Rust port (work in progress)" section: what is in `crates/`, `oracle/` and `tools/`, how to build the oracle and run the tests, the probe's environment variables, and a plain statement that the port is not finished and not a drop-in replacement. The final docs pass in the plan (rustdoc for the public API, a migration guide for hosts) is not done. The port is still unfinished.
+
+## Slice 94: Duel.SkipPhase for main phases
+
+`Duel.SkipPhase` now accepts PHASE_MAIN1 and PHASE_MAIN2 (EFFECT_SKIP_M1/M2); the processor already honoured those effects, only the Lua binding refused. Probe on five corpus scripts that call it: four agree, one (40785230) still refuses an unrelated effect (type 0x1a, code 1002). Whether the probe's random play actually reaches the skipped phase was not checked. The port is still unfinished.
