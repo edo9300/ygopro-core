@@ -1451,9 +1451,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
                 }
             }
         }
-        let effs = self.field.effects.aura.range(c::EFFECT_CHANGE_ENVIRONMENT as u32);
-        if effs.into_iter().any(|e| self.effect_is_available(e)) {
-            return None;
+        // upstream: the last available `EFFECT_CHANGE_ENVIRONMENT` effect (sorted by effect id) names the environment
+        if let Some(&e) = self.filter_field_effect(c::EFFECT_CHANGE_ENVIRONMENT).last() {
+            let code = self.effect_get_value(e, None, &[]) as u32;
+            return Some((code, self.effect_handler_player(e)));
         }
         Some((0, 2))
     }
@@ -2567,9 +2568,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             }
         }
         if loc & (c::LOCATION_FZONE | c::LOCATION_SZONE) != 0 && !fzone_enabled {
-            let effs = self.field.effects.aura.range(c::EFFECT_CHANGE_ENVIRONMENT as u32);
-            if effs.into_iter().any(|e| self.effect_is_available(e)) {
-                return None;
+            if let Some(&e) = self.filter_field_effect(c::EFFECT_CHANGE_ENVIRONMENT).last() {
+                let owner = self.effect_handler_player(e);
+                if (player == 3 || player == owner) && i64::from(code) == i64::from(self.effect_get_value(e, None, &[]) as u32) {
+                    return Some(true);
+                }
             }
         }
         Some(false)
