@@ -1421,7 +1421,7 @@ impl<H: Host> Duel<H> {
             || (kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS
                 && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || custom_event || phase_event_code(u64::from(d.code)))
                 && d.handler.is_some()
-                && u64::from(d.range) & (c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_EXTRA) == 0)
+                && u64::from(d.range) & (c::LOCATION_DECK | c::LOCATION_EXTRA) == 0)
         };
         // A global effect (`Duel.RegisterEffect`): a continuous effect on an event every raise site of which is
         // ported, or an aura whose consumers are all ported. Count limits are modelled for these (`SolveContinuous`).

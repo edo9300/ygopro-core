@@ -7905,3 +7905,41 @@ end";
     );
     run_with(&Scenario { name: "trap monsters face-down choose", script, cards, responses: &[vec![0, 0x04, 0], vec![0, 0x04, 1], vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, true, None);
 }
+
+// ---- field effects whose range includes the hand ----
+
+fn hand_range_script(body: &str) -> &'static str {
+    let script = format!(
+        "function s.initial_effect(c)
+  {body}
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('act', c:GetLocation())
+    Debug.Message('draw', Duel.Draw(tp, 1, REASON_EFFECT))
+    Debug.Message('hand', Duel.GetFieldGroupCount(tp, LOCATION_HAND, 0))
+  end)
+  c:RegisterEffect(e1)
+end"
+    );
+    Box::leak(script.into_boxed_str())
+}
+
+#[test]
+fn a_continuous_field_effect_in_the_hand_listens_to_events() {
+    let script = hand_range_script(
+        "local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_DRAW) e2:SetRange(LOCATION_HAND)
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('drawn', e:GetHandler():GetLocation(), eg:GetCount(), ep, r) end)
+  c:RegisterEffect(e2)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_PHASE_START+PHASE_MAIN1) e3:SetRange(LOCATION_HAND)
+  e3:SetOperation(function(e, tp) Debug.Message('main1', e:GetHandler():GetLocation()) end)
+  c:RegisterEffect(e3)",
+    );
+    let deck = Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 };
+    let cards: &'static [Card] = Box::leak(vec![SPELL_HAND, deck].into_boxed_slice());
+    run(&Scenario { name: "hand continuous", script, cards, responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) });
+}
