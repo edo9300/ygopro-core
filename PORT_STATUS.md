@@ -1920,3 +1920,10 @@ FIELD-kind `EFFECT_MUST_ATTACK`, `MUST_ATTACK_MONSTER`, `ONLY_ATTACK_MONSTER`, `
 
 ## Slice 124 — field-level EFFECT_SELF_DESTROY / SELF_TOGRAVE
 Admitted as FIELD auras (consumers use the generic affected-by lookup); 1953925 agrees. Sweep: mask 33 +3, 262146 +3, no new differences. Port still unfinished.
+
+## Verification pass: Valgrind, Miri, effect-heavy benchmarks (no core changes)
+Full write-up and exact commands: `docs/VERIFICATION.md`.
+- Valgrind memcheck (release binaries, leak check on): `ocgcore` unit tests (88), `oracle_smoke`, `script_vs_oracle`, `oracle_duel`, `response_fuzz`, `lua_constants`, `opening_vs_oracle`, all 282 `effects_vs_oracle` scenarios, and the differential probe (`DIFF_ALL=2/4/33`, 60 cards x 2 seeds each) are clean: 0 memory errors. The only definite leaks (49 records, 32.7 kB) are the tests' own `Box::leak` calls in `effects_vs_oracle.rs`; there is no `ocgcore`/Lua/oracle frame in any of them. One 48-byte "possibly lost" block (libtest thread handle) appears everywhere.
+- Miri (nightly via `nix-shell -p rustup`): 22 pure-Rust `ocgcore` unit tests pass (`card::`, `field::`, `message::`, `rng::`, `types::`, `wire::`). **Not run under Miri:** the other 66 unit tests and all harness tests (they need Lua/C FFI, the oracle, SQLite). The `script::lua` unsafe layer is therefore covered by Valgrind only, not by an aliasing checker. No ASan or Clippy available.
+- Found and fixed a repo defect: `crates/ocg-harness/src/bin/*.rs` were never tracked (`.gitignore` had a bare `bin/`), so the harness tests did not build from a clean checkout (`CARGO_BIN_EXE_oracle_run`). Files added, `.gitignore` exception added.
+- New ignored benchmark `crates/ocg-harness/tests/bench_effects.rs`: same scripted effect-heavy duels (identical transcripts in both cores, 400/400) timed separately. Rust is 1.12-1.14x the oracle's time on the baseline, 1.34-1.36x with 60 continuous global effects, 1.44-1.45x with 40 global + per-card auras, 1.75-1.77x on a chain-heavy scenario. This misses the plan's 10% target; not profiled, no optimisation done. Port still unfinished.
