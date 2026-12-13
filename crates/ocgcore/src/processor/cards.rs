@@ -604,7 +604,7 @@ impl<H: Host> Duel<H> {
                     return Flow::Jump(4);
                 }
                 // an `EFFECT_TO_GRAVE_REDIRECT_CB` card may be placed in the Spell/Trap Zone instead
-                let controller = self.cards[id.0 as usize].controller.expect("a card being sent has a controller");
+                let controller = self.cards[id.0 as usize].controller.unwrap_or(self.cards[id.0 as usize].owner);
                 if predirect.is_some() && self.useable_count_other(Some(id), controller.id(), crate::field::SZONE, controller.id(), crate::zones::LOCATION_REASON_TOFIELD, 0xff).0 > 0 {
                     self.proc.emplace(Unit::SelectEffectYesNo { player: controller, description: 97, card: id });
                 } else {
@@ -674,7 +674,7 @@ impl<H: Host> Duel<H> {
             7 => {
                 // the Crystal Beast redirection: choose the Spell/Trap Zone
                 let id = cv[*cvit];
-                let controller = self.cards[id.0 as usize].controller.expect("a card being sent has a controller");
+                let controller = self.cards[id.0 as usize].controller.unwrap_or(self.cards[id.0 as usize].owner);
                 let (_, flag) = self.useable_count_other(Some(id), controller.id(), crate::field::SZONE, controller.id(), crate::zones::LOCATION_REASON_TOFIELD, 0xff);
                 let flag = ((flag << 8) & 0xff00) | 0xffff_e0ff;
                 let code = self.cards[id.0 as usize].data.code;
@@ -688,7 +688,7 @@ impl<H: Host> Duel<H> {
                 let id = cv[*cvit];
                 let before = self.cards[id.0 as usize].clone();
                 let oloc = before.location;
-                let controller = before.controller.expect("a card being sent has a controller");
+                let controller = before.controller.unwrap_or(before.owner);
                 let seq = u32::from(self.returns_byte(2));
                 if let Some(holder) = before.overlay_target {
                     self.card_xyz_remove(holder, id);
