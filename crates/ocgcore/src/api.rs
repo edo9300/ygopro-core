@@ -4271,17 +4271,6 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// The card at a location, if any. Upstream: `field::get_field_card` (zones supported so far).
-    fn field_card(&self, player: Player, location: u8, sequence: u32) -> Option<CardId> {
-        let pf = &self.field.players[usize::from(player.id())];
-        let seq = sequence as usize;
-        match location {
-            field::MZONE => pf.mzone.get(seq).copied().flatten(),
-            field::SZONE => pf.szone.get(seq).copied().flatten(),
-            _ => pf.list(location)?.get(seq).copied(),
-        }
-    }
-
     /// Upstream: `field::get_overlay_count`: the number of Xyz Materials attached to the monsters of the given players (or
     /// to the cards of `group`), not counting monsters that are being Summoned.
     pub(crate) fn overlay_count(&self, player: u8, own: bool, oppo: bool, group: Option<Vec<CardId>>) -> usize {
@@ -4363,11 +4352,18 @@ impl<H: Host> Duel<H> {
     pub fn query_card(&mut self, team: u8, location: u32, sequence: u32, flags: u32) -> Option<Vec<u8>> {
         #[allow(clippy::cast_possible_truncation)]
         let overlay = c::LOCATION_OVERLAY as u32;
-        if (location & !overlay).count_ones() != 1 || location & overlay != 0 {
-            return None; // overlay materials are not ported yet
+        if (location & !overlay).count_ones() != 1 {
+            return None;
+        }
+        // Upstream resolves an overlay query with `get_field_card(con, loc & LOCATION_OVERLAY, seq)`, i.e. with the
+        // location `0x80` alone, which `get_field_card` never matches: the answer is always "no card", whatever the
+        // overlay sequence (the oracle comparison in `messages_x3_vs_oracle.rs` pins this).
+        if location & overlay != 0 {
+            return None;
         }
         let player = Player::from_id(team)?;
-        let id = self.field_card(player, u8::try_from(location).ok()?, sequence)?;
+        // `get_field_card` also accepts the zone aliases (monster/spell/extra-monster/field/pendulum zones).
+        let id = self.field_card_at(player.id(), u16::try_from(location).ok()?, sequence)?;
         let mut w = Writer::new();
         let related = self.is_related_to_chains(id) || self.query_is_public_effect(id);
         let stats = self.query_stats(id);

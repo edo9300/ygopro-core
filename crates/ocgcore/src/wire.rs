@@ -100,6 +100,25 @@ impl<'a> Reader<'a> {
     pub fn u32(&mut self) -> Result<u32, Truncated> {
         self.take().map(u32::from_le_bytes)
     }
+    /// Reads a little-endian `u64`.
+    ///
+    /// # Errors
+    /// [`Truncated`] if fewer than eight bytes remain.
+    pub fn u64(&mut self) -> Result<u64, Truncated> {
+        self.take().map(u64::from_le_bytes)
+    }
+    /// Reads `n` raw bytes.
+    ///
+    /// # Errors
+    /// [`Truncated`] if fewer than `n` bytes remain.
+    pub fn bytes(&mut self, n: usize) -> Result<&'a [u8], Truncated> {
+        if self.0.len() < n {
+            return Err(Truncated);
+        }
+        let (head, rest) = self.0.split_at(n);
+        self.0 = rest;
+        Ok(head)
+    }
     /// The unread bytes.
     #[must_use]
     pub const fn rest(&self) -> &'a [u8] {
