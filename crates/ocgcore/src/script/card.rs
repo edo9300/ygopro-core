@@ -37,12 +37,19 @@ fn duel_of<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut dyn crate::script::lua::Due
     cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))
 }
 
-/// The `(scard, sumtype, playerid)` arguments starting at `base`. `fusion_default`: without an explicit player and
-/// for a Fusion summon type, the player is the reason player (the getters); the predicates use `PLAYER_NONE`.
-fn summon_ctx(cx: &mut Cx<'_>, base: i32, fusion_default: bool) -> Result<(Option<CardId>, u64, u8), ScriptError> {
+/// The `(scard, sumtype)` arguments starting at `base`.
+fn summon_ctx_parts(cx: &mut Cx<'_>, base: i32) -> Result<(Option<CardId>, u64), ScriptError> {
     let scard = if cx.arg_count() >= base && !cx.is_nil(base) { Some(CardId::from_lua(cx, base)?) } else { None };
     let sumtype = Option::<u64>::from_lua(cx, base + 1)?.unwrap_or(0);
-    let player = if cx.arg_count() > base + 2 {
+    Ok((scard, sumtype))
+}
+
+/// The `(scard, sumtype, playerid)` arguments starting at `base`: the player is read when its slot (`base + 2`) exists
+/// (`lua_gettop(L) > base + 1`), else it is the reason player for a Fusion summon type (`fusion_default`: the getters; the
+/// predicates use `PLAYER_NONE`) or `PLAYER_NONE`.
+fn summon_ctx(cx: &mut Cx<'_>, base: i32, fusion_default: bool) -> Result<(Option<CardId>, u64, u8), ScriptError> {
+    let (scard, sumtype) = summon_ctx_parts(cx, base)?;
+    let player = if cx.arg_count() > base + 1 {
         u8::from_lua(cx, base + 2)?
     } else if fusion_default && sumtype == 0x4300_0000 {
         duel_of(cx)?.reason_player()
@@ -433,8 +440,8 @@ fn is_set_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
     let sets = if cx.arg_count() > 2 {
-        let (scard, sumtype, player) = summon_ctx(cx, 3, false)?;
-        let player = if cx.arg_count() > 4 { Option::<u8>::from_lua(cx, 5)?.unwrap_or(2) } else { player };
+        let (scard, sumtype) = summon_ctx_parts(cx, 3)?;
+        let player = if cx.arg_count() > 4 { Option::<u8>::from_lua(cx, 5)?.unwrap_or(2) } else { 2 };
         duel_of(cx)?.card_get_summon_set_card(id, scard, sumtype, player)
     } else {
         duel_of(cx)?.card_get_set_card(id)

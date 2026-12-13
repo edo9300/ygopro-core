@@ -2200,10 +2200,16 @@ fn is_turn_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Duel.GetTurnCount()`. The per-player form needs `turn_id_by_player`, which is not tracked.
+/// `Duel.GetTurnCount([player])`: the per-player form reads `turn_id_by_player` (nothing for an invalid player).
 fn get_turn_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if cx.arg_count() > 0 {
-        return Err(ScriptError::new("Duel.GetTurnCount(player) is not supported yet"));
+        let p = u8::from_lua(cx, 1)?;
+        if p > 1 {
+            return Ok(Flow::Return);
+        }
+        let n = duel(cx)?.turn_id_by_player(p);
+        cx.push_integer(i64::from(n));
+        return Ok(Flow::Return);
     }
     let (_, id, _) = duel(cx)?.turn_state();
     cx.push_integer(i64::from(id));

@@ -594,6 +594,8 @@ pub(crate) trait DuelAccess {
     fn set_life_points(&mut self, player: u8, lp: i32);
     /// `(turn_player, turn_id, phase)`.
     fn turn_state(&self) -> (u8, u32, u32);
+    /// Upstream: `infos.turn_id_by_player[player]`.
+    fn turn_id_by_player(&self, player: u8) -> i16;
     /// The cards matching a field query, as `field::filter_field_card` selects them.
     fn field_cards(&self, player: u8, location1: u16, location2: u16) -> Vec<crate::ids::CardId>;
     /// The card's current name, type and second name (effects applied).
