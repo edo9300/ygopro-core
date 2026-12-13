@@ -1892,3 +1892,10 @@ Not done: codes 36, 150, 243 (core-read), 1113-style event codes and the rest of
 - Oracle probe over the 76 `AddMonsterAttribute` corpus scripts: 122 → 201 agree, no divergence (Metamorphortress 43959432 and Cyber Shadow Gardna 90440725 exercise the summon, equip and turn-set paths). Mask 131076 (Continuous Traps): 1024 → 1074 agree; the code-250 refusals are gone from the sweep. Workspace tests pass.
 
 Not done: `EFFECT_DISABLE_TRAPMONSTER` (`Adjust` step 3 / `TrapMonsterAdjust`), trap monsters in control changes (still assert), `ReturnToField` and `DUEL_TRAP_MONSTERS_NOT_USE_ZONE` scenarios, `EFFECT_DISABLE_FIELD` zone prompts, `RefreshLoc`'s 3-column `used_location` step. The port is still unfinished.
+
+## Slice 117: client-hint globals and direct-attack / pierce auras
+
+- `aux.RegisterClientHint` registers a typeless (`type 0`, `code 0`) global effect with `EFFECT_FLAG_PLAYER_TARGET | EFFECT_FLAG_CLIENT_HINT`; the `MSG_PLAYER_HINT` pair of `add_effect` / `remove_effect` was already ported, so the gate now admits it (`global_hint`). `EFFECT_DIRECT_ATTACK`, `EFFECT_CANNOT_DIRECT_ATTACK` and `EFFECT_PIERCE` are admitted as global auras too.
+- Probe over the seven cards that hit these (255998, 17418744, 14507213, 1372887, 38576155, 18482473, 2618725): 16 agree. Eight-mask sweep: agree counts up (33: 1085 → 1089, 2: 1170 → 1178); the one new difference (26434972, `MSG_CARD_HINT` order) is the known pointer-order class and agrees when run alone. Workspace tests pass.
+
+Not done: the rest of the refusal backlog (1002/1113/1121/1040 event codes, 63, 23, 191, 183, 232 ...), codes 36, 150, 243. The port is still unfinished.
