@@ -33,24 +33,6 @@ macro_rules! getter {
     };
 }
 
-/// A getter that, upstream, takes optional summon-context arguments. With effects out of the
-/// picture they cannot change the result, but a call that passes them is refused rather than
-/// answered wrongly.
-macro_rules! summon_getter {
-    ($name:ident, |$c:ident| $body:expr) => {
-        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-            let id = CardId::from_lua(cx, 1)?;
-            if cx.arg_count() > 1 {
-                return Err(ScriptError::new("summon-context arguments are not supported yet"));
-            }
-            let $c = card_of(cx, id)?;
-            let v: i64 = $body;
-            cx.push_integer(v);
-            Ok(Flow::Return)
-        }
-    };
-}
-
 fn duel_of<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut dyn crate::script::lua::DuelAccess, ScriptError> {
     cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))
 }
@@ -807,23 +789,6 @@ fn is_defense(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     stat_is(cx, Stat::Defense)
 }
 
-/// The summon-context-free form of a type-like predicate: the extra summon arguments are refused.
-macro_rules! summon_test {
-    ($name:ident, $t:ty, |$c:ident, $v:ident| $body:expr) => {
-        fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-            let id = CardId::from_lua(cx, 1)?;
-            cx.check_count(2)?;
-            if cx.arg_count() > 2 {
-                return Err(ScriptError::new("summon-context arguments are not supported yet"));
-            }
-            let $v = <$t as FromLua>::from_lua(cx, 2)?;
-            let $c = card_of(cx, id)?;
-            let r: bool = $body;
-            cx.push_boolean(r);
-            Ok(Flow::Return)
-        }
-    };
-}
 /// `Card:IsType(mask)`; the optional summon-context arguments are `(scard, sumtype, playerid)`.
 fn is_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
@@ -1551,12 +1516,6 @@ fn is_can_remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// The equip getters still see empty relations: `Duel.Equip` is unported.
-fn empty_group_getter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let _ = CardId::from_lua(cx, 1)?;
-    push_cards_group(cx, Vec::new())?;
-    Ok(Flow::Return)
-}
 
 /// `Card:GetUnionCount()`.
 fn get_union_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
@@ -1606,17 +1565,7 @@ fn get_equip_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-fn nil_getter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let _ = CardId::from_lua(cx, 1)?;
-    cx.push_nil();
-    Ok(Flow::Return)
-}
 
-fn zero_getter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let _ = CardId::from_lua(cx, 1)?;
-    cx.push_integer(0);
-    Ok(Flow::Return)
-}
 
 fn get_card_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;

@@ -2048,7 +2048,6 @@ impl<H: Host> Duel<H> {
                 self.cards[t.0 as usize].status |= c::STATUS_OPPO_BATTLE as u32;
             }
         }
-        let damage = self.core.battle_damage;
         if !announce {
             // the step-24 preview only fills `battle_damage`; the statuses and MSG_BATTLE come at step 26
             return;

@@ -19,7 +19,8 @@ pub use objects::{LoadStatus, ObjHandle, ObjKind, ObjRef};
 pub use typed::{FromLua, IntoLua, Variadic};
 pub use call::Param;
 pub use handle::{CoroutineStep, LuaRef};
-pub use context::{AttackInfo, CardDataPatch, ChainInfo, DuelAccess, DuelHandle, SendTo, Stat};
+pub use context::{AttackInfo, CardDataPatch, ChainInfo, DuelHandle, SendTo, Stat};
+pub(crate) use context::DuelAccess;
 pub use native::{Cx, Flow, NativeFn, ScriptError};
 
 use std::ffi::{c_int, CStr, CString};

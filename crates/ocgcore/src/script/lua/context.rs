@@ -230,28 +230,42 @@ pub enum ChainInfo {
 /// The destination asked by `Card.IsAbleTo*`.
 #[derive(Debug, Clone, Copy)]
 pub enum SendTo {
+    /// `Card.IsAbleToHand`.
     Hand,
+    /// `Card.IsAbleToGrave`.
     Grave,
+    /// `Card.IsAbleToRemove`.
     Remove,
 }
 
 /// The optional printed-data overrides of `Card.Recreate`.
 #[derive(Debug, Default, Clone)]
 pub struct CardDataPatch {
+    /// New alias code.
     pub alias: Option<u32>,
+    /// New archetype setcodes (empty keeps the old ones).
     pub setcodes: Vec<u16>,
+    /// New type bits.
     pub card_type: Option<u32>,
+    /// New level, rank or link rating.
     pub level: Option<u32>,
+    /// New attribute.
     pub attribute: Option<u32>,
+    /// New race.
     pub race: Option<u64>,
+    /// New ATK.
     pub attack: Option<i32>,
+    /// New DEF.
     pub defense: Option<i32>,
+    /// New left pendulum scale.
     pub left_scale: Option<u32>,
+    /// New right pendulum scale.
     pub right_scale: Option<u32>,
+    /// New link markers.
     pub link_marker: Option<u32>,
 }
 
-pub trait DuelAccess {
+pub(crate) trait DuelAccess {
     /// Sends a line to the host log. Upstream: `duel::handle_message`.
     fn log_from_script(&mut self, message: &str);
     /// Sends a debug-type line to the host log (`OCG_LOG_TYPE_FOR_DEBUG`).
@@ -303,7 +317,6 @@ pub trait DuelAccess {
     /// `Card.IsAbleTo{Hand,Grave,Remove}`; `None` when a CANNOT_TO_* effect exists (not ported).
     fn card_able_to(&mut self, card: crate::ids::CardId, to: SendTo, player: Option<u8>, pos: u32) -> Option<bool>;
     fn card_able_to_args(&mut self, card: crate::ids::CardId, kind: u8, player: Option<u8>, pos: u32, reason: u32, re: Option<crate::ids::EffectId>) -> bool;
-    fn card_able_to_deck(&mut self, card: crate::ids::CardId, extra: bool) -> Option<bool>;
     fn card_able_to_cost(&mut self, card: crate::ids::CardId, to: SendTo, player: Option<u8>, pos: u32) -> Option<bool>;
     /// `filter_player_effect` for one code (player flag effects).
     fn player_effects_with_code(&mut self, player: u8, code: u32) -> Vec<crate::ids::EffectId>;
@@ -562,10 +575,6 @@ pub trait DuelAccess {
     /// The card's current name, type and second name (effects applied).
     fn card_get_code(&mut self, card: crate::ids::CardId) -> u32;
     /// See `card_get_code`.
-    fn card_get_attribute(&mut self, card: crate::ids::CardId) -> u32;
-    /// See `card_get_code`.
-    fn card_get_race(&mut self, card: crate::ids::CardId) -> u64;
-    /// See `card_get_code`.
     fn card_get_level(&mut self, card: crate::ids::CardId) -> u32;
     /// See `card_get_code`.
     fn card_get_rank(&mut self, card: crate::ids::CardId) -> u32;
@@ -713,7 +722,6 @@ pub trait DuelAccess {
     fn release_field_check(&mut self, to_check: Option<crate::ids::CardId>, player: u8, uplayer: u8, zone: u32, cards: &[crate::ids::CardId]) -> (i32, Vec<crate::ids::CardId>);
     fn start_select_release(&mut self, player: u8, cancelable: bool, min: u16, max: u16, cards: Vec<crate::ids::CardId>, check_field: bool, to_check: Option<crate::ids::CardId>, toplayer: u8, zone: u32);
     fn check_tribute_lua(&mut self, target: crate::ids::CardId, min: u16, max: u16, mg: Option<Vec<crate::ids::CardId>>, toplayer: u8, zone: u32) -> Option<bool>;
-    fn tribute_room(&mut self, target: crate::ids::CardId, player: u8, toplayer: u8, zone: u32) -> i32;
     fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: crate::ids::CardId, cards: Vec<crate::ids::CardId>);
     fn start_select_unselect(&mut self, player: u8, cancelable: bool, min: u16, max: u16, finishable: bool, select: Vec<crate::ids::CardId>, unselect: Vec<crate::ids::CardId>);
     fn start_overlay(&mut self, target: crate::ids::CardId, materials: Vec<crate::ids::CardId>, send_materials_to_grave: bool);
@@ -817,7 +825,7 @@ impl DuelHandle {
     }
 
     /// The duel. Taking `&mut self` keeps at most one reference alive at a time.
-    pub fn duel(&mut self) -> &mut dyn DuelAccess {
+    pub(crate) fn duel(&mut self) -> &mut dyn DuelAccess {
         // SAFETY: `new` was given an exclusive borrow that `run_script` keeps unused for as long
         // as the handle is lent, and `&mut self` (reached only through `Cx::context`, itself
         // `&mut`) rules out a second live reference.
@@ -829,11 +837,18 @@ impl DuelHandle {
 /// `attacked_cards`, `battled_cards`).
 #[derive(Debug, Clone, Default)]
 pub struct AttackInfo {
+    /// Attack declarations this turn.
     pub announce: u32,
+    /// Cards attacked this turn (count).
     pub attacked_count: u32,
+    /// Cards attacked.
     pub attacked: Vec<crate::ids::CardId>,
+    /// Number of entries in `attacked`, as the script sees it.
     pub attacked_len: usize,
+    /// Cards battled.
     pub battled: Vec<crate::ids::CardId>,
+    /// Number of entries in `battled`, as the script sees it.
     pub battled_len: usize,
+    /// Whether the card attacked directly.
     pub direct: bool,
 }

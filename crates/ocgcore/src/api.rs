@@ -1328,11 +1328,6 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(max >= -fcount + 1)
     }
 
-    fn tribute_room(&mut self, target: CardId, player: u8, toplayer: u8, zone: u32) -> i32 {
-        let reason = crate::zones::LOCATION_REASON_TOFIELD;
-        let zone = zone & 0x1f & self.forced_zones(Some(target), toplayer, crate::types::constants::LOCATION_MZONE as u8, player, reason);
-        self.tofield_count(Some(target), toplayer, crate::types::constants::LOCATION_MZONE as u8, player, reason, zone).0
-    }
 
     fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: CardId, cards: Vec<CardId>) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
@@ -1615,13 +1610,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::card_get_code(self, card)
     }
 
-    fn card_get_attribute(&mut self, card: CardId) -> u32 {
-        Duel::card_get_attribute(self, card)
-    }
 
-    fn card_get_race(&mut self, card: CardId) -> u64 {
-        Duel::card_get_race(self, card)
-    }
 
     fn card_get_level(&mut self, card: CardId) -> u32 {
         Duel::card_get_level(self, card)
@@ -2608,10 +2597,6 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
-    fn card_able_to_deck(&mut self, card: CardId, extra: bool) -> Option<bool> {
-        let kind = if extra { 3 } else { 2 };
-        Some(self.card_able_to_args(card, kind, None, 1, crate::types::constants::REASON_EFFECT as u32, None))
-    }
 
     /// `card::is_capable_cost_to_grave` / `is_removeable_as_cost`. `None` when a cost-restriction or
     /// redirect effect exists (their handling is not ported).
@@ -3217,7 +3202,6 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn debug_pre_add_counter(&mut self, card: CardId, countertype: u16, count: u16) {
-        use crate::types::constants as c;
         let need_enable: u16 = 0x2000;
         let cttype = countertype & !need_enable;
         let entry = self.cards[card.0 as usize].counters.entry(cttype).or_insert([0, 0]);
@@ -3325,7 +3309,6 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn card_immune_to_effect(&mut self, card: CardId, effect: crate::ids::EffectId) -> Option<bool> {
-        use crate::types::constants as c;
         Some(!self.card_is_affected_by(card, Some(effect)))
     }
 

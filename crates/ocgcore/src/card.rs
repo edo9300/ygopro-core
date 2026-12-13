@@ -232,10 +232,6 @@ impl Card {
         if self.data.alias != 0 { self.data.alias } else { self.data.code }
     }
 
-    /// Upstream: `card::get_type`. Without effects this is always the printed type.
-    pub(crate) fn card_type(&self) -> u32 {
-        self.data.card_type
-    }
 
     /// Upstream: `card::get_level`.
     pub(crate) fn level(&self) -> u32 {
@@ -257,15 +253,7 @@ impl Card {
         self.data.level
     }
 
-    /// Upstream: `card::get_attribute`.
-    pub(crate) fn attribute(&self) -> u32 {
-        if self.is_monster_by_data() { self.data.attribute } else { 0 }
-    }
 
-    /// Upstream: `card::get_race`.
-    pub(crate) fn race(&self) -> u64 {
-        if self.is_monster_by_data() { self.data.race } else { 0 }
-    }
 
     /// Upstream: `card::get_attack` / `get_base_attack`. Outside the monster zone both return the
     /// printed value; stat effects only apply in the monster zone, and none exist yet.

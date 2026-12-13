@@ -12,6 +12,10 @@ jobs:
         run: ./oracle/build.sh
       - name: Test (unit tests and differential oracle scenarios)
         run: cargo test --workspace
+      - name: No compiler warnings
+        env:
+          RUSTFLAGS: -D warnings
+        run: cargo build --workspace --all-targets
       - name: Constants match the C++ headers
         run: bash tools/check_constants.sh
       - name: Upstream coverage report is current

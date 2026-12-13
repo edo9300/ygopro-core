@@ -5,7 +5,6 @@ use crate::api::{Duel, Host};
 use crate::ids::{CardId, EffectId};
 use crate::types::constants as c;
 
-const PLAYER_NONE: i64 = 2;
 
 /// The `(scard, sumtype, playerid)` summon context some property getters take.
 #[derive(Clone, Copy, Debug)]

@@ -13,6 +13,7 @@ use crate::types::Player;
 /// Result of `field::get_useable_count`: free zones and the list of taken ones.
 pub(super) struct Useable {
     pub(super) count: i32,
+    #[allow(dead_code)] // upstream returns the used-zone mask too; no caller reads it yet
     pub(super) flag: u32,
 }
 
