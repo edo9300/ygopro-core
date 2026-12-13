@@ -2020,3 +2020,16 @@ Ported (each consumer read in `oracle/*.cpp` and checked with the `DIFF_ALL` cor
 - Fixes: `is_location_useable` now handles Pendulum/Field zones (`is_location_useable_wide`; fixes the 33656832 Acrobatic Magician divergence); tribute checks honour MAX_MZONE (35059553).
 
 Still refused: EFFECT_SET_PROC (36) and LIMIT_SUMMON_PROC (33) (set/summon procedure machinery unported; the largest group); EFFECT_SET_SUMMON_COUNT_LIMIT (28) (no Rust consumer); ATTACK_COST (96) on single effects with an operation; field-kind SET_CONTROL with conditions; EVENT_LEAVE_GRAVE, EVENT_TOHAND_CONFIRM and hand-ranged EVENT_CHAINING (unverified raise sites); DESTROY_REPLACE with hand range, OVERLAY_REMOVE_REPLACE, LPCOST_REPLACE, CHAIN_MATERIAL, field-kind MATERIAL_CHECK; custom-code effects with flag2 0x80000000 and custom field codes with a range (75402014, 84012625, 51476410); BP_TWICE remains asserted.
+
+## Slice T3: further events, summon/attack effects, BP_TWICE
+
+Ported and verified byte-identical against the oracle (`tests/shapes_t3_vs_oracle.rs`):
+- Events admitted (single and continuous/trigger/quick listeners): LEAVE_GRAVE, TOHAND_CONFIRM, CONFIRM, DISCARD, MOVE, DRAW, TOSS_COIN/DICE (+NEGATE), LEVEL_UP (raise site added in `card_add_effect` for EFFECT_UPDATE_LEVEL), DETACH_MATERIAL (raised from SendTo steps 8/9 for holders still in MZONE; `core.detach_event` gate), TO_DECK, BE_PRE_MATERIAL, SSET.
+- `phase_event_code`: EVENT_PHASE(+START)+MAIN1/MAIN2 (4100, 4608) are never raised upstream, so such effects are inert and admitted.
+- EFFECT_LIMIT_SUMMON_PROC (33) in `card_filter_summon_procedure` (returns -1/-2); EFFECT_SET_SUMMON_COUNT_LIMIT (28) via effect-aware `summon_count_limit`; EFFECT_ATTACK_COST (96) as a single effect with an operation (card + player costs, sorted by effect id); EFFECT_BP_TWICE with the optional second Battle Phase (BattleCommand steps 41-43, Turn step 13).
+- Harness: `AUTO_PASS` sentinel response in `tests/common/mod.rs` (passes chain windows, answers YesNo/Battle prompts, stops at the next Idle).
+
+Remaining / refused:
+- Hand-ranged EVENT_CHAINING and EVENT_PHASE+BATTLE (4224) field triggers stay refused: raise sites unverified.
+- Corpus probe DIFF_ALL=33 still refuses effects (type 0x2 code 55, 56; type 0x1 code 113; type 0x20a code 4224); masks 2 and 4 show no refusals. Not investigated further in this slice.
+- EVENT_SPSUMMON_COUNT_LIMIT and GRANT-effect detach listeners remain refused.

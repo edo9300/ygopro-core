@@ -368,3 +368,120 @@ end",
         None,
     );
 }
+
+// ---- EFFECT_ATTACK_COST on the attacker itself, with an operation ----
+
+const ATTACK_COST_CARDS: &[Card] = &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x4 }];
+const TO_BATTLE_AND_ATTACK: [i32; 7] = [7, -1, 7, -1, 6, -1, 1];
+
+fn attack_cost_script(with_player_cost: bool) -> &'static str {
+    let player = if with_player_cost {
+        "local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_STARTUP)
+  e1:SetOperation(function(e)
+    local eb = Effect.CreateEffect(e:GetHandler())
+    eb:SetType(EFFECT_TYPE_FIELD) eb:SetCode(EFFECT_ATTACK_COST)
+    eb:SetProperty(EFFECT_FLAG_PLAYER_TARGET) eb:SetTargetRange(1, 0)
+    eb:SetOperation(function(e, tp) Debug.Message('player cost', Duel.GetLP(tp)) Duel.PayLPCost(tp, 300) Duel.AttackCostPaid() end)
+    Duel.RegisterEffect(eb, 0)
+  end)
+  Duel.RegisterEffect(e1, 0)"
+    } else {
+        ""
+    };
+    Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  local ea = Effect.CreateEffect(c)
+  ea:SetType(EFFECT_TYPE_SINGLE) ea:SetCode(EFFECT_ATTACK_COST)
+  ea:SetCost(function(e, c, tp) Debug.Message('card cost check', c:GetSequence(), tp) return Duel.GetLP(tp) > 1000 end)
+  ea:SetOperation(function(e, tp) Debug.Message('card cost paid', Duel.GetLP(tp)) Duel.PayLPCost(tp, 500) Duel.AttackCostPaid() end)
+  c:RegisterEffect(ea)
+  {player}
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e0:SetCode(EVENT_ATTACK_ANNOUNCE)
+  e0:SetOperation(function(e, tp) Debug.Message('announce', Duel.GetLP(tp), Duel.IsAttackCostPaid()) end)
+  Duel.RegisterEffect(e0, 0)
+end"
+        )
+        .into_boxed_str(),
+    )
+}
+
+fn attack_responses(sort: bool) -> &'static [Vec<u8>] {
+    let mut r: Vec<Vec<u8>> = TO_BATTLE_AND_ATTACK.iter().map(|v| resp(*v)).collect();
+    if sort {
+        r.push(vec![1, 0]);
+    }
+    r.push(vec![2, 0, 0, 0, 1, 0, 0, 0, 0]);
+    r.extend((0..8).map(|_| resp(-1)));
+    Box::leak(r.into_boxed_slice())
+}
+
+// ---- EFFECT_BP_TWICE ----
+
+fn bp_twice_script(value: &str) -> &'static str {
+    Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  if s.reg then return end
+  s.reg = true
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD) e1:SetCode(EFFECT_BP_TWICE) e1:SetProperty(EFFECT_FLAG_PLAYER_TARGET)
+  e1:SetTargetRange(1, 0) {value}
+  Duel.RegisterEffect(e1, 0)
+  for _, code in ipairs({{EVENT_PHASE_START+PHASE_BATTLE_START, EVENT_PHASE_START+PHASE_MAIN2, EVENT_ATTACK_ANNOUNCE}}) do
+    local e = Effect.CreateEffect(c)
+    e:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e:SetCode(code)
+    e:SetOperation(function(e, tp, eg, ep) Debug.Message('event', code, Duel.GetCurrentPhase(), Duel.GetBattlePhaseCount and Duel.GetActivityCount(tp, ACTIVITY_BATTLE_PHASE) or -1) end)
+    Duel.RegisterEffect(e, 0)
+  end
+end"
+        )
+        .into_boxed_str(),
+    )
+}
+
+fn bp_twice_run(name: &'static str, value: &str, responses: &'static [Vec<u8>]) {
+    run_full(&Scenario { name, script: bp_twice_script(value), cards: ATTACK_COST_CARDS, responses, expect: &[0x0b, 0x0a], activations: None, draws: (0, 0) }, false, None, 0x100_0000);
+}
+
+const TO_MY_BATTLE_PHASE: [i32; 5] = [7, -1, 7, -1, 6];
+
+/// The turns up to the first Battle Phase, then the automatic answers (`[0xff, yes]`: chain windows passed, yes/no answered
+/// with `yes`, battle prompts answered with "to Main Phase 2", stop at the next idle prompt).
+fn to_battle_phase_then(rest: Vec<u8>) -> &'static [Vec<u8>] {
+    let mut r: Vec<Vec<u8>> = TO_MY_BATTLE_PHASE.iter().map(|v| resp(*v)).collect();
+    r.push(rest);
+    Box::leak(r.into_boxed_slice())
+}
+
+#[test]
+fn bp_twice_with_a_value_other_than_one_is_not_optional() {
+    bp_twice_run("bp twice value 2", "e1:SetValue(2)", to_battle_phase_then(vec![0xff, 0]));
+}
+
+#[test]
+fn bp_twice_with_an_optional_second_battle_phase() {
+    bp_twice_run("bp twice optional", "e1:SetValue(1)", to_battle_phase_then(vec![0xff, 1]));
+}
+
+#[test]
+fn an_optional_second_battle_phase_can_be_declined() {
+    bp_twice_run("bp twice declined", "e1:SetValue(1)", to_battle_phase_then(vec![0xff, 0]));
+}
+
+#[test]
+fn bp_twice_without_a_value_forces_the_second_battle_phase() {
+    bp_twice_run("bp twice forced", "", to_battle_phase_then(vec![0xff, 0]));
+}
+
+#[test]
+fn an_attack_cost_effect_on_the_attacker_runs_its_operation() {
+    run_full(&Scenario { name: "card attack cost", script: attack_cost_script(false), cards: ATTACK_COST_CARDS, responses: attack_responses(false), expect: &[0x0b, 0x0a], activations: None, draws: (0, 0) }, false, None, 0x100_0000);
+}
+
+#[test]
+fn attack_costs_of_the_attacker_and_the_player_are_sorted_then_paid() {
+    run_full(&Scenario { name: "card and player attack cost", script: attack_cost_script(true), cards: ATTACK_COST_CARDS, responses: attack_responses(true), expect: &[0x0b, 0x0a], activations: None, draws: (0, 0) }, false, None, 0x100_0000);
+}

@@ -236,8 +236,10 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
                     assert!(oq == rq, "{label}: team {team} location {loc:#x} query differs at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", oq.len(), rq.len(), &oq[at.saturating_sub(120)..oq.len().min(at + 24)], &rq[at.saturating_sub(120)..rq.len().min(at + 24)]);
                 }
             }
-            // a response `[0xff]` means "pass every chain window (forced ones take the first option) until the next idle prompt"
-            if next < s.responses.len() && s.responses[next] == AUTO_PASS {
+            // a response `[0xff]` means "pass every chain window (forced ones take the first option) until the next idle prompt";
+            // `[0xff, yes]` also answers a yes/no prompt with `yes` and a battle command prompt with "to Main Phase 2"
+            if next < s.responses.len() && s.responses[next].first() == Some(&0xff) && s.responses[next].len() <= 2 {
+                let yes = s.responses[next].get(1).copied().unwrap_or(0);
                 let frames = ocgcore::wire::frames(&ob).unwrap();
                 let frame = frames.iter().rev().find(|f| ocg_harness::prompt::is_select(f[0])).expect("a prompt frame");
                 let answer = match ocg_harness::prompt::decode(frame).expect("decodable prompt") {
@@ -246,6 +248,8 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
                         break;
                     }
                     ocg_harness::prompt::Prompt::Chain { forced: true, .. } => resp(0),
+                    ocg_harness::prompt::Prompt::YesNo { .. } => resp(i32::from(yes)),
+                    ocg_harness::prompt::Prompt::Battle { .. } if s.responses[next].len() > 1 => resp(2),
                     _ => resp(-1),
                 };
                 oracle.set_response(&answer);
