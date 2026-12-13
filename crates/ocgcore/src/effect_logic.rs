@@ -528,6 +528,30 @@ impl<H: Host> Duel<H> {
         false
     }
 
+    /// Upstream: `card::filter_single_continuous_effect(code, eset, sort = TRUE)`: the card's own single effects,
+    /// the equip effects of the cards equipped to it, the target effects aimed at it and the non-field Xyz-material
+    /// effects of its materials, in effect-id order.
+    pub(crate) fn card_filter_single_continuous_effect(&mut self, card: CardId, code: u32) -> Vec<EffectId> {
+        let mut list = self.cards[card.0 as usize].effects.single.range(code);
+        list.extend(self.equip_source_effects(card, code));
+        for owner in self.cards[card.0 as usize].target_owner.clone() {
+            for e in self.cards[owner.0 as usize].effects.target.range(code) {
+                if self.effect_is_target(e, card) {
+                    list.push(e);
+                }
+            }
+        }
+        for m in self.cards[card.0 as usize].xyz_materials.clone() {
+            for e in self.cards[m.0 as usize].effects.xmaterial.range(code) {
+                if self.effects[e.0 as usize].kind & t(c::EFFECT_TYPE_FIELD) == 0 {
+                    list.push(e);
+                }
+            }
+        }
+        list.sort_by_key(|&e| self.effects[e.0 as usize].id);
+        list
+    }
+
     /// Upstream: `card::filter_immune_effect`: rebuilds the cached `EFFECT_IMMUNE_EFFECT` list.
     pub(crate) fn card_filter_immune_effect(&mut self, card: CardId) {
         let code = c::EFFECT_IMMUNE_EFFECT as u32;

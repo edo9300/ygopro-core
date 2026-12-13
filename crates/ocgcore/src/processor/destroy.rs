@@ -347,7 +347,7 @@ impl<H: Host> Duel<H> {
             return Flow::Done;
         }
         self.set_returns_i32(0);
-        let effects: Vec<EffectId> = self.cards[target.0 as usize].effects.single.range(c::EFFECT_DESTROY_REPLACE as u32).into_iter().collect();
+        let effects: Vec<EffectId> = self.card_filter_single_continuous_effect(target, c::EFFECT_DESTROY_REPLACE as u32);
         for peff in effects {
             let unit = Unit::OperationReplace { effect: Some(peff), group: Some(group), target: Some(target), is_destroy: true };
             if battle {
