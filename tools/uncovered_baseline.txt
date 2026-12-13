@@ -15,7 +15,6 @@ card::count_turn
 card::create_relation
 card::destination_redirect
 card::filter_set_procedure
-card::filter_single_continuous_effect
 card::filter_single_effect
 card::get_counter
 card::get_old_union_count
