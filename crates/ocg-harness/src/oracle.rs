@@ -316,6 +316,11 @@ impl Duel<'_> {
         self.query_with(b"OCG_DuelQuery", &RawQueryInfo { flags, con: team, loc: location, seq: sequence, overlay_seq: 0 })
     }
 
+    /// `OCG_DuelQuery` with an overlay sequence (`info.overlay_seq`).
+    pub fn query_card_overlay(&mut self, team: u8, location: u32, sequence: u32, overlay_seq: u32, flags: u32) -> Option<Vec<u8>> {
+        self.query_with(b"OCG_DuelQuery", &RawQueryInfo { flags, con: team, loc: location, seq: sequence, overlay_seq })
+    }
+
     /// `OCG_DuelQueryLocation`: a whole location (empty if the arguments are invalid).
     pub fn query_location(&mut self, team: u8, location: u32, flags: u32) -> Vec<u8> {
         self.query_with(b"OCG_DuelQueryLocation", &RawQueryInfo { flags, con: team, loc: location, seq: 0, overlay_seq: 0 }).unwrap_or_default()

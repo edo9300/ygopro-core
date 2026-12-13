@@ -75,7 +75,7 @@ exhaustive; the file is the authority):
 - `EFFECT_TYPE_GRANT` effects (global-flag and grant registration).
 - Trap Monsters: `ReturnToField`, `EFFECT_REMOVE_BRAINWASHING` and `unique_code` cards in swaps are not done; the `SelectDisField` simple-AI path and `DUEL_SIMPLE_AI` place validation are not ported.
 - Ritual Summon with Xyz overlay units as material; face-up Pendulums pre-placed by `OCG_DuelNewCard` (upstream adds them with `pzone = false`, the scenarios build that state in play).
-- Query of Xyz overlay materials (`LOCATION_OVERLAY`) through `query_card` returns nothing.
+- Query of Xyz overlay materials: `OCG_DuelQuery` with `LOCATION_OVERLAY` never resolves a card upstream (it looks the holder up with the location `0x80`, which `get_field_card` never matches), so "nothing" is the faithful answer; the materials of a holder are reported inside the holder's own query (`QUERY_OVERLAY_CARD`). Compared with the oracle in `messages_x3_vs_oracle.rs`.
 - `Card.GetCardID` / `Duel.GetCardFromCardID`: upstream assigns ids lazily when a Lua object is first pushed, which the Rust arena order does not reproduce.
 - Script functions: every upstream native is registered except a few introspection helpers (`GetLuaRef`, `FromLuaRef`, `IsDeleted`, `Duel.GetCard`) and some `Debug` helpers listed in `docs/upstream-coverage.md`. A name that is a stub is **not** a panic: it records the call in `Duel::unported_calls()` and returns nothing, so a script that depends on it behaves differently from C++. 123 C++ items are in the coverage backlog baseline (`tools/uncovered_baseline.txt`); `docs/upstream-coverage.md` names them. "Registered" is not "verified": the differential tests cover most natives but not all, and many are only checked on the shapes the tests use.
 
