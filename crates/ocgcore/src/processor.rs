@@ -2485,7 +2485,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `card::is_setable_szone(playerid, FALSE)` without effects.
-    fn is_setable_szone(&self, id: CardId, player: Player) -> bool {
+    fn is_setable_szone(&mut self, id: CardId, player: Player) -> bool {
         let t = u64::from(self.cards[id.0 as usize].data.card_type);
         if t & c::TYPE_FIELD == 0 {
             let pf = &self.field.players[usize::from(player.id())];
@@ -2495,6 +2495,6 @@ impl<H: Host> Duel<H> {
             }
         }
         // a monster needs EFFECT_MONSTER_SSET
-        t & c::TYPE_MONSTER == 0
+        t & c::TYPE_MONSTER == 0 || self.card_is_affected_by_effect(id, c::EFFECT_MONSTER_SSET as u32).is_some()
     }
 }

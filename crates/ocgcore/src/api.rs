@@ -3328,8 +3328,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(!self.card_is_affected_by(card, Some(effect)))
     }
 
-    /// `card::is_setable_szone(player, ignore_fd)`; `None` when an `EFFECT_MONSTER_SSET`,
-    /// `EFFECT_CANNOT_SSET` or `EFFECT_SSET_COST` effect (card or player level) exists.
+    /// `card::is_setable_szone(player, ignore_fd)`; `None` when an `EFFECT_SSET_COST` effect exists.
     fn card_setable_szone(&mut self, card: CardId, player: u8, ignore_fd: bool) -> Option<bool> {
         use crate::types::constants as c;
         let i = card.0 as usize;
@@ -3340,12 +3339,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
                 return Some(false);
             }
         }
-        for code in [c::EFFECT_MONSTER_SSET, c::EFFECT_SSET_COST] {
-            if !self.card_filter_effect(card, code as u32, false).is_empty() {
-                return None;
-            }
+        if !self.card_filter_effect(card, c::EFFECT_SSET_COST as u32, false).is_empty() {
+            return None;
         }
-        if t & c::TYPE_MONSTER != 0 {
+        if t & c::TYPE_MONSTER != 0 && self.card_is_affected_by_effect(card, c::EFFECT_MONSTER_SSET as u32).is_none() {
             return Some(false);
         }
         if u64::from(self.cards[i].status) & c::STATUS_FORBIDDEN != 0 {

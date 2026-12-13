@@ -1370,10 +1370,14 @@ impl<H: Host> Duel<H> {
         let xyz_check = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == 946 && d.handler.is_some();
         // `EFFECT_LEAVE_FIELD_REDIRECT` on a card: read by `card_leave_field_redirect` (the send step and `Card:GetLeaveFieldDest`).
         let leave_redirect = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_LEAVE_FIELD_REDIRECT && d.handler.is_some();
+        // `EFFECT_MONSTER_SSET` on a card: read by `card_setable_szone`, `is_setable_szone`, `spell_set` and `spell_set_group`.
+        let monster_sset = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_MONSTER_SSET && d.handler.is_some();
+        // The type effect a monster gets when Set in the Spell/Trap Zone (`add_monster_sset_type`): read by `card_get_type`.
+        let monster_sset_type = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_CHANGE_TYPE && d.handler.is_some() && d.condition == 0 && d.operation == 0 && d.flag[0] == 0 && u64::from(d.reset_flag) == c::RESET_EVENT + 0x1fe_0000;
         let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (battle_damage_effect || leave_redirect || level_effect || custom_marker || xyz_check || scale_effect || public_effect || monster_props || stat_effect || disable_effect || summon_proc || summon_limit || battle_restriction || material_marker || self_destroy || (destroy_effect && d.operation == 0))
             // a destroy replacement on the card itself (`EFFECT_TYPE_SINGLE | CONTINUOUS`, ranged): `destroy_replace_unit` runs it
             || (destroy_effect && kind == c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && u64::from(d.code) == c::EFFECT_DESTROY_REPLACE);
-        let shape = if leave_redirect || custom_marker || xyz_check || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || scale_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        let shape = if monster_sset || monster_sset_type || leave_redirect || custom_marker || xyz_check || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || scale_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
