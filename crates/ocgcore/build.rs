@@ -12,6 +12,10 @@ fn main() {
     );
     let mut build = cc::Build::new();
     build.include(&src).flag("-include").flag(custom.to_str().unwrap()).warnings(false).opt_level(2);
+    if std::env::var_os("CARGO_FEATURE_LUA_APICHECK").is_some() {
+        // `luaconf.h` maps `luai_apicheck` to `assert`; keep asserts enabled even in release builds
+        build.define("LUA_USE_APICHECK", None).flag("-UNDEBUG");
+    }
     for entry in std::fs::read_dir(&src).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();

@@ -28,6 +28,7 @@ impl State {
         let depth = &self.data.no_action;
         depth.set(depth.get() + 1);
         // SAFETY: valid state; buffers outlive the calls; errors are caught by the protected call.
+        let _balanced = unsafe { super::balance::Balanced::new(self.l, "State::load_script") };
         let ok = unsafe {
             ffi::luaL_loadbufferx(self.l, source.as_ptr().cast(), source.len(), cname.as_ptr(), std::ptr::null()) == ffi::LUA_OK
                 && ffi::lua_pcallk(self.l, 0, 0, 0, 0, None) == ffi::LUA_OK
@@ -57,17 +58,17 @@ impl State {
         let class = CString::new(format!("c{code}")).unwrap();
         // SAFETY: valid state throughout; every push below is matched as annotated.
         unsafe {
-            ffi::lua_getglobal(self.l, class.as_ptr());
+            ffi::getglobal_p(self.l, class.as_ptr());
             if ffi::lua_type(self.l, -1) != ffi::LUA_TNIL {
                 return true;
             }
             self.pop(1);
             ffi::lua_pushinteger(self.l, i64::from(code));
-            ffi::lua_setglobal(self.l, c"self_code".as_ptr());
+            ffi::setglobal_p(self.l, c"self_code".as_ptr());
             // cXXXX = { __tostring = Debug.CardToStringWrapper }
             ffi::lua_createtable(self.l, 0, 0);
             ffi::lua_pushlstring(self.l, c"__tostring".as_ptr(), 10);
-            ffi::lua_getglobal(self.l, c"Debug".as_ptr());
+            ffi::getglobal_p(self.l, c"Debug".as_ptr());
             if ffi::lua_type(self.l, -1) == ffi::LUA_TTABLE {
                 ffi::lua_pushlstring(self.l, c"CardToStringWrapper".as_ptr(), 19);
                 ffi::lua_rawget(self.l, -2);
@@ -79,25 +80,33 @@ impl State {
                 ffi::lua_pushnil(self.l);
             }
             ffi::lua_rawset(self.l, -3);
-            ffi::lua_setglobal(self.l, class.as_ptr());
+            // The table stays on the stack (instead of being read back from the global, as upstream does) so that a
+            // global that cannot be assigned (a raising `__newindex` on `_G`) cannot leave `rawset` below a nil.
+            ffi::lua_pushvalue(self.l, -1);
+            if !ffi::setglobal_p(self.l, class.as_ptr()) {
+                self.pop(1);
+                ffi::lua_pushnil(self.l);
+                ffi::lua_pushnil(self.l);
+                ffi::setglobal_p(self.l, c"self_code".as_ptr());
+                return false;
+            }
             // setmetatable(cXXXX, Card); rawset(cXXXX, "__index", cXXXX)
-            ffi::lua_getglobal(self.l, class.as_ptr());
-            ffi::lua_getglobal(self.l, c"Card".as_ptr());
-            ffi::lua_setmetatable(self.l, -2);
+            ffi::getglobal_p(self.l, c"Card".as_ptr());
+            ffi::set_metatable_checked(self.l, -2);
             ffi::lua_pushlstring(self.l, c"__index".as_ptr(), 7);
             ffi::lua_pushvalue(self.l, -2);
             ffi::lua_rawset(self.l, -3);
             // self_table = cXXXX
-            ffi::lua_getglobal(self.l, class.as_ptr());
-            ffi::lua_setglobal(self.l, c"self_table".as_ptr());
+            ffi::lua_pushvalue(self.l, -1);
+            ffi::setglobal_p(self.l, c"self_table".as_ptr());
         }
         let res = read(self, &format!("c{code}.lua"));
         // SAFETY: valid state; clears the two globals set above.
         unsafe {
             ffi::lua_pushnil(self.l);
-            ffi::lua_setglobal(self.l, c"self_table".as_ptr());
+            ffi::setglobal_p(self.l, c"self_table".as_ptr());
             ffi::lua_pushnil(self.l);
-            ffi::lua_setglobal(self.l, c"self_code".as_ptr());
+            ffi::setglobal_p(self.l, c"self_code".as_ptr());
         }
         res
     }
@@ -110,7 +119,7 @@ impl State {
         let ok = self.load_card_script(code, read);
         // SAFETY: valid state; the stack is [.., userdata, class]; `setmetatable` pops the class.
         unsafe {
-            ffi::lua_setmetatable(self.l, -2);
+            ffi::set_metatable_checked(self.l, -2);
         }
         self.pop(1);
         ok
@@ -123,11 +132,12 @@ impl State {
         let cname = CString::new(name).unwrap_or_default();
         // SAFETY: valid state; every path leaves the stack as it found it (see each branch).
         unsafe {
-            if ffi::lua_checkstack(self.l, 4) == 0 {
+            let _balanced = super::balance::Balanced::new(self.l, "State::call_card_function");
+            if ffi::lua_checkstack(self.l, 8) == 0 {
                 return false;
             }
             self.push_object(card); // [card]
-            ffi::lua_getfield(self.l, -1, cname.as_ptr()); // [card, f]
+            ffi::getfield_p(self.l, -1, cname.as_ptr()); // [card, f]
             if ffi::lua_type(self.l, -1) != ffi::LUA_TFUNCTION {
                 self.pop(2);
                 if forced {
@@ -164,7 +174,7 @@ impl State {
         self.load_card_script(code, read);
         // SAFETY: valid state; `load_card_script` left the class on the stack, and every path below removes what it pushed.
         unsafe {
-            ffi::lua_getfield(self.l, -1, cname.as_ptr());
+            ffi::getfield_p(self.l, -1, cname.as_ptr());
             if ffi::lua_type(self.l, -1) != ffi::LUA_TFUNCTION {
                 self.pop(2);
                 log("\"CallCodeFunction\": attempt to call an error function");
@@ -196,7 +206,7 @@ impl State {
         let cname = CString::new(name).unwrap();
         // SAFETY: valid state; `luaL_ref` pops the pushed value.
         unsafe {
-            ffi::lua_getglobal(self.l, cname.as_ptr());
+            ffi::getglobal_p(self.l, cname.as_ptr());
             ffi::luaL_ref(self.l, ffi::LUA_REGISTRYINDEX)
         }
     }

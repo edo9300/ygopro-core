@@ -210,8 +210,8 @@ unsafe fn register_raw(l: *mut ffi::lua_State, weak_table: i32, kind: ObjKind, i
     let name = CString::new(kind.table_name()).unwrap();
     let ud = ffi::lua_newuserdatauv(l, PAYLOAD, 0);
     std::ptr::copy_nonoverlapping(encode(ObjRef::Live(kind, id)).as_ptr(), ud.cast::<u8>(), PAYLOAD);
-    ffi::lua_getglobal(l, name.as_ptr());
-    ffi::lua_setmetatable(l, -2);
+    ffi::getglobal_p(l, name.as_ptr());
+    ffi::set_metatable_checked(l, -2);
     if weak {
         ffi::lua_rawgeti(l, ffi::LUA_REGISTRYINDEX, i64::from(weak_table));
         ffi::lua_rotate(l, -2, 1); // table below the userdata
@@ -263,6 +263,7 @@ impl Cx<'_> {
         // SAFETY: valid state; buffers outlive the calls; a failure leaves its message on top of
         // the stack, which is copied and popped.
         let result = unsafe {
+            let _balanced = super::balance::Balanced::new(self.l, "Cx::load_chunk");
             let ok = ffi::luaL_loadbufferx(self.l, source.as_ptr().cast(), source.len(), cname.as_ptr(), std::ptr::null()) == ffi::LUA_OK
                 && ffi::lua_pcallk(self.l, 0, 0, 0, 0, None) == ffi::LUA_OK;
             if ok {
@@ -318,6 +319,8 @@ impl Cx<'_> {
         if !self.reserve_slots(extra + 3) {
             return Ok(default);
         }
+        // SAFETY: valid state; the guard only reads the height.
+        let _balanced = unsafe { super::balance::Balanced::new(self.l, "Cx::call_matching") };
         // SAFETY: valid state; slots reserved for the function, the card and the extras; the
         // protected call leaves one result or one error value, which is popped before returning.
         unsafe {
@@ -432,7 +435,7 @@ impl State {
         let cname = CString::new(name).expect("no NUL in global name");
         self.push_object(h);
         // SAFETY: valid state; the object (or nil) is on top and `lua_setglobal` pops it.
-        unsafe { ffi::lua_setglobal(self.l, cname.as_ptr()) };
+        unsafe { ffi::setglobal_p(self.l, cname.as_ptr()) };
     }
 
     /// Pushes an object's userdata (strong if available, else via the weak table), or nil.

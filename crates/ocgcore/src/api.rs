@@ -4073,7 +4073,7 @@ impl<H: Host> Duel<H> {
     /// (the duel is lent for the duration) and re-entrantly from inside a native function (the
     /// duel is already lent, and the call runs on the thread that is running).
     pub(crate) fn with_lua<R>(&mut self, f: impl FnOnce(&crate::script::lua::LuaRef) -> R) -> R {
-        let lua = self.lua.as_ref().map(crate::script::lua::State::handle).unwrap_or(self.lua_ref);
+        let lua = self.lua_ref.clone();
         if lua.is_lent() {
             return f(&lua);
         }

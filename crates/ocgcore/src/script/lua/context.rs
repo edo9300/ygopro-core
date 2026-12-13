@@ -71,6 +71,7 @@ impl Cx<'_> {
         // SAFETY: valid state; the protected call catches Lua errors, and the stack is restored to
         // its height on entry (a failed load/call leaves one error value, popped below).
         unsafe {
+            let _balanced = super::balance::Balanced::new(self.l, "Cx::exec");
             let top = ffi::lua_gettop(self.l);
             let mut st = ffi::luaL_loadbufferx(self.l, source.as_ptr().cast(), source.len(), cname.as_ptr(), std::ptr::null());
             if st == ffi::LUA_OK {

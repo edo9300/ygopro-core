@@ -6,6 +6,10 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+# Embedded Lua with API checks on (see `ocgcore`'s feature of the same name)
+lua-apicheck = ["ocgcore/lua-apicheck"]
+
 [dependencies]
 libloading = "0.8"
 ocgcore = { version = "0.1.0", path = "../ocgcore" }

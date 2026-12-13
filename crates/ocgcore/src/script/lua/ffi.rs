@@ -65,6 +65,7 @@ extern "C-unwind" {
     pub fn lua_concat(l: *mut lua_State, n: c_int);
     pub fn lua_newuserdatauv(l: *mut lua_State, sz: usize, nuvalue: c_int) -> *mut c_void;
     pub fn lua_setmetatable(l: *mut lua_State, idx: c_int) -> c_int;
+    pub fn lua_getmetatable(l: *mut lua_State, idx: c_int) -> c_int;
     pub fn lua_rawlen(l: *mut lua_State, idx: c_int) -> u64;
     pub fn lua_createtable(l: *mut lua_State, narr: c_int, nrec: c_int);
     pub fn lua_setfield(l: *mut lua_State, idx: c_int, k: *const c_char);
@@ -95,4 +96,116 @@ extern "C-unwind" {
     pub fn lua_resume(l: *mut lua_State, from: *mut lua_State, nargs: c_int, nres: *mut c_int) -> c_int;
     pub fn luaL_ref(l: *mut lua_State, t: c_int) -> c_int;
     pub fn luaL_unref(l: *mut lua_State, t: c_int, r: c_int);
+}
+
+/// `lua_setmetatable(l, objindex)` for the value on top of the stack, which must be a table or nil: anything else is
+/// replaced by nil first.
+///
+/// This Lua build has `api_check` compiled out, so `lua_setmetatable` would read a number, string or function as a
+/// table pointer. A script can reach that by overwriting a global the core reads a metatable from (`Card = 5`).
+///
+/// # Safety
+/// `l` must be a valid state with the metatable candidate on top of the stack and `objindex` a valid index of the
+/// object (counted before the candidate is popped).
+pub unsafe fn set_metatable_checked(l: *mut lua_State, objindex: c_int) {
+    if lua_type(l, -1) != LUA_TTABLE && lua_type(l, -1) != LUA_TNIL {
+        lua_settop(l, -2);
+        lua_pushnil(l);
+    }
+    lua_setmetatable(l, objindex);
+}
+
+/// Index of the globals table in the registry (`LUA_RIDX_GLOBALS`).
+const LUA_RIDX_GLOBALS: i64 = 2;
+
+unsafe fn absolute(l: *mut lua_State, idx: c_int) -> c_int {
+    if idx < 0 && idx > LUA_REGISTRYINDEX { lua_gettop(l) + idx + 1 } else { idx }
+}
+
+unsafe extern "C-unwind" fn getfield_c(l: *mut lua_State) -> c_int {
+    lua_getfield(l, 1, lua_touserdata(l, 2).cast());
+    1
+}
+
+unsafe extern "C-unwind" fn setfield_c(l: *mut lua_State) -> c_int {
+    lua_pushvalue(l, 3);
+    lua_setfield(l, 1, lua_touserdata(l, 2).cast());
+    0
+}
+
+/// `lua_getfield` that cannot raise: pushes the field and returns its type, or pushes nil (returning `LUA_TNIL`) when an
+/// `__index` metamethod raised. Plain `lua_getfield` outside a protected call would abort the process on such an error,
+/// and inside a native it would `longjmp` over Rust frames.
+///
+/// # Safety
+/// `l` must be a valid state with room for 4 more slots and `idx` a valid index; `name` a NUL-terminated string.
+pub unsafe fn getfield_p(l: *mut lua_State, idx: c_int, name: *const c_char) -> c_int {
+    let idx = absolute(l, idx);
+    if lua_type(l, idx) == LUA_TTABLE {
+        if lua_getmetatable(l, idx) == 0 {
+            return lua_getfield(l, idx, name); // a table without a metatable: no metamethod, cannot raise
+        }
+        lua_settop(l, -2);
+    }
+    // anything else may raise ("attempt to index a nil value", a metamethod)
+    lua_pushcclosure(l, getfield_c, 0);
+    lua_pushvalue(l, idx);
+    lua_pushlightuserdata(l, name.cast_mut().cast());
+    if lua_pcallk(l, 2, 1, 0, 0, None) == LUA_OK {
+        lua_type(l, -1)
+    } else {
+        lua_settop(l, -2);
+        lua_pushnil(l);
+        LUA_TNIL
+    }
+}
+
+/// `lua_getglobal` that cannot raise (see [`getfield_p`]); a failing `__index` on the globals gives nil.
+///
+/// # Safety
+/// As [`getfield_p`].
+pub unsafe fn getglobal_p(l: *mut lua_State, name: *const c_char) -> c_int {
+    lua_rawgeti(l, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
+    let t = getfield_p(l, -1, name);
+    lua_rotate(l, -2, 1);
+    lua_settop(l, -2);
+    t
+}
+
+/// `lua_setfield` that cannot raise: pops the value; a raising `__newindex` metamethod is swallowed. Returns whether the
+/// assignment completed.
+///
+/// # Safety
+/// `l` must be a valid state with the value on top and room for 4 more slots, `idx` a valid index, `name` NUL-terminated.
+pub unsafe fn setfield_p(l: *mut lua_State, idx: c_int, name: *const c_char) -> bool {
+    let idx = absolute(l, idx);
+    if lua_type(l, idx) == LUA_TTABLE {
+        if lua_getmetatable(l, idx) == 0 {
+            lua_setfield(l, idx, name);
+            return true;
+        }
+        lua_settop(l, -2);
+    }
+    lua_pushcclosure(l, setfield_c, 0);
+    lua_pushvalue(l, idx);
+    lua_pushlightuserdata(l, name.cast_mut().cast());
+    lua_rotate(l, -4, 3); // [f, obj, name, value]
+    if lua_pcallk(l, 3, 0, 0, 0, None) == LUA_OK {
+        true
+    } else {
+        lua_settop(l, -2);
+        false
+    }
+}
+
+/// `lua_setglobal` that cannot raise (see [`setfield_p`]).
+///
+/// # Safety
+/// As [`setfield_p`].
+pub unsafe fn setglobal_p(l: *mut lua_State, name: *const c_char) -> bool {
+    lua_rawgeti(l, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
+    lua_rotate(l, -2, 1); // [globals, value]
+    let done = setfield_p(l, -2, name);
+    lua_settop(l, -2); // the globals table
+    done
 }
