@@ -1787,3 +1787,7 @@ Probe: Xyz monsters (mask 0x800001) 4 agree, 0 refused; Xyz Effect Monsters (mas
 - Regression check: the eight-mask sweep after the `reason_player` change showed no new differences (only the known pointer-order and `c425934`/`SetUniqueOnField`/`oldf` log classes).
 
 Not done: only one Xyz material shape is scenario-tested (no Synchro/Link/Fusion scenario, no Xyz material detach). The port is still unfinished.
+
+## Slice 102: Link and Synchro Summons agree with the oracle
+
+Two more whole-procedure scenarios in `effects_vs_oracle.rs`, built like the Xyz one (real scripts, real `utility.lua`, Extra Deck source, `SelectUnselectCard` for the materials, zone and position prompts, `MSG_SPSUMMONING`/`SPSUMMONED`, chain windows, queries at every prompt): `link_summon_from_the_extra_deck_with_two_materials` (Reprodocus, Link-2) and `synchro_summon_from_the_extra_deck_with_a_tuner` (a Level 5 Synchro with a Level 1 Tuner and a Level 4 filler). Both agree frame by frame with no code changes needed. Still without a scenario: Fusion/Ritual Summons by spell, Xyz material detach, Pendulum Summon by prompt (only the real-card probe reaches it), alternative procedures. The port is still unfinished.
