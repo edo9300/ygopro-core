@@ -7693,3 +7693,19 @@ end",
         activations: Some(1), draws: (0, 0),
     }, false, None, 0x100_0000 | 0x800);
 }
+
+#[test]
+fn xyz_summon_from_the_extra_deck_with_two_level_4_materials() {
+    run_with(&Scenario {
+        name: "xyz summon",
+        script: "",
+        cards: &[
+            Card { team: 0, code: 0, location: 0x40, sequence: 0, position: 0x8 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
+            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 },
+        ],
+        responses: &[resp(1), vec![1,0,0,0,0,0,0,0], vec![1,0,0,0,0,0,0,0], vec![0, 0x04, 2], resp(1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    }, true, Some(11398059));
+}

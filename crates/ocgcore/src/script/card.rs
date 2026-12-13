@@ -154,7 +154,7 @@ getter!(get_owner, |k| i64::from(k.owner.id()));
 getter!(get_controler, |k| k.controller.map_or(2, |p| i64::from(p.id())));
 getter!(get_previous_controler, |k| k.previous.controller.map_or(2, |p| i64::from(p.id())));
 getter!(get_reason, |k| i64::from(k.reason));
-getter!(get_reason_player, |k| k.reason_player.map_or(0, |p| i64::from(p.id())));
+getter!(get_reason_player, |k| i64::from(k.reason_player));
 fn get_left_scale(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     let v = duel_of(cx)?.card_scale(id, true);
@@ -1673,13 +1673,13 @@ fn set_reason_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Card:SetReasonPlayer(player)`; `PLAYER_NONE`/`PLAYER_ALL` are not representable yet.
+/// `Card:SetReasonPlayer(player)`: any value up to `PLAYER_ALL`, others are ignored.
 fn set_reason_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
     let p = u8::from_lua(cx, 2)?;
-    if p <= 3 && !duel_of(cx)?.card_set_reason_player(id, p) {
-        return Err(ScriptError::new("a reason player of PLAYER_NONE or PLAYER_ALL is not ported yet"));
+    if p <= 3 {
+        duel_of(cx)?.card_set_reason_player(id, p);
     }
     Ok(Flow::Return)
 }

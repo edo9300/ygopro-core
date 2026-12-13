@@ -619,7 +619,15 @@ impl<H: Host> Duel<H> {
             self.field.effects.ignition.is_empty() || !(self.field.is_flag(c::DUEL_OCG_OBSOLETE_IGNITION) || self.field.is_flag(c::DUEL_TCG_FAST_EFFECT_IGNITION)),
             "ignition effects with DUEL_OCG_OBSOLETE_IGNITION or DUEL_TCG_FAST_EFFECT_IGNITION are not ported yet"
         );
-        self.out.clear();
+        let generated = self.out_generated.min(self.out.len());
+        self.out.drain(..generated);
+        self.out_generated = 0;
+        let status = self.process_loop();
+        self.out_generated = self.out.len();
+        status
+    }
+
+    fn process_loop(&mut self) -> Status {
         loop {
             assert!(self.unported_calls.is_empty(), "a script called functions that are not ported yet: {:?}", self.unported_calls);
             let status = self.process_once();
@@ -637,6 +645,7 @@ impl<H: Host> Duel<H> {
 
     /// The framed messages produced so far, which are cleared. Upstream: `OCG_DuelGetMessage`.
     pub fn take_messages(&mut self) -> Vec<u8> {
+        self.out_generated = 0;
         std::mem::take(&mut self.out)
     }
 
@@ -1367,7 +1376,7 @@ impl<H: Host> Duel<H> {
             card.previous = crate::card::Previous { controller: card.controller, location: card.location, sequence: card.sequence, position: card.position, pzone: card.pzone };
             card.controller = None;
             card.reason_effect = reason_effect;
-            card.reason_player = Player::from_id(reason_player);
+            card.reason_player = reason_player;
             card.reason = reason | c::REASON_DRAW as u32;
             card.location = 0;
             let placed = self.place_card(player, id, HAND, 0);

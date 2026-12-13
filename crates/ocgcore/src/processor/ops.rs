@@ -455,7 +455,7 @@ impl<H: Host> Duel<H> {
                     return Flow::Next;
                 }
                 self.card_enable_field_effect(equip_card, false);
-                self.cards[equip_card.0 as usize].reason_player = Player::from_id(equip_player);
+                self.cards[equip_card.0 as usize].reason_player = equip_player;
                 let up = faceup || self.cards[equip_card.0 as usize].position & c::POS_FACEUP as u32 != 0;
                 let pl = Player::from_id(equip_player).expect("a player");
                 self.move_to_field(equip_card, pl, pl, SZONE, if up { c::POS_FACEUP as u32 } else { c::POS_FACEDOWN as u32 }, false, 0xff);
@@ -1526,7 +1526,7 @@ impl<H: Host> Duel<H> {
                     return Flow::Next;
                 }
                 let k = &self.cards[target.0 as usize];
-                let (reason_effect, reason, reason_player, from_grave) = (k.reason_effect, k.reason, k.reason_player.map_or(crate::chain::PLAYER_NONE, |p| p.id()), u64::from(k.previous.location) == c::LOCATION_GRAVE);
+                let (reason_effect, reason, reason_player, from_grave) = (k.reason_effect, k.reason, k.reason_player, u64::from(k.previous.location) == c::LOCATION_GRAVE);
                 if from_grave {
                     self.raise_single_event(target, None, c::EVENT_LEAVE_GRAVE as u32, reason_effect, reason, move_player.id(), 0, 0);
                     self.raise_event(Some(target), c::EVENT_LEAVE_GRAVE as u32, reason_effect, reason, move_player.id(), 0, 0);

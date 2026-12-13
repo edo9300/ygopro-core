@@ -173,7 +173,7 @@ impl<H: Host> Duel<H> {
         k.summon_player = Player::from_id(sumplayer);
         k.reason = c::REASON_SPSUMMON as u32;
         k.reason_effect = reason_effect;
-        k.reason_player = Player::from_id(reason_player);
+        k.reason_player = reason_player;
         let mut pos = positions;
         for &eff in forced {
             let tgt = self.effects[eff.0 as usize].target;
@@ -420,7 +420,7 @@ impl<H: Host> Duel<H> {
                     let k = &self.cards[x.0 as usize];
                     let (facedown, rp, re, sp) = (u64::from(k.position) & c::POS_FACEDOWN != 0, k.reason_player, k.reason_effect, k.summon_player);
                     if !facedown {
-                        self.raise_single_event(x, None, c::EVENT_SPSUMMON_SUCCESS as u32, re, 0, rp.map_or(PLAYER_NONE, Player::id), sp.map_or(PLAYER_NONE, Player::id), 0);
+                        self.raise_single_event(x, None, c::EVENT_SPSUMMON_SUCCESS as u32, re, 0, rp, sp.map_or(PLAYER_NONE, Player::id), 0);
                     }
                     let summontype = self.cards[x.0 as usize].summon_type & 0xff00_0000;
                     let mats = self.cards[x.0 as usize].material_cards.clone();
@@ -433,7 +433,7 @@ impl<H: Host> Duel<H> {
                             _ => 0,
                         };
                         let (re, rp, sp) = (self.cards[x.0 as usize].reason_effect, self.cards[x.0 as usize].reason_player, self.cards[x.0 as usize].summon_player);
-                        let (rp, sp) = (rp.map_or(PLAYER_NONE, Player::id), sp.map_or(PLAYER_NONE, Player::id));
+                        let sp = sp.map_or(PLAYER_NONE, Player::id);
                         for &m in &mats {
                             self.raise_single_event(m, Some(cards.clone()), c::EVENT_BE_MATERIAL as u32, re, matreason, rp, sp, 0);
                         }
@@ -671,7 +671,7 @@ impl<H: Host> Duel<H> {
                     let k = &mut self.cards[target.0 as usize];
                     k.reason = c::REASON_SPSUMMON as u32;
                     k.reason_effect = Some(proc);
-                    k.reason_player = Some(sp);
+                    k.reason_player = sp.id();
                     k.summon_player = Some(sp);
                 }
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
@@ -856,7 +856,7 @@ impl<H: Host> Duel<H> {
                     let k = &mut self.cards[pcard.0 as usize];
                     k.reason = c::REASON_SPSUMMON as u32;
                     k.reason_effect = Some(proc);
-                    k.reason_player = Some(sp);
+                    k.reason_player = sp.id();
                     k.summon_player = Some(sp);
                 }
                 let sumtype = (self.effect_get_value(proc, Some(pcard), &[]) as u32 & 0xff00_ffff) | SUMMON_TYPE_SPECIAL;
@@ -1018,7 +1018,7 @@ impl<H: Host> Duel<H> {
                 for &pcard in &container {
                     let k = &self.cards[pcard.0 as usize];
                     let (re, rp, sp2) = (k.reason_effect, k.reason_player, k.summon_player);
-                    self.raise_single_event(pcard, None, c::EVENT_SPSUMMON_SUCCESS as u32, re, 0, rp.map_or(PLAYER_NONE, Player::id), sp2.map_or(PLAYER_NONE, Player::id), 0);
+                    self.raise_single_event(pcard, None, c::EVENT_SPSUMMON_SUCCESS as u32, re, 0, rp, sp2.map_or(PLAYER_NONE, Player::id), 0);
                 }
                 self.process_single_event();
                 self.raise_event_cards(Some(container), c::EVENT_SPSUMMON_SUCCESS as u32, Some(proc), 0, sumplayer, sumplayer, 0);

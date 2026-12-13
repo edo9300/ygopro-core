@@ -198,6 +198,7 @@ impl<H: Host> DuelBuilder<H> {
             events: crate::chain::EventQueues::default(),
             unported_calls: Vec::new(),
             out: Vec::new(),
+            out_generated: 0,
             returns: Vec::new(),
             return_cards: crate::processor::ReturnCards::default(),
             lua: Some(lua),
@@ -242,6 +243,9 @@ pub struct Duel<H: Host> {
     pub(crate) unported_calls: Vec<String>,
     /// Framed messages not yet taken. Upstream: `duel::buff`.
     pub(crate) out: Vec<u8>,
+    /// How much of `out` an earlier `process` call generated: upstream's `buff`, cleared when the next
+    /// `process` starts, while messages queued since (card creation, script calls) survive.
+    pub(crate) out_generated: usize,
     /// The latest response. Upstream: `field::returns`.
     pub(crate) returns: Vec<u8>,
     /// Upstream: `field::return_cards`.
@@ -2087,7 +2091,6 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let grave = self.field.players[pi].grave.clone();
         let main = self.field.players[pi].main.clone();
         let rpn = rp;
-        let rp = crate::types::Player::from_id(rp);
         let reasoned = |this: &mut Self, id: CardId, loc: u64, pos: u64| {
             let k = &mut this.cards[id.0 as usize];
             k.position = pos as u32;
@@ -2175,7 +2178,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             self.cards[id.0 as usize].sequence = seq[i];
             let (re, r, rp) = {
                 let k = &self.cards[id.0 as usize];
-                (k.reason_effect, k.reason, k.reason_player.map_or(2, |p| p.id()))
+                (k.reason_effect, k.reason, k.reason_player)
             };
             self.raise_single_event(*id, None, c::EVENT_MOVE as u32, re, r, rp, tp.id(), 0);
         }
@@ -3430,11 +3433,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn card_set_reason_player(&mut self, card: CardId, player: u8) -> bool {
-        match player {
-            0 => self.cards[card.0 as usize].reason_player = Some(Player::One),
-            1 => self.cards[card.0 as usize].reason_player = Some(Player::Two),
-            _ => return false,
+        // upstream accepts 0..=PLAYER_ALL
+        if player > 3 {
+            return false;
         }
+        self.cards[card.0 as usize].reason_player = player;
         true
     }
 

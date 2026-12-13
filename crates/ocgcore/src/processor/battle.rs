@@ -209,7 +209,7 @@ impl<H: Host> Duel<H> {
                     k.temp_reason.1 = k.reason_effect;
                     k.temp_reason.2 = k.reason_player;
                     k.reason_effect = effect;
-                    k.reason_player = controller;
+                    k.reason_player = controller.map_or(crate::chain::PLAYER_NONE, Player::id);
                 }
                 self.destroy_cards(others, None, c::REASON_RULE as u32, c::PLAYER_SELFDES as u8, 0);
                 Flow::Next
@@ -232,7 +232,7 @@ impl<H: Host> Duel<H> {
                     k.temp_reason.1 = k.reason_effect;
                     k.temp_reason.2 = k.reason_player;
                     k.reason_effect = Some(e);
-                    k.reason_player = Player::from_id(hp);
+                    k.reason_player = hp;
                     self.send_to_cards(vec![id], None, c::REASON_EFFECT as u32, None, None, GRAVE, 0, c::POS_FACEUP as u32, false);
                 }
                 Flow::Restart
@@ -256,7 +256,7 @@ impl<H: Host> Duel<H> {
                     k.temp_reason.1 = k.reason_effect;
                     k.temp_reason.2 = k.reason_player;
                     k.reason_effect = Some(e);
-                    k.reason_player = Player::from_id(hp);
+                    k.reason_player = hp;
                     self.destroy_cards(vec![id], Some(e), c::REASON_EFFECT as u32, c::PLAYER_SELFDES as u8, 0);
                 }
                 Flow::Restart
@@ -805,7 +805,7 @@ impl<H: Host> Duel<H> {
                 if reason_effect.is_some() {
                     card.reason_effect = reason_effect;
                 }
-                card.reason_player = Player::from_id(reason_player);
+                card.reason_player = reason_player;
             }
             card.status |= c::STATUS_DESTROY_CONFIRMED as u32;
             card.sendto = super::cards::SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: destination, sequence: 0 };
@@ -1563,7 +1563,7 @@ impl<H: Host> Duel<H> {
                     let card = &mut self.cards[id.0 as usize];
                     card.reason_card = other;
                     card.reason = c::REASON_BATTLE as u32;
-                    card.reason_player = other_controller;
+                    card.reason_player = other_controller.map_or(crate::chain::PLAYER_NONE, Player::id);
                     card.sendto = super::cards::SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
                     card.status |= c::STATUS_DESTROY_CONFIRMED as u32;
                     // `EFFECT_BATTLE_DESTROY_REDIRECT` on the other monster sends a destroyed monster elsewhere

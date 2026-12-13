@@ -400,7 +400,7 @@ impl<H: Host> Duel<H> {
             card.temp_reason = (card.reason, card.reason_effect, card.reason_player);
             card.reason = reason;
             card.reason_effect = reason_effect;
-            card.reason_player = reason_player;
+            card.reason_player = reason_player.map_or(crate::chain::PLAYER_NONE, Player::id);
             let mut p = playerid;
             // sent to the hand from the deck without a player: the hand of the controller
             if p.is_none() && destination == HAND && card.location == DECK && reason_player.is_some() && card.controller == reason_player {
@@ -449,7 +449,7 @@ impl<H: Host> Duel<H> {
         }
         // `PLAYER_SELFDES` is not a `Player`: a self-destroy keeps it for the group events
         let rp = if selfdes { c::PLAYER_SELFDES as u8 } else { reason_player.map_or(crate::chain::PLAYER_NONE, Player::id) };
-        let card_rp = |k: &crate::card::Card| k.reason_player.map_or(crate::chain::PLAYER_NONE, Player::id);
+        let card_rp = |k: &crate::card::Card| k.reason_player;
         match step {
             0 => {
                 let mut kept = Vec::with_capacity(targets.len());
@@ -776,7 +776,7 @@ impl<H: Host> Duel<H> {
                     let card = &mut self.cards[id.0 as usize];
                     card.sendto.location = GRAVE;
                     card.reason_effect = effect;
-                    card.reason_player = Player::from_id(rp);
+                    card.reason_player = rp;
                     card.reason = reason;
                 }
                 Flow::Next
@@ -806,11 +806,11 @@ impl<H: Host> Duel<H> {
                         w.u32(card.reason);
                     });
                     let card = &self.cards[id.0 as usize];
-                    let (e, r, rp) = (card.reason_effect, card.reason, card.reason_player.map_or(crate::chain::PLAYER_NONE, Player::id));
+                    let (e, r, rp) = (card.reason_effect, card.reason, card.reason_player);
                     self.raise_single_event(id, None, c::EVENT_TO_GRAVE as u32, e, r, rp, 0, 0);
                     tograve.push(id);
                     let card = &self.cards[id.0 as usize];
-                    let (e, r, rp) = (card.reason_effect, card.reason, card.reason_player.map_or(crate::chain::PLAYER_NONE, Player::id));
+                    let (e, r, rp) = (card.reason_effect, card.reason, card.reason_player);
                     self.raise_single_event(id, None, c::EVENT_MOVE as u32, e, r, rp, 0, 0);
                     discarded.push(id);
                 }
@@ -841,7 +841,7 @@ impl<H: Host> Duel<H> {
             card.temp_reason = (card.reason, card.reason_effect, card.reason_player);
             card.reason = reason;
             card.reason_effect = reason_effect;
-            card.reason_player = reason_player;
+            card.reason_player = reason_player.map_or(crate::chain::PLAYER_NONE, Player::id);
             card.sendto = SendToParam { player: Some(card.owner), position: c::POS_FACEUP as u32, location: GRAVE, sequence: 0 };
         }
         self.proc.emplace(Unit::Release { targets, group: None, reason_effect, reason, reason_player });

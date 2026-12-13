@@ -25,7 +25,7 @@ impl<H: Host> Duel<H> {
     /// The Lua view of a card's `current.reason*`: `(reason_effect, reason, reason_player)`.
     fn card_reason_triple(&self, card: CardId) -> (Option<EffectId>, u32, u8) {
         let k = &self.cards[card.0 as usize];
-        (k.reason_effect, k.reason, k.reason_player.map_or(PLAYER_NONE, Player::id))
+        (k.reason_effect, k.reason, k.reason_player)
     }
 
     fn restore_temp_reason(&mut self, card: CardId) {
@@ -489,7 +489,7 @@ impl<H: Host> Duel<H> {
                     k.temp_reason = (k.reason, k.reason_effect, k.reason_player);
                     k.reason = (c::REASON_EFFECT | c::REASON_DESTROY | c::REASON_REPLACE) as u32;
                     k.reason_effect = None;
-                    k.reason_player = k.controller;
+                    k.reason_player = k.controller.map_or(PLAYER_NONE, Player::id);
                     k.sendto = super::cards::SendToParam { player: Some(k.owner), position: c::POS_FACEUP as u32, location: crate::field::GRAVE, sequence: 0 };
                     targets.push(rep);
                 }
@@ -536,7 +536,7 @@ impl<H: Host> Duel<H> {
                     }
                     card.reason |= c::REASON_DESTROY as u32;
                     let control = card.controller.expect("on the field or in hand");
-                    let (e, r, p) = (card.reason_effect, card.reason, card.reason_player.map_or(PLAYER_NONE, Player::id));
+                    let (e, r, p) = (card.reason_effect, card.reason, card.reason_player);
                     self.core.hint_timing[usize::from(control.id())] |= timing::DESTROY;
                     self.raise_single_event(id, None, c::EVENT_DESTROY as u32, e, r, p, 0, 0);
                     kept.push(id);

@@ -372,7 +372,7 @@ impl<H: Host> Duel<H> {
                     self.adjust_all();
                 }
                 self.cards[target.0 as usize].reason_effect = None;
-                self.cards[target.0 as usize].reason_player = Some(player);
+                self.cards[target.0 as usize].reason_player = player.id();
                 Flow::Jump(7)
             }
             7 => {
@@ -383,7 +383,7 @@ impl<H: Host> Duel<H> {
                     k.summon_location = crate::field::HAND;
                     k.summon_type = (value & 0x0fff_ffff) | 0x1000_0000;
                     k.reason_effect = Some(pe);
-                    k.reason_player = Some(player);
+                    k.reason_player = player.id();
                 }
                 self.set_returns_i32(1);
                 if self.effects[pe.0 as usize].operation != 0 {
@@ -591,7 +591,7 @@ impl<H: Host> Duel<H> {
                 }
                 self.cards[target.0 as usize].summon_player = Some(player);
                 self.cards[target.0 as usize].reason_effect = None;
-                self.cards[target.0 as usize].reason_player = Some(player);
+                self.cards[target.0 as usize].reason_player = player.id();
                 Flow::Jump(7)
             }
             8 => {
