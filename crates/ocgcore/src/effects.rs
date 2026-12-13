@@ -668,6 +668,7 @@ impl<H: Host> Duel<H> {
     /// Upstream: `card::reset(id, reset_type)`. State this port does not track (counters,
     /// attack bookkeeping beyond `announce_count`, control-status effects) cannot be non-empty
     /// for an admitted effect, so only the tracked parts are applied.
+    /// Upstream: `card::reset_effect_count` (the recharge of every count-limited effect inside).
     pub(crate) fn card_reset(&mut self, card_id: CardId, id: u32, reset_type: u32) {
         let t = u64::from(reset_type);
         if ![c::RESET_EVENT, c::RESET_PHASE, c::RESET_CODE, c::RESET_COPY, c::RESET_CARD].contains(&t) {
@@ -1351,6 +1352,60 @@ impl<H: Host> Duel<H> {
         let mut args = vec![CArg::Effect(Some(effect_id))];
         args.extend_from_slice(extra);
         self.check_condition_args(function, &args)
+    }
+
+    /// Upstream: `card::check_unique_code`: whether `other` matches the uniqueness rule of `ucard` (a code, or the
+    /// predicate `Card:SetUniqueOnField` was given: `unique_code == 1`, called with `other`).
+    pub(crate) fn card_check_unique_code(&mut self, ucard: CardId, other: CardId) -> bool {
+        let (ucode, function) = {
+            let k = &self.cards[ucard.0 as usize];
+            (k.unique_code, k.unique_function)
+        };
+        if ucode == 0 {
+            return false;
+        }
+        if ucode == 1 {
+            return self.get_function_value_args(function, &[CArg::Card(other)]) != 0;
+        }
+        let (c1, c2) = (self.card_get_code(other), self.card_get_another_code(other));
+        c1 == ucode || (c2 != 0 && c2 == ucode)
+    }
+
+    /// `interpreter::get_function_value(function, n)`: the first result of the registry function as an integer
+    /// (a boolean as 0/1); 0 when the handle is 0 or the call fails (the error is logged).
+    pub(crate) fn get_function_value_args(&mut self, function: i32, args: &[CArg]) -> i64 {
+        if function == 0 {
+            return 0;
+        }
+        let handles: Vec<Option<crate::script::lua::ObjHandle>> = args
+            .iter()
+            .map(|a| match *a {
+                CArg::Effect(Some(e)) => Some(self.effects[e.0 as usize].lua.clone()),
+                CArg::Card(c) => Some(self.cards[c.0 as usize].lua.clone()),
+                CArg::OptCard(c) => Some(c.map_or_else(crate::script::lua::ObjHandle::default, |c| self.cards[c.0 as usize].lua.clone())),
+                CArg::Effect(None) => Some(crate::script::lua::ObjHandle::default()),
+                CArg::Group(g) => Some(self.handle_of_group(g)),
+                CArg::Int(_) | CArg::Bool(_) => None,
+            })
+            .collect();
+        let mut errors = Vec::new();
+        let result = self.with_lua(|lua| {
+            let params: Vec<crate::script::lua::Param<'_>> = args
+                .iter()
+                .zip(&handles)
+                .map(|(a, h)| match (a, h) {
+                    (CArg::Int(v), _) => crate::script::lua::Param::Int(*v),
+                    (CArg::Bool(v), _) => crate::script::lua::Param::Bool(*v),
+                    (_, Some(h)) => crate::script::lua::Param::Object(h),
+                    _ => crate::script::lua::Param::Int(0),
+                })
+                .collect();
+            lua.call_value_function(function, &params, &mut |m| errors.push(m.to_owned()))
+        });
+        for m in errors {
+            self.host_mut().log(crate::api::LogKind::Error, &m);
+        }
+        result.and_then(|v| v.first().copied()).unwrap_or(0)
     }
 
     /// `interpreter::check_condition(function, n)` with a mix of effect, card and integer parameters.

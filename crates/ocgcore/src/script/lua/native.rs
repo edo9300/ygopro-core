@@ -297,10 +297,72 @@ impl Cx<'_> {
         })
     }
 
-    /// Releases a reference made by [`Cx::function_ref`]. Upstream: `release_function_handle`.
+    /// Releases a reference made by [`Cx::function_ref`]. Upstream: `interpreter::release_function_handle`.
     pub fn release_ref(&mut self, handle: i32) {
         // SAFETY: valid state; `luaL_unref` ignores `LUA_NOREF` and does not raise.
         unsafe { ffi::luaL_unref(self.l, ffi::LUA_REGISTRYINDEX, handle) };
+    }
+
+    /// Runs a garbage collection (`full`) or one step. Upstream: `interpreter::collect`.
+    pub fn collect(&mut self, full: bool) {
+        // SAFETY: valid state.
+        unsafe { ffi::lua_gc(self.l, if full { ffi::LUA_GCCOLLECT } else { ffi::LUA_GCSTEP }, 0 as c_int) };
+    }
+
+    /// Whether the running thread can yield (`lua_isyieldable`: a coroutine, not the main chunk).
+    #[must_use]
+    pub fn is_yieldable(&self) -> bool {
+        // SAFETY: valid state.
+        unsafe { ffi::lua_isyieldable(self.l) != 0 }
+    }
+
+    /// The first branch of `Debug.CardToStringWrapper`: when `Debug.CardToString` is defined, calls it with argument 1
+    /// and leaves its result as the one value to return (`true`); otherwise leaves the stack alone (`false`).
+    ///
+    /// # Errors
+    /// The error of the call, as a script error.
+    pub fn call_debug_card_to_string(&mut self) -> Result<bool, ScriptError> {
+        if !self.reserve_slots(4) {
+            return Ok(false);
+        }
+        // SAFETY: valid state; four slots were reserved; every path restores the stack, or leaves the result on top
+        // of the entry height plus the `Debug` table, which the returned count excludes.
+        unsafe {
+            let top = ffi::lua_gettop(self.l);
+            ffi::lua_getglobal(self.l, c"Debug".as_ptr());
+            if ffi::lua_type(self.l, -1) != ffi::LUA_TTABLE {
+                ffi::lua_settop(self.l, top);
+                return Ok(false);
+            }
+            ffi::lua_pushlstring(self.l, c"CardToString".as_ptr(), 12);
+            ffi::lua_rawget(self.l, -2);
+            if ffi::lua_type(self.l, -1) == ffi::LUA_TNIL {
+                ffi::lua_settop(self.l, top);
+                return Ok(false);
+            }
+            ffi::lua_pushvalue(self.l, 1);
+            if super::handle::pcall_traced(self.l, 1, 1) {
+                self.pushed += 1;
+                return Ok(true);
+            }
+            let mut len = 0usize;
+            let p = ffi::lua_tolstring(self.l, -1, &raw mut len);
+            let text = if p.is_null() { String::new() } else { String::from_utf8_lossy(std::slice::from_raw_parts(p.cast::<u8>(), len)).into_owned() };
+            ffi::lua_settop(self.l, top);
+            Err(ScriptError::new(text))
+        }
+    }
+
+    /// Pushes `"<typename>: <pointer>"` for argument `idx` (`lua_pushfstring(L, "%s: %p", luaL_typename, lua_topointer)`).
+    pub fn push_type_and_pointer(&mut self, idx: i32) {
+        // SAFETY: valid state; `lua_typename` returns a static string.
+        let text = unsafe {
+            let kind = std::ffi::CStr::from_ptr(ffi::lua_typename(self.l, ffi::lua_type(self.l, idx))).to_string_lossy().into_owned();
+            let ptr = ffi::lua_topointer(self.l, idx);
+            // glibc prints a null `%p` as "(nil)"
+            if ptr.is_null() { format!("{kind}: (nil)") } else { format!("{kind}: {ptr:p}") }
+        };
+        self.push_str(&text);
     }
 
     /// Whether argument `idx` is a boolean.

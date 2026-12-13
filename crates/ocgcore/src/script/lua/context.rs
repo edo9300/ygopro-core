@@ -327,7 +327,7 @@ pub(crate) trait DuelAccess {
     /// `Card.IsAbleTo{Hand,Grave,Remove}`; `None` when a CANNOT_TO_* effect exists (not ported).
     fn card_able_to(&mut self, card: crate::ids::CardId, to: SendTo, player: Option<u8>, pos: u32) -> Option<bool>;
     fn card_able_to_args(&mut self, card: crate::ids::CardId, kind: u8, player: Option<u8>, pos: u32, reason: u32, re: Option<crate::ids::EffectId>) -> bool;
-    fn card_able_to_cost(&mut self, card: crate::ids::CardId, to: SendTo, player: Option<u8>, pos: u32) -> Option<bool>;
+    fn card_able_to_cost(&mut self, card: crate::ids::CardId, to: SendTo, player: Option<u8>, pos: u32, re: Option<crate::ids::EffectId>) -> bool;
     /// `filter_player_effect` for one code (player flag effects).
     fn player_effects_with_code(&mut self, player: u8, code: u32) -> Vec<crate::ids::EffectId>;
     /// `field::get_player_effect`: every available aura effect for the player (any code when 0).
@@ -429,6 +429,8 @@ pub(crate) trait DuelAccess {
     fn copy_effect(&mut self, card: crate::ids::CardId, code: u32, reset: u32, count: u8) -> Result<i32, String>;
     /// `Card.ReplaceEffect(code, reset[, count])` (and `Card.Recreate`'s effect replacement when `recreating`).
     fn replace_effect(&mut self, card: crate::ids::CardId, code: u32, reset: u32, count: u8, recreating: bool) -> Result<i32, String>;
+    /// `duel::uncopy`: the Lua handles of the effects a copy refused to register, to be marked deleted.
+    fn take_uncopied_effect_handles(&mut self) -> Vec<crate::script::lua::ObjHandle>;
     /// `card::recreate(code)`: reads the printed data of `code` into the card. False for code 0.
     fn recreate_card_data(&mut self, card: crate::ids::CardId, code: u32) -> bool;
     /// Overwrites printed data fields (`None` keeps the field).
@@ -443,6 +445,10 @@ pub(crate) trait DuelAccess {
     /// `Duel.CalculateDamage`.
     fn calculate_damage(&mut self, attacker: crate::ids::CardId, target: Option<crate::ids::CardId>, new_attack: bool);
     fn debug_pre_summon(&mut self, card: crate::ids::CardId, summon_type: u32, location: u8, sequence: u32);
+    /// `Debug.ReloadFieldBegin`: clears the duel; returns the Lua handles of the dropped cards and effects.
+    fn debug_reload_field_begin(&mut self, flag: u64, rule: u8, build: bool) -> Vec<crate::script::lua::ObjHandle>;
+    /// `Debug.ReloadFieldEnd` (before its yield).
+    fn debug_reload_field_end(&mut self);
     fn debug_pre_add_counter(&mut self, card: crate::ids::CardId, countertype: u16, count: u16);
     fn debug_string_message(&mut self, message: u8, text: &[u8]);
     fn negate_summon(&mut self, cards: Vec<crate::ids::CardId>) -> Result<(), String>;
@@ -509,9 +515,9 @@ pub(crate) trait DuelAccess {
     fn battle_flags(&self) -> (u8, bool, [u32; 2]);
     fn set_attack_cost_paid(&mut self, paid: u8);
     fn set_battle_damage(&mut self, player: u8, amount: u32);
-    /// `Card:SetUniqueOnField` with a code: stores the uniqueness data and registers the
+    /// `Card:SetUniqueOnField` with a code (`function` is 0) or a function (`code` is 1 and `function` its registry handle): stores the uniqueness data and registers the
     /// `EFFECT_UNIQUE_CHECK` marker. Errors when the card is already on the matching location.
-    fn set_unique_on_field(&mut self, card: crate::ids::CardId, pos: [u8; 2], code: u32, location: u32) -> Result<(), String>;
+    fn set_unique_on_field(&mut self, card: crate::ids::CardId, pos: [u8; 2], code: u32, function: i32, location: u32) -> Result<(), String>;
     /// `field::check_unique_onfield` as a boolean (`true` when a uniqueness effect is violated).
     fn check_unique_onfield(&mut self, card: crate::ids::CardId, controller: u8, location: u32, ignore: Option<crate::ids::CardId>) -> bool;
     /// `Duel.SpecialSummonRule`: queues the procedure summon (resumed after the chain when one is open).
@@ -652,7 +658,7 @@ pub(crate) trait DuelAccess {
     fn card_is_extra_link_state(&mut self, card: crate::ids::CardId) -> bool;
     fn field_linked_zone_lua(&mut self, player: u8, free: bool) -> u32;
     fn field_linked_cards_lua(&mut self, player: u8, location1: u8, location2: u8) -> Vec<crate::ids::CardId>;
-    fn card_able_to_cost_zone(&mut self, card: crate::ids::CardId, kind: u8, player: Option<u8>) -> Option<bool>;
+    fn card_able_to_cost_zone(&mut self, card: crate::ids::CardId, kind: u8, player: Option<u8>, re: Option<crate::ids::EffectId>) -> bool;
     fn reason_player_value(&self) -> u8;
     fn player_can_release_lua(&mut self, player: u8, card: crate::ids::CardId, reason: u32, effect: Option<crate::ids::EffectId>) -> bool;
     fn player_can_send_to_lua(&mut self, kind: u8, player: u8, card: crate::ids::CardId, reason: u32, effect: Option<crate::ids::EffectId>) -> bool;
@@ -720,7 +726,7 @@ pub(crate) trait DuelAccess {
     fn card_synchro_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_ritual_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_check_xyz_level(&mut self, card: crate::ids::CardId, xyz: Option<crate::ids::CardId>, lv: u32) -> bool;
-    fn card_is_not_tuner(&mut self, card: crate::ids::CardId) -> Option<bool>;
+    fn card_is_not_tuner(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>, player: u8) -> bool;
     fn card_original_code_rule(&mut self, card: crate::ids::CardId) -> Option<(u32, u32)>;
     fn effect_activatable_lua(&mut self, effect: crate::ids::EffectId, player: u8, neglect_loc: bool, neglect_target: bool) -> bool;
     fn lua_change_target_cards(&mut self, chaincount: u8, targets: Vec<crate::ids::CardId>);

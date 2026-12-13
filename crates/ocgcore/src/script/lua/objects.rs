@@ -184,7 +184,8 @@ impl Cx<'_> {
     }
 }
 
-/// Pushes an object's userdata (strong if available, else via the weak table), or nil.
+/// Pushes an object's userdata (strong if available, else via the weak table), or nil. Upstream:
+/// `interpreter::push_weak_ref` for the weak branch.
 ///
 /// # Safety
 /// `l` must be a valid state with room for 2 more stack slots, whose weak table is `weak_table`.
@@ -231,6 +232,26 @@ impl Cx<'_> {
         // SAFETY: valid state; the transient pushes are balanced and fit in the slots Lua
         // guarantees a native function (LUA_MINSTACK).
         unsafe { register_raw(self.l, weak_table, kind, id, weak) }
+    }
+
+    /// Marks the object deleted in its userdata (scripts still holding it see `Deleted`) and drops the strong
+    /// reference; the in-native twin of [`State::delete_object`]. Upstream: `interpreter::unregister_effect` (as
+    /// reached by `duel::delete_effect`).
+    pub fn delete_object(&mut self, h: &mut ObjHandle) {
+        if h.strong == 0 || !self.reserve_slots(1) {
+            return;
+        }
+        // SAFETY: valid state; the registry slot holds one of our userdata; one slot was reserved and popped again.
+        unsafe {
+            ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(h.strong));
+            let p = ffi::lua_touserdata(self.l, -1);
+            if !p.is_null() {
+                std::ptr::copy_nonoverlapping(encode(ObjRef::Deleted).as_ptr(), p.cast::<u8>(), PAYLOAD);
+            }
+            ffi::lua_settop(self.l, -2);
+            ffi::luaL_unref(self.l, ffi::LUA_REGISTRYINDEX, h.strong);
+        }
+        h.strong = 0;
     }
 
     /// Compiles and runs a chunk with actions forbidden. Upstream: `interpreter::load_script`; the
@@ -354,7 +375,7 @@ impl Cx<'_> {
 }
 
 /// `__gc` for groups: queue the id so the core can free the group.
-/// Upstream: `libgroup.cpp: __gc`.
+/// Upstream: `Group.__gc` (`libgroup.cpp`).
 // The signature is fixed by `NativeFn`.
 #[allow(clippy::unnecessary_wraps)]
 fn group_gc(cx: &mut Cx<'_>) -> Result<super::Flow, super::ScriptError> {
@@ -392,7 +413,8 @@ impl State {
     /// Creates the userdata for an object. Strong objects are anchored in the registry; weak ones
     /// (groups) in the weak-valued table, so Lua may collect them once unpinned.
     ///
-    /// Upstream: `interpreter::register_obj`.
+    /// Upstream: `interpreter::register_obj`, which `interpreter::register_effect` (strong) and
+    /// `interpreter::register_group` (weak) call.
     ///
     /// # Panics
     /// Never in practice: the table names contain no NUL bytes.
@@ -421,7 +443,8 @@ impl State {
         unsafe { push_object_raw(self.l, weak_table, h) }
     }
 
-    /// Adds a core-side owner; pins a weak object with a strong reference on the first one.
+    /// Adds a core-side owner; pins a weak object with a strong reference on the first one (upstream
+    /// `interpreter::strong_from_weak_ref`, which pushes the weak entry with `interpreter::push_weak_ref`).
     /// Upstream: `lua_obj::incr_ref`.
     pub fn pin(&mut self, h: &mut ObjHandle) {
         if h.strong == 0 {

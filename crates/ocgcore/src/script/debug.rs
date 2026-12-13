@@ -113,6 +113,49 @@ fn string_message(cx: &mut Cx<'_>, message: u64) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Debug.ReloadFieldBegin(flag[, rule = 3[, build = false]])`: drops every card, effect and the field (`duel::clear`), then
+/// sets the duel options.
+fn reload_field_begin(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let flag = u64::from_lua(cx, 1)?;
+    let rule = Option::<u8>::from_lua(cx, 2)?.unwrap_or(3);
+    let build = Option::<bool>::from_lua(cx, 3)?.unwrap_or(false);
+    let handles = match cx.context::<DuelHandle>() {
+        Some(h) => h.duel().debug_reload_field_begin(flag, rule, build),
+        None => Vec::new(),
+    };
+    for mut handle in handles {
+        cx.delete_object(&mut handle);
+    }
+    // `lua->collect(true)`: groups that only lived in dropped variables go now
+    cx.collect(true);
+    Ok(Flow::Return)
+}
+
+/// `Debug.ReloadFieldEnd()`: queues `MSG_RELOAD_FIELD`; yields when called from a coroutine.
+fn reload_field_end(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    if let Some(h) = cx.context::<DuelHandle>() {
+        h.duel().debug_reload_field_end();
+    }
+    Ok(if cx.is_yieldable() { Flow::Yield } else { Flow::Return })
+}
+
+/// `Debug.CardToStringWrapper(value)`: `Debug.CardToString(card)` when a script defines it, else `"<type>: <pointer>"`
+/// (the `__tostring` of every `c<code>` class table).
+fn card_to_string_wrapper(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    match cx.object(1) {
+        Some(crate::script::lua::ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(crate::script::lua::ObjRef::Live(crate::script::lua::ObjKind::Card, _)) => {
+            if cx.call_debug_card_to_string()? {
+                return Ok(Flow::Return);
+            }
+        }
+        _ => {}
+    }
+    cx.push_type_and_pointer(1);
+    Ok(Flow::Return)
+}
+
 /// `Debug.SetAIName(name)`.
 fn set_ai_name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     string_message(cx, crate::types::constants::MSG_AI_NAME)
@@ -127,6 +170,6 @@ fn show_hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 pub fn register(state: &mut State) {
     state.register_library(
         "Debug",
-        &[("Message", message), ("PrintStacktrace", print_stacktrace), ("AddCard", add_card), ("PreEquip", pre_equip), ("PreSetTarget", pre_set_target), ("SetPlayerInfo", set_player_info), ("PreSummon", pre_summon), ("PreAddCounter", pre_add_counter), ("SetAIName", set_ai_name), ("ShowHint", show_hint)],
+        &[("Message", message), ("PrintStacktrace", print_stacktrace), ("AddCard", add_card), ("PreEquip", pre_equip), ("PreSetTarget", pre_set_target), ("SetPlayerInfo", set_player_info), ("PreSummon", pre_summon), ("PreAddCounter", pre_add_counter), ("ReloadFieldBegin", reload_field_begin), ("ReloadFieldEnd", reload_field_end), ("CardToStringWrapper", card_to_string_wrapper), ("SetAIName", set_ai_name), ("ShowHint", show_hint)],
     );
 }

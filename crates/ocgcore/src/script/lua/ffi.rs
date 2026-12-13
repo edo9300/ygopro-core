@@ -87,6 +87,9 @@ extern "C-unwind" {
     pub fn lua_pushlightuserdata(l: *mut lua_State, p: *mut c_void);
     pub fn lua_touserdata(l: *mut lua_State, idx: c_int) -> *mut c_void;
     pub fn lua_error(l: *mut lua_State) -> c_int;
+    pub fn lua_isyieldable(l: *mut lua_State) -> c_int;
+    pub fn lua_topointer(l: *mut lua_State, idx: c_int) -> *const c_void;
+    pub fn lua_typename(l: *mut lua_State, tp: c_int) -> *const c_char;
     pub fn lua_yieldk(l: *mut lua_State, nresults: c_int, ctx: isize, k: Option<lua_KFunction>) -> c_int;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_resume(l: *mut lua_State, from: *mut lua_State, nargs: c_int, nres: *mut c_int) -> c_int;

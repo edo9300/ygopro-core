@@ -753,6 +753,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// The framed messages produced so far, which are cleared. Upstream: `OCG_DuelGetMessage`.
+    /// Upstream: `duel::generate_buffer`, `duel::write_buffer` (the framed messages are the buffer).
     pub fn take_messages(&mut self) -> Vec<u8> {
         self.out_generated = 0;
         std::mem::take(&mut self.out)
@@ -792,6 +793,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Stores the answer to the pending prompt. Upstream: `OCG_DuelSetResponse`.
+    /// Upstream: `duel::set_response`.
     pub fn respond(&mut self, bytes: &[u8]) {
         self.returns = bytes.to_vec();
     }

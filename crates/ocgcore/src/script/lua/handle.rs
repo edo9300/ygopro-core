@@ -36,7 +36,16 @@ impl LuaRef {
         self.data().current.get().expect("the state has a running thread").as_ptr()
     }
 
-    /// Releases a registry reference to a function. Upstream: `release_function_handle`.
+    /// A non-owning [`State`] over the running thread: lets the core use the loader and object registration from inside a
+    /// native function, when the duel's own `State` is moved out (`Duel::run_script`). It never closes the Lua state.
+    #[must_use]
+    pub fn state_view(&self) -> std::mem::ManuallyDrop<State> {
+        // SAFETY: `data` is the boxed `StateData` of the live state; the `ManuallyDrop` keeps this second `Box` from
+        // freeing it and from closing the state, and the view is only used while the owner is suspended inside a native.
+        std::mem::ManuallyDrop::new(State { l: self.l(), data: unsafe { Box::from_raw(self.data.cast_mut()) } })
+    }
+
+    /// Releases a registry reference to a function. Upstream: `interpreter::release_function_handle`.
     pub fn release_function(&self, function: i32) {
         // SAFETY: valid state; `luaL_unref` ignores `LUA_NOREF` and does not raise.
         unsafe { ffi::luaL_unref(self.l(), ffi::LUA_REGISTRYINDEX, function) };
@@ -116,7 +125,7 @@ impl LuaRef {
         depth.set(depth.get() - 1);
     }
 
-    /// Pushes the call's function and arguments. Returns false (stack restored, logged) if the
+    /// Pushes the call's function and arguments (`interpreter::push_param`). Returns false (stack restored, logged) if the
     /// function is missing.
     ///
     /// # Safety
@@ -150,7 +159,9 @@ impl LuaRef {
     }
 
     /// Calls the registry function `function`; every result becomes an integer (booleans 0/1,
-    /// floats rounded, anything else 0). Upstream: `get_function_value(.., std::vector&)`.
+    /// floats rounded, anything else 0). Upstream: `interpreter::get_function_value` (the vector overload) over
+    /// `interpreter::call_function`; every failure message goes to `log` like `interpreter::ret_fail` (the Lua
+    /// stack trace it prints first is not reproduced).
     pub fn call_value_function(&self, function: i32, params: &[Param<'_>], log: &mut dyn FnMut(&str)) -> Option<Vec<i64>> {
         if function == 0 {
             log("\"CallFunction\": attempt to call a null function.");
