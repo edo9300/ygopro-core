@@ -47,6 +47,17 @@ impl<H: Host> Duel<H> {
         out
     }
 
+    /// Upstream: `field::get_linked_cards`: the cards in the zones `player` points to (in `location1`) and in the zones the
+    /// other player's Link Monsters point to (in `location2`).
+    pub(crate) fn field_get_linked_cards(&mut self, player: u8, location1: u8, location2: u8) -> Vec<CardId> {
+        let p = usize::from(player);
+        let z0 = self.field_linked_zone(p, false, false);
+        let z1 = self.field_linked_zone(1 - p, false, false);
+        let mut out = self.cards_in_zone(z0, p, location1);
+        out.extend(self.cards_in_zone(z1, 1 - p, location2));
+        out
+    }
+
     /// Upstream: `card::get_column_zone`.
     pub(crate) fn card_column_zone(&self, card: CardId, loc1: u32, left: i32, right: i32) -> u32 {
         let k = &self.cards[card.0 as usize];

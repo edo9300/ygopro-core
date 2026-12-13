@@ -20,7 +20,8 @@ pub(crate) enum Dest {
 }
 
 impl<H: Host> Duel<H> {
-    /// Upstream: `field::is_player_can_send_to_*` / `is_player_can_remove`. Hand and Deck pass
+    /// Upstream: `field::is_player_can_send_to_grave`, `field::is_player_can_send_to_hand`, `field::is_player_can_send_to_deck`
+    /// and `field::is_player_can_remove`. Hand and Deck pass
     /// `(reason_effect, reason)` to the target function, Grave and Remove pass `(reason, reason_effect)`.
     pub(crate) fn player_can_send_to(&mut self, dest: Dest, player: u8, card: CardId, reason: u32, re: Option<EffectId>) -> bool {
         let code = match dest {
@@ -44,6 +45,41 @@ impl<H: Host> Duel<H> {
         if dest == Dest::Hand {
             let ed = self.field.extra_deck_types();
             if self.cards[card.0 as usize].is_extra_deck_monster(ed) && !self.player_can_send_to(Dest::Deck, player, card, reason, re) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Upstream: `field::is_player_can_discard_hand`: `card` is in the hand and no `EFFECT_CANNOT_DISCARD_HAND` effect of
+    /// `player` refuses it (an effect without a target function refuses everything).
+    pub(crate) fn player_can_discard_hand(&mut self, player: u8, card: CardId, peffect: Option<EffectId>, reason: u32) -> bool {
+        if u64::from(self.cards[card.0 as usize].location) != c::LOCATION_HAND {
+            return false;
+        }
+        for peff in self.filter_player_effect(player, c::EFFECT_CANNOT_DISCARD_HAND) {
+            let target = self.effects[peff.0 as usize].target;
+            if target == 0 {
+                return false;
+            }
+            let args = [CArg::Effect(Some(peff)), CArg::Card(card), CArg::Effect(peffect), CArg::Int(i64::from(reason))];
+            if self.check_condition_args(target, &args) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Upstream: `field::is_player_can_place_counter`: no `EFFECT_CANNOT_PLACE_COUNTER` effect of `player` refuses placing
+    /// `count` counters of `countertype` on `card`.
+    pub(crate) fn player_can_place_counter_on(&mut self, player: u8, card: CardId, countertype: u16, count: u16) -> bool {
+        for peff in self.filter_player_effect(player, c::EFFECT_CANNOT_PLACE_COUNTER) {
+            let target = self.effects[peff.0 as usize].target;
+            if target == 0 {
+                return false;
+            }
+            let args = [CArg::Effect(Some(peff)), CArg::Card(card), CArg::Int(i64::from(player)), CArg::Int(i64::from(countertype)), CArg::Int(i64::from(count))];
+            if self.check_condition_args(target, &args) {
                 return false;
             }
         }

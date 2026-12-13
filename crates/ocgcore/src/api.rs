@@ -318,8 +318,8 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.card_add_effect(card, effect)
     }
 
-    /// `field::is_player_can_discard_deck[_as_cost]`; `None` when a Graveyard redirect field effect
-    /// would have to be evaluated (not ported).
+    /// Upstream: `field::is_player_can_discard_deck` and `field::is_player_can_discard_deck_as_cost`; `None` only when
+    /// `card::is_capable_cost_to_grave` of the top card meets an effect whose handling is not ported.
     fn player_can_discard_deck(&mut self, player: u8, count: u32, as_cost: bool) -> Option<bool> {
         use crate::types::constants as c;
         let p = usize::from(player);
@@ -333,9 +333,23 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         if count == 1 && u64::from(self.cards[top.0 as usize].position) & c::POS_FACEUP != 0 {
             return self.card_able_to_cost(top, crate::script::lua::SendTo::Grave, Some(self.core.reason_player), 1);
         }
-        for q in 0..2u8 {
-            if !self.filter_player_effect(q, c::EFFECT_TO_GRAVE_REDIRECT).is_empty() {
-                return None;
+        let cant_remove_s = !self.player_can_action(player, c::EFFECT_CANNOT_REMOVE);
+        let cant_remove_o = !self.player_can_action(1 - player, c::EFFECT_CANNOT_REMOVE);
+        let reason_effect = self.core.reason_effect;
+        for peff in self.filter_field_effect(c::EFFECT_TO_GRAVE_REDIRECT) {
+            let redirect = self.effect_get_value(peff, None, &[]) as u32;
+            let p = self.effect_handler_player(peff);
+            if u64::from(redirect) & c::LOCATION_REMOVED != 0 {
+                if !self.card_removeable(top, p, c::POS_FACEUP as u32, c::REASON_EFFECT as u32, reason_effect) {
+                    continue;
+                }
+                if (cant_remove_s && p == player) || (cant_remove_o && p != player) {
+                    continue;
+                }
+            }
+            let (s_range, o_range) = (self.effects[peff.0 as usize].s_range, self.effects[peff.0 as usize].o_range);
+            if (p == player && u64::from(s_range) & c::LOCATION_DECK != 0) || (p != player && u64::from(o_range) & c::LOCATION_DECK != 0) {
+                return Some(false);
             }
         }
         Some(true)
@@ -412,10 +426,12 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    /// Upstream: `field::is_player_can_action`.
     fn player_can_action(&mut self, player: u8, code: u64) -> bool {
         self.filter_player_effect(player, code).iter().all(|e| self.effects[e.0 as usize].target != 0)
     }
 
+    /// Upstream: `field::is_player_can_summon` and, with `set`, `field::is_player_can_mset`.
     fn player_can_summon_card(&mut self, sumtype: u32, player: u8, card: CardId, toplayer: u8, set: bool) -> bool {
         use crate::effects::CArg;
         let sumtype = sumtype | 0x1000_0000;
@@ -461,6 +477,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         true
     }
 
+    /// Upstream: `field::is_player_can_flipsummon`.
     fn player_can_flip_summon_card(&mut self, player: u8, card: CardId) -> bool {
         use crate::effects::CArg;
         for e in self.filter_player_effect(player, c::EFFECT_CANNOT_FLIP_SUMMON) {
@@ -483,10 +500,16 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.player_can_spsummon_count(player, 1)
     }
 
-    fn player_can_spsummon_count(&mut self, player: u8, _count: u32) -> bool {
-        assert!(self.filter_player_effect(player, c::EFFECT_LEFT_SPSUMMON_COUNT).is_empty(), "EFFECT_LEFT_SPSUMMON_COUNT is not ported yet");
-        // `check_spsummon_counter` needs the count-limit effects, which are not ported
-        true
+    /// Upstream: `field::is_player_can_spsummon_count`.
+    fn player_can_spsummon_count(&mut self, player: u8, count: u32) -> bool {
+        let reason_effect = self.core.reason_effect;
+        for peff in self.filter_player_effect(player, c::EFFECT_LEFT_SPSUMMON_COUNT) {
+            let v = self.effect_get_value_args(peff, &[crate::effects::CArg::Effect(reason_effect), crate::effects::CArg::Int(i64::from(player))]) as i32;
+            if v < count as i32 {
+                return false;
+            }
+        }
+        self.check_spsummon_counter(player, count as u8)
     }
 
     fn player_can_spsummon_card(&mut self, player: u8, sumtype: u32, sumpos: u32, toplayer: u8, card: CardId) -> bool {
@@ -539,12 +562,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn field_linked_cards_lua(&mut self, player: u8, location1: u8, location2: u8) -> Vec<CardId> {
-        let p = usize::from(player);
-        let z0 = Duel::field_linked_zone(self, p, false, false);
-        let z1 = Duel::field_linked_zone(self, 1 - p, false, false);
-        let mut out = self.cards_in_zone(z0, p, location1);
-        out.extend(self.cards_in_zone(z1, 1 - p, location2));
-        out
+        self.field_get_linked_cards(player, location1, location2)
     }
 
     fn card_able_to_cost_zone(&mut self, card: CardId, kind: u8, player: Option<u8>) -> Option<bool> {
@@ -773,6 +791,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.filter_player_effect(turn_player, k::EFFECT_SKIP_BP).is_empty()
     }
 
+    /// Upstream: `field::summon` (`Processors::SummonRule`) and, with `set`, `field::mset` (`Processors::MonsterSet`).
     fn queue_summon(&mut self, player: u8, card: CardId, ignore_count: bool, set: bool, peffect: Option<crate::ids::EffectId>, min_tribute: u32, zone: u32) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.core.summon_cancelable = false;
@@ -788,6 +807,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    /// Upstream: `field::special_summon_rule`.
     fn queue_special_summon_rule(&mut self, player: u8, card: CardId, summon_type: u32) {
         self.core.summon_cancelable = false;
         self.proc.emplace(crate::processor::Unit::SpSummonRule { sumplayer: player, target: card, summon_type, proc_effect: None, is_mid_chain: false, group: None, it: 0 });
@@ -932,6 +952,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         !self.procedure_group_candidates(player, summon_type, true).is_empty()
     }
 
+    /// Upstream: `field::special_summon_rule_group`.
     fn queue_procedure_summon_group(&mut self, player: u8, summon_type: u32) {
         self.core.summon_cancelable = false;
         self.proc.emplace(crate::processor::Unit::SpSummonRuleGroup { sumplayer: player, summon_type });
@@ -981,8 +1002,8 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         (idx < self.cards.len() && self.core.temp_card != Some(CardId(idx as u32))).then_some(CardId(idx as u32))
     }
 
-    fn player_can_place_counter(&mut self, player: u8, _kind: u16, _count: u16, _card: CardId) -> Option<bool> {
-        self.filter_player_effect(player, crate::types::constants::EFFECT_CANNOT_PLACE_COUNTER).is_empty().then_some(true)
+    fn player_can_place_counter(&mut self, player: u8, kind: u16, count: u16, card: CardId) -> Option<bool> {
+        Some(self.player_can_place_counter_on(player, card, kind, count))
     }
 
     fn player_can_remove_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16, reason: u32) -> bool {
@@ -993,13 +1014,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.rcounter_replace_check(player, kind, count, reason)
     }
 
+    /// Upstream: `field::remove_counter` without a card (`Duel.RemoveCounter`).
     fn start_remove_field_counter(&mut self, player: u8, own: bool, opponent: bool, kind: u16, count: u16, reason: u32) {
         self.proc.emplace(crate::processor::Unit::RemoveCounter { card: None, rplayer: player, own, opponent, countertype: kind, count, reason });
     }
 
     fn start_select_disable_field(&mut self, player: u8, count: u8, location1: u16, location2: u16, filter: Option<u32>, all_field: bool) -> bool {
         use crate::types::constants as k;
-        let pzone_flags = if self.field.is_flag(k::DUEL_SEPARATE_PZONE) { 0 } else { 0xC000_C000 };
+        let pzone_flags = self.field.get_pzone_zones_flag();
         let emz = self.field.is_flag(k::DUEL_EMZONE);
         let mut base: u32 = 0xe0e0_e0e0;
         if all_field {
@@ -1053,7 +1075,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         use crate::types::constants as k;
         let mut filter = filter.unwrap_or(0xe0e0_e0e0);
         filter |= if self.field.is_flag(k::DUEL_EMZONE) { 0x0080_0080 } else { 0x00E0_00E0 };
-        filter |= if self.field.is_flag(k::DUEL_SEPARATE_PZONE) { 0 } else { 0xC000_C000 };
+        filter |= self.field.get_pzone_zones_flag();
         let mut flag: u32 = 0xffff_ffff;
         if u64::from(location1) & k::LOCATION_MZONE != 0 {
             flag &= 0xffff_ff00;
@@ -1132,15 +1154,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn lua_change_target_player(&mut self, chaincount: u8, player: u8) {
-        if let Some(i) = self.chain_index(u32::from(chaincount)) {
-            self.core.current_chain[i].target_player = player;
-        }
+        self.change_target_player(chaincount, player);
     }
 
     fn lua_change_target_param(&mut self, chaincount: u8, param: i32) {
-        if let Some(i) = self.chain_index(u32::from(chaincount)) {
-            self.core.current_chain[i].target_param = param;
-        }
+        self.change_target_param(chaincount, param);
     }
 
     fn lua_check_chain_target(&mut self, chaincount: u8, card: CardId) -> bool {
@@ -1292,6 +1310,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.check_tribute_full(target, i32::from(min), i32::from(max), mg.as_deref(), toplayer, zone, 0xff_00ff, crate::types::constants::POS_FACEUP as u32)
     }
 
+    /// Upstream: `field::select_tribute_cards`.
     fn start_select_tribute(&mut self, player: u8, cancelable: bool, min: u16, max: u16, toplayer: u8, zone: u32, target: CardId, lists: crate::processor::SummonReleaseList) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.core.release_cards = lists.release;
@@ -1307,6 +1326,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::SelectUnselectCard { player: p, cancelable, min, max, finishable });
     }
 
+    /// Upstream: `field::xyz_overlay`.
     fn start_overlay(&mut self, target: CardId, materials: Vec<CardId>, send_materials_to_grave: bool) {
         self.proc.emplace(crate::processor::Unit::XyzOverlay { target, materials, send_materials_to_grave });
     }
@@ -1342,12 +1362,17 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.overlay_cards_of(player, own, oppo, group)
     }
 
+    fn get_overlay_count(&self, player: u8, own: bool, oppo: bool, group: Option<Vec<CardId>>) -> usize {
+        self.overlay_count(player, own, oppo, group)
+    }
+
     fn remove_overlay_replace_available(&mut self, player: u8, min: u16, reason: u32) -> bool {
         // upstream: `field::is_player_can_remove_overlay_card`, after the plain count check
         let evt = crate::chain::TEvent { event_cards: None, event_player: player, event_value: u32::from(min), reason, reason_effect: self.core.reason_effect, reason_player: player, ..Default::default() };
         self.effect_replace_check(crate::types::constants::EFFECT_OVERLAY_REMOVE_REPLACE as u32, &evt)
     }
 
+    /// Upstream: `field::remove_overlay_card`.
     fn start_remove_overlay(&mut self, reason: u32, group: Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16) {
         self.proc.emplace(crate::processor::Unit::RemoveOverlay { reason, group, rplayer, own, oppo, min, max, used_replace: false, replaced: 0 });
     }
@@ -1447,6 +1472,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(true)
     }
 
+    /// Upstream: `field::is_player_can_draw`, plus the deck size check of `Duel.IsPlayerCanDraw`.
     fn player_can_draw(&mut self, player: u8, count: u32) -> bool {
         let affected = !self.filter_player_effect(player, crate::types::constants::EFFECT_CANNOT_DRAW).is_empty();
         !affected && self.field.players[usize::from(player)].main.len() >= count as usize
@@ -1458,6 +1484,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn player_effects_with_code(&mut self, player: u8, code: u32) -> Vec<crate::ids::EffectId> {
         self.filter_player_effect(player, u64::from(code))
+    }
+
+    fn player_affected_by_effect(&mut self, player: u8, code: u32) -> Option<crate::ids::EffectId> {
+        self.is_player_affected_by_effect(player, u64::from(code))
     }
 
     fn player_effects_any_code(&mut self, player: u8, code: u32) -> Vec<crate::ids::EffectId> {
@@ -1485,6 +1515,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(self.core.activity[usize::from(player)][idx])
     }
 
+    /// Upstream: `field::is_able_to_enter_bp`.
     fn is_able_to_enter_bp(&mut self) -> bool {
         use crate::types::constants as c;
         let tp = self.infos.turn_player.id();
@@ -1747,6 +1778,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(crate::processor::Unit::DiscardHand { player: p, min, max, reason });
     }
 
+    /// Upstream: `field::damage` and `field::recover` (`Processors::Damage` / `Processors::Recover`).
     fn lp_change(&mut self, player: u8, amount: u32, recover: bool, reason: u32, reason_player: Option<u8>, is_step: bool) {
         let (effect, rp) = (self.core.reason_effect, reason_player.unwrap_or(self.core.reason_player));
         if let Some(p) = crate::types::Player::from_id(player) {
@@ -2018,6 +2050,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.proc.emplace(unit);
     }
 
+    /// Upstream: `field::swap_deck_and_grave`.
     fn swap_deck_and_grave(&mut self, player: u8) {
         use crate::types::constants as c;
         let Some(p) = crate::types::Player::from_id(player) else { return };
@@ -2582,19 +2615,9 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             return Some(false);
         }
         let p = player.unwrap_or(self.core.reason_player);
-        // upstream: `field::is_player_can_discard_hand`
         if p < 2 {
             let reason_effect = self.core.reason_effect;
-            for peff in self.filter_player_effect(p, c::EFFECT_CANNOT_DISCARD_HAND) {
-                let target = self.effects[peff.0 as usize].target;
-                if target == 0 {
-                    return Some(false);
-                }
-                let args = [crate::effects::CArg::Effect(Some(peff)), crate::effects::CArg::Card(card), crate::effects::CArg::Effect(reason_effect), crate::effects::CArg::Int(i64::from(reason))];
-                if self.check_condition_args(target, &args) {
-                    return Some(false);
-                }
-            }
+            return Some(self.player_can_discard_hand(p, card, reason_effect, reason));
         }
         Some(true)
     }
@@ -2987,7 +3010,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             return Err("Debug.AddCard: this location is not ported yet".to_owned());
         }
         let sequence = u32::from(sequence);
-        if (loc == field::MZONE && sequence > 6) || (loc == field::SZONE && sequence > 7) || sequence > 31 {
+        if !self.field.is_field_location_valid(u32::from(loc), sequence) || sequence > 31 {
             return Err("Passed invalid location".to_owned());
         }
         if !self.field.is_location_useable(controller, loc, sequence) {
@@ -3451,8 +3474,9 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.cards[card.0 as usize].data.card_type
     }
 
-    fn start_remove_counter(&mut self, card: CardId, rplayer: u8, kind: u16, count: u16) {
-        self.proc.emplace(crate::processor::Unit::RemoveCounter { card: Some(card), rplayer, own: false, opponent: false, countertype: kind, count, reason: 0 });
+    /// Upstream: `field::remove_counter` for a card (`Card.RemoveCounter`: `self = oppo = 0`).
+    fn start_remove_counter(&mut self, card: CardId, rplayer: u8, kind: u16, count: u16, reason: u32) {
+        self.proc.emplace(crate::processor::Unit::RemoveCounter { card: Some(card), rplayer, own: false, opponent: false, countertype: kind, count, reason });
     }
 
     /// `Card:RemoveAllCounters`: the total removed.
@@ -3509,8 +3533,8 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let i = card.0 as usize;
         let ct = u32::from(countertype);
         if count > 0 {
-            if !self.filter_player_effect(player, c::EFFECT_CANNOT_PLACE_COUNTER).is_empty() {
-                return None;
+            if !self.player_can_place_counter_on(player, card, countertype, count) {
+                return Some(false);
             }
             let k = &self.cards[i];
             if loc == 0 && (u64::from(k.location) & c::LOCATION_ONFIELD == 0 || u64::from(k.position) & c::POS_FACEUP == 0) {
@@ -3755,6 +3779,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             && (self.card_is_affected_by_effect(card, c::EFFECT_UNION_STATUS as u32).is_none() || o == 0)
     }
 
+    /// Upstream: `field::equip`.
     fn start_equip(&mut self, player: u8, equip_card: CardId, target: CardId, faceup: bool, is_step: bool) {
         self.proc.emplace(crate::processor::Unit::Equip { equip_player: player, equip_card, target, faceup, is_step });
     }
@@ -3902,9 +3927,9 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         !self.core.chain_solving || Self::is_chain_disablable(self, chaincount)
     }
 
+    /// Upstream: `field::check_lp_cost`.
     fn check_lp_cost(&mut self, player: u8, cost: u32) -> bool {
         use crate::types::constants as c;
-        // upstream: `field::check_lp_cost`
         let mut val = cost as i32;
         let reason_effect = self.core.reason_effect;
         for peff in self.filter_player_effect(player, c::EFFECT_LPCOST_CHANGE) {
@@ -4233,6 +4258,12 @@ impl<H: Host> Duel<H> {
         }
     }
 
+    /// Upstream: `field::get_overlay_count`: the number of Xyz Materials attached to the monsters of the given players (or
+    /// to the cards of `group`), not counting monsters that are being Summoned.
+    pub(crate) fn overlay_count(&self, player: u8, own: bool, oppo: bool, group: Option<Vec<CardId>>) -> usize {
+        self.overlay_cards_of(player, own, oppo, group).len()
+    }
+
     /// Upstream: `field::get_overlay_group`.
     pub(crate) fn overlay_cards_of(&self, player: u8, own: bool, oppo: bool, group: Option<Vec<CardId>>) -> Vec<CardId> {
         use crate::types::constants as c;
@@ -4324,7 +4355,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::get_chain`: index into `current_chain` (`0` or out of range is the last
     /// link). Chains of continuous effects are not ported.
-    fn chain_index(&self, chain_count: u32) -> Option<usize> {
+    pub(crate) fn chain_index(&self, chain_count: u32) -> Option<usize> {
         let n = self.core.current_chain.len();
         if n == 0 {
             return None;

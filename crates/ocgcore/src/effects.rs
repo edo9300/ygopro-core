@@ -79,6 +79,8 @@ pub struct FieldEffects {
     pub reseted: Vec<EffectId>,
     /// Cards whose disable status must be re-evaluated. Upstream: `effects.disable_check_set`.
     pub disable_check_set: std::collections::BTreeSet<CardId>,
+    /// The `EFFECT_SPSUMMON_COUNT_LIMIT` effects among the aura effects. Upstream: `effects.spsummon_count_eff`.
+    pub spsummon_count_eff: Vec<EffectId>,
     /// `EFFECT_TYPE_GRANT` effects with the effect each card gained from them. Upstream: `effects.grant_effect`.
     pub grant: Vec<(EffectId, Vec<(CardId, EffectId)>)>,
 }
@@ -878,9 +880,6 @@ impl<H: Host> Duel<H> {
             (e.kind, e.code, e.owner)
         };
         let code64 = u64::from(code);
-        if code64 == c::EFFECT_SPSUMMON_COUNT_LIMIT {
-            return Err("registering a field effect that sets a global flag is not supported yet".to_owned());
-        }
         if let Some(owner) = owner {
             self.effects[effect_id.0 as usize].card_type = self.cards[owner.0 as usize].data.card_type;
         }
@@ -915,6 +914,9 @@ impl<H: Host> Duel<H> {
             return Ok(());
         };
         container.emplace(code, effect_id);
+        if kind & ty(c::EFFECT_TYPE_ACTIONS) == 0 && code64 == c::EFFECT_SPSUMMON_COUNT_LIMIT && !fe.spsummon_count_eff.contains(&effect_id) {
+            fe.spsummon_count_eff.push(effect_id);
+        }
         // upstream `field::add_effect`: a grant effect starts with no gained effects
         if kind & ty(c::EFFECT_TYPE_ACTIONS) == 0 && kind & ty(c::EFFECT_TYPE_GRANT) != 0 && !self.field.effects.grant.iter().any(|g| g.0 == effect_id) {
             self.field.effects.grant.push((effect_id, Vec::new()));
@@ -951,8 +953,7 @@ impl<H: Host> Duel<H> {
         keys.sort_by_key(|e| self.effects[e.0 as usize].initial_id);
         let mut adjusted = false;
         for peffect in keys {
-            let label = self.effects[peffect.0 as usize].label_object;
-            let Some(crate::script::lua::ObjRef::Live(crate::script::lua::ObjKind::Effect, geffect)) = self.with_lua(|l| l.ref_object(label)) else { continue };
+            let Some(crate::script::lua::ObjRef::Live(crate::script::lua::ObjKind::Effect, geffect)) = self.effect_get_label_object(peffect) else { continue };
             let geffect = EffectId(geffect);
             let mut cset: Vec<CardId> = if self.effect_is_available(peffect) { self.filter_affected_cards(peffect) } else { Vec::new() };
             cset.sort_unstable();
@@ -1025,6 +1026,9 @@ impl<H: Host> Duel<H> {
         if k.unique_code != 0 && u32::from(k.location) & k.unique_location != 0 {
             self.add_unique_card(card_id);
         }
+        let k = &mut self.cards[card_id.0 as usize];
+        k.spsummon_counter = [0; 2];
+        k.spsummon_counter_rst = [0; 2];
         Ok(())
     }
 
@@ -1086,6 +1090,7 @@ impl<H: Host> Duel<H> {
         let grant = u64::from(self.effects[effect_id.0 as usize].kind) & (c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_GRANT) == c::EFFECT_TYPE_GRANT;
         let fe = &mut self.field.effects;
         let mut found = false;
+        fe.spsummon_count_eff.retain(|&e| e != effect_id);
         for container in [&mut fe.aura, &mut fe.ignition, &mut fe.trigger_o, &mut fe.trigger_f, &mut fe.quick_o, &mut fe.quick_f, &mut fe.activate, &mut fe.continuous] {
             if let Some(at) = container.0.iter().position(|&(_, e)| e == effect_id) {
                 container.0.remove(at);

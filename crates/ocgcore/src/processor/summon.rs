@@ -1250,6 +1250,8 @@ impl<H: Host> Duel<H> {
                         self.cards[id.0 as usize].status |= c::STATUS_SET_TURN as u32;
                         self.card_enable_field_effect(id, false);
                         self.cards[id.0 as usize].previous.location = 0;
+                        self.cards[id.0 as usize].spsummon_counter = [0; 2];
+                        self.cards[id.0 as usize].spsummon_counter_rst = [0; 2];
                     }
                     if npos & c::POS_FACEDOWN as u32 != 0 {
                         for e in self.cards[id.0 as usize].equiping_cards.clone() {

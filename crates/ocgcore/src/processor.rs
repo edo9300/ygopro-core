@@ -98,7 +98,7 @@ pub(crate) enum Unit {
     SortChain { player: Player },
     /// `Processors::SelectFusion` (`Duel.SelectFusionMaterial`).
     SelectFusion { player: Player, fusion_materials: Option<crate::ids::GroupId>, chkf: u64, forced_materials: Option<crate::ids::GroupId>, card: CardId },
-    /// `Processors::RefreshRelay`: a relay duelist who was replaced hands over to the next one.
+    /// Upstream: `Processors::RefreshRelay`: a relay duelist who was replaced hands over to the next one.
     RefreshRelay,
     /// `Duel.AnnounceRace` / `AnnounceAttribute` (`bool` selects the attribute form).
     AnnounceMask { player: Player, count: u8, available: u64, attribute: bool },
@@ -151,7 +151,7 @@ pub(crate) enum Unit {
     SendToReplace { group: crate::ids::GroupId, target: CardId },
     /// Upstream: `Processors::OperationReplace`: `target` is `None` for the group form (steps 5 to 8).
     OperationReplace { effect: Option<crate::ids::EffectId>, group: Option<crate::ids::GroupId>, target: Option<CardId>, is_destroy: bool },
-    /// `Duel.Damage` / `Duel.Recover` (upstream `Processors::Damage` / `Recover`, not the battle path).
+    /// Upstream: `Processors::Damage` and `Processors::Recover` (`Duel.Damage` / `Duel.Recover`, not the battle path).
     LpChange { player: Player, amount: u32, recover: bool, reason: u32, reason_effect: Option<crate::ids::EffectId>, reason_player: u8, is_step: bool, reflected: bool, reason_card: Option<CardId> },
     /// `Duel.PayLPCost` (upstream `Processors::PayLPCost`; `EFFECT_LPCOST_CHANGE`/`REPLACE` are not ported).
     PayLpCost { player: Player, cost: u32 },
@@ -384,6 +384,8 @@ pub(crate) struct Core {
     /// Activity counters read by `Duel.GetActivityCount`: summon, normal summon, flip summon,
     /// special summon, attack, battle phase. Cleared at the start of each turn.
     pub(crate) activity: [[u32; 6]; 2],
+    /// Upstream: `core.spsummon_state_count_rst`: the part of the Special Summon count added by the chain link being built.
+    pub(crate) spsummon_state_count_rst: [u8; 2],
     pub(crate) extra_summon: [bool; 2],
     /// Upstream: `core.spsummon_once_map`, keyed by `Card.SetSPSummonOnce` code.
     pub(crate) spsummon_once_map: [std::collections::BTreeMap<u32, u32>; 2],
@@ -917,8 +919,18 @@ impl<H: Host> Duel<H> {
                 self.core.summon_count = [0; 2];
                 self.core.battled_count = [0; 2];
                 self.core.activity = [[0; 6]; 2];
+                self.core.spsummon_state_count_rst = [0; 2];
                 for counters in &mut self.core.custom_counters {
                     counters.iter_mut().for_each(|(_, v)| v.amount = [0; 2]);
+                }
+                for e in self.field.effects.spsummon_count_eff.clone() {
+                    if self.effects[e.0 as usize].flag[0] & crate::chain::eflag::NO_TURN_RESET == 0 {
+                        if let Some(pcard) = self.effect_get_handler(e) {
+                            let k = &mut self.cards[pcard.0 as usize];
+                            k.spsummon_counter = [0; 2];
+                            k.spsummon_counter_rst = [0; 2];
+                        }
+                    }
                 }
                 self.core.extra_summon = [false; 2];
                 self.core.spsummon_once_map = Default::default();
@@ -1986,14 +1998,8 @@ impl<H: Host> Duel<H> {
             .map(|ch| {
                 let d = &self.effects[ch.triggering_effect.0 as usize];
                 let k = &self.cards[d.handler.expect("an activated effect has a handler").0 as usize];
-                let mode = if d.flag[0] & crate::chain::eflag::FIELD_ONLY != 0 {
-                    c::EFFECT_CLIENT_MODE_RESOLVE
-                } else if u64::from(d.kind) & c::EFFECT_TYPE_ACTIONS == 0 {
-                    c::EFFECT_CLIENT_MODE_RESET
-                } else {
-                    c::EFFECT_CLIENT_MODE_NORMAL
-                };
-                (k.data.code, k.controller.map_or(2, Player::id), k.location, k.sequence, d.description, mode as u8)
+                let mode = self.effect_get_client_mode(ch.triggering_effect);
+                (k.data.code, k.controller.map_or(2, Player::id), k.location, k.sequence, d.description, mode)
             })
             .collect();
         let cards = &self.cards;
