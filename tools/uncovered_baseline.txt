@@ -6,16 +6,13 @@ Group.__gc
 Processors::ControlAdjust
 Processors::Recover
 Processors::RefreshRelay
-card::check_set_procedure
 card::clear_relate_effect
 card::copy_effect
 card::count_turn
 card::create_relation
-card::filter_set_procedure
 card::filter_single_effect
 card::get_counter
 card::get_old_union_count
-card::get_set_tribute_count
 card::get_union_count
 card::is_can_be_fusion_material
 card::is_can_be_link_material
