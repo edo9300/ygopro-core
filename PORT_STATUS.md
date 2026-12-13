@@ -1905,3 +1905,6 @@ AddChain step 5 (a Continuous Trap's own quick/trigger effect replacing the acti
 
 ## Slice 119 — EFFECT_BATTLE_DESTROY_REDIRECT as a field aura
 The battle-destroy redirect (code 204) was already ported for single effects; the gate now also admits it as a FIELD aura (12385638 agrees). Eight-mask sweep: only the known non-reproducible classes differ. Port still unfinished.
+
+## Slice 120 — battle-target restriction auras as global effects
+`EFFECT_CANNOT_SELECT_BATTLE_TARGET` / `EFFECT_CANNOT_BE_BATTLE_TARGET` added to `AURA_CODES` (global FIELD effects such as Duel.RegisterEffect in 4810585); consumers (`card_is_affected_by_effect_for`) were already ported. Port still unfinished.
