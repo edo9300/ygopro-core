@@ -645,6 +645,30 @@ impl<H: Host> Duel<H> {
     pub fn process(&mut self) -> Status {
         // The support gate is a pure function of the fields in `GateSig` (and the handler's card type): an effect whose
         // signature matches the one already verified is not re-judged. Keep `GateSig` in step with `effect_is_supported`.
+        if self.gate_gen != self.effects.generation() {
+            self.gate_scan();
+            self.gate_gen = self.effects.generation();
+        } else {
+            // (debug builds cross-check the skip against the full gate)
+            #[cfg(debug_assertions)]
+            self.gate_cross_check();
+        }
+        // `PointEvent` step 8 / `QuickEffect` step 2: the obsolete-ignition rulings need ignition
+        // effects and are not ported.
+        assert!(
+            self.field.effects.ignition.is_empty() || !(self.field.is_flag(c::DUEL_OCG_OBSOLETE_IGNITION) || self.field.is_flag(c::DUEL_TCG_FAST_EFFECT_IGNITION)),
+            "ignition effects with DUEL_OCG_OBSOLETE_IGNITION or DUEL_TCG_FAST_EFFECT_IGNITION are not ported yet"
+        );
+        let generated = self.out_generated.min(self.out.len());
+        self.out.drain(..generated);
+        self.out_generated = 0;
+        let status = self.process_loop();
+        self.out_generated = self.out.len();
+        status
+    }
+
+    /// The per-`process` support gate: re-judges every effect whose `GateSig` changed since it was verified.
+    fn gate_scan(&mut self) {
         if self.gate_sig.len() < self.effects.len() {
             self.gate_sig.resize(self.effects.len(), [0; 5]);
         }
@@ -690,18 +714,26 @@ impl<H: Host> Duel<H> {
                 debug_assert!(self.effect_is_supported(crate::ids::EffectId(i as u32)), "cached gate verdict is stale");
             }
         }
-        // `PointEvent` step 8 / `QuickEffect` step 2: the obsolete-ignition rulings need ignition
-        // effects and are not ported.
-        assert!(
-            self.field.effects.ignition.is_empty() || !(self.field.is_flag(c::DUEL_OCG_OBSOLETE_IGNITION) || self.field.is_flag(c::DUEL_TCG_FAST_EFFECT_IGNITION)),
-            "ignition effects with DUEL_OCG_OBSOLETE_IGNITION or DUEL_TCG_FAST_EFFECT_IGNITION are not ported yet"
-        );
-        let generated = self.out_generated.min(self.out.len());
-        self.out.drain(..generated);
-        self.out_generated = 0;
-        let status = self.process_loop();
-        self.out_generated = self.out.len();
-        status
+    }
+
+    /// Debug check of the generation shortcut: nothing the gate reads may differ from the verified signatures, and every verdict holds.
+    #[cfg(debug_assertions)]
+    fn gate_cross_check(&mut self) {
+        let sig_of = |e: &crate::script::effect::EffectData, cards: &[crate::card::Card]| -> Option<GateSig> {
+            let h = e.handler?;
+            Some([
+                (1 << 63) | u64::from(e.kind) | u64::from(e.range) << 16 | u64::from(h.0) << 32,
+                u64::from(e.code) | u64::from(e.operation as u32) << 32,
+                u64::from(e.flag[0]) | u64::from(e.flag[1]) << 32,
+                u64::from(e.reset_flag) | u64::from(e.condition as u32) << 32,
+                u64::from(cards[h.0 as usize].data.card_type),
+            ])
+        };
+        for i in 0..self.effects.len() {
+            if let Some(sig) = sig_of(&self.effects[i], &self.cards) {
+                debug_assert_eq!(self.gate_sig[i], sig, "effect {i} changed without bumping the effect generation");
+            }
+        }
     }
 
     fn process_loop(&mut self) -> Status {

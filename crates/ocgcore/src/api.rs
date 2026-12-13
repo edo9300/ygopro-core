@@ -204,8 +204,9 @@ impl<H: Host> DuelBuilder<H> {
             lua: Some(lua),
             lua_ref,
             groups: Vec::new(),
-            effects: Vec::new(),
+            effects: crate::effects::EffectStore::default(),
             gate_sig: Vec::new(),
+            gate_gen: u64::MAX,
             overlay_used: false,
         };
         for card in self.cards {
@@ -259,9 +260,11 @@ pub struct Duel<H: Host> {
     /// Script groups by id. Upstream: `duel::groups`.
     pub(crate) groups: Vec<crate::script::GroupData>,
     /// Script effects by id. Upstream: `duel::effects`.
-    pub(crate) effects: Vec<crate::script::effect::EffectData>,
+    pub(crate) effects: crate::effects::EffectStore,
     /// Per effect, the `GateSig` last verified by `process`.
     pub(crate) gate_sig: Vec<crate::processor::GateSig>,
+    /// The `EffectStore` generation `gate_sig` was last brought up to date at; `process` skips the gate scan while it is unchanged.
+    pub(crate) gate_gen: u64,
     /// Set once any card has held an overlay material (`card_xyz_add`); until then `sync_overlay_locs` has nothing to do.
     pub(crate) overlay_used: bool,
 }
@@ -3160,6 +3163,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             return false;
         }
         self.cards[card.0 as usize].data = self.host.card_data(code).unwrap_or_default();
+        self.effects.touch(); // the gate reads the handler's card type
         true
     }
 
@@ -3168,6 +3172,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn overwrite_card_data(&mut self, card: CardId, patch: crate::script::lua::CardDataPatch) {
+        self.effects.touch(); // the gate reads the handler's card type
         let d = &mut self.cards[card.0 as usize].data;
         if let Some(v) = patch.alias { d.alias = v; }
         for s in patch.setcodes {

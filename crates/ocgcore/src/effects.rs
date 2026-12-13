@@ -13,15 +13,63 @@ use crate::ids::{CardId, EffectId};
 use crate::script::effect::EffectData;
 use crate::types::constants as c;
 
+/// The script effects of a duel (`Vec<EffectData>`), with a generation counter bumped by every mutable access
+/// (`DerefMut`: indexing for write, `push`, `iter_mut`, ...). `process` uses it to skip the support-gate scan while no effect
+/// could have changed; reads never bump it. Anything the gate reads that does not live in the store (the handler's card type)
+/// calls [`EffectStore::touch`].
+#[derive(Debug, Default)]
+pub struct EffectStore {
+    v: Vec<crate::script::effect::EffectData>,
+    generation: u64,
+}
+
+impl EffectStore {
+    /// Marks the store as possibly changed.
+    #[inline]
+    pub(crate) fn touch(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// The current generation.
+    #[inline]
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+}
+
+impl std::ops::Deref for EffectStore {
+    type Target = Vec<crate::script::effect::EffectData>;
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.v
+    }
+}
+
+impl std::ops::DerefMut for EffectStore {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.generation = self.generation.wrapping_add(1);
+        &mut self.v
+    }
+}
+
 /// A multimap keyed by effect code, in insertion order within a key. Upstream: `effect_container`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EffectContainer(pub Vec<(u32, EffectId)>);
+#[derive(Debug, Clone, Default)]
+pub struct EffectContainer(pub Vec<(u32, EffectId)>, /** Bloom filter over the codes ever inserted (`1 << (code & 127)`); removals leave stale bits, so it is a superset. */ pub(crate) u128);
+
+impl PartialEq for EffectContainer {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+impl Eq for EffectContainer {}
 
 impl EffectContainer {
     /// `multimap::emplace`: after the existing entries with the same key.
     pub fn emplace(&mut self, code: u32, id: EffectId) {
         let at = self.0.partition_point(|&(k, _)| k <= code);
         self.0.insert(at, (code, id));
+        self.1 |= 1u128 << (code & 127);
     }
 
     /// Whether nothing is stored.
