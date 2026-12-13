@@ -39,7 +39,25 @@ impl EffectContainer {
     /// The effects stored under `code`, in container order. Upstream: `equal_range(code)`.
     #[must_use]
     pub fn range(&self, code: u32) -> Vec<EffectId> {
-        self.0.iter().filter(|&&(k, _)| k == code).map(|&(_, e)| e).collect()
+        self.slice(code).iter().map(|&(_, e)| e).collect()
+    }
+
+    /// The entries stored under `code` (the container is sorted by key): a binary search, no scan.
+    #[must_use]
+    pub fn slice(&self, code: u32) -> &[(u32, EffectId)] {
+        let lo = self.0.partition_point(|&(k, _)| k < code);
+        let hi = lo + self.0[lo..].partition_point(|&(k, _)| k <= code);
+        &self.0[lo..hi]
+    }
+
+    /// `slice(code)`, or every entry when `code == 0`, collected (callers mutate the duel while walking it).
+    #[must_use]
+    pub fn matching(&self, code: u32) -> Vec<EffectId> {
+        if code == 0 {
+            self.0.iter().map(|&(_, e)| e).collect()
+        } else {
+            self.range(code)
+        }
     }
 }
 
@@ -296,13 +314,13 @@ impl<H: Host> Duel<H> {
     /// Xyz-material sources are not modelled.
     pub(crate) fn card_get_card_effect(&mut self, card: CardId, code: u32) -> Vec<EffectId> {
         let mut out = Vec::new();
-        let singles: Vec<EffectId> = self.cards[card.0 as usize].effects.single.0.iter().filter(|(k, _)| code == 0 || *k == code).map(|&(_, e)| e).collect();
+        let singles: Vec<EffectId> = self.cards[card.0 as usize].effects.single.matching(code);
         for e in singles {
             if self.effect_is_available(e) && (!self.eflag(e, flag::SINGLE_RANGE) || self.card_is_affected_by(card, Some(e))) {
                 out.push(e);
             }
         }
-        let fields: Vec<EffectId> = self.cards[card.0 as usize].effects.field.0.iter().filter(|(k, _)| code == 0 || *k == code).map(|&(_, e)| e).collect();
+        let fields: Vec<EffectId> = self.cards[card.0 as usize].effects.field.matching(code);
         for e in fields {
             if self.card_is_affected_by(card, Some(e)) {
                 out.push(e);
@@ -314,7 +332,7 @@ impl<H: Host> Duel<H> {
                 out.push(e);
             }
         }
-        let auras: Vec<EffectId> = self.field.effects.aura.0.iter().filter(|(k, _)| code == 0 || *k == code).map(|&(_, e)| e).collect();
+        let auras: Vec<EffectId> = self.field.effects.aura.matching(code);
         for e in auras {
             if !self.eflag(e, flag::PLAYER_TARGET) && self.effect_is_target(e, card) && self.effect_is_available(e) && self.card_is_affected_by(card, Some(e)) {
                 out.push(e);

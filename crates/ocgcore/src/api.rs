@@ -205,6 +205,7 @@ impl<H: Host> DuelBuilder<H> {
             lua_ref,
             groups: Vec::new(),
             effects: Vec::new(),
+            gate_sig: Vec::new(),
         };
         for card in self.cards {
             duel.new_card(card)?;
@@ -258,6 +259,8 @@ pub struct Duel<H: Host> {
     pub(crate) groups: Vec<crate::script::GroupData>,
     /// Script effects by id. Upstream: `duel::effects`.
     pub(crate) effects: Vec<crate::script::effect::EffectData>,
+    /// Per effect, the `GateSig` last verified by `process`.
+    pub(crate) gate_sig: Vec<Option<crate::processor::GateSig>>,
 }
 
 impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
