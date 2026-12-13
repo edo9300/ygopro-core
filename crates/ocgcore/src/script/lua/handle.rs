@@ -42,6 +42,42 @@ impl LuaRef {
         unsafe { ffi::luaL_unref(self.l(), ffi::LUA_REGISTRYINDEX, function) };
     }
 
+    /// The script object stored under a registry reference (`None` when it holds something else).
+    /// Upstream: `interpreter::get_ref_object`.
+    #[must_use]
+    pub fn ref_object(&self, reference: i32) -> Option<super::ObjRef> {
+        if reference == 0 {
+            return None;
+        }
+        let l = self.l();
+        // SAFETY: valid thread; one slot is checked, the push is popped again before returning.
+        unsafe {
+            if ffi::lua_checkstack(l, 2) == 0 {
+                return None;
+            }
+            ffi::lua_rawgeti(l, ffi::LUA_REGISTRYINDEX, i64::from(reference));
+            let r = super::objects::object_at(l, -1);
+            ffi::lua_settop(l, -2);
+            r
+        }
+    }
+
+    /// A new registry reference to the same value; 0 stays 0. Upstream: `interpreter::clone_lua_ref`.
+    pub fn clone_ref(&self, reference: i32) -> i32 {
+        if reference == 0 {
+            return 0;
+        }
+        let l = self.l();
+        // SAFETY: valid thread; one slot is checked and `luaL_ref` pops the pushed value.
+        unsafe {
+            if ffi::lua_checkstack(l, 2) == 0 {
+                return 0;
+            }
+            ffi::lua_rawgeti(l, ffi::LUA_REGISTRYINDEX, i64::from(reference));
+            ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX)
+        }
+    }
+
     /// Upstream: `interpreter::call_depth` (open coroutines).
     #[must_use]
     pub fn call_depth(&self) -> u32 {

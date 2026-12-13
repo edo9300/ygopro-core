@@ -79,6 +79,8 @@ pub struct FieldEffects {
     pub reseted: Vec<EffectId>,
     /// Cards whose disable status must be re-evaluated. Upstream: `effects.disable_check_set`.
     pub disable_check_set: std::collections::BTreeSet<CardId>,
+    /// `EFFECT_TYPE_GRANT` effects with the effect each card gained from them. Upstream: `effects.grant_effect`.
+    pub grant: Vec<(EffectId, Vec<(CardId, EffectId)>)>,
 }
 
 const FLAG_FUNC_VALUE: u32 = 0x0002;
@@ -131,8 +133,8 @@ impl<H: Host> Duel<H> {
         if code64 == c::EFFECT_SELF_TOGRAVE {
             self.core.self_tograve_flag = true;
         }
-        if code64 == c::EVENT_DETACH_MATERIAL || kind & ty(c::EFFECT_TYPE_GRANT) != 0 {
-            return unsupported("an effect that sets a global flag or grants effects");
+        if code64 == c::EVENT_DETACH_MATERIAL {
+            return unsupported("an effect that sets a global flag");
         }
         let single = kind & ty(c::EFFECT_TYPE_SINGLE) != 0;
         if single && flag & FLAG_SINGLE_RANGE == 0 {
@@ -879,7 +881,85 @@ impl<H: Host> Duel<H> {
             return Ok(());
         };
         container.emplace(code, effect_id);
+        // upstream `field::add_effect`: a grant effect starts with no gained effects
+        if kind & ty(c::EFFECT_TYPE_ACTIONS) == 0 && kind & ty(c::EFFECT_TYPE_GRANT) != 0 && !self.field.effects.grant.iter().any(|g| g.0 == effect_id) {
+            self.field.effects.grant.push((effect_id, Vec::new()));
+        }
         Ok(())
+    }
+
+    /// Upstream: `field::erase_grant_effect`: the effects a grant effect gave are taken off their cards.
+    fn erase_grant_effect(&mut self, effect_id: EffectId) {
+        let Some(at) = self.field.effects.grant.iter().position(|g| g.0 == effect_id) else { return };
+        let (_, gained) = self.field.effects.grant.remove(at);
+        for (card, ceffect) in gained {
+            let _ = self.card_remove_effect(card, ceffect);
+        }
+    }
+
+    /// Upstream: `effect::clone()` (without the majestic variant): an unregistered copy that owns its own function references.
+    fn effect_clone_for_grant(&mut self, id: EffectId) -> EffectId {
+        let src = self.effects[id.0 as usize].clone();
+        let new_id = EffectId(u32::try_from(self.effects.len()).expect("effect count fits u32"));
+        self.effects.push(crate::script::effect::EffectData::new(src.owner, self.core.reason_player));
+        let handle = self.lua_mut().register_object(crate::script::lua::ObjKind::Effect, new_id.0, false);
+        let (condition, cost, target, operation, label_object, value) = self.with_lua(|l| {
+            let value = if src.flag[0] & FLAG_FUNC_VALUE != 0 { l.clone_ref(src.value) } else { src.value };
+            (l.clone_ref(src.condition), l.clone_ref(src.cost), l.clone_ref(src.target), l.clone_ref(src.operation), l.clone_ref(src.label_object), value)
+        });
+        self.effects[new_id.0 as usize] = crate::script::effect::EffectData { handler: None, lua: handle, condition, cost, target, operation, label_object, value, ..src };
+        new_id
+    }
+
+    /// Upstream: `field::adjust_grant_effect`: gives and takes away the effects the grant effects grant. Whether anything changed.
+    pub(crate) fn adjust_grant_effect(&mut self) -> bool {
+        let mut keys: Vec<EffectId> = self.field.effects.grant.iter().map(|g| g.0).collect();
+        keys.sort_by_key(|e| self.effects[e.0 as usize].initial_id);
+        let mut adjusted = false;
+        for peffect in keys {
+            let label = self.effects[peffect.0 as usize].label_object;
+            let Some(crate::script::lua::ObjRef::Live(crate::script::lua::ObjKind::Effect, geffect)) = self.with_lua(|l| l.ref_object(label)) else { continue };
+            let geffect = EffectId(geffect);
+            let mut cset: Vec<CardId> = if self.effect_is_available(peffect) { self.filter_affected_cards(peffect) } else { Vec::new() };
+            cset.sort_unstable();
+            cset.dedup();
+            let gained: Vec<(CardId, EffectId)> = match self.field.effects.grant.iter().find(|g| g.0 == peffect) {
+                Some(g) => g.1.clone(),
+                None => continue,
+            };
+            let mut add_set = Vec::new();
+            for &pcard in &cset {
+                if self.card_is_affected_by(pcard, Some(peffect)) && !gained.iter().any(|g| g.0 == pcard) {
+                    add_set.push(pcard);
+                }
+            }
+            let mut remove_set = Vec::new();
+            for &(pcard, _) in &gained {
+                if !self.card_is_affected_by(pcard, Some(peffect)) || !cset.contains(&pcard) {
+                    remove_set.push(pcard);
+                }
+            }
+            remove_set.sort_unstable();
+            for &pcard in &add_set {
+                let ceffect = self.effect_clone_for_grant(geffect);
+                self.effects[ceffect.0 as usize].owner = Some(pcard);
+                let _ = self.card_add_effect(pcard, ceffect);
+                if let Some(g) = self.field.effects.grant.iter_mut().find(|g| g.0 == peffect) {
+                    g.1.push((pcard, ceffect));
+                }
+            }
+            for &pcard in &remove_set {
+                let Some(g) = self.field.effects.grant.iter_mut().find(|g| g.0 == peffect) else { break };
+                if let Some(at) = g.1.iter().position(|x| x.0 == pcard) {
+                    let (_, ceffect) = g.1.remove(at);
+                    let _ = self.card_remove_effect(pcard, ceffect);
+                }
+            }
+            if !add_set.is_empty() || !remove_set.is_empty() {
+                adjusted = true;
+            }
+        }
+        adjusted
     }
 }
 
@@ -969,14 +1049,20 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::remove_effect`'s container part; whether the effect was registered.
     fn field_remove_effect(&mut self, effect_id: EffectId) -> bool {
+        let grant = u64::from(self.effects[effect_id.0 as usize].kind) & (c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_GRANT) == c::EFFECT_TYPE_GRANT;
         let fe = &mut self.field.effects;
+        let mut found = false;
         for container in [&mut fe.aura, &mut fe.ignition, &mut fe.trigger_o, &mut fe.trigger_f, &mut fe.quick_o, &mut fe.quick_f, &mut fe.activate, &mut fe.continuous] {
             if let Some(at) = container.0.iter().position(|&(_, e)| e == effect_id) {
                 container.0.remove(at);
-                return true;
+                found = true;
+                break;
             }
         }
-        false
+        if found && grant {
+            self.erase_grant_effect(effect_id);
+        }
+        found
     }
 
     /// Upstream: `card::enable_field_effect` without the disable bookkeeping (nothing can be

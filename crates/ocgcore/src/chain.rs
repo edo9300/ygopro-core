@@ -1444,7 +1444,8 @@ impl<H: Host> Duel<H> {
         // Nothing in the engine reads such a code; only `Card.IsHasEffect(code)` does, and that goes through `card_is_affected_by_effect`.
         let script_only = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && SCRIPT_ONLY_CODES.contains(&u64::from(d.code)) && d.handler.is_some();
         let custom_marker = script_only
-            || ((kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && (0x10_0000..0x1000_0000).contains(&u64::from(d.code)) && d.handler.is_some() && d.operation == 0 && (kind == c::EFFECT_TYPE_FIELD || d.condition == 0));
+            || ((kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && (0x10_0000..0x1000_0000).contains(&u64::from(d.code)) && d.handler.is_some() && (kind == c::EFFECT_TYPE_FIELD || (d.operation == 0 && d.condition == 0)));
+        // (a typeless field effect's operation is never run by the engine: only the script calls it, as `aux.CheckCostReplace` does with `EFFECT_COST_REPLACE`)
         // The Xyz procedure's check effect (`proc_xyz.lua`, code 946): only ever reached as a label object by its own procedure.
         let xyz_check = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == 946 && d.handler.is_some();
         // `EFFECT_LEAVE_FIELD_REDIRECT` on a card: read by `card_leave_field_redirect` (the send step and `Card:GetLeaveFieldDest`).
@@ -1475,7 +1476,11 @@ impl<H: Host> Duel<H> {
         let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (set_proc || single_misc || setcode_effect || tribute_weight || fusion_substitute || extra_ritual_material || battle_damage_effect || leave_redirect || level_effect || custom_marker || xyz_check || scale_effect || public_effect || monster_props || stat_effect || disable_effect || summon_proc || summon_limit || battle_restriction || material_marker || self_destroy || (destroy_effect && d.operation == 0))
             // a destroy replacement on the card itself (`EFFECT_TYPE_SINGLE | CONTINUOUS`, ranged): `destroy_replace_unit` runs it
             || (destroy_effect && kind == c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && u64::from(d.code) == c::EFFECT_DESTROY_REPLACE);
-        let shape = if set_proc || equip_misc || single_misc || to_grave_redirect_cb || tribute_weight || fusion_substitute || extra_ritual_material || monster_sset || monster_sset_type || leave_redirect || custom_marker || xyz_check || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || disable_trapmonster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || scale_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        // `EFFECT_CANNOT_DISABLE_SUMMON` on a card or as an aura: read only by the Normal Summon unit (step 13), through `card_is_affected_by_effect`.
+        let cannot_disable_summon = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && u64::from(d.code) == c::EFFECT_CANNOT_DISABLE_SUMMON && d.handler.is_some();
+        // `EFFECT_TYPE_FIELD | EFFECT_TYPE_GRANT`: copies its label-object effect onto the cards it affects (`field::adjust_grant_effect`, `Adjust` step 8).
+        let grant = kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_GRANT && d.handler.is_some();
+        let shape = if grant || cannot_disable_summon || set_proc || equip_misc || single_misc || to_grave_redirect_cb || tribute_weight || fusion_substitute || extra_ritual_material || monster_sset || monster_sset_type || leave_redirect || custom_marker || xyz_check || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || disable_trapmonster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || scale_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
@@ -1512,7 +1517,8 @@ impl<H: Host> Duel<H> {
         let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || (GLOBAL_CARD_CODES.contains(&u64::from(d.code)) && d.operation == 0) || u64::from(d.code) == c::EFFECT_REMOVE_BRAINWASHING || u64::from(d.code) == c::EFFECT_REVERSE_DECK || SCRIPT_ONLY_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
         // `aux.RegisterClientHint`: a typeless global effect that only carries a player hint (`MSG_PLAYER_HINT` on add and reset).
         let global_hint = global && kind == 0 && d.code == 0 && d.flag[0] & 0x800 != 0 && d.flag[0] & 0x0400_0000 != 0;
-        let shape = if global { global_continuous || global_aura || global_hint } else { shape };
+        let global_grant = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_GRANT;
+        let shape = if global { global_continuous || global_aura || global_hint || global_grant } else { shape };
         shape
             // `EFFECT_FLAG_EVENT_PLAYER` picks the triggering player from the event; every consumer is ported, but only
             // `EVENT_BE_MATERIAL` (whose raise sites pass the summoning player) is verified against the oracle.

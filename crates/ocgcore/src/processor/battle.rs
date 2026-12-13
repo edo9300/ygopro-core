@@ -390,6 +390,10 @@ impl<H: Host> Duel<H> {
         }
         if step == 4 {
             self.remove_brainwashing_adjust();
+            // upstream step 8: `EFFECT_TYPE_GRANT` effects give and take away their effects
+            if self.adjust_grant_effect() {
+                self.core.re_adjust = true;
+            }
             return Flow::Next;
         }
         if step == 5 {

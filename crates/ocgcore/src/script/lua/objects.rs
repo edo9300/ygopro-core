@@ -125,6 +125,23 @@ pub struct StateData {
     pub(super) context: std::cell::Cell<Option<super::context::Lent>>,
 }
 
+/// Decodes the script object at stack index `idx`, if it is one of ours.
+///
+/// # Safety
+/// `l` must be a valid state and `idx` a valid index.
+pub(super) unsafe fn object_at(l: *mut ffi::lua_State, idx: i32) -> Option<ObjRef> {
+    if ffi::lua_type(l, idx) != ffi::LUA_TUSERDATA {
+        return None;
+    }
+    let p = ffi::lua_touserdata(l, idx);
+    if p.is_null() || ffi::lua_rawlen(l, idx) != PAYLOAD as u64 {
+        return None;
+    }
+    let mut b = [0u8; PAYLOAD];
+    std::ptr::copy_nonoverlapping(p.cast::<u8>(), b.as_mut_ptr(), PAYLOAD);
+    decode(b)
+}
+
 impl Cx<'_> {
     /// The shared state data. Upstream: `lua_get<duel*>(L)`.
     pub(super) fn data(&self) -> &StateData {

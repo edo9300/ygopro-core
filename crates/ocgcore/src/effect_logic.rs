@@ -667,7 +667,7 @@ impl<H: Host> Duel<H> {
     }
 
     /// Upstream: `field::filter_affected_cards`: the cards a field effect's ranges select that it targets.
-    fn filter_affected_cards(&mut self, e: EffectId) -> Vec<CardId> {
+    pub(crate) fn filter_affected_cards(&mut self, e: EffectId) -> Vec<CardId> {
         let d = &self.effects[e.0 as usize];
         if d.kind & t(c::EFFECT_TYPE_ACTIONS) != 0 || d.kind & t(c::EFFECT_TYPE_FIELD) == 0 || self.eflag(e, flag::PLAYER_TARGET | flag::SPSUM_PARAM) {
             return Vec::new();
