@@ -122,6 +122,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn natives_mutate_the_lent_context_and_the_caller_sees_it_after() {
         let mut s = state();
         let mut l = Log::default();
@@ -130,6 +131,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn nested_reentry_native_to_lua_to_native() {
         let mut s = state();
         let mut l = Log::default();
@@ -138,6 +140,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn no_context_or_wrong_type_is_reported_not_ub() {
         let mut s = state();
         match s.exec(b"log(1)", "=t") {
@@ -152,6 +155,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn lends_nest_and_restore_the_previous_context() {
         let mut s = state();
         let (mut outer, mut inner) = (Log::default(), Log::default());
@@ -167,6 +171,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn context_is_restored_when_the_closure_panics() {
         let mut s = state();
         let mut l = Log::default();
@@ -178,6 +183,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn script_errors_inside_nested_calls_propagate_to_the_outer_script() {
         let mut s = state();
         let mut l = Log::default();

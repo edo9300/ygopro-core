@@ -4451,6 +4451,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn the_duel_owns_an_interpreter_that_runs_loaded_scripts() {
         let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).build().unwrap();
         assert!(d.load_script("=constant", b"X = 40 + 2"));
@@ -4459,6 +4460,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn debug_message_reaches_the_host_log() {
         struct Logging(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
         impl Host for Logging {
@@ -4482,6 +4484,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn groups_are_created_counted_and_cloned_from_scripts() {
         let card = |seq| NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code: 1,
@@ -4498,6 +4501,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn effect_setters_and_getters_follow_the_c_rules() {
         let card = NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code: 1,
@@ -4521,6 +4525,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn function_and_value_fields_are_stored_like_the_c_core() {
         struct Logging(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
         impl Host for Logging {
@@ -4561,6 +4566,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn labels_take_a_table_or_the_stack() {
         let card = NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code: 1,
@@ -4580,6 +4586,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn group_mutation_iteration_and_operators() {
         let card = |seq| NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code: 1,
@@ -4608,6 +4615,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn card_getters_report_the_state_the_core_holds() {
         struct Data;
         impl Host for Data {
@@ -4641,6 +4649,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn original_and_base_getters() {
         struct Data;
         impl Host for Data {
@@ -4669,6 +4678,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn card_property_predicates() {
         struct Data;
         impl Host for Data {
@@ -4700,6 +4710,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn duel_library_reads_the_field() {
         let at = |controller, loc: Location, seq| NewCard {
             team: controller, duelist: 0, controller, code: 1, location: loc, sequence: seq, position: Position::FACEUP_ATTACK,
@@ -4723,6 +4734,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn effects_register_on_cards_and_the_field() {
         let place = |code, loc: Location, seq| NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code,
@@ -4760,6 +4772,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn field_effects_follow_the_card_between_locations() {
         let place = |code, loc: Location, seq| NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code,
@@ -4785,6 +4798,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn scripted_cards_run_initial_effect_while_the_duel_is_built() {
         struct Scripts(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
         impl Host for Scripts {
@@ -4831,6 +4845,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn effect_values_call_the_script_function_with_card_effect_and_extra_args() {
         let card = NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code: 1,
@@ -4851,6 +4866,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn filter_effect_applies_availability_range_condition_and_target_rules() {
         let place = |code, loc: Location, seq, pos| NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code,
@@ -4891,6 +4907,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn label_objects_hold_objects_and_tables() {
         let card = NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code: 1,
@@ -4910,6 +4927,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn effect_query_functions() {
         let card = NewCard {
             team: Player::One, duelist: 0, controller: Player::Two, code: 1,
@@ -4931,6 +4949,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn effect_function_getters_return_what_was_set() {
         let card = NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code: 1,
@@ -4952,6 +4971,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn effect_clone_copies_fields_and_owns_its_function_refs() {
         let card = NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code: 1,
@@ -4971,6 +4991,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn count_limit_and_reset_are_stored() {
         let card = NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code: 1,
@@ -4992,6 +5013,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn group_filters_clear_and_includes() {
         let mk = |seq| NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code: 1,
@@ -5021,6 +5043,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn group_aggregates_split_and_in_place_filters() {
         let mk = |seq| NewCard {
             team: Player::One, duelist: 0, controller: Player::One, code: 1,
@@ -5059,6 +5082,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn card_predicates_read_plain_state() {
         let card = NewCard {
             team: Player::One, duelist: 0, controller: Player::Two, code: 1,
@@ -5080,6 +5104,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn every_card_gets_a_lua_object() {
         let mut d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])
@@ -5102,6 +5127,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn builder_records_configuration() {
         let d = Duel::builder(NoHost)
             .seed([1, 2, 3, 4])

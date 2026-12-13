@@ -165,6 +165,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn integers_truncate_and_floats_round_half_away_from_zero() {
         let mut s = State::new();
         s.register("narrow", narrow);
@@ -179,6 +180,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn strings_are_not_coerced_to_integers() {
         let mut s = State::new();
         s.register("narrow", narrow);
@@ -190,6 +192,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn defaults_and_parameter_count() {
         let mut s = State::new();
         s.register("describe", describe);
@@ -204,6 +207,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn booleans_accept_anything_but_missing() {
         let mut s = State::new();
         s.register("need_bool", need_bool);

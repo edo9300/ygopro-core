@@ -223,6 +223,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn typed_functions_extract_arguments_and_push_results() {
         let mut s = State::new();
         s.register("add", add_lua);
@@ -242,6 +243,7 @@ mod tests {
     lua_fn!(card_id_lua = card_id(c: CardId, maybe: Option<GroupId>));
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn object_arguments_check_kind_and_deletion() {
         let mut s = State::new();
         s.install_object_tables();
@@ -283,6 +285,7 @@ mod tests {
     lua_fn!(get_card_lua = get_card(i: i32));
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn objects_are_pushed_back_as_results() {
         let mut s = State::new();
         s.install_object_tables();
@@ -297,6 +300,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn libraries_register_into_a_table() {
         let mut s = State::new();
         s.register_library("Debug", &[("add", add_lua), ("pair", pair_lua)]);

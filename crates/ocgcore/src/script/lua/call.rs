@@ -31,6 +31,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
     fn registry_functions_are_called_with_params_and_all_results_are_converted() {
         let mut s = State::new();
         assert!(s.load_script(b"function f(a, b, c) return a + b, c, 2.5, 'x', nil end; function g() error('bad') end", "=t", &mut |_| {}));

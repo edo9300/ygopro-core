@@ -142,3 +142,88 @@ Same-load A/B, 100 duels per scenario, 1500 responses, identical transcripts 100
 (The machine is shared and noisy: an earlier run of the unmodified code gave 1.35 / 1.34 / 1.59 / 1.72x.) The 10% target is met for three of four scenarios and **not** for
 chain heavy (1.44x), where Lua coroutine calls, `chain_set_triggering_state` (13 stat getters per chain link), `card_filter_effect` and cloning of `Chain` / processor frames remain.
 `real_cards_diff` (`DIFF_ALL=2 DIFF_LIMIT=300`) output is identical before and after (887 agree, same panics list); `cargo test --release --workspace` is green.
+
+## 4. Slice V4: safety verification re-run at `bb7d340` (supersedes the numbers in 1.1 to 1.4 for the current head)
+
+Same machine and tools as above (Valgrind 3.27.1, `rustc 1.102.0-nightly (fb83c26bd 2026-12-12)` with Miri). Nothing in `crates/ocgcore` logic was changed;
+the only source change is `#[cfg_attr(miri, ignore = ...)]` on 65 unit tests (see 4.2). Every number below was produced by a command listed here.
+
+### 4.1 Valgrind memcheck over the current head
+
+Release test binaries, each run as `valgrind --leak-check=full --errors-for-leak-kinds=definite,indirect --error-exitcode=99 <binary> --test-threads=1`
+(8 binaries at a time, the harness tests started from `crates/ocg-harness`). 18 binaries:
+
+| Binary | Tests | Result |
+|---|---|---|
+| `ocgcore` unit tests | 88 | pass, 0 errors, 0 definite/indirect leaks |
+| `oracle_smoke` (7), `script_vs_oracle` (10), `script_coverage_vs_oracle` (7), `battle_coverage_vs_oracle` (1), `lua_constants` (1), `oracle_duel` (3), `response_fuzz` (1), `response_fuzz_scripted` (1), `summons_vs_oracle` (5), `state_vs_oracle` (1, plus 1 ignored not run), `opening_vs_oracle` (6, plus 1 ignored not run), `real_cards_diff` (0, its probe is ignored: see below) | as listed | all pass, 0 errors, 0 leaks |
+| `effects_vs_oracle` | 308 | pass, **0 memory errors**; 89 "definitely lost" records, 55,232 bytes (test code, see below) |
+| `shapes_t1_vs_oracle` | 6 | pass, 0 memory errors; 3 definite records, 3,903 bytes |
+| `shapes_t2_vs_oracle` | 13 | pass, 0 memory errors; 32 definite records, 17,354 bytes |
+| `shapes_t3_vs_oracle` | 36 | pass, 0 memory errors; 68 definite records, 48,632 bytes (plus 173 indirect blocks hanging off them) |
+| `summon_paths_t4_vs_oracle` | 20 | pass, 0 memory errors; 19 definite records, 14,101 bytes |
+
+The wide probe, `real_cards_diff --ignored` with `DIFF_ALL=<mask> DIFF_LIMIT=60 DIFF_SEEDS=2` (60 responses per run, the default), one run per mask, all under memcheck:
+
+| `DIFF_ALL` | cards x seeds | agree | refused by the effect gate ("not ported yet" panic, the probe's expected outcome) | Valgrind |
+|---|---|---|---|---|
+| 33 (Effect Monster) | 60 x 2 | 114 | 6 (3 cards: 875572 code 113, 425934 code 55, 131182 code 4224) | 0 errors, 0 leaks (357 s) |
+| 2 (Normal Spell) | 60 x 2 | 120 | 0 | 0 errors, 0 leaks (352 s) |
+| 4 (Normal Trap) | 60 x 2 | 120 | 0 | 0 errors, 0 leaks (353 s) |
+
+(Compared with 1.4 the effect-monster refusals fell from 7 cards to 3.)
+
+The definite leaks in the five scenario binaries are all in test code. They were classified mechanically: every loss record's stack
+(211 records) was checked for frames in `ocgcore::`, the vendored Lua (`lua_*`, `luaL_*`, `luaM_*`...), `libocgcore` / oracle C++ and the harness's
+oracle/Rust-core wrappers; none has one. Each ends in a scenario function (`<scenario_binary>::...::{closure}`), reached through `realloc`/`malloc`,
+i.e. the `Box::leak(...)` the tests use to make `&'static` scripts and card lists (same cause as in 1.1). No memory error of any kind
+(invalid read/write, uninitialised use, bad free) in any binary. The usual single "possibly lost" 48 bytes is the libtest main thread handle.
+
+Not run under Valgrind: the ignored tests (`bench_*`, `oracle_debug`, `real_cards_probe`, the ignored cases of `opening_vs_oracle` / `state_vs_oracle`).
+Still release-profile only (no `debug_assert!` under Valgrind).
+
+### 4.2 Miri: what can and cannot run
+
+`MIRIFLAGS=-Zmiri-strict-provenance cargo miri test -p ocgcore --lib` and `... -p ocg-harness --lib`, nightly installed as in 1.2.
+
+| Run | Result |
+|---|---|
+| `ocgcore --lib` | **23 passed, 65 ignored, no UB reported** (186 s): the 22 of 1.2 plus `api::tests::zero_seed_is_rejected_like_the_c_api` (the builder rejects the seed before it creates a Lua state) |
+| `ocg-harness --lib` | **4 passed, no UB reported**: `corpus::tests` (2) and `prompt::tests` (2), pure decoding code |
+
+Every remaining `ocgcore` unit test (65: 26 in `api.rs` and 39 in `script/lua/*`) was tried one by one under Miri before being gated: each one stops at its first
+foreign call (`can't call foreign function luaL_newstate`), because `Duel::builder().build()` and `State::new()` always create a Lua state, and Miri cannot execute the
+C Lua library. These 65 tests now carry `#[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]`; nothing else about them changed
+(no assertion weakened, ordinary `cargo test` still runs all 88), so `cargo miri test -p ocgcore --lib` is one command that runs exactly the tests that can run.
+
+**Miri on the Lua FFI layer (`script::lua`, the only module with `unsafe`): not possible within reason, not done.** A pure-Rust mock of the C API would have to be a
+Lua interpreter, not a stack mock: all 65 tests (and every use of a `Duel` in the unit tests) execute Lua source (`exec`, `load_script`, `c0:GetAttack()`,
+`Group.CreateGroup(...)`, coroutines with `yield`/`resume`, `error()` caught by `pcall`, `__gc` metamethods at `lua_close`). A stack-and-table mock that cannot run source would make only
+the Duel tests that never touch a script runnable (the only such test already runs), which is no coverage of the binding layer, and a mock written by the same author would prove little
+about the real longjmp / yield behaviour the layer is designed around. The FFI layer therefore remains checked only by Valgrind (addresses and leaks, not aliasing rules) and by the
+differential suites; Stacked/Tree Borrows validity of the context-lending (`State::lend` / `Cx::context`), handle and object-table code is still **not** checked by a tool.
+
+### 4.3 The Set-procedure segfault: Helgrind and DRD
+
+Reported: `cargo test --release -p ocg-harness --test effects_vs_oracle -- a_set_procedure a_limit_set_procedure` segfaulted once; slice T4 could not reproduce it in 2700 runs and
+changed the harness to load the oracle `.so` once per process (`OnceLock`).
+
+Run on the current binary (the two scenarios on two parallel test threads, the libtest default for two tests):
+`valgrind --tool=helgrind` (35 s, both tests pass) and `valgrind --tool=drd` (both pass). Both tools exit with errors, 188 and 131 reports; each report was classified by the data
+address and the frames of both stacks:
+
+- **No report involves the oracle's own data or heap, the vendored Lua or the Rust core.** Helgrind: 63 race contexts; DRD: 48.
+- The reports are: libtest internals (`set_output_capture`, the `mpmc` result channel, `stack_overflow::thread_info`, memmove into channel blocks); Rust's `OnceLock` for the oracle
+  handle (`libloading::Library::get_impl` writing `ORACLE`; Helgrind and DRD do not model Rust's futex-based `Once`, so correctly ordered accesses are reported); SQLite's lazy global
+  initialisation (`sqlite3_initialize` / `sqlite3_mutex_alloc` touching `sqlite3Config` while another thread initialises it, SQLite's double-checked init) when both scenarios call `Corpus::load`; and
+  the libgcc unwinder's one-time `dwarf_reg_size_table` initialisation (reached from oracle frames: the oracle's Lua raises errors as C++ exceptions). None of these touches state that could corrupt the oracle or the core.
+- So no data race in the harness or in the C++ oracle's global state was found. This is absence of evidence only: the crash was not reproduced, and each tool saw one interleaving.
+
+Additional attempts to reproduce, all clean: 600 sequential runs of the two scenarios plus 6 concurrent loops of 60 (360 more runs) while other jobs loaded the machine
+(0 failures, 0 signals); a stack-overflow hypothesis was ruled out by running the pair with `RUST_MIN_STACK` of 512, 256, 128, 64 and 32 KiB (all pass, so the 2 MiB default has more than 60x headroom).
+Together with T4's 2700 runs the segfault has not recurred in about 3700 runs, and no mechanism for it was found; it stays unexplained. If it recurs, run it under memcheck with `--track-origins=yes` to get the faulting frame.
+
+### 4.4 Full workspace test suite, 20 times
+
+`cargo test --release --workspace` (parallel libtest, default threads), 20 consecutive runs: **20/20 exit 0, no failure, no flake** (518 passed, 0 failed, 7 ignored in every run; run 1 included the build, 276 s;
+the others took 11 to 56 s, with other jobs sharing the machine). The run logs were searched for `FAILED`, `panicked`, signals and segfaults: none.
