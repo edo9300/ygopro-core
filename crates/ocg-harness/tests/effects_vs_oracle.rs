@@ -7813,3 +7813,75 @@ end";
     );
     run_with(&Scenario { name: "trap monsters face-down choose", script, cards, responses: &[vec![0, 0x04, 0], vec![0, 0x04, 1], vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, true, None);
 }
+
+#[test]
+fn a_set_procedure_sets_a_high_level_monster_without_tributes() {
+    run_with(
+        &Scenario {
+            name: "set proc",
+            script: "function s.initial_effect(c)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_SINGLE) e0:SetCode(EFFECT_UPDATE_LEVEL) e0:SetValue(3)
+  c:RegisterEffect(e0)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_SINGLE) e1:SetProperty(EFFECT_FLAG_CANNOT_DISABLE+EFFECT_FLAG_UNCOPYABLE)
+  e1:SetCode(EFFECT_SET_PROC) e1:SetValue(SUMMON_TYPE_TRIBUTE)
+  e1:SetCondition(function(e, c, minc, zone, rel, exe)
+    if c == nil then return true end
+    Debug.Message('cond', minc, zone, rel, exe == nil)
+    return minc == 0 and Duel.GetLocationCount(c:GetControler(), LOCATION_MZONE) > 0
+  end)
+  e1:SetOperation(function(e, tp, eg, ep, ev, re, r, rp, c, minc, zone, rel, exe)
+    Debug.Message('op', c:GetCode(), minc, zone, rel, exe == nil, c:GetSummonType())
+  end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_SINGLE) e2:SetCode(EFFECT_MSET_COST)
+  e2:SetCost(function(e, c, tp) Debug.Message('mset cost chk', c:GetCode(), tp) return true end)
+  e2:SetOperation(function(e, tp) Debug.Message('mset cost op', tp) end)
+  c:RegisterEffect(e2)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e3:SetOperation(function(e, tp)
+    Debug.Message('msetable', c:IsMSetable(false), c:IsMSetable(false, e1), c:IsMSetable(false, e1, 1), c:IsMSetable(true, nil, 0, 0x3))
+  end)
+  Duel.RegisterEffect(e3, 0)
+end",
+            cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }],
+            responses: &[resp(3)],
+            expect: &[0x0b, 0x02],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
+}
+
+#[test]
+fn a_limit_set_procedure_replaces_the_ordinary_set() {
+    run_with(
+        &Scenario {
+            name: "limit set proc",
+            script: "function s.initial_effect(c)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_SINGLE) e0:SetCode(EFFECT_UPDATE_LEVEL) e0:SetValue(3)
+  c:RegisterEffect(e0)
+  aux.AddNormalSetProcedure(c, true, false, 1, 1)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e3:SetOperation(function(e, tp)
+    Debug.Message('msetable', c:IsMSetable(false), c:IsMSetable(true))
+  end)
+  Duel.RegisterEffect(e3, 0)
+end",
+            cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }, MZONE1],
+            responses: &[resp(3), vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]],
+            expect: &[0x0b, 0x02],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
+}

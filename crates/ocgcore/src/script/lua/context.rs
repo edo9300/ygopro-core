@@ -684,7 +684,7 @@ pub(crate) trait DuelAccess {
     fn card_is_capable_attack(&mut self, card: crate::ids::CardId) -> bool;
     /// `Duel.Summon` / `Duel.MSet` for the default procedure: queues the unit (held back until the
     /// chain resolves when the script runs inside one).
-    fn queue_summon(&mut self, player: u8, card: crate::ids::CardId, ignore_count: bool, set: bool);
+    fn queue_summon(&mut self, player: u8, card: crate::ids::CardId, ignore_count: bool, set: bool, peffect: Option<crate::ids::EffectId>, min_tribute: u32, zone: u32);
     /// `core.effect_damage_step != 0`.
     fn in_effect_damage_step(&self) -> bool;
     /// `Duel.GetDrawCount`: the draw-per-turn value, raised by `EFFECT_DRAW_COUNT` effects (0 stops it).

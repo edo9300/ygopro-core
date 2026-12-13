@@ -1291,6 +1291,9 @@ impl<H: Host> Duel<H> {
         // A Normal Summon procedure on a card (`EFFECT_SUMMON_PROC`): read by `card_filter_summon_procedure` and `SummonRule`
         // (`EFFECT_EXTRA_SUMMON_COUNT` and `EFFECT_LIMIT_SUMMON_PROC` summons assert at run time).
         let summon_proc = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && [c::EFFECT_SUMMON_PROC, c::EFFECT_EXTRA_SUMMON_COUNT].contains(&u64::from(d.code)) && d.handler.is_some();
+        // The Set procedures (`EFFECT_SET_PROC`, `EFFECT_LIMIT_SET_PROC`), the extra Set count and `EFFECT_MSET_COST`: read by
+        // `card_filter_set_procedure`, `card_check_set_procedure`, `card_is_setable_mzone` and the `MonsterSet` unit.
+        let set_proc = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && [c::EFFECT_SET_PROC, c::EFFECT_LIMIT_SET_PROC, c::EFFECT_EXTRA_SET_COUNT, c::EFFECT_MSET_COST].contains(&u64::from(d.code)) && d.handler.is_some();
         // The plain-value monster properties `Card:AddMonsterAttribute` adds: read only by `card_props`.
         let monster_props = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD || kind == c::EFFECT_TYPE_EQUIP)
             && [c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_ADD_RACE, c::EFFECT_CHANGE_LEVEL, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE,
@@ -1388,10 +1391,10 @@ impl<H: Host> Duel<H> {
             && d.handler.is_some();
         // `EFFECT_TO_GRAVE_REDIRECT_CB` on a card: read by the `SendTo` unit (steps 3, 5, 7 and 8).
         let to_grave_redirect_cb = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_TO_GRAVE_REDIRECT_CB && d.handler.is_some();
-        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (tribute_weight || fusion_substitute || extra_ritual_material || battle_damage_effect || leave_redirect || level_effect || custom_marker || xyz_check || scale_effect || public_effect || monster_props || stat_effect || disable_effect || summon_proc || summon_limit || battle_restriction || material_marker || self_destroy || (destroy_effect && d.operation == 0))
+        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (tribute_weight || fusion_substitute || extra_ritual_material || battle_damage_effect || leave_redirect || level_effect || custom_marker || xyz_check || scale_effect || public_effect || monster_props || stat_effect || disable_effect || summon_proc || set_proc || summon_limit || battle_restriction || material_marker || self_destroy || (destroy_effect && d.operation == 0))
             // a destroy replacement on the card itself (`EFFECT_TYPE_SINGLE | CONTINUOUS`, ranged): `destroy_replace_unit` runs it
             || (destroy_effect && kind == c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && u64::from(d.code) == c::EFFECT_DESTROY_REPLACE);
-        let shape = if to_grave_redirect_cb || tribute_weight || fusion_substitute || extra_ritual_material || monster_sset || monster_sset_type || leave_redirect || custom_marker || xyz_check || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || disable_trapmonster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || scale_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
+        let shape = if to_grave_redirect_cb || tribute_weight || fusion_substitute || extra_ritual_material || monster_sset || monster_sset_type || leave_redirect || custom_marker || xyz_check || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || disable_trapmonster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || set_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || scale_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so

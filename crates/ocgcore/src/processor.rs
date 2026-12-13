@@ -136,7 +136,8 @@ pub(crate) enum Unit {
     SpSummon { reason_effect: Option<crate::ids::EffectId>, reason_player: u8, targets: crate::ids::GroupId, zone: u32 },
     /// Upstream: `Processors::SpSummonStep`; `targets` is `None` for `Duel.SpecialSummonStep`.
     SpSummonStep { targets: Option<crate::ids::GroupId>, target: CardId, zone: u32 },
-    MonsterSet { player: Player, target: CardId, zone: u32, ignore_count: bool },
+    /// Upstream: `Processors::MonsterSet`; `max_allowed` is `max_allowed_tributes`, `extra` the chosen `EFFECT_EXTRA_SET_COUNT`.
+    MonsterSet { player: Player, target: CardId, zone: u32, ignore_count: bool, proc_effect: Option<crate::ids::EffectId>, min_tribute: u32, extra: Option<crate::ids::EffectId>, max_allowed: u32 },
     BattleCommand { phase_to_change_to: u32, is_replaying_attack: bool, attack_announce_failed: bool, forced_attack: bool, forced_attack_done: bool },
     /// `Duel.ForceAttack`: runs a forced attack as its own Battle Phase.
     ForcedBattle { backup_phase: u32 },
@@ -762,7 +763,7 @@ impl<H: Host> Duel<H> {
             Unit::SpSummonRuleGroup { sumplayer, summon_type } => self.sp_summon_rule_group(*sumplayer, *summon_type, step),
             Unit::SpSummon { reason_effect, reason_player, targets, zone } => self.sp_summon(*reason_effect, *reason_player, *targets, *zone, step),
             Unit::SpSummonStep { targets, target, zone } => self.sp_summon_step(*targets, *target, *zone, step),
-            Unit::MonsterSet { player, target, zone, ignore_count } => self.monster_set(*player, *target, *zone, *ignore_count, step),
+            Unit::MonsterSet { player, target, zone, ignore_count, proc_effect, min_tribute, extra, max_allowed } => self.monster_set(*player, *target, zone, *ignore_count, proc_effect, min_tribute, extra, max_allowed, step),
             Unit::SelectCard { player, cancelable, min, max } => self.select_card(*player, *cancelable, min, max, step),
             Unit::SelectSum { player, acc, min, max } => self.select_sum(*player, *acc, *min, *max, step),
             Unit::BattleCommand { phase_to_change_to, is_replaying_attack, attack_announce_failed, forced_attack, forced_attack_done } => self.battle_command(phase_to_change_to, is_replaying_attack, attack_announce_failed, *forced_attack, forced_attack_done, step),
@@ -1658,7 +1659,7 @@ impl<H: Host> Duel<H> {
                     self.core.summon_cancelable = true;
                     let target = self.core.msetable[(choice >> 16) as usize];
                     let controller = self.cards[target.0 as usize].controller.expect("in hand");
-                    self.proc.emplace(Unit::MonsterSet { player: controller, target, zone: 0x1f, ignore_count: false });
+                    self.proc.emplace(Unit::MonsterSet { player: controller, target, zone: 0x1f, ignore_count: false, proc_effect: None, min_tribute: 0, extra: None, max_allowed: 0 });
                     return Flow::Restart;
                 }
                 if ctype == 2 {
@@ -2394,6 +2395,11 @@ impl<H: Host> Duel<H> {
         if !self.is_summonable_card(id) {
             return false;
         }
+        if let Some(re) = self.core.reason_effect {
+            if self.effects[re.0 as usize].handler == Some(id) {
+                self.effects[re.0 as usize].status |= c::EFFECT_STATUS_SUMMON_SELF as u16;
+            }
+        }
         let p = usize::from(player.id());
         let extra_count = self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_SUMMON_COUNT as u32).is_some();
         if !ignore_count && (self.core.extra_summon[p] || !extra_count) && self.core.summon_count[p] >= self.summon_count_limit() {
@@ -2467,28 +2473,9 @@ impl<H: Host> Duel<H> {
         self.check_cost_condition(id, c::EFFECT_FLIPSUMMON_COST as u32, controller.id())
     }
 
-    /// Upstream: `card::is_setable_mzone(playerid, FALSE, nullptr, 0)` without effects.
+    /// Upstream: `card::is_setable_mzone(playerid, FALSE, nullptr, 0)`.
     fn is_setable_mzone(&mut self, id: CardId, player: Player) -> bool {
-        self.is_setable_mzone_ignoring(id, player, false)
-    }
-
-    /// `card::is_setable_mzone(playerid, ignore_count, nullptr, 0)` without effects.
-    pub(crate) fn is_setable_mzone_ignoring(&mut self, id: CardId, player: Player, ignore_count: bool) -> bool {
-        self.is_setable_mzone_min(id, player, ignore_count, 0)
-    }
-
-    /// `card::is_setable_mzone(playerid, ignore_count, nullptr, min_tribute)` without effects.
-    pub(crate) fn is_setable_mzone_min(&mut self, id: CardId, player: Player, ignore_count: bool, min_tribute: u32) -> bool {
-        if !self.is_summonable_card(id) || self.cards[id.0 as usize].location == MZONE {
-            return false;
-        }
-        let p = usize::from(player.id());
-        if !ignore_count && !self.core.extra_summon[p] && self.core.summon_count[p] >= self.summon_count_limit() {
-            return false;
-        }
-        let (min, max) = self.tribute_count(id);
-        let min = min.max(min_tribute);
-        max >= min && self.check_tribute(id, player, min, max)
+        self.card_is_setable_mzone(id, player, false, None, 0, 0x1f)
     }
 
     /// The `EFFECT_CANNOT_SSET` part of `card::is_setable_szone` / `field::is_player_can_sset`:

@@ -2466,8 +2466,7 @@ fn get_usable_mzone_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Duel.Summon(player, card, ignore_count, effect[, min_tribute[, zone]])` and `Duel.MSet(...)`: only
-/// the default procedure is ported.
+/// `Duel.Summon(player, card, ignore_count, effect[, min_tribute[, zone]])` and `Duel.MSet(...)`.
 fn summon_native(cx: &mut Cx<'_>, set: bool) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
     cx.check_count(4)?;
@@ -2480,10 +2479,10 @@ fn summon_native(cx: &mut Cx<'_>, set: bool) -> Result<Flow, ScriptError> {
     }
     let card = crate::ids::CardId::from_lua(cx, 2)?;
     let ignore = bool::from_lua(cx, 3)?;
-    if !cx.is_nil(4) || cx.int_or::<u32>(5, 0) != 0 || cx.int_or::<u32>(6, 0x1f) != 0x1f {
-        return Err(ScriptError::new("a summon-procedure effect, minimum tribute count or zone mask is not ported yet"));
-    }
-    duel(cx)?.queue_summon(p, card, ignore, set);
+    let peffect = <Option<crate::ids::EffectId>>::from_lua(cx, 4)?;
+    let min_tribute: u8 = cx.int_or(5, 0);
+    let zone: u32 = cx.int_or(6, 0x1f);
+    duel(cx)?.queue_summon(p, card, ignore, set, peffect, u32::from(min_tribute), zone);
     Ok(Flow::Yield)
 }
 

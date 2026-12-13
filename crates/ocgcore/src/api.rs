@@ -810,7 +810,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let player = self.core.reason_player;
         let Some(p) = crate::types::Player::from_id(player) else { return false };
         if set {
-            self.is_setable_mzone_min(card, p, ignore_count, min_tribute)
+            self.card_is_setable_mzone(card, p, ignore_count, peffect, min_tribute, zone)
         } else {
             self.is_can_be_summoned_with(card, p, ignore_count, peffect, min_tribute, zone)
         }
@@ -834,13 +834,13 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.filter_player_effect(turn_player, k::EFFECT_SKIP_BP).is_empty()
     }
 
-    fn queue_summon(&mut self, player: u8, card: CardId, ignore_count: bool, set: bool) {
+    fn queue_summon(&mut self, player: u8, card: CardId, ignore_count: bool, set: bool, peffect: Option<crate::ids::EffectId>, min_tribute: u32, zone: u32) {
         let Some(p) = crate::types::Player::from_id(player) else { return };
         self.core.summon_cancelable = false;
         let unit = if set {
-            crate::processor::Unit::MonsterSet { player: p, target: card, zone: 0x1f, ignore_count }
+            crate::processor::Unit::MonsterSet { player: p, target: card, zone, ignore_count, proc_effect: peffect, min_tribute, extra: None, max_allowed: 0 }
         } else {
-            crate::processor::Unit::SummonRule { player: p, target: card, zone: 0x1f, ignore_count, proc_effect: None, min_tribute: 0, extra: None }
+            crate::processor::Unit::SummonRule { player: p, target: card, zone, ignore_count, proc_effect: peffect, min_tribute, extra: None }
         };
         self.proc.emplace(unit);
         if !self.core.current_chain.is_empty() {
@@ -4819,7 +4819,7 @@ mod tests {
             fn load_script(&mut self, name: &str) -> Option<Cow<'_, [u8]>> {
                 match name {
                     "c1000.lua" => Some(Cow::Borrowed(
-                        b"local s = c1000\nfunction s.initial_effect(c)\n local e = Effect.CreateEffect(c)\n e:SetType(1)\n e:SetCode(36)\n c:RegisterEffect(e)\n Debug.Message(c:GetCode())\nend" as &[u8],
+                        b"local s = c1000\nfunction s.initial_effect(c)\n local e = Effect.CreateEffect(c)\n e:SetType(1)\n e:SetCode(23)\n c:RegisterEffect(e)\n Debug.Message(c:GetCode())\nend" as &[u8],
                     )),
                     "c2000.lua" => Some(Cow::Borrowed(b"x = 1\nfunction c2000.initial_effect(c) error('broken') end" as &[u8])),
                     _ => None,

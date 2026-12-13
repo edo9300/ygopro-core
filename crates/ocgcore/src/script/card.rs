@@ -689,9 +689,7 @@ fn get_activate_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Card:IsSummonable(ignore_count[, effect[, min_tribute[, zone]]])` and `Card:IsMSetable(...)`:
-/// only the default procedure is ported, so a procedure effect, a minimum tribute count or a zone
-/// mask is refused.
+/// `Card:IsSummonable(ignore_count[, effect[, min_tribute[, zone]]])` and `Card:IsMSetable(...)`.
 fn summonable_native(cx: &mut Cx<'_>, set: bool) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
@@ -699,9 +697,6 @@ fn summonable_native(cx: &mut Cx<'_>, set: bool) -> Result<Flow, ScriptError> {
     let default_zone: u32 = if set { 0xff } else { 0x1f };
     let peffect = if cx.arg_count() >= 3 && !cx.is_nil(3) { Some(crate::ids::EffectId::from_lua(cx, 3)?) } else { None };
     let (min_tribute, zone) = (cx.int_or::<u32>(4, 0), cx.int_or::<u32>(5, default_zone));
-    if set && (peffect.is_some() || zone != default_zone) {
-        return Err(ScriptError::new("a set-procedure effect or zone mask is not ported yet"));
-    }
     let b = duel_of(cx)?.card_is_summonable(id, ignore, set, peffect, min_tribute, zone);
     cx.push_boolean(b);
     Ok(Flow::Return)
