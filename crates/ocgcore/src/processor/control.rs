@@ -2,7 +2,7 @@
 //!
 //! Upstream: `field::get_control`, `field::process(Processors::GetControl&)`, `field::set_control`,
 //! `card::refresh_control_status` and `Processors::Adjust` step 4. Not ported (each asserts it is
-//! absent instead of guessing): `EFFECT_REMOVE_BRAINWASHING`, `unique_code` cards in swaps,
+//! absent instead of guessing):
 //! `SelectCard` is ported, `filter_disable_related_cards` (nothing the gate admits is disable-related),
 //! `SwapControl` and `ControlAdjust`.
 
@@ -21,9 +21,15 @@ impl<H: Host> Duel<H> {
     pub(crate) fn card_refresh_control_status(&mut self, card: CardId) -> (u8, Option<EffectId>) {
         let mut control = self.cards[card.0 as usize].owner.id();
         let mut source = None;
+        let mut last_id = 0;
+        if self.core.remove_brainwashing && self.card_is_affected_by_effect(card, c::EFFECT_REMOVE_BRAINWASHING as u32).is_some() {
+            last_id = self.core.last_control_changed_id;
+        }
         if let Some(&e) = self.card_filter_effect(card, u32::try_from(c::EFFECT_SET_CONTROL).expect("fits"), true).last() {
-            control = self.effect_get_value(e, Some(card), &[]) as u8;
-            source = Some(e);
+            if self.effects[e.0 as usize].id >= last_id {
+                control = self.effect_get_value(e, Some(card), &[]) as u8;
+                source = Some(e);
+            }
         }
         (control, source)
     }
@@ -54,7 +60,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::set_control`: adds the `EFFECT_SET_CONTROL` that makes the new controller stick.
     pub(crate) fn set_control(&mut self, card: CardId, player: u8, reset_phase: u16, reset_count: u8) {
-        if self.card_refresh_control_status(card).0 == player {
+        if (self.core.remove_brainwashing && self.card_is_affected_by_effect(card, c::EFFECT_REMOVE_BRAINWASHING as u32).is_some()) || self.card_refresh_control_status(card).0 == player {
             return;
         }
         let owner = self.core.reason_effect.and_then(|e| self.effects[e.0 as usize].handler).unwrap_or(card);
@@ -187,7 +193,6 @@ impl<H: Host> Duel<H> {
                 for (list, owner) in [(targets1.clone(), p1), (targets2.clone(), p2)] {
                     for card in list {
                         let k = &self.cards[card.0 as usize];
-                        assert!(k.unique_code == 0, "unique cards in swaps are not ported yet");
                         if k.overlay_target.is_some() || k.controller != Some(owner) || k.location != MZONE || !self.card_is_capable_change_control(card) {
                             return Flow::Jump(9);
                         }
@@ -203,6 +208,12 @@ impl<H: Host> Duel<H> {
                     ct -= list.iter().filter(|&&t| self.cards[t.0 as usize].sequence >= 5).count() as i32;
                     if ct < 0 {
                         return Flow::Jump(9);
+                    }
+                }
+                for &t in targets1.iter().chain(targets2.iter()) {
+                    let k = &self.cards[t.0 as usize];
+                    if k.unique_code != 0 && u64::from(k.unique_location) & c::LOCATION_MZONE != 0 {
+                        self.remove_unique_card(t);
                     }
                 }
                 *index = 0;
@@ -256,6 +267,10 @@ impl<H: Host> Duel<H> {
                 targets1.extend(targets2.iter().copied());
                 targets1.sort_unstable();
                 for &card in targets1.iter() {
+                    let k = &self.cards[card.0 as usize];
+                    if k.unique_code != 0 && u64::from(k.unique_location) & c::LOCATION_MZONE != 0 {
+                        self.add_unique_card(card);
+                    }
                     let controller = self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
                     self.raise_single_event(card, None, c::EVENT_CONTROL_CHANGED as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, controller, 0);
                     self.raise_single_event(card, None, c::EVENT_MOVE as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, controller, 0);
@@ -479,14 +494,73 @@ impl<H: Host> Duel<H> {
     /// Upstream: `Processors::Adjust` step 4: a monster whose controller differs from what its effects say goes back.
     pub(super) fn control_adjust(&mut self) {
         let mut sets: [Vec<CardId>; 2] = [Vec::new(), Vec::new()];
+        let mut reason_cards: Vec<CardId> = Vec::new();
         for p in 0..2usize {
             let zone = self.field.players[p].mzone.clone();
             for card in zone.into_iter().flatten() {
                 let current = self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, Player::id);
                 let (wanted, source) = self.card_refresh_control_status(card);
-                if current != wanted && self.card_is_affected_by_effect(card, u32::try_from(c::EFFECT_CANNOT_CHANGE_CONTROL).expect("fits")).is_none() {
-                    assert!(source.is_none_or(|e| self.effects[e.0 as usize].kind as u64 & c::EFFECT_TYPE_SINGLE != 0 && self.effects[e.0 as usize].condition == 0), "conditional or field control effects are not ported yet");
+                if current != wanted && self.card_is_capable_change_control(card) {
                     sets[p].push(card);
+                    if let Some(e) = source {
+                        let d = &self.effects[e.0 as usize];
+                        if d.kind as u64 & c::EFFECT_TYPE_SINGLE == 0 || d.condition != 0 {
+                            if let Some(h) = self.effects[e.0 as usize].handler {
+                                if !reason_cards.contains(&h) {
+                                    reason_cards.push(h);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !sets[0].is_empty() || !sets[1].is_empty() {
+            self.core.re_adjust = true;
+            let tp = self.infos.turn_player.id();
+            self.get_control(std::mem::take(&mut sets[usize::from(1 - tp)]), None, PLAYER_NONE, tp, 0, 0, 0xff);
+            self.get_control(std::mem::take(&mut sets[usize::from(tp)]), None, PLAYER_NONE, 1 - tp, 0, 0, 0xff);
+            reason_cards.sort_unstable();
+            let mut destroy = Vec::new();
+            for r in reason_cards {
+                let n = self.core.readjust_map.entry(r).or_insert(0);
+                *n += 1;
+                if *n > 3 {
+                    destroy.push(r);
+                }
+            }
+            if !destroy.is_empty() {
+                self.destroy_cards(destroy, None, c::REASON_RULE as u32, PLAYER_NONE, 0);
+            }
+        }
+        self.core.last_control_changed_id = self.field.field_id;
+    }
+
+    /// Upstream: `Processors::Adjust` step 5, "remove brainwashing": under `EFFECT_REMOVE_BRAINWASHING` the control effects
+    /// without a condition are removed and the monsters go back to their owners.
+    pub(super) fn remove_brainwashing_adjust(&mut self) {
+        if !self.core.brainwashing_check {
+            return;
+        }
+        let mut sets: [Vec<CardId>; 2] = [Vec::new(), Vec::new()];
+        let eset = self.filter_field_effect(c::EFFECT_REMOVE_BRAINWASHING);
+        self.core.remove_brainwashing = !eset.is_empty();
+        if self.core.remove_brainwashing {
+            for p in 0..2usize {
+                let zone = self.field.players[p].mzone.clone();
+                for card in zone.into_iter().flatten() {
+                    if self.card_is_affected_by_effect(card, c::EFFECT_REMOVE_BRAINWASHING as u32).is_none() {
+                        continue;
+                    }
+                    let list: Vec<EffectId> = self.cards[card.0 as usize].effects.single.range(c::EFFECT_SET_CONTROL as u32).into_iter().collect();
+                    for e in list {
+                        if self.effects[e.0 as usize].condition == 0 {
+                            self.card_remove_effect(card, e).expect("a control effect is removable");
+                        }
+                    }
+                    if self.cards[card.0 as usize].owner.id() as usize != p && self.card_is_capable_change_control(card) {
+                        sets[p].push(card);
+                    }
                 }
             }
         }

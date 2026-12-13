@@ -2228,6 +2228,60 @@ end",
 }
 
 #[test]
+fn swap_control_of_a_unique_monster_moves_its_uniqueness_to_the_new_controller() {
+    run(&Scenario {
+        name: "swap control unique",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local b = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    a:SetUniqueOnField(1, 0, 38142739, LOCATION_MZONE)
+    Debug.Message('u1', a:CheckUniqueOnField(tp), a:CheckUniqueOnField(1 - tp), b:CheckUniqueOnField(tp), b:CheckUniqueOnField(1 - tp))
+    Debug.Message('swap', Duel.SwapControl(a, b), a:GetControler(), a:GetSequence(), b:GetControler(), b:GetSequence())
+    Debug.Message('u2', a:CheckUniqueOnField(tp), a:CheckUniqueOnField(1 - tp), b:CheckUniqueOnField(tp), b:CheckUniqueOnField(1 - tp))
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, Card { team: 0, code: 38142739, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 38142739, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 1], vec![1, 0x04, 2], resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
+fn remove_brainwashing_returns_stolen_monsters_to_their_owners() {
+    run(&Scenario {
+        name: "remove brainwashing",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local mc = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    Debug.Message('got', Duel.GetControl(mc, tp), mc:GetControler(), mc:GetSequence())
+    local e2 = Effect.CreateEffect(e:GetHandler())
+    e2:SetType(EFFECT_TYPE_FIELD)
+    e2:SetCode(EFFECT_REMOVE_BRAINWASHING)
+    e2:SetTargetRange(LOCATION_MZONE, LOCATION_MZONE)
+    Duel.RegisterEffect(e2, tp)
+    Duel.Readjust()
+    Debug.Message('after', mc:GetControler(), mc:GetSequence())
+    Debug.Message('again', Duel.GetControl(mc, tp), mc:GetControler(), mc:GetSequence())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[SPELL_HAND, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 1], vec![1, 0x04, 2], resp(-1)],
+        expect: &[0x0b],
+        activations: None, draws: (0, 0),
+    });
+}
+
+#[test]
 fn reset_negate_effect_removes_effects_owned_by_a_card_code() {
     run(&Scenario {
         name: "reset negate",
@@ -7711,6 +7765,29 @@ fn a_trap_monster_can_be_swapped_for_a_monster() {
     let cards = trap_cards(1, &[Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 }]);
     // the swap asks both players for the new zones
     run(&Scenario { name: "swap trap monster", script, cards, responses: &[vec![1, 0x04, 0], vec![1, 0x04, 2], vec![0, 0x04, 3], vec![0, 0x08, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
+const RETURN_TRAP_MONSTER: &str = "Debug.Message('rm', Duel.Remove(tc, POS_FACEUP, REASON_EFFECT+REASON_TEMPORARY), tc:GetLocation(), tc:GetType(), tc:IsReason(REASON_TEMPORARY))
+    Debug.Message('ret', Duel.ReturnToField(tc), tc:GetLocation(), tc:GetControler(), tc:GetSequence(), tc:GetType(), tc:IsReason(REASON_TEMPORARY))
+    Debug.Message('again', Duel.ReturnToField(tc))";
+
+#[test]
+fn return_to_field_of_a_temporarily_banished_trap_monster() {
+    let script = trap_monster_script(0, 0, RETURN_TRAP_MONSTER);
+    // the plain Trap comes back to its Monster Zone and is sent to the Graveyard
+    run(&Scenario { name: "return trap monster", script, cards: trap_cards(0, &[]), responses: &[vec![0, 0x04, 0], vec![0, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn return_to_field_of_a_trap_monster_without_zone_reservation() {
+    let script = trap_monster_script(0, 0, RETURN_TRAP_MONSTER);
+    run_full(&Scenario { name: "return trap monster notusezone", script, cards: trap_cards(0, &[]), responses: &[vec![0, 0x04, 0], vec![0, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, false, None, 0x100_0000 | 0x8000);
+}
+
+#[test]
+fn return_to_field_of_a_trap_monster_of_the_opponent() {
+    let script = trap_monster_script(1, 1, RETURN_TRAP_MONSTER);
+    run(&Scenario { name: "return trap monster opponent", script, cards: trap_cards(1, &[]), responses: &[vec![1, 0x04, 0], vec![1, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
 }
 
 // ---- `RefreshLoc`: zone choices of `EFFECT_DISABLE_FIELD` and the extra-zone effects, and the 3-column `used_location` ----

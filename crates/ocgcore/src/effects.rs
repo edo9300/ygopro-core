@@ -831,11 +831,14 @@ impl<H: Host> Duel<H> {
             (e.kind, e.code, e.owner)
         };
         let code64 = u64::from(code);
-        if code64 == c::EFFECT_SPSUMMON_COUNT_LIMIT || code64 == c::EFFECT_REMOVE_BRAINWASHING || code64 == c::EFFECT_REVERSE_DECK {
+        if code64 == c::EFFECT_SPSUMMON_COUNT_LIMIT || code64 == c::EFFECT_REVERSE_DECK {
             return Err("registering a field effect that sets a global flag is not supported yet".to_owned());
         }
         if let Some(owner) = owner {
             self.effects[effect_id.0 as usize].card_type = self.cards[owner.0 as usize].data.card_type;
+        }
+        if code64 == c::EFFECT_REMOVE_BRAINWASHING && kind & ty(c::EFFECT_TYPE_ACTIONS) == 0 {
+            self.core.brainwashing_check = true;
         }
         let fe = &mut self.field.effects;
         let t = |x: u64| kind & ty(x) != 0;

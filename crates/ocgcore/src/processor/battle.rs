@@ -389,12 +389,16 @@ impl<H: Host> Duel<H> {
             return Flow::Next;
         }
         if step == 4 {
+            self.remove_brainwashing_adjust();
+            return Flow::Next;
+        }
+        if step == 5 {
             if !self.core.selfdes_disabled {
                 self.adjust_self_destroy_set();
             }
             return Flow::Next;
         }
-        if step == 5 {
+        if step == 6 {
             // equip check: an equip card whose target no longer satisfies its equip limit is destroyed
             let tp = usize::from(self.infos.turn_player.id());
             let mut destroy_set = Vec::new();
@@ -414,7 +418,7 @@ impl<H: Host> Duel<H> {
             }
             return Flow::Next;
         }
-        if step == 6 {
+        if step == 7 {
             // upstream step 11: `EFFECT_SET_POSITION` forces a monster's battle position
             let mut tp = usize::from(self.infos.turn_player.id());
             let mut adjust: Vec<(CardId, u32)> = Vec::new();

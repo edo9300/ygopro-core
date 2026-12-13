@@ -1385,7 +1385,6 @@ impl<H: Host> Duel<H> {
                 self.set_returns_i32(0);
                 if ret == 1 {
                     let k = &self.cards[target.0 as usize];
-                    assert!(k.unique_code == 0, "unique cards returning to the field are not ported yet");
                     let same_owner = k.reason & c::REASON_TEMPORARY as u32 != 0
                         && k.reason_effect.and_then(|e| self.effects[e.0 as usize].owner) == self.core.reason_effect.and_then(|e| self.effects[e.0 as usize].owner);
                     if !same_owner {
@@ -1437,7 +1436,11 @@ impl<H: Host> Duel<H> {
                 if location == SZONE {
                     flag |= !zone;
                 }
-                if ret == 1 && (count <= 0 || self.cards[target.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0) {
+                if ret == 1
+                    && (count <= 0
+                        || self.cards[target.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0
+                        || (positions & c::POS_FACEDOWN as u32 == 0 && crate::script::lua::DuelAccess::check_unique_onfield(self, target, player.id(), u32::from(location), None)))
+                {
                     // cannot return: the card goes to the Graveyard and the move reports failure
                     let (re, rp) = (self.core.reason_effect, Player::from_id(self.core.reason_player));
                     self.send_to_grave_by(vec![target], re, c::REASON_RULE as u32, rp, None);
@@ -1486,7 +1489,8 @@ impl<H: Host> Duel<H> {
                     if u64::from(cur) & c::LOCATION_ONFIELD != 0 {
                         resetflag |= c::RESET_LEAVE;
                     }
-                    if u64::from(location) & c::LOCATION_ONFIELD != 0 && u64::from(cur) & c::LOCATION_ONFIELD != 0 {
+                    let pre_trap = self.card_is_affected_by_effect(target, c::EFFECT_PRE_MONSTER as u32).is_some_and(|e| self.effects[e.0 as usize].value as u32 as u64 & c::TYPE_TRAP != 0);
+                    if u64::from(location) & c::LOCATION_ONFIELD != 0 && u64::from(cur) & c::LOCATION_ONFIELD != 0 && !pre_trap && ret != 2 {
                         resetflag |= c::RESET_MSCHANGE;
                     }
                     self.card_reset(target, resetflag as u32, c::RESET_EVENT as u32);

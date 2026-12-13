@@ -537,6 +537,10 @@ pub(crate) struct Core {
     /// Upstream: `core.self_tograve_set` and `GLOBALFLAG_SELF_TOGRAVE`.
     pub(crate) self_tograve_set: std::collections::BTreeSet<CardId>,
     pub(crate) self_tograve_flag: bool,
+    /// Upstream: `GLOBALFLAG_BRAINWASHING_CHECK`, `core.remove_brainwashing` and `core.last_control_changed_id`.
+    pub(crate) brainwashing_check: bool,
+    pub(crate) remove_brainwashing: bool,
+    pub(crate) last_control_changed_id: u32,
     /// Upstream: `core.unique_cards` and `core.unique_destroy_set`.
     pub(crate) unique_cards: [std::collections::BTreeSet<CardId>; 2],
     /// Upstream: the `must_attack_map` of `get_attack_target`.

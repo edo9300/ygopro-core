@@ -2835,6 +2835,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let (Some(player), location) = (k.previous.controller, k.previous.location) else { return false };
         self.card_enable_field_effect(card, false);
         self.adjust_instant();
+        self.refresh_location_info_instant();
         self.return_to_field(card, player, location, pos, zone);
         true
     }
