@@ -1244,7 +1244,7 @@ impl<H: Host> Duel<H> {
         // `Card:EnableCounterPermit` / `SetCounterLimit`: read only by `is_can_add_counter` and `add_counter`.
         let counter_effect = kind == c::EFFECT_TYPE_SINGLE && matches!(u64::from(d.code) & 0xf_0000, c::EFFECT_COUNTER_PERMIT | c::EFFECT_COUNTER_LIMIT) && d.handler.is_some();
         // The level overrides for a summon: read only by `get_synchro_level`, `get_ritual_level` and `check_xyz_level`.
-        let level_effect = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_SYNCHRO_LEVEL, c::EFFECT_RITUAL_LEVEL, c::EFFECT_XYZ_LEVEL, c::EFFECT_GEMINI_STATUS].contains(&u64::from(d.code)) && d.handler.is_some();
+        let level_effect = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && [c::EFFECT_SYNCHRO_LEVEL, c::EFFECT_RITUAL_LEVEL, c::EFFECT_XYZ_LEVEL, c::EFFECT_GEMINI_STATUS].contains(&u64::from(d.code)) && d.handler.is_some();
         // The Pendulum scale effects: read only by `get_lscale`/`get_rscale`, which look at a card in the Pendulum Zone.
         let scale_effect = kind == c::EFFECT_TYPE_SINGLE && (c::EFFECT_UPDATE_LSCALE..=c::EFFECT_CHANGE_RSCALE).contains(&u64::from(d.code)) && d.handler.is_some();
         // The `EFFECT_UNIQUE_CHECK` marker `Card:SetUniqueOnField` adds: only its removal reads it, and that is refused.
@@ -1351,7 +1351,7 @@ impl<H: Host> Duel<H> {
         let xyz_check = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == 946 && d.handler.is_some();
         // `EFFECT_LEAVE_FIELD_REDIRECT` on a card: read by `card_leave_field_redirect` (the send step and `Card:GetLeaveFieldDest`).
         let leave_redirect = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_LEAVE_FIELD_REDIRECT && d.handler.is_some();
-        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (leave_redirect || custom_marker || xyz_check || scale_effect || public_effect || monster_props || stat_effect || disable_effect || summon_proc || summon_limit || battle_restriction || material_marker || self_destroy || (destroy_effect && d.operation == 0))
+        let single_range_ok = kind == c::EFFECT_TYPE_SINGLE && (leave_redirect || level_effect || custom_marker || xyz_check || scale_effect || public_effect || monster_props || stat_effect || disable_effect || summon_proc || summon_limit || battle_restriction || material_marker || self_destroy || (destroy_effect && d.operation == 0))
             // a destroy replacement on the card itself (`EFFECT_TYPE_SINGLE | CONTINUOUS`, ranged): `destroy_replace_unit` runs it
             || (destroy_effect && kind == c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && u64::from(d.code) == c::EFFECT_DESTROY_REPLACE);
         let shape = if leave_redirect || custom_marker || xyz_check || public_effect || material_marker || disable_effect || battle_damage_effect || pre_monster || timing_marker || destroy_effect || stat_effect || card_aura || summon_property || fusion_material || spsummon_cost || flipsummon_cost || spsummon_proc || summon_proc || monster_props || battle_restriction || self_destroy || attack_disabled || equip_type || equip_limit || unique_marker || level_effect || scale_effect || flag_effect || setcode_effect || single_trigger || chain_mark || summon_limit || control_effect || counter_effect {

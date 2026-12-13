@@ -1833,3 +1833,10 @@ Not done: the rest of the refusal backlog (36, 90, 150, 242, 243, ...), Trap mon
 - Probe over the 8 corpus scripts naming `EFFECT_ACTIVATE_COST`: 15 agree, 3 refuse on other shapes (codes 311, 55, 91 field). Eight-mask sweep: agree counts equal or higher (33: 1067→1073, 131074: 1036→1057, 524290: 821→854); only known classes differ.
 
 Not done: multiple simultaneous activate-cost operations share one parameter list (upstream behaves the same way, untested), the remaining refusals (36, 150, 242, 243, ...), Trap monsters. The port is still unfinished.
+
+## Slice 109: ranged and field level-override effects admitted
+
+- `level_effect` (`EFFECT_SYNCHRO_LEVEL`, `EFFECT_RITUAL_LEVEL`, `EFFECT_XYZ_LEVEL`, `EFFECT_GEMINI_STATUS`) is now allowed with `EFFECT_FLAG_SINGLE_RANGE` and as a Field effect (the readers resolve auras through `card_filter_effect`).
+- Probe over the 25 corpus scripts naming those codes: 52 → 64 agree, remaining refusals are code 236 and a few 242 shapes. Eight-mask sweep: only the known classes differ (33: 1073 → 1076).
+
+Not done: codes 236, 36, 150, 243, 311, 55, Trap monsters. The port is still unfinished.
