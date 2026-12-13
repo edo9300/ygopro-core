@@ -673,10 +673,20 @@ fn is_gemini_state(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Upstream `pduel->new_effect()` gives every effect a Lua object; effects the core builds for a
+/// native (markers, counter and Gemini effects) need one too, or scripts that list the card's
+/// effects (`GetOwnEffects`, `GetCardEffect`, `IsHasEffect`) get nil for them.
+fn give_lua_object(cx: &mut Cx<'_>, effect: EffectId) -> Result<(), ScriptError> {
+    let handle = cx.register_object(crate::script::lua::ObjKind::Effect, effect.0, false);
+    duel_of(cx)?.effect_mut(effect).ok_or_else(|| ScriptError::new("Attempting to access deleted object."))?.lua = handle;
+    Ok(())
+}
+
 /// `Card:EnableGeminiState()`.
 fn enable_gemini_state(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
-    duel_of(cx)?.card_enable_gemini_state(id);
+    let effect = duel_of(cx)?.card_enable_gemini_state(id);
+    give_lua_object(cx, effect)?;
     Ok(Flow::Return)
 }
 
@@ -1102,12 +1112,12 @@ fn register_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Card:EnableUnsummonable()`, `Card:EnableReviveLimit()`: not while the card is copying effects.
 fn enable_marker_effects(cx: &mut Cx<'_>, codes: &[u64]) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
-    let duel = duel_of(cx)?;
-    if duel.card(card).is_some_and(|k| u64::from(k.status) & crate::types::constants::STATUS_COPYING_EFFECT != 0) {
+    if duel_of(cx)?.card(card).is_some_and(|k| u64::from(k.status) & crate::types::constants::STATUS_COPYING_EFFECT != 0) {
         return Ok(Flow::Return);
     }
     for &code in codes {
-        duel.add_marker_effect(card, code);
+        let effect = duel_of(cx)?.add_marker_effect(card, code);
+        give_lua_object(cx, effect)?;
     }
     Ok(Flow::Return)
 }
@@ -1429,7 +1439,8 @@ fn enable_counter_permit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         (crate::types::constants::LOCATION_SZONE | crate::types::constants::LOCATION_FZONE) as u16
     };
     let target = if cx.arg_count() > 3 && cx.is_function(4) { cx.function_ref(4).unwrap_or(0) } else { 0 };
-    duel_of(cx)?.add_counter_effect(card, crate::types::constants::EFFECT_COUNTER_PERMIT | u64::from(kind), i32::from(range), target);
+    let effect = duel_of(cx)?.add_counter_effect(card, crate::types::constants::EFFECT_COUNTER_PERMIT | u64::from(kind), i32::from(range), target);
+    give_lua_object(cx, effect)?;
     Ok(Flow::Return)
 }
 
@@ -1439,7 +1450,8 @@ fn set_counter_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
     let kind = u16::from_lua(cx, 2)?;
     let limit = u32::from_lua(cx, 3)?;
-    duel_of(cx)?.add_counter_effect(card, crate::types::constants::EFFECT_COUNTER_LIMIT | u64::from(kind), limit as i32, 0);
+    let effect = duel_of(cx)?.add_counter_effect(card, crate::types::constants::EFFECT_COUNTER_LIMIT | u64::from(kind), limit as i32, 0);
+    give_lua_object(cx, effect)?;
     Ok(Flow::Return)
 }
 
