@@ -1237,11 +1237,11 @@ fn is_has_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
     let code = u32::from_lua(cx, 2)?;
     let check_player = Option::<u8>::from_lua(cx, 3)?.unwrap_or(2);
-    if check_player != 2 {
-        return Err(ScriptError::new("IsHasEffect with a check player is not supported yet"));
-    }
     let duel = cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))?;
-    let effects = duel.filter_effect(card, code);
+    let mut effects = duel.filter_effect(card, code);
+    if check_player != 2 {
+        effects.retain(|&e| duel.effect_check_count(e, check_player));
+    }
     let handles: Vec<_> = effects.into_iter().map(|e| duel.effect_handle(e)).collect();
     if handles.is_empty() {
         cx.push_nil();
