@@ -1917,3 +1917,6 @@ Both events are raised by ported sites (destroy.rs, `pay_lpcost`); the gate admi
 
 ## Slice 123 — field-level battle restriction auras
 FIELD-kind `EFFECT_MUST_ATTACK`, `MUST_ATTACK_MONSTER`, `ONLY_ATTACK_MONSTER`, `EXTRA_ATTACK(_MONSTER)`, `ONLY_BE_ATTACKED`, `IGNORE_BATTLE_TARGET`, `FIRST_ATTACK` admitted (their consumers use the generic affected-by lookup). 8445808, 10497636, 1516510, 15419596 agree. Sweep gains: mask 33 +12, 4 +3, 131074 +3, 131076 +6, 524290 +6; only the known 9267769 differs. Port still unfinished.
+
+## Slice 124 — field-level EFFECT_SELF_DESTROY / SELF_TOGRAVE
+Admitted as FIELD auras (consumers use the generic affected-by lookup); 1953925 agrees. Sweep: mask 33 +3, 262146 +3, no new differences. Port still unfinished.

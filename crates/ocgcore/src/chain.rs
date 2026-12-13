@@ -1277,7 +1277,7 @@ impl<H: Host> Duel<H> {
             && [c::EFFECT_CANNOT_BE_FUSION_MATERIAL, c::EFFECT_CANNOT_BE_SYNCHRO_MATERIAL, c::EFFECT_CANNOT_BE_XYZ_MATERIAL, c::EFFECT_CANNOT_BE_LINK_MATERIAL, c::EFFECT_CANNOT_BE_MATERIAL, c::EFFECT_MATERIAL_CHECK].contains(&u64::from(d.code))
             && d.handler.is_some();
         // `EFFECT_SELF_DESTROY` on a card: read only by `adjust_self_destroy_set`.
-        let self_destroy = kind == c::EFFECT_TYPE_SINGLE && [c::EFFECT_SELF_DESTROY, c::EFFECT_SELF_TOGRAVE].contains(&u64::from(d.code)) && d.handler.is_some();
+        let self_destroy = (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && [c::EFFECT_SELF_DESTROY, c::EFFECT_SELF_TOGRAVE].contains(&u64::from(d.code)) && d.handler.is_some();
         // `EFFECT_SPSUMMON_COST` on a card: read by the summon units and `check_spsummon_cost_condition`.
         let spsummon_cost = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_SPSUMMON_COST && d.handler.is_some();
         // `EFFECT_FLIPSUMMON_COST` / `EFFECT_SUMMON_COST` on a card: read by `is_can_be_flip_summoned`, `is_can_be_summoned` and the (flip) summon units.
