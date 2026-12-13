@@ -136,6 +136,7 @@ pub fn frames(buf: &[u8]) -> Result<Vec<&[u8]>, Truncated> {
 ///
 /// # Panics
 /// Panics if the payload is 4 GiB or larger.
+/// Upstream: `duel::write_buffer`.
 pub fn push_frame(out: &mut Vec<u8>, payload: &[u8]) {
     out.extend_from_slice(&u32::try_from(payload.len()).expect("frame too large").to_le_bytes());
     out.extend_from_slice(payload);

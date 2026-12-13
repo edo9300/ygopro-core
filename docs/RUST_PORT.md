@@ -79,11 +79,23 @@ exhaustive; the file is the authority):
 - `Card.GetCardID` / `Duel.GetCardFromCardID`: upstream assigns ids lazily when a Lua object is first pushed, which the Rust arena order does not reproduce.
 - Script functions: every upstream native is registered except a few introspection helpers (`GetLuaRef`, `FromLuaRef`, `IsDeleted`, `Duel.GetCard`) and some `Debug` helpers listed in `docs/upstream-coverage.md`. A name that is a stub is **not** a panic: it records the call in `Duel::unported_calls()` and returns nothing, so a script that depends on it behaves differently from C++. 123 C++ items are in the coverage backlog baseline (`tools/uncovered_baseline.txt`); `docs/upstream-coverage.md` names them. "Registered" is not "verified": the differential tests cover most natives but not all, and many are only checked on the shapes the tests use.
 
+## Upstream items that are dead in this build (kept in the coverage baseline)
+
+Each is defined in the C++ sources but nothing reachable from `OCG_*` or a script calls it, so there is nothing to port.
+
+- `card::filter_single_effect`: declared and defined, never called (effect lookup goes through `filter_effect` and `get_effect`).
+- `card::is_destructable_by_battle`: defined, never called (battle destruction uses `is_destructable_by_effect` and the battle-step checks).
+- `duel::clear_buffer`: only the removed `OCG_DuelGetMessage` buffer path used it; messages are drained by `generate_buffer`.
+- `duel::delete_card`: never called; cards live until `duel::clear` or the duel is destroyed.
+- `interpreter::check_matching_table`: declared in `interpreter.h`, never defined or called.
+- `interpreter::pushExpandedTable`: declared in `interpreter.h`, never defined or called.
+- `Card.lua_name`: an artifact of the `LUA_FUNCTION` macro expansion, not a script function.
+
 ## Known non-reproducible divergences
 
 - **Pointer-ordered containers.** The C++ core orders some containers by pointer (effects, cards in sets). When two effects react to the same event the order of their `MSG_CARD_HINT` frames can depend on heap addresses and varies from run to run in the oracle itself. The Rust core uses a deterministic order. Cards seen: 26357901, 9267769, 25700114, 21501961, 26434972; they sometimes agree when run alone.
 - **Out-of-bounds reads in C++.** Outside `process`, `core.reason_player` is `PLAYER_NONE` (2) and functions such as `Card.IsSummonable`/`IsMSetable` index two-player arrays with it, which is undefined behaviour in C++. The oracle's answer is incidental (observed `true`); the Rust core answers `false`. Deck functions with player > 1 read out of bounds in C++ and raise a parameter error in Rust.
-- **Test-only logs.** The known `c425934` / `SetUniqueOnField` / `oldf` log lines and the `EFFECT_TYPE_GRANT` rows of the card probe differ and are listed in `PORT_STATUS.md`.
+- **Test-only logs.** The known `c425934` / `oldf` log lines (a filler card's "attempt to call an error function", present in both cores; `SetUniqueOnField` with a function argument now matches) and the `EFFECT_TYPE_GRANT` rows of the card probe differ and are listed in `PORT_STATUS.md`.
 
 ## Verification results
 

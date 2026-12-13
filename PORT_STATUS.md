@@ -2129,3 +2129,18 @@ Remaining (refused, with reason):
 - Global `EVENT_FREE_CHAIN` continuous effects (85602018, 2 rows): upstream resolves them in PhaseEvent, PointEvent steps 29-33, IdleCommand and BattleCommand; the Rust units assert instead. Left refused.
 - `EFFECT_FLAG_EVENT_PLAYER` on other events than custom, `EVENT_DRAW`, `EVENT_BE_MATERIAL` and phase codes stays refused (raise sites not verified).
 - 25700114 and 21501961 are the known non-reproducible divergences.
+
+## Slice W2 - uncovered card / duel / interpreter / Debug items
+
+Went through the `card::*`, `duel::*`, `interpreter::*`, `Debug.*`, `Card.lua_name` and `Group.__gc` entries of the coverage baseline (53 removed; 57 items remain in the baseline overall, 7 of them dead upstream and listed with reasons in `docs/RUST_PORT.md`).
+
+Ported (oracle-compared in `crates/ocg-harness/tests/coverage_w2_vs_oracle.rs`, 8 tests):
+- `Card.SetUniqueOnField` with a function argument. Cause of the c425934 / c5267507 divergence: Rust refused a function with a script error, upstream stores `unique_code = 1` plus the function handle and `card::check_unique_code` calls it. Now stored in `Card::unique_function` and evaluated by `card_check_unique_code` (`get_function_value_args`). The seven Earthbound / Kaiju / Malefic cards of `real_cards_diff` agree; the remaining "attempt to call an error function in CallCardFunction(c425934...)" log line is a filler card in both cores.
+- Cost predicates `is_capable_cost_to_grave/hand/deck/extra`, `is_removeable_as_cost` (`card_capable_cost_to`: token/pendulum/location checks, `CANNOT_USE_AS_COST`, `CANNOT_TO_GRAVE_AS_COST`, redirect masks, the reason effect). `IsAbleTo*AsCost` now pass the reason effect and no longer raise errors.
+- `card::is_not_tuner` (`Card.IsNotTuner(scard, player)`), and the summon-context type lookup (`card_get_type_ctx`) in the `IsCanBe*Material` predicates.
+- `duel::delete_effect` / `interpreter::unregister_effect`: effects removed by `CopyEffect`, `ReplaceEffect` and `Recreate` are now deleted (script handles become deleted objects) at upstream's points.
+- `Debug.ReloadFieldBegin` (`duel::clear`), `Debug.ReloadFieldEnd` (`field::reload_field_info`, yields when yieldable), `Debug.CardToStringWrapper`; `Duel::with_state` / `LuaRef::state_view` so `Debug.AddCard`, `CopyEffect` and friends no longer panic from a top-level script.
+
+Mapped explicitly with `Upstream:` tags (already implemented under another name): `card::count_turn`, `clear_relate_effect`, `get_counter`, `get_union_count`, `get_old_union_count`, `is_can_be_*_material` (6), `is_capable_change_position_by_effect`, `is_capable_turn_set`, `is_capable_send_to_hand/extra`, `is_has_relation`, `release_relation`, `is_link_marker`, `recreate`, `replace_effect`, `reset_effect_count`, `set_material`; `duel::new_card`, `read_card`, `restore_assumes`, `set_response`, `generate_buffer`, `write_buffer`; `interpreter::call_function`, `get_function_value`, `push_param`, `push_weak_ref`, `strong_from_weak_ref`, `register_effect`, `register_group`, `release_function_handle`, `ret_fail` (messages go to the log callback; the printed stack trace is not reproduced); `Group.__gc`.
+
+Not comparable: upstream card userdata freed by `duel::clear` is use-after-free in the oracle, so the reload test does not touch dropped cards.

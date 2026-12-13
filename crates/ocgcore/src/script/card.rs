@@ -321,20 +321,18 @@ fn is_able_to_cost(cx: &mut Cx<'_>, to: crate::script::lua::SendTo) -> Result<Fl
     let player_idx = if remove { 3 } else { 2 };
     let player = <Option<u8>>::from_lua(cx, player_idx)?;
     let pos = if remove { <Option<u8>>::from_lua(cx, 2)?.map_or(5, u32::from) } else { 1 };
-    match duel_of(cx)?.card_able_to_cost(id, to, player, pos) {
-        Some(b) => cx.push_boolean(b),
-        None => return Err(ScriptError::new("cost restriction and redirect effects are not ported yet")),
-    }
+    let re = <Option<crate::ids::EffectId>>::from_lua(cx, player_idx + 1)?;
+    let ok = duel_of(cx)?.card_able_to_cost(id, to, player, pos, re);
+    cx.push_boolean(ok);
     Ok(Flow::Return)
 }
 /// `Card:IsAbleToHandAsCost`, `IsAbleToDeckAsCost`, `IsAbleToExtraAsCost` and `IsAbleToDeckOrExtraAsCost`.
 fn is_able_to_zone_cost(cx: &mut Cx<'_>, kind: u8) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     let player = <Option<u8>>::from_lua(cx, 2)?;
-    match duel_of(cx)?.card_able_to_cost_zone(id, kind, player) {
-        Some(b) => cx.push_boolean(b),
-        None => return Err(ScriptError::new("cost restriction and redirect effects are not ported yet")),
-    }
+    let re = <Option<crate::ids::EffectId>>::from_lua(cx, 3)?;
+    let ok = duel_of(cx)?.card_able_to_cost_zone(id, kind, player, re);
+    cx.push_boolean(ok);
     Ok(Flow::Return)
 }
 fn is_able_to_hand_as_cost(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
@@ -956,6 +954,15 @@ test_with!(is_previous_location, u16, |k, v| {
         || (loc & c::LOCATION_FZONE != 0 && l == c::LOCATION_SZONE && seq == 5)
 });
 
+/// Upstream: `duel::delete_effect` over `duel::uncopy` after a copy: the effects a copy refused to register are
+/// unregistered, so scripts still holding them see a deleted object.
+fn delete_uncopied_effects(cx: &mut Cx<'_>) -> Result<(), ScriptError> {
+    for mut handle in duel_of(cx)?.take_uncopied_effect_handles() {
+        cx.delete_object(&mut handle);
+    }
+    Ok(())
+}
+
 /// `Card:CopyEffect(code, reset[, count = 1])`: the id of the copy (or -1 for a Normal Monster).
 fn copy_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
@@ -970,7 +977,9 @@ fn copy_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if reset & phase != 0 && reset & (c::RESET_SELF_TURN | c::RESET_OPPO_TURN) as u32 == 0 {
         reset |= (c::RESET_SELF_TURN | c::RESET_OPPO_TURN) as u32;
     }
-    let id = duel_of(cx)?.copy_effect(card, code, reset, count).map_err(|m| ScriptError::new(&m))?;
+    let result = duel_of(cx)?.copy_effect(card, code, reset, count);
+    delete_uncopied_effects(cx)?;
+    let id = result.map_err(|m| ScriptError::new(&m))?;
     cx.push_integer(i64::from(id));
     Ok(Flow::Return)
 }
@@ -1027,7 +1036,9 @@ fn replace_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if reset & phase != 0 && reset & (c::RESET_SELF_TURN | c::RESET_OPPO_TURN) as u32 == 0 {
         reset |= (c::RESET_SELF_TURN | c::RESET_OPPO_TURN) as u32;
     }
-    let id = duel_of(cx)?.replace_effect(card, code, reset, count, false).map_err(|m| ScriptError::new(&m))?;
+    let result = duel_of(cx)?.replace_effect(card, code, reset, count, false);
+    delete_uncopied_effects(cx)?;
+    let id = result.map_err(|m| ScriptError::new(&m))?;
     cx.push_integer(i64::from(id));
     Ok(Flow::Return)
 }
@@ -1062,7 +1073,9 @@ fn recreate(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let replace = Option::<bool>::from_lua(cx, 14)?.unwrap_or(false);
     duel_of(cx)?.overwrite_card_data(card, patch);
     if replace {
-        duel_of(cx)?.replace_effect(card, code, 0, 0, true).map_err(|m| ScriptError::new(&m))?;
+        let result = duel_of(cx)?.replace_effect(card, code, 0, 0, true);
+        delete_uncopied_effects(cx)?;
+        result.map_err(|m| ScriptError::new(&m))?;
     }
     Ok(Flow::Return)
 }
@@ -1799,6 +1812,7 @@ fn is_all_column(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 
 /// `Card:IsLinkMarker(dir)`.
+/// Upstream: `card::is_link_marker`.
 fn is_link_marker(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
@@ -1891,12 +1905,10 @@ fn is_extra_linked(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn is_not_tuner(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(3)?;
-    let _scard = CardId::from_lua(cx, 2)?;
-    let _player = u8::from_lua(cx, 3)?;
-    match duel_of(cx)?.card_is_not_tuner(id) {
-        Some(b) => cx.push_boolean(b),
-        None => return Err(ScriptError::new("EFFECT_NONTUNER effects are not ported yet")),
-    }
+    let scard = CardId::from_lua(cx, 2)?;
+    let player = u8::from_lua(cx, 3)?;
+    let b = duel_of(cx)?.card_is_not_tuner(id, Some(scard), player);
+    cx.push_boolean(b);
     Ok(Flow::Return)
 }
 
@@ -2326,12 +2338,9 @@ fn set_unique_on_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(4)?;
     let card = CardId::from_lua(cx, 1)?;
     let pos = [u8::from_lua(cx, 2)?, u8::from_lua(cx, 3)?];
-    if cx.is_function(4) {
-        return Err(ScriptError::new("SetUniqueOnField with a function is not ported yet"));
-    }
-    let code = u32::from_lua(cx, 4)?;
+    let (code, function) = if cx.is_function(4) { (1, cx.function_ref(4).unwrap_or(0)) } else { (u32::from_lua(cx, 4)?, 0) };
     let location = Option::<u8>::from_lua(cx, 5)?.unwrap_or(0x0c) & 0x0c;
-    duel_of(cx)?.set_unique_on_field(card, pos, code, u32::from(location)).map_err(ScriptError::new)?;
+    duel_of(cx)?.set_unique_on_field(card, pos, code, function, u32::from(location)).map_err(ScriptError::new)?;
     Ok(Flow::Return)
 }
 

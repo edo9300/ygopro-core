@@ -1,7 +1,9 @@
 //! The "can this card go there" checks: `EFFECT_CANNOT_TO_GRAVE/HAND/DECK/REMOVE`, card and player level.
 //!
-//! Upstream: `card::is_capable_send_to_grave/hand/deck/extra`, `card::is_removeable`,
-//! `field::is_player_can_send_to_grave/hand/deck`, `field::is_player_can_remove`.
+//! Upstream: `card::is_capable_send_to_grave`, `card::is_capable_send_to_hand`, `card::is_capable_send_to_deck`,
+//! `card::is_capable_send_to_extra`, `card::is_removeable`, `field::is_player_can_send_to_grave`,
+//! `field::is_player_can_send_to_hand`, `field::is_player_can_send_to_deck`, `field::is_player_can_remove`; the cost
+//! variants are [`Duel::card_capable_cost_to`].
 
 use crate::api::{Duel, Host};
 use crate::card::CardId;
@@ -116,6 +118,83 @@ impl<H: Host> Duel<H> {
             return false;
         }
         !self.card_cannot_effects_refuse(card, c::EFFECT_CANNOT_REMOVE, Some(pos), player, reason, re)
+    }
+
+    /// Upstream: `card::is_capable_cost_to_grave`, `card::is_capable_cost_to_hand`, `card::is_capable_cost_to_deck`,
+    /// `card::is_capable_cost_to_extra` and `card::is_removeable_as_cost` (`dest` picks one; `pos` is read by the
+    /// removal only): the send check with `REASON_COST` plus the leave-field and destination redirects that would
+    /// change where the cost lands.
+    pub(crate) fn card_capable_cost_to(&mut self, dest: Dest, card: CardId, player: u8, pos: u32, re: Option<EffectId>) -> bool {
+        let ed = self.field.extra_deck_types();
+        let (extra_monster, loc, ctype) = {
+            let k = &self.cards[card.0 as usize];
+            (k.is_extra_deck_monster(ed), u64::from(k.location), u64::from(k.data.card_type))
+        };
+        let cost = c::REASON_COST as u32;
+        let target = match dest {
+            Dest::Grave => c::LOCATION_GRAVE,
+            Dest::Hand => c::LOCATION_HAND,
+            Dest::Deck => c::LOCATION_DECK,
+            Dest::Extra => c::LOCATION_EXTRA,
+            Dest::Remove => c::LOCATION_REMOVED,
+        };
+        match dest {
+            Dest::Grave => {
+                if ctype & c::TYPE_TOKEN != 0 {
+                    return false;
+                }
+                if ctype & c::TYPE_PENDULUM != 0 && loc & c::LOCATION_ONFIELD != 0 && self.card_capable_send_to(Dest::Extra, card, player, cost, re) {
+                    return false;
+                }
+                if loc == c::LOCATION_GRAVE {
+                    return false;
+                }
+                if self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_USE_AS_COST as u32).is_some() || self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_TO_GRAVE_AS_COST as u32).is_some() {
+                    return false;
+                }
+                if !self.card_capable_send_to(Dest::Grave, card, player, cost, re) {
+                    return false;
+                }
+            }
+            Dest::Hand | Dest::Deck => {
+                if ctype & c::TYPE_TOKEN != 0 || extra_monster || loc == target {
+                    return false;
+                }
+                if self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_USE_AS_COST as u32).is_some() || !self.card_capable_send_to(dest, card, player, cost, re) {
+                    return false;
+                }
+            }
+            Dest::Extra => {
+                if !extra_monster || loc == target {
+                    return false;
+                }
+                // upstream asks `is_capable_send_to_deck` here
+                if self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_USE_AS_COST as u32).is_some() || !self.card_capable_send_to(Dest::Deck, card, player, cost, re) {
+                    return false;
+                }
+            }
+            Dest::Remove => {
+                if loc == c::LOCATION_REMOVED || self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_USE_AS_COST as u32).is_some() || !self.card_removeable(card, player, pos, cost, re) {
+                    return false;
+                }
+            }
+        }
+        let saved = self.cards[card.0 as usize].sendto;
+        self.cards[card.0 as usize].sendto.location = target as u8;
+        let mut dest_loc = target;
+        let mut redirchk = false;
+        let mut redirect = if loc & c::LOCATION_ONFIELD != 0 { self.card_leave_field_redirect(card, cost) & 0xffff } else { 0 };
+        if redirect != 0 {
+            redirchk = true;
+            dest_loc = redirect;
+        }
+        redirect = self.card_destination_redirect(card, dest_loc, cost) & 0xffff;
+        if redirect != 0 {
+            redirchk = true;
+            dest_loc = redirect;
+        }
+        self.cards[card.0 as usize].sendto = saved;
+        !(dest_loc != target || (dest == Dest::Remove && redirchk && u64::from(pos) & c::POS_FACEDOWN != 0))
     }
 
     /// The check `SendTo` (step 0) and `Destroy` (step 4) make for a destination.

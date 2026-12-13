@@ -119,14 +119,6 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `card::check_unique_code`.
-    fn check_unique_code(&mut self, ucard: CardId, other: CardId) -> bool {
-        let ucode = self.cards[ucard.0 as usize].unique_code;
-        assert!(ucode != 1 || self.cards[ucard.0 as usize].unique_effect.is_none(), "SetUniqueOnField with a function is not ported");
-        let (c1, c2) = (self.card_get_code(other), self.card_get_another_code(other));
-        c1 == ucode || (c2 != 0 && c2 == ucode)
-    }
-
     /// Upstream: `card::get_unique_target`.
     pub(crate) fn card_get_unique_target(&mut self, ucard: CardId, controler: u8, icard: Option<CardId>) -> Vec<CardId> {
         let (upos, uloc) = (self.cards[ucard.0 as usize].unique_pos, u64::from(self.cards[ucard.0 as usize].unique_location));
@@ -145,7 +137,7 @@ impl<H: Host> Duel<H> {
             }
             for (x, mz) in cands {
                 let k = &self.cards[x.0 as usize];
-                if Some(x) != icard && k.position & c::POS_FACEUP as u32 != 0 && !(mz && k.status & c::STATUS_SPSUMMON_STEP as u32 != 0) && self.check_unique_code(ucard, x) {
+                if Some(x) != icard && k.position & c::POS_FACEUP as u32 != 0 && !(mz && k.status & c::STATUS_SPSUMMON_STEP as u32 != 0) && self.card_check_unique_code(ucard, x) {
                     out.insert(x);
                 }
             }
