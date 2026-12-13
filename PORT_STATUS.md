@@ -1840,3 +1840,10 @@ Not done: multiple simultaneous activate-cost operations share one parameter lis
 - Probe over the 25 corpus scripts naming those codes: 52 → 64 agree, remaining refusals are code 236 and a few 242 shapes. Eight-mask sweep: only the known classes differ (33: 1073 → 1076).
 
 Not done: codes 236, 36, 150, 243, 311, 55, Trap monsters. The port is still unfinished.
+
+## Slice 110: field `EFFECT_CANNOT_BE_*_MATERIAL` admitted
+
+- `material_marker` now also admits a Field effect for the `EFFECT_CANNOT_BE_{FUSION,SYNCHRO,XYZ,LINK}_MATERIAL` / `EFFECT_CANNOT_BE_MATERIAL` codes (not `EFFECT_MATERIAL_CHECK`); `card_can_be_material` reads them through `card_filter_effect`, which resolves auras. Lifts the code-236 refusals.
+- Probe over the 198 corpus scripts naming these codes: 547 agree, no divergence. Eight-mask sweep: only the known pointer-order classes (9267769, 25700114, 21501961, which vary run to run) differ; agree counts equal or higher (131076: 1009 → 1012).
+
+Not done: codes 36, 150, 243, 311, 55, 27, 63, 82, 73, 74 and others, Trap monsters. The port is still unfinished.

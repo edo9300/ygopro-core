@@ -1256,7 +1256,7 @@ impl<H: Host> Duel<H> {
         // The marker `Duel.NegateAttack` adds to the attacker: read by the battle command, which resets it.
         let attack_disabled = kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_ATTACK_DISABLED && d.handler.is_some();
         // The `EFFECT_CANNOT_BE_*_MATERIAL` restrictions and `EFFECT_MATERIAL_CHECK` on a card: read by `card_can_be_material` and `card_set_material`.
-        let material_marker = kind == c::EFFECT_TYPE_SINGLE
+        let material_marker = (kind == c::EFFECT_TYPE_SINGLE || (kind == c::EFFECT_TYPE_FIELD && u64::from(d.code) != c::EFFECT_MATERIAL_CHECK))
             && [c::EFFECT_CANNOT_BE_FUSION_MATERIAL, c::EFFECT_CANNOT_BE_SYNCHRO_MATERIAL, c::EFFECT_CANNOT_BE_XYZ_MATERIAL, c::EFFECT_CANNOT_BE_LINK_MATERIAL, c::EFFECT_CANNOT_BE_MATERIAL, c::EFFECT_MATERIAL_CHECK].contains(&u64::from(d.code))
             && d.handler.is_some();
         // `EFFECT_SELF_DESTROY` on a card: read only by `adjust_self_destroy_set`.
