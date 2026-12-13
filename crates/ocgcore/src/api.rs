@@ -656,6 +656,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Some(out)
     }
 
+    fn release_param_sum(&mut self, cards: &[CardId]) -> u32 {
+        cards.iter().map(|&id| self.cards[id.0 as usize].release_param).sum()
+    }
+
     fn summon_release_list_lua(&mut self, target: CardId, mg: Option<Vec<CardId>>, ex: bool) -> Option<Vec<CardId>> {
         use crate::types::constants as c;
         let p = self.cards[target.0 as usize].controller.map_or(0, |p| usize::from(p.id()));
@@ -678,7 +682,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             if !self.card_is_releasable_by_summon(id, p as u8, Some(target)) {
                 continue;
             }
-            for code in [c::EFFECT_TRIPLE_TRIBUTE, c::EFFECT_DOUBLE_TRIBUTE, c::EFFECT_EXTRA_RELEASE, c::EFFECT_EXTRA_RELEASE_SUM] {
+            for code in [c::EFFECT_EXTRA_RELEASE, c::EFFECT_EXTRA_RELEASE_SUM] {
                 if self.card_is_affected_by_effect(id, code as u32).is_some() {
                     return None;
                 }
@@ -686,6 +690,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             if mg.as_ref().is_some_and(|m| !m.contains(&id)) {
                 continue;
             }
+            self.set_summon_release_param(id, target);
             out.push(id);
         }
         Some(out)
@@ -1299,7 +1304,8 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let ex = toplayer == 1 - sumplayer;
         let list = self.summon_release_list_lua(target, mg, ex)?;
         let (min, mut max) = (i32::from(min), i32::from(max));
-        max = max.min(list.len() as i32);
+        // `get_summon_release_list` returns the sum of the Tribute weights
+        max = max.min(self.release_param_sum(&list) as i32);
         if min > max {
             return Some(false);
         }

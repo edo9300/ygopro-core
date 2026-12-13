@@ -1057,6 +1057,11 @@ impl<H: Host> Duel<H> {
             assert!(self.useable_count(player, MZONE, zone & 0x1f).count > 0, "tribute selection with a full field needs SelectUnselectCard, not ported yet");
             hint(self);
             self.core.select_cards = self.field.players[usize::from(player.id())].mzone.iter().flatten().copied().collect();
+            if let Some(t) = target {
+                for id in self.core.select_cards.clone() {
+                    self.set_summon_release_param(id, t);
+                }
+            }
             self.proc.emplace(Unit::SelectTributeP { player, cancelable, min, max });
             return Flow::Done;
         }
@@ -1084,7 +1089,7 @@ impl<H: Host> Duel<H> {
                         mustset.push(id);
                     }
                 }
-                let rmax = self.core.release_cards.len() as u32;
+                let rmax: u32 = self.core.release_cards.iter().map(|&id| self.cards[id.0 as usize].release_param).sum();
                 hint(self);
                 if omin > rmax {
                     if rmax > 0 {
@@ -1103,7 +1108,7 @@ impl<H: Host> Duel<H> {
             2 => {
                 let operated = self.core.operated_set.clone();
                 let rmin = operated.len() as u32;
-                let rmax = rmin;
+                let rmax: u32 = operated.iter().map(|&id| self.cards[id.0 as usize].release_param).sum();
                 let (mut nmin, mut nmax) = (omin, omax);
                 nmin = if rmax > nmin { 0 } else { nmin - rmax };
                 nmax = if rmin > nmax { 0 } else { nmax - rmin };
@@ -1134,7 +1139,7 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 let rmin = self.core.operated_set.len() as u32;
-                let rmax = rmin;
+                let rmax: u32 = self.core.operated_set.iter().map(|&id| self.cards[id.0 as usize].release_param).sum();
                 let nmin = if rmax > omin { 0 } else { omin - rmax };
                 let nmax = if rmin > omax { 0 } else { omax - rmin };
                 if (self.return_cards.canceled && nmin == 0) || nmax == 0 {
@@ -1158,7 +1163,7 @@ impl<H: Host> Duel<H> {
                 });
                 return Flow::Done;
             }
-            let total = u8::try_from(self.core.select_cards.len()).unwrap_or(u8::MAX);
+            let total = u8::try_from(self.core.select_cards.iter().map(|&id| self.cards[id.0 as usize].release_param).sum::<u32>()).unwrap_or(u8::MAX);
             *max = (*max).min(5).min(total);
             *min = (*min).min(*max);
             let mut cards = std::mem::take(&mut self.core.select_cards);
@@ -1169,7 +1174,7 @@ impl<H: Host> Duel<H> {
                 w.u8(c::MSG_SELECT_TRIBUTE as u8).u8(player.id()).u8(u8::from(cancelable || mn == 0)).u32(mn).u32(mx).u32(cards.len() as u32);
                 for id in &cards {
                     let card = &infos[id.0 as usize];
-                    w.u32(card.data.code).u8(card.controller.map_or(2, |p| p.id())).u8(card.location).u32(card.sequence).u8(1);
+                    w.u32(card.data.code).u8(card.controller.map_or(2, |p| p.id())).u8(card.location).u32(card.sequence).u8(card.release_param as u8);
                 }
             });
             self.core.select_cards = cards;
@@ -1189,7 +1194,8 @@ impl<H: Host> Duel<H> {
             return Flow::Done;
         }
         let n = self.return_cards.list.len();
-        if n > usize::from(*max) || n < usize::from(*min) {
+        let tt: u32 = self.return_cards.list.iter().map(|&id| self.cards[id.0 as usize].release_param).sum();
+        if n > usize::from(*max) || tt < u32::from(*min) {
             return retry(self);
         }
         Flow::Done

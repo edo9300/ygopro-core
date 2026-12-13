@@ -2317,12 +2317,28 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `field::check_tribute` without effects: only the summoner's own monsters can be
-    /// tributes (no `EFFECT_EXTRA_RELEASE*`, double or triple tributes), all zones are allowed.
-    fn check_tribute(&self, player: Player, min: u32, max: u32) -> bool {
+    /// Upstream: the `release_param` assignment of `field::get_summon_release_list`: a card counts as three Tributes
+    /// under `EFFECT_TRIPLE_TRIBUTE`, two under `EFFECT_DOUBLE_TRIBUTE` (both valued per `target`), else one.
+    pub(crate) fn set_summon_release_param(&mut self, id: CardId, target: CardId) -> u32 {
+        let param = if self.card_is_affected_by_effect_for(id, c::EFFECT_TRIPLE_TRIBUTE as u32, target).is_some() {
+            3
+        } else if self.card_is_affected_by_effect_for(id, c::EFFECT_DOUBLE_TRIBUTE as u32, target).is_some() {
+            2
+        } else {
+            1
+        };
+        self.cards[id.0 as usize].release_param = param;
+        param
+    }
+
+    /// Upstream: `field::check_tribute` without extra-release effects: only the summoner's own monsters can be
+    /// tributes (each counting `release_param` times), all zones are allowed.
+    fn check_tribute(&mut self, target: CardId, player: Player, min: u32, max: u32) -> bool {
+        let own: Vec<CardId> = self.field.players[usize::from(player.id())].mzone.iter().flatten().copied().collect();
+        let weighted: u32 = own.iter().map(|&id| self.set_summon_release_param(id, target)).sum();
         let pf = &self.field.players[usize::from(player.id())];
-        let tributes = pf.mzone.iter().flatten().count() as i32;
-        let (min, mut max) = (min as i32, (max as i32).min(tributes));
+        let tributes = own.len() as i32;
+        let (min, mut max) = (min as i32, (max as i32).min(weighted as i32));
         if min > max {
             return false;
         }
@@ -2462,7 +2478,7 @@ impl<H: Host> Duel<H> {
         }
         let (min, max) = self.tribute_count(id);
         let min = min.max(min_tribute);
-        max >= min && self.check_tribute(player, min, max)
+        max >= min && self.check_tribute(id, player, min, max)
     }
 
     /// The `EFFECT_CANNOT_SSET` part of `card::is_setable_szone` / `field::is_player_can_sset`:
