@@ -470,6 +470,26 @@ impl<H: Host> Duel<H> {
                 self.shuffle_hand(crate::types::Player::from_id(p as u8).expect("a player index"));
             }
         }
+        // upstream step 13: reverse deck
+        if self.core.deck_reverse_check {
+            let reversed = !self.filter_field_effect(c::EFFECT_REVERSE_DECK).is_empty();
+            if std::mem::replace(&mut self.core.deck_reversed, reversed) != reversed {
+                for p in 0..2usize {
+                    self.field.players[p].main.reverse();
+                    self.field.reset_sequence(&mut self.cards, Player::from_id(p as u8).expect("a player index"), crate::field::DECK);
+                }
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_REVERSE_DECK as u8);
+                });
+                if reversed {
+                    for p in 0..2u8 {
+                        if let Some(&ptop) = self.field.players[usize::from(p)].main.last() {
+                            self.emit_deck_top(p, 0, ptop);
+                        }
+                    }
+                }
+            }
+        }
         self.adjust_attack_cancel();
         // upstream step 15
         self.raise_event(None, c::EVENT_ADJUST as u32, None, 0, crate::chain::PLAYER_NONE, crate::chain::PLAYER_NONE, 0);

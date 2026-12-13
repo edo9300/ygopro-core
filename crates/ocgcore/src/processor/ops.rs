@@ -608,6 +608,16 @@ impl<H: Host> Duel<H> {
                 let mut from_grave = Vec::new();
                 let mut des: Vec<CardId> = Vec::new();
                 let (re, rp) = (self.core.reason_effect, self.core.reason_player);
+                let prev_size = [self.field.players[0].main.len(), self.field.players[1].main.len()];
+                let mut decktop_msg = [false; 2];
+                if self.core.deck_reverse_check {
+                    for p in 0..2 {
+                        if let Some(&top) = self.field.players[p].main.last() {
+                            decktop_msg[p] = materials.contains(&top);
+                        }
+                    }
+                }
+                let decktop_at = self.out.len();
                 for id in cv {
                     self.cards[id.0 as usize].reason = (c::REASON_XYZ | c::REASON_MATERIAL) as u32;
                     self.card_reset(id, (c::RESET_LEAVE | c::RESET_OVERLAY) as u32, c::RESET_EVENT as u32);
@@ -638,6 +648,25 @@ impl<H: Host> Duel<H> {
                         after.write_info_location(w);
                         w.u32(after.reason);
                     });
+                }
+                if decktop_msg[0] || decktop_msg[1] {
+                    // upstream creates `MSG_DECK_TOP` before the moves and fills it afterwards (empty when the top is not visible)
+                    let mut frames = Vec::new();
+                    for p in 0..2usize {
+                        if !decktop_msg[p] {
+                            continue;
+                        }
+                        let Some(&ptop) = self.field.players[p].main.last() else { continue };
+                        if !self.core.deck_reversed && self.cards[ptop.0 as usize].position != c::POS_FACEUP_DEFENSE as u32 {
+                            continue;
+                        }
+                        let (code, position) = (self.cards[ptop.0 as usize].data.code, self.cards[ptop.0 as usize].position);
+                        let taken = (prev_size[p] - self.field.players[p].main.len()) as u32;
+                        emit(&mut frames, |w| {
+                            w.u8(c::MSG_DECK_TOP as u8).u8(p as u8).u32(taken).u32(code).u32(position);
+                        });
+                    }
+                    self.out.splice(decktop_at..decktop_at, frames);
                 }
                 if !from_grave.is_empty() {
                     self.raise_event_cards(Some(from_grave), c::EVENT_LEAVE_GRAVE as u32, re, 0, rp, 0, 0);
@@ -1122,6 +1151,11 @@ impl<H: Host> Duel<H> {
                         d.field.reset_sequence(&mut d.cards, target_player, DECK);
                     });
                 }
+                if self.core.deck_reverse_check {
+                    if let Some(&ptop) = self.field.players[tp].main.last() {
+                        self.emit_deck_top_if_visible(target_player.id(), 0, ptop);
+                    }
+                }
                 Flow::Done
             }
         }
@@ -1520,6 +1554,15 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             2 => {
+                if self.core.deck_reverse_check && self.cards[target.0 as usize].location == DECK {
+                    let k = &self.cards[target.0 as usize];
+                    let (curp, curs) = (k.controller.map_or(0, Player::id), k.sequence as usize);
+                    let main = &self.field.players[usize::from(curp)].main;
+                    if curs > 0 && curs == main.len() - 1 {
+                        let ptop = main[curs - 1];
+                        self.emit_deck_top_if_visible(curp, 1, ptop);
+                    }
+                }
                 let before = self.cards[target.0 as usize].clone();
                 let seq = before.temp_sequence;
                 let moved = self.move_card(player, target, location, seq, pzone);

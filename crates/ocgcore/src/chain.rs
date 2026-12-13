@@ -1427,7 +1427,7 @@ impl<H: Host> Duel<H> {
         // ported, or an aura whose consumers are all ported. Count limits are modelled for these (`SolveContinuous`).
         let global = d.flag[0] & eflag::FIELD_ONLY != 0;
         let global_continuous = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || u64::from(d.code) == c::EFFECT_DESTROY_REPLACE || u64::from(d.code) == c::EFFECT_SEND_REPLACE || u64::from(d.code) == c::EFFECT_RELEASE_REPLACE || custom_event || phase_event_code(u64::from(d.code)));
-        let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || u64::from(d.code) == c::EFFECT_REMOVE_BRAINWASHING || SCRIPT_ONLY_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
+        let global_aura = global && kind == c::EFFECT_TYPE_FIELD && (AURA_CODES.contains(&u64::from(d.code)) || u64::from(d.code) == c::EFFECT_REMOVE_BRAINWASHING || u64::from(d.code) == c::EFFECT_REVERSE_DECK || SCRIPT_ONLY_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0);
         // `aux.RegisterClientHint`: a typeless global effect that only carries a player hint (`MSG_PLAYER_HINT` on add and reset).
         let global_hint = global && kind == 0 && d.code == 0 && d.flag[0] & 0x800 != 0 && d.flag[0] & 0x0400_0000 != 0;
         let shape = if global { global_continuous || global_aura || global_hint } else { shape };

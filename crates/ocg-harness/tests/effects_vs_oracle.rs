@@ -7906,6 +7906,68 @@ end";
     run_with(&Scenario { name: "trap monsters face-down choose", script, cards, responses: &[vec![0, 0x04, 0], vec![0, 0x04, 1], vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, true, None);
 }
 
+// ---- `EFFECT_REVERSE_DECK` and `Card.ReverseInDeck`: the deck-top messages ----
+
+fn reverse_deck_cards() -> &'static [Card] {
+    let mut cards = vec![SPELL_HAND, Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 }];
+    for sequence in 0..5 {
+        cards.push(Card { team: 0, code: 1, location: 0x01, sequence, position: 0x8 });
+        cards.push(Card { team: 1, code: 1, location: 0x01, sequence, position: 0x8 });
+    }
+    Box::leak(cards.into_boxed_slice())
+}
+
+fn reverse_deck_script(prepare: &str, body: &str) -> &'static str {
+    let script = format!(
+        "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    {prepare}
+    Duel.Readjust()
+    local hd = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(function(c) return c ~= e:GetHandler() end, nil):GetFirst()
+    {body}
+  end)
+  c:RegisterEffect(e1)
+end"
+    );
+    Box::leak(script.into_boxed_str())
+}
+
+const REVERSE_DECK_EFFECT: &str = "local er = Effect.CreateEffect(e:GetHandler())
+    er:SetType(EFFECT_TYPE_FIELD) er:SetCode(EFFECT_REVERSE_DECK) er:SetProperty(EFFECT_FLAG_PLAYER_TARGET) er:SetTargetRange(1, 1)
+    Duel.RegisterEffect(er, tp)";
+
+#[test]
+fn a_reversed_deck_shows_its_top_card_after_every_change() {
+    let body = "Debug.Message('draw', Duel.Draw(tp, 2, REASON_EFFECT))
+    Duel.ConfirmDecktop(tp, 2)
+    Duel.ConfirmDecktop(1 - tp, 5)
+    Duel.ShuffleDeck(tp)
+    Debug.Message('discard', Duel.DiscardDeck(tp, 1, REASON_EFFECT), Duel.DiscardDeck(1 - tp, 2, REASON_EFFECT))
+    Debug.Message('todeck', Duel.SendtoDeck(hd, nil, SEQ_DECKTOP, REASON_EFFECT))
+    Debug.Message('todeck2', Duel.SendtoDeck(hd, nil, SEQ_DECKSHUFFLE, REASON_EFFECT))
+    Debug.Message('grave', Duel.SendtoGrave(Duel.GetDecktopGroup(1 - tp, 1), REASON_EFFECT))
+    Debug.Message('hand', Duel.SendtoHand(Duel.GetDecktopGroup(tp, 1), nil, REASON_EFFECT))";
+    let script = reverse_deck_script(REVERSE_DECK_EFFECT, body);
+    run(&Scenario { name: "reverse deck", script, cards: reverse_deck_cards(), responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)], expect: &[0x0b, 0x25, 0x26], activations: None, draws: (0, 0) });
+}
+
+#[test]
+fn a_card_turned_face_up_in_the_deck_shows_the_top() {
+    let prepare = "local top = Duel.GetDecktopGroup(tp, 1):GetFirst()
+    top:ReverseInDeck()
+    Duel.GetDecktopGroup(1 - tp, 1):GetFirst():ReverseInDeck()";
+    let body = "Debug.Message('draw', Duel.Draw(tp, 1, REASON_EFFECT))
+    Duel.ShuffleDeck(1 - tp)
+    Debug.Message('discard', Duel.DiscardDeck(1 - tp, 1, REASON_EFFECT))
+    Debug.Message('todeck', Duel.SendtoDeck(hd, nil, SEQ_DECKTOP, REASON_EFFECT))
+    Debug.Message('rev', Duel.GetDecktopGroup(tp, 1):GetFirst():IsPosition(POS_FACEUP_DEFENSE))";
+    let script = reverse_deck_script(prepare, body);
+    run(&Scenario { name: "reverse in deck", script, cards: reverse_deck_cards(), responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)], expect: &[0x0b, 0x26], activations: None, draws: (0, 0) });
+}
+
 // ---- field effects whose range includes the hand ----
 
 fn hand_range_script(body: &str) -> &'static str {

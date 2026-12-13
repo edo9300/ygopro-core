@@ -29,6 +29,21 @@ pub(crate) struct ReturnCards {
 }
 
 impl<H: Host> Duel<H> {
+    /// `MSG_DECK_TOP`: the top card of a deck is revealed (`count` cards were taken above it).
+    pub(crate) fn emit_deck_top(&mut self, player: u8, count: u32, top: CardId) {
+        let (code, position) = (self.cards[top.0 as usize].data.code, self.cards[top.0 as usize].position);
+        emit(&mut self.out, |w| {
+            w.u8(c::MSG_DECK_TOP as u8).u8(player).u32(count).u32(code).u32(position);
+        });
+    }
+
+    /// `if(core.deck_reversed || ptop->current.position == POS_FACEUP_DEFENSE) MSG_DECK_TOP`.
+    pub(crate) fn emit_deck_top_if_visible(&mut self, player: u8, count: u32, top: CardId) {
+        if self.core.deck_reversed || self.cards[top.0 as usize].position == c::POS_FACEUP_DEFENSE as u32 {
+            self.emit_deck_top(player, count, top);
+        }
+    }
+
     /// Upstream: `card::card_operation_sort`, for cards that are not overlay materials.
     pub(super) fn card_operation_less(&self, a: CardId, b: CardId) -> std::cmp::Ordering {
         use std::cmp::Ordering;
@@ -442,6 +457,7 @@ impl<H: Host> Duel<H> {
         leave_grave: &mut Vec<CardId>,
         group: &mut Option<crate::ids::GroupId>,
         predirect: &mut Option<crate::ids::EffectId>,
+        decktop: &mut [bool; 2],
         step: u16,
     ) -> Flow {
         // the replace sub-units edit the shared group; this unit's list follows it
@@ -518,6 +534,31 @@ impl<H: Host> Duel<H> {
                 *cv = targets.clone();
                 if cv.len() > 1 {
                     cv.sort_by(|&a, &b| self.card_operation_less(a, b));
+                }
+                *decktop = [false; 2];
+                if self.core.deck_reverse_check {
+                    let mut d = [0i32; 2];
+                    for p in 0..2 {
+                        d[p] = self.field.players[p].main.len() as i32 - 1;
+                    }
+                    let mut sidx = d;
+                    for &id in cv.iter() {
+                        let k = &self.cards[id.0 as usize];
+                        if k.location != DECK {
+                            continue;
+                        }
+                        for p in 0..2usize {
+                            if k.controller.is_some_and(|c| usize::from(c.id()) == p) && k.sequence as i32 == sidx[p] {
+                                sidx[p] -= 1;
+                            }
+                        }
+                    }
+                    for p in 0..2usize {
+                        if sidx[p] != d[p] && sidx[p] > 0 {
+                            let ptop = self.field.players[p].main[sidx[p] as usize];
+                            self.emit_deck_top_if_visible(p as u8, (d[p] - sidx[p]) as u32, ptop);
+                        }
+                    }
                 }
                 *cvit = 0;
                 Flow::Next
@@ -658,6 +699,9 @@ impl<H: Host> Duel<H> {
                     let position = self.cards[id.0 as usize].sendto.position;
                     self.cards[id.0 as usize].position = position;
                 }
+                if self.cards[id.0 as usize].location == DECK && (self.core.deck_reversed || self.cards[id.0 as usize].position == c::POS_FACEUP_DEFENSE as u32) {
+                    decktop[usize::from(control.id())] = true;
+                }
                 self.cards[id.0 as usize].status &= !(c::STATUS_LEAVE_CONFIRMED as u32);
                 if self.cards[id.0 as usize].status & (c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED) as u32 != 0 {
                     self.cards[id.0 as usize].status &= !((c::STATUS_SUMMON_DISABLED | c::STATUS_ACTIVATE_DISABLED) as u32);
@@ -721,6 +765,18 @@ impl<H: Host> Duel<H> {
                 Flow::Jump(4)
             }
             9 => {
+                if self.core.deck_reverse_check {
+                    for p in 0..2usize {
+                        if !decktop[p] {
+                            continue;
+                        }
+                        let Some(&ptop) = self.field.players[p].main.last() else { continue };
+                        if !self.core.deck_reversed && self.cards[ptop.0 as usize].position != c::POS_FACEUP_DEFENSE as u32 {
+                            continue;
+                        }
+                        self.emit_deck_top(p as u8, 0, ptop);
+                    }
+                }
                 for &id in targets.iter() {
                     if u64::from(self.cards[id.0 as usize].data.card_type) & c::TYPE_TOKEN == 0 {
                         self.card_enable_field_effect(id, true);
@@ -884,6 +940,10 @@ impl<H: Host> Duel<H> {
                     card.reason_effect = effect;
                     card.reason_player = rp;
                     card.reason = reason;
+                }
+                if self.core.deck_reverse_check && self.field.players[p].main.len() > usize::from(count) {
+                    let ptop = self.field.players[p].main[self.field.players[p].main.len() - 1 - usize::from(count)];
+                    self.emit_deck_top_if_visible(player.id(), u32::from(count), ptop);
                 }
                 Flow::Next
             }

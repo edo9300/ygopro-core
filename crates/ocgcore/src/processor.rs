@@ -185,7 +185,7 @@ pub(crate) enum Unit {
     Release { targets: Vec<CardId>, group: Option<crate::ids::GroupId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player> },
     /// Upstream: `Processors::ReleaseReplace`.
     ReleaseReplace { group: crate::ids::GroupId, target: CardId },
-    SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId>, selfdes: bool, group: Option<crate::ids::GroupId>, predirect: Option<crate::ids::EffectId> },
+    SendTo { targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>, cv: Vec<CardId>, cvit: usize, leave_field: Vec<CardId>, leave_grave: Vec<CardId>, selfdes: bool, group: Option<crate::ids::GroupId>, predirect: Option<crate::ids::EffectId>, decktop: [bool; 2] },
     SpellSet { setplayer: Player, toplayer: Player, target: CardId },
     /// `Duel.SSet` (upstream `Processors::SpellSetGroup`); `pre_set`, `done`, `used_zones` and `seqs` are
     /// upstream's `core.set_group_*`.
@@ -220,7 +220,7 @@ impl Core {
 impl Unit {
     /// A fresh `Processors::SendTo`.
     pub(crate) fn send_to(targets: Vec<CardId>, reason_effect: Option<crate::ids::EffectId>, reason: u32, reason_player: Option<Player>) -> Self {
-        Self::SendTo { targets, reason_effect, reason, reason_player, cv: Vec::new(), cvit: 0, leave_field: Vec::new(), leave_grave: Vec::new(), selfdes: false, group: None, predirect: None }
+        Self::SendTo { targets, reason_effect, reason, reason_player, cv: Vec::new(), cvit: 0, leave_field: Vec::new(), leave_grave: Vec::new(), selfdes: false, group: None, predirect: None, decktop: [false; 2] }
     }
 
     /// The player a prompt unit asks.
@@ -542,6 +542,9 @@ pub(crate) struct Core {
     pub(crate) self_tograve_flag: bool,
     /// Upstream: `GLOBALFLAG_BRAINWASHING_CHECK`, `core.remove_brainwashing` and `core.last_control_changed_id`.
     pub(crate) brainwashing_check: bool,
+    /// Upstream: `GLOBALFLAG_DECK_REVERSE_CHECK` and `core.deck_reversed`.
+    pub(crate) deck_reverse_check: bool,
+    pub(crate) deck_reversed: bool,
     pub(crate) remove_brainwashing: bool,
     pub(crate) last_control_changed_id: u32,
     /// Upstream: `core.unique_cards` and `core.unique_destroy_set`.
@@ -802,8 +805,8 @@ impl<H: Host> Duel<H> {
             }
             Unit::Release { targets, group, reason_effect, reason, reason_player } => self.release_unit(targets, group, *reason_effect, *reason, *reason_player, step),
             Unit::ReleaseReplace { group, target } => self.release_replace_unit(*group, *target),
-            Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave, selfdes, group, predirect } => {
-                self.send_to_unit(targets, *reason_effect, *reason, *reason_player, *selfdes, cv, cvit, leave_field, leave_grave, group, predirect, step)
+            Unit::SendTo { targets, reason_effect, reason, reason_player, cv, cvit, leave_field, leave_grave, selfdes, group, predirect, decktop } => {
+                self.send_to_unit(targets, *reason_effect, *reason, *reason_player, *selfdes, cv, cvit, leave_field, leave_grave, group, predirect, decktop, step)
             }
             Unit::SpellSetGroup { setplayer, toplayer, targets, confirm, reason_effect, set_cards, pre_set, done, used_zones, seqs } => self.spell_set_group(*setplayer, *toplayer, targets, *confirm, *reason_effect, set_cards, pre_set, done, used_zones, seqs, step),
             Unit::SpellSet { setplayer, toplayer, target } => self.spell_set(*setplayer, *toplayer, *target, step),
@@ -1483,6 +1486,12 @@ impl<H: Host> Duel<H> {
         set.dedup();
         *drawn_set = set;
         if !drawn.is_empty() {
+            if self.core.deck_reverse_check {
+                if let Some(&ptop) = self.field.players[p].main.last() {
+                    self.emit_deck_top_if_visible(player.id(), drawn.len() as u32, ptop);
+                }
+            }
+            let public_count = drawn.iter().filter(|&&id| self.card_is_affected_by_effect(id, c::EFFECT_PUBLIC as u32).is_some()).count();
             let cards = &self.cards;
             let n = drawn.len() as u32;
             emit(&mut self.out, |w| {
@@ -1492,6 +1501,18 @@ impl<H: Host> Duel<H> {
                     w.u32(card.data.code).u32(card.position);
                 }
             });
+            if self.core.deck_reversed && public_count < drawn.len() {
+                let cards = &self.cards;
+                let set = drawn_set.clone();
+                emit(&mut self.out, |w| {
+                    w.u8(c::MSG_CONFIRM_CARDS as u8).u8(1 - player.id()).u32(set.len() as u32);
+                    for id in &set {
+                        let k = &cards[id.0 as usize];
+                        w.u32(k.data.code).u8(k.controller.map_or(2, Player::id)).u8(k.location).u32(k.sequence);
+                    }
+                });
+                self.shuffle_hand(player);
+            }
             for &id in drawn_set.iter() {
                 if Some(self.cards[id.0 as usize].owner) != self.cards[id.0 as usize].controller {
                     self.add_hint_effect(id, 67, 0x1000 | 0x1fe_0000);
@@ -2307,7 +2328,11 @@ impl<H: Host> Duel<H> {
             w.u8(c::MSG_SHUFFLE_DECK as u8).u8(player.id());
         });
         self.core.shuffle_deck_check[p] = false;
-        // `GLOBALFLAG_DECK_REVERSE_CHECK` is only set by `EFFECT_REVERSE_DECK`, which registration refuses
+        if self.core.deck_reverse_check {
+            if let Some(&ptop) = self.field.players[p].main.last() {
+                self.emit_deck_top_if_visible(player.id(), 0, ptop);
+            }
+        }
     }
 
     // ---- effect-free rules used by the idle command ----
