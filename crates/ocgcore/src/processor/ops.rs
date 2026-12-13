@@ -1689,8 +1689,12 @@ impl<H: Host> Duel<H> {
                 }
                 let before = self.cards[target.0 as usize].clone();
                 let seq = before.temp_sequence;
-                let moved = self.move_card(player, target, location, seq, pzone);
-                debug_assert!(moved, "the chosen zone was validated by SelectPlace");
+                // Upstream ignores the result of `field::move_card`. It really can fail: a Trap Monster turned
+                // face-down (`ret == 2`, without DUEL_TRAP_MONSTERS_NOT_USE_ZONE) is sent back to the Spell/Trap
+                // Zone of its previous sequence without a prompt, and that slot may meanwhile be used or disabled
+                // (e.g. by an EFFECT_USE_EXTRA_SZONE choice). The card then stays where it is and the rest of
+                // the step (MSG_MOVE with unchanged locations, position) runs unchanged, exactly as upstream.
+                let _moved = self.move_card(player, target, location, seq, pzone);
                 let position = self.returns_i32() as u32;
                 let card = &mut self.cards[target.0 as usize];
                 card.position = position;
