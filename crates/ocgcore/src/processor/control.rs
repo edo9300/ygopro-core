@@ -147,7 +147,7 @@ impl<H: Host> Duel<H> {
         self.field.players[i1].used_location |= 1 << new_s1;
         let (a1, a2) = (self.cards[card1.0 as usize].clone(), self.cards[card2.0 as usize].clone());
         if s1 == u32::from(new_s1) && s2 == u32::from(new_s2) {
-            super::emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_SWAP as u8).u32(k1.data.code);
                 k1.write_info_location(w);
                 w.u32(k2.data.code);
@@ -156,7 +156,7 @@ impl<H: Host> Duel<H> {
         } else {
             let order: [(&crate::card::Card, &crate::card::Card); 2] = if s1 == u32::from(new_s1) { [(&k1, &a1), (&k2, &a2)] } else { [(&k2, &a2), (&k1, &a1)] };
             for (before, after) in order {
-                super::emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_MOVE as u8).u32(before.data.code);
                     before.write_info_location(w);
                     after.write_info_location(w);
@@ -230,7 +230,7 @@ impl<H: Host> Duel<H> {
                 let flag = self.useable_count_other(None, p1.id(), MZONE, reason_player, crate::zones::LOCATION_REASON_CONTROL, 0xff).1;
                 let flag = (flag & !(1u32 << s1) & 0xff) | !0x1f;
                 let code = self.cards[card2.0 as usize].data.code;
-                super::emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(p1.id()).u64(u64::from(code));
                 });
                 self.proc.emplace(Unit::SelectPlace { player: p1, flag, count: 1, disable_field: false });
@@ -244,7 +244,7 @@ impl<H: Host> Duel<H> {
                 let flag = self.useable_count_other(None, p2.id(), MZONE, reason_player, crate::zones::LOCATION_REASON_CONTROL, 0xff).1;
                 let flag = (flag & !(1u32 << s2) & 0xff) | !0x1f;
                 let code = self.cards[card1.0 as usize].data.code;
-                super::emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(p2.id()).u64(u64::from(code));
                 });
                 self.proc.emplace(Unit::SelectPlace { player: p2, flag, count: 1, disable_field: false });
@@ -341,7 +341,7 @@ impl<H: Host> Duel<H> {
                 }
                 if targets.len() as i32 > fcount {
                     self.core.select_cards = targets.clone();
-                    super::emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(pid).u64(502);
                     });
                     let ct = u8::try_from(targets.len() as i32 - fcount).unwrap_or(u8::MAX);
@@ -445,7 +445,7 @@ impl<H: Host> Duel<H> {
                 } else if self.core.trap_monster_adjust_set[ci].len() as i32 > fcount {
                     let ct = u8::try_from(self.core.trap_monster_adjust_set[ci].len() as i32 - fcount).unwrap_or(u8::MAX);
                     self.core.select_cards = self.core.trap_monster_adjust_set[ci].clone();
-                    super::emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(cp.id()).u64(502);
                     });
                     self.proc.emplace(Unit::SelectCard { player: cp, cancelable: false, min: ct, max: ct });

@@ -191,6 +191,7 @@
 #define QUERY_LINK         0x800000
 #define QUERY_IS_HIDDEN	   0x1000000
 #define QUERY_COVER        0x2000000
+#define QUERY_CANNOT_ATTACK 0x4000000 /* fork: u8, 1 = a face-up monster in a Monster Zone that effects forbid to attack */
 #define QUERY_END          0x80000000
 
 /* Link Markers */

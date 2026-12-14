@@ -5,7 +5,7 @@
 //! `card::check_indestructable_by_effect`, `field::operation_replace`. The battle variant (`Destroy` step 10,
 //! `OperationReplace` steps 10 and up) is not ported: the battle code asserts that no such effect exists.
 
-use super::{emit, timing, Flow, Unit};
+use super::{timing, Flow, Unit};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
 use crate::chain::PLAYER_NONE;
@@ -36,7 +36,7 @@ impl<H: Host> Duel<H> {
     pub(super) fn hint_card_of_effect(&mut self, e: EffectId) {
         let owner = self.effects[e.0 as usize].owner.expect("an effect has an owner");
         let code = u64::from(self.cards[owner.0 as usize].data.code);
-        emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_HINT as u8).u8(c::HINT_CARD as u8).u8(0).u64(code);
         });
     }

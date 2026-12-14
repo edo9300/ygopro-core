@@ -2239,6 +2239,7 @@ bool field::process(Processors::SummonRule& arg) {
 		auto message = pduel->new_message(MSG_SUMMONING);
 		message->write<uint32_t>(target->data.code);
 		message->write(target->get_info_location());
+		message->write<uint32_t>(target->summon.type); // appended: the summon type (host-visible)
 		if(is_flag(DUEL_CANNOT_SUMMON_OATH_OLD)) {
 			++core.summon_state_count[sumplayer];
 			++core.normalsummon_state_count[sumplayer];
@@ -2373,6 +2374,7 @@ bool field::process(Processors::FlipSummon& arg) {
 		auto message = pduel->new_message(MSG_FLIPSUMMONING);
 		message->write<uint32_t>(target->data.code);
 		message->write(target->get_info_location());
+		message->write<uint32_t>(target->summon.type); // appended: the summon type (host-visible)
 		if(target->is_affected_by_effect(EFFECT_CANNOT_DISABLE_FLIP_SUMMON))
 			arg.step = 2;
 		else {
@@ -3147,6 +3149,7 @@ bool field::process(Processors::SpSummonRule& arg) {
 			message->write<uint32_t>(0);
 		}
 		message->write(target->get_info_location());
+		message->write<uint32_t>(target->summon.type); // appended: the summon type (host-visible)
 		return FALSE;
 	}
 	case 6: {
@@ -3364,6 +3367,7 @@ bool field::process(Processors::SpSummonRule& arg) {
 			message->write<uint32_t>(0);
 		}
 		message->write(pcard->get_info_location());
+		message->write<uint32_t>(pcard->summon.type); // appended: the summon type (host-visible)
 		set_control(pcard, pcard->current.controler, 0, 0);
 		pcard->set_status(STATUS_SPSUMMON_STEP, TRUE);
 		if(pgroup->it != pgroup->container.end())
@@ -3629,6 +3633,7 @@ bool field::process(Processors::SpSummonStep& arg) {
 			message->write<uint32_t>(0);
 		}
 		message->write(target->get_info_location());
+		message->write<uint32_t>(target->summon.type); // appended: the summon type (host-visible)
 		return FALSE;
 	}
 	case 3: {

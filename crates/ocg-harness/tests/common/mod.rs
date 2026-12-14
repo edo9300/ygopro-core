@@ -68,8 +68,9 @@ pub fn run_with(s: &Scenario, utility: bool, real: Option<u32>) {
 }
 
 /// `run_with` with explicit duel flags (the base is `DUEL_NO_HAND_LIMIT`).
-pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
-    let Some((lib, cs, cdb)) = setup() else { return };
+/// Returns how many stat-change events both cores reported (they agree call by call).
+pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> usize {
+    let Some((lib, cs, cdb)) = setup() else { return 0 };
     let base = Corpus::load(&[&cdb], vec![cs.clone(), cs.join("official"), cs.join("unofficial")]).unwrap();
     let mut monsters: Vec<u32> = base.codes().filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ == 0x21 && r.level == 4 && r.attack == 1000)).collect();
     monsters.sort_unstable();
@@ -119,6 +120,7 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
     let (status, duel) = lib.create_duel_with(&corpus, seed, flags, [(8000, s.draws.0, s.draws.1); 2]);
     assert_eq!(status, 0);
     let mut oracle = duel.unwrap();
+    assert!(oracle.enable_stat_changes(), "oracle/build is not the fork build (no OCG_DuelSetStatChangeHandler): run oracle/build.sh");
     // utility.lua is loaded only for scenarios that ask for it (`run_with`); the synthetic scripts only
     // need the constants.
     assert!(oracle.load_script("constant.lua"), "{:?}", oracle.logs());
@@ -151,6 +153,15 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
         })
         .unwrap();
     }
+    let rust_stats = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = rust_stats.clone();
+    rust.set_stat_change_handler(Some(Box::new(move |c| {
+        sink.borrow_mut().push(ocg_harness::oracle::StatEvent {
+            serial: c.msg_serial, controller: c.controller, location: c.location, sequence: c.sequence, code: c.code,
+            kind: u8::from(c.kind == ocgcore::api::StatKind::Defense), old: c.old_value, new: c.new_value,
+        });
+    })));
+    let mut stat_events = 0;
     oracle.start();
     rust.start();
     // OCG_ORACLE_ONLY=1 prints the oracle's message ids per call and skips the Rust core
@@ -179,7 +190,7 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
                 _ => break,
             }
         }
-        return;
+        return 0;
     }
     let mut seen = std::collections::BTreeSet::new();
     let mut next = 0;
@@ -207,6 +218,10 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
             RStatus::Continue => OStatus::Continue,
         };
         assert_eq!(os, rname, "{label}: status");
+        // the fork's stat-change handler: the same changes, in the same order, with the same message serials
+        let (oe, re) = (oracle.take_stat_changes(), std::mem::take(&mut *rust_stats.borrow_mut()));
+        assert_eq!(oe, re, "{label}: stat changes differ");
+        stat_events += oe.len();
         for f in ocgcore::wire::frames(&ob).unwrap() {
             seen.insert(f[0]);
             if std::env::var_os("OCG_TRACE_FRAMES").is_some() {
@@ -236,7 +251,7 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
             for team in 0..2u8 {
                 for loc in [0x01u32, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40] {
                     assert_eq!(oracle.query_count(team, loc), rust.query_count(team, loc), "{label}: team {team} location {loc:#x} count");
-                    let (oq, rq) = (oracle.query_location(team, loc, 0x03ff_ffff), rust.query_location(team, loc, 0x03ff_ffff));
+                    let (oq, rq) = (oracle.query_location(team, loc, 0x07ff_ffff), rust.query_location(team, loc, 0x07ff_ffff));
                     let at = oq.iter().zip(&rq).position(|(a, b)| a != b).unwrap_or(oq.len().min(rq.len()));
                     assert!(oq == rq, "{label}: team {team} location {loc:#x} query differs at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", oq.len(), rq.len(), &oq[at.saturating_sub(120)..oq.len().min(at + 24)], &rq[at.saturating_sub(120)..rq.len().min(at + 24)]);
                 }
@@ -274,6 +289,7 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) {
     for m in s.expect {
         assert!(seen.contains(m), "{}: the oracle never produced message {m:#x} (saw {seen:02x?})", s.name);
     }
+    stat_events
 }
 
 /// Response marker handled by `run_full`: pass chain windows automatically until the next idle prompt.

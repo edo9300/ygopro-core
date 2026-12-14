@@ -103,6 +103,12 @@ void OCG_DuelNewCard(OCG_Duel ocg_duel, const OCG_NewCardInfo* info_ptr) {
 	}
 }
 
+void OCG_DuelSetStatChangeHandler(OCG_Duel ocg_duel, OCG_StatChangeHandler handler, void* payload) {
+	auto* pduel = static_cast<duel*>(ocg_duel);
+	pduel->stat_change_callback = handler;
+	pduel->stat_change_payload = payload;
+}
+
 void OCG_StartDuel(OCG_Duel ocg_duel) {
 	auto* pduel = static_cast<duel*>(ocg_duel);
 	pduel->game_field->emplace_process<Processors::Startup>();
@@ -116,6 +122,7 @@ int OCG_DuelProcess(OCG_Duel ocg_duel) {
 		flag = pduel->game_field->process();
 		pduel->generate_buffer();
 	} while(pduel->buff.size() == 0 && flag == OCG_DUEL_STATUS_CONTINUE);
+	pduel->report_stat_changes();
 	return flag;
 }
 

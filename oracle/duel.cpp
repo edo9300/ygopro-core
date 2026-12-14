@@ -143,7 +143,35 @@ int32_t duel::get_next_integer(int32_t l, int32_t h) {
 	return static_cast<int32_t>((n % range) + l);
 }
 duel::duel_message* duel::new_message(uint8_t message) {
+	report_stat_changes();
+	++message_serial;
 	return &(messages.emplace_back(message));
+}
+// Reads the ATK/DEF of every monster-zone card (the same get_attack/get_defense a Lua script or
+// a query gets: nothing is cached, they are recomputed from the effects on every call) and
+// reports those that differ from the last reported value. A card's first observation in the
+// zone is its baseline and is not reported. Read-only: no duel state, RNG or message changes.
+void duel::report_stat_changes() {
+	if(stat_change_callback == nullptr || in_stat_report || game_field == nullptr)
+		return;
+	in_stat_report = true; // get_value() may run Lua that creates messages
+	for(uint8_t p = 0; p < 2; ++p) {
+		for(uint8_t seq = 0; seq < game_field->player[p].list_mzone.size(); ++seq) {
+			auto* pcard = game_field->player[p].list_mzone[seq];
+			if(pcard == nullptr || pcard->current.location != LOCATION_MZONE)
+				continue;
+			const int32_t now[2] = { pcard->get_attack(), pcard->get_defense() };
+			for(uint8_t kind = 0; kind < 2; ++kind) {
+				auto& seen = pcard->stat_reported[kind];
+				const auto old = seen;
+				seen = now[kind];
+				if(old != card::STAT_UNSEEN && old != now[kind])
+					stat_change_callback(stat_change_payload, message_serial, p, LOCATION_MZONE, seq,
+					                     pcard->data.code, kind, old, now[kind]);
+			}
+		}
+	}
+	in_stat_report = false;
 }
 const card_data& duel::read_card(uint32_t code) {
 	if(auto search = data_cache.find(code); search != data_cache.end())

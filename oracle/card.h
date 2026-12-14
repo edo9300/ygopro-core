@@ -116,6 +116,9 @@ public:
 	card_data data{};
 	card_state previous{};
 	card_state temp{};
+	// Last ATK/DEF reported to the host (duel::report_stat_changes); STAT_UNSEEN outside the monster zone.
+	static constexpr int32_t STAT_UNSEEN = INT32_MIN;
+	int32_t stat_reported[2]{ STAT_UNSEEN, STAT_UNSEEN };
 	card_state current{};
 	uint8_t owner{ PLAYER_NONE };
 	struct summon_info {

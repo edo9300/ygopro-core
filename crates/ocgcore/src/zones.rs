@@ -162,7 +162,7 @@ impl<H: Host> Duel<H> {
         self.field.players[1].disabled_location |= (((d0 >> 5) & 1) << 6) | (((d0 >> 6) & 1) << 5);
         let after = self.field.players[0].disabled_location | (self.field.players[1].disabled_location << 16);
         if before != after {
-            crate::processor::emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_FIELD_DISABLED as u8).u32(after);
             });
         }
@@ -327,7 +327,7 @@ impl<H: Host> Duel<H> {
                 self.field.players[1].disabled_location |= (((d0 >> 5) & 1) << 6) | (((d0 >> 6) & 1) << 5);
                 let dis = self.field.players[0].disabled_location | (self.field.players[1].disabled_location << 16);
                 if dis != *previously_disabled {
-                    crate::processor::emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_FIELD_DISABLED as u8).u32(dis);
                     });
                 }

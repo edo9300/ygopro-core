@@ -32,6 +32,11 @@ OCGAPI int OCG_CreateDuel(OCG_Duel* out_ocg_duel, const OCG_DuelOptions* options
 OCGAPI void OCG_DestroyDuel(OCG_Duel ocg_duel);
 OCGAPI void OCG_DuelNewCard(OCG_Duel ocg_duel, const OCG_NewCardInfo* info_ptr);
 OCGAPI void OCG_StartDuel(OCG_Duel ocg_duel);
+/* Optional (off when never called or handler is NULL; the duel then runs exactly as upstream).
+ * With a handler the core compares the ATK/DEF of every monster-zone card with the last
+ * reported value each time a message is created and when OCG_DuelProcess returns, and calls the
+ * handler per difference (players 0, 1; zones 0..6; ATK before DEF). No duel state is changed. */
+OCGAPI void OCG_DuelSetStatChangeHandler(OCG_Duel ocg_duel, OCG_StatChangeHandler handler, void* payload);
 
 /*** DUEL PROCESSING AND QUERYING ***/
 OCGAPI int OCG_DuelProcess(OCG_Duel ocg_duel);

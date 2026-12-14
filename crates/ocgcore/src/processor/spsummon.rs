@@ -9,7 +9,7 @@
 //! `EFFECT_SPSUMMON_COST`, `EFFECT_DEVINE_LIGHT`, the special-summon count limits, custom activity
 //! counters and summon materials.
 
-use super::{emit, timing, Flow, Unit};
+use super::{timing, Flow, Unit};
 use crate::api::{Duel, Host};
 use crate::chain::PLAYER_NONE;
 use crate::effects::CArg;
@@ -349,9 +349,9 @@ impl<H: Host> Duel<H> {
             2 => {
                 let k = &self.cards[target.0 as usize];
                 let code = if u64::from(k.position) & c::POS_FACEDOWN == 0 { k.data.code } else { 0 };
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONING as u8).u32(code);
-                    k.write_info_location(w);
+                    k.write_info_location_summon(w);
                 });
                 Flow::Next
             }
@@ -470,7 +470,7 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             3 => {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONED as u8);
                 });
                 let cards = self.groups[targets.0 as usize].container.clone();
@@ -767,9 +767,9 @@ impl<H: Host> Duel<H> {
                 self.cards[target.0 as usize].reason_effect = Some(proc);
                 let k = &self.cards[target.0 as usize];
                 let code = if u64::from(k.position) & c::POS_FACEDOWN == 0 { k.data.code } else { 0 };
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONING as u8).u32(code);
-                    k.write_info_location(w);
+                    k.write_info_location_summon(w);
                 });
                 Flow::Next
             }
@@ -840,7 +840,7 @@ impl<H: Host> Duel<H> {
             }
             16 => {
                 let proc = proc_effect.expect("a procedure was chosen");
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONED as u8);
                 });
                 self.adjust_instant();
@@ -971,9 +971,9 @@ impl<H: Host> Duel<H> {
                 *it += 1;
                 let k = &self.cards[pcard.0 as usize];
                 let code = if u64::from(k.position) & c::POS_FACEDOWN == 0 { k.data.code } else { 0 };
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONING as u8).u32(code);
-                    k.write_info_location(w);
+                    k.write_info_location_summon(w);
                 });
                 let controller = self.cards[pcard.0 as usize].controller.map_or(sumplayer, Player::id);
                 self.set_control(pcard, controller, 0, 0);
@@ -1068,7 +1068,7 @@ impl<H: Host> Duel<H> {
                 let proc = proc_effect.expect("a procedure was chosen");
                 let g = group.expect("the group was created at step 20");
                 let container = self.groups[g.0 as usize].container.clone();
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONED as u8);
                 });
                 if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {

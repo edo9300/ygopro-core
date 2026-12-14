@@ -7,7 +7,6 @@
 //! or raise events on registration. Disable checks are not tracked (nothing can be disabled yet).
 
 use crate::api::{Duel, Host};
-use crate::processor::emit;
 use crate::card::Card;
 use crate::ids::{CardId, EffectId};
 use crate::script::effect::EffectData;
@@ -408,7 +407,7 @@ impl<H: Host> Duel<H> {
         }
         self.disable_check_for_target_effects(card, target);
         let (a, b) = (self.cards[card.0 as usize].clone(), self.cards[target.0 as usize].clone());
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_CARD_TARGET as u8);
             a.write_info_location(w);
             b.write_info_location(w);
@@ -435,7 +434,7 @@ impl<H: Host> Duel<H> {
         }
         self.disable_check_for_target_effects(card, target);
         let (a, b) = (self.cards[card.0 as usize].clone(), self.cards[target.0 as usize].clone());
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_CANCEL_TARGET as u8);
             a.write_info_location(w);
             b.write_info_location(w);
@@ -567,7 +566,7 @@ impl<H: Host> Duel<H> {
             let kind = (code & 0xffff) as u16;
             if let Some(n) = self.cards[card_id.0 as usize].counters.remove(&kind) {
                 let card = &self.cards[card_id.0 as usize];
-                crate::processor::emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_REMOVE_COUNTER as u8).u16(kind).u8(card.controller.map_or(2, crate::types::Player::id)).u8(card.location).u8(card.sequence as u8).u16(n[0] + n[1]);
                 });
             }
@@ -596,7 +595,7 @@ impl<H: Host> Duel<H> {
         }
         if send_msg {
             let (a, b) = (&self.cards[card.0 as usize], &self.cards[target.0 as usize]);
-            crate::processor::emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_EQUIP as u8);
                 a.write_info_location(w);
                 b.write_info_location(w);
@@ -621,7 +620,7 @@ impl<H: Host> Duel<H> {
     /// `MSG_CARD_HINT` for a card.
     pub(crate) fn emit_card_hint(&mut self, card_id: CardId, hint: u8, value: u64) {
         let card = &self.cards[card_id.0 as usize];
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_CARD_HINT as u8);
             card.write_info_location(w);
             w.u8(hint).u64(value);
@@ -867,7 +866,7 @@ impl<H: Host> Duel<H> {
         }
         for (player, hit) in target.into_iter().enumerate() {
             if hit {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_PLAYER_HINT as u8).u8(player as u8).u8(hint).u64(description);
                 });
             }

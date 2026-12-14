@@ -96,6 +96,10 @@ public:
 	void delete_group(group* pgroup);
 	void delete_effect(effect* peffect);
 	void restore_assumes();
+	/* Stat-change notification (see OCG_DuelSetStatChangeHandler). */
+	void report_stat_changes();
+	OCG_StatChangeHandler stat_change_callback{};
+	void* stat_change_payload{};
 	void generate_buffer();
 	void write_buffer(const void* data, size_t size);
 	void clear_buffer();
@@ -110,6 +114,8 @@ public:
 		return read_script_callback(read_script_payload, this, name);
 	}
 private:
+	uint32_t message_serial{};
+	bool in_stat_report{};
 	std::deque<duel_message> messages;
 	RNG::Xoshiro256StarStar random;
 	OCG_DataReader read_card_callback;

@@ -203,6 +203,19 @@ void card::get_infos(uint32_t query_flag) {
 		insert_value<uint32_t>(pduel->query_buffer, get_link());
 		insert_value<uint32_t>(pduel->query_buffer, get_link_marker());
 	}
+	if(query_flag & QUERY_CANNOT_ATTACK) {
+		// Effect-based only (the conditions of is_capable_attack minus the position and
+		// skip-battle-phase terms, which are not properties of this card). Read-only.
+		bool cannot = false;
+		if(current.is_location(LOCATION_MZONE) && is_position(POS_FACEUP) && (get_type() & TYPE_MONSTER)) {
+			cannot = is_affected_by_effect(EFFECT_FORBIDDEN)
+				|| ((is_affected_by_effect(EFFECT_CANNOT_ATTACK) || is_affected_by_effect(EFFECT_ATTACK_DISABLED))
+					&& !is_affected_by_effect(EFFECT_UNSTOPPABLE_ATTACK));
+		}
+		insert_value<uint16_t>(pduel->query_buffer, sizeof(uint32_t) + sizeof(uint8_t));
+		insert_value<uint32_t>(pduel->query_buffer, QUERY_CANNOT_ATTACK);
+		insert_value<uint8_t>(pduel->query_buffer, cannot ? 1 : 0);
+	}
 	CHECK_AND_INSERT_T(QUERY_IS_HIDDEN, is_affected_by_effect(EFFECT_DARKNESS_HIDE) ? 1 : 0, uint8_t);
 	insert_value<uint16_t>(pduel->query_buffer, sizeof(uint32_t));
 	insert_value<uint32_t>(pduel->query_buffer, QUERY_END);

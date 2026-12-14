@@ -8,7 +8,7 @@
 
 use crate::api::{Duel, Host, LogKind};
 use crate::ids::{CardId, EffectId, GroupId};
-use crate::processor::{emit, Unit};
+use crate::processor::Unit;
 use crate::processor::Flow;
 use crate::script::lua::{CoroutineStep, ObjHandle, Param};
 use crate::types::constants as c;
@@ -448,7 +448,7 @@ impl<H: Host> Duel<H> {
         if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0 && related && u64::from(self.cards[handler.0 as usize].location) == c::LOCATION_SZONE {
             self.cards[handler.0 as usize].status |= (c::STATUS_LEAVE_CONFIRMED | c::STATUS_ACTIVATE_DISABLED) as u32;
         }
-        emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_CHAIN_NEGATED as u8).u8(u8::try_from(count).expect("small"));
         });
         self.release_hidden_chain_relation(&ch, handler);
@@ -470,7 +470,7 @@ impl<H: Host> Duel<H> {
             link.disable_reason = reason;
             link.disable_player = player;
         }
-        emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_CHAIN_DISABLED as u8).u8(u8::try_from(count).expect("small"));
         });
         self.release_hidden_chain_relation(&ch, handler);
@@ -923,7 +923,7 @@ impl<H: Host> Duel<H> {
         }
         if self.effects[e.0 as usize].flag[0] & eflag::CARD_TARGET != 0 {
             let cards = &self.cards;
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_BECOME_TARGET as u8).u32(container.len() as u32);
                 for &card in &container {
                     cards[card.0 as usize].write_info_location(w);
@@ -1330,7 +1330,7 @@ impl<H: Host> Duel<H> {
         if card_target {
             if one_message {
                 let cards = &self.cards;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_BECOME_TARGET as u8).u32(sorted.len() as u32);
                     for &card in &sorted {
                         cards[card.0 as usize].write_info_location(w);
@@ -1339,7 +1339,7 @@ impl<H: Host> Duel<H> {
             } else {
                 for &card in &sorted {
                     let k = &self.cards[card.0 as usize];
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_BECOME_TARGET as u8).u32(1);
                         k.write_info_location(w);
                     });
@@ -1487,6 +1487,8 @@ impl<H: Host> Duel<H> {
                 c::EFFECT_ONLY_BE_ATTACKED, c::EFFECT_ONLY_ATTACK_MONSTER, c::EFFECT_MUST_ATTACK_MONSTER, c::EFFECT_EXTRA_ATTACK, c::EFFECT_EXTRA_ATTACK_MONSTER,
                 c::EFFECT_ATTACK_ALL, c::EFFECT_DIRECT_ATTACK, c::EFFECT_CANNOT_DIRECT_ATTACK, c::EFFECT_IGNORE_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET,
                 c::EFFECT_CANNOT_SELECT_BATTLE_TARGET, c::EFFECT_FIRST_ATTACK, c::EFFECT_MUST_ATTACK, c::EFFECT_BATTLE_DESTROY_REDIRECT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_MATCH_KILL, c::EFFECT_CANNOT_ATTACK_ANNOUNCE,
+                // read by `card_is_capable_attack(_announce)` and the Adjust attack-cancel step
+                c::EFFECT_UNSTOPPABLE_ATTACK,
             ]
             .contains(&u64::from(d.code))
             && d.handler.is_some();
@@ -2203,7 +2205,7 @@ impl<H: Host> Duel<H> {
                 let description = self.effects[e.0 as usize].description;
                 let depth = u32::try_from(self.core.current_chain.len()).expect("small") + 1;
                 let (tc, tl, ts) = (clit.triggering_controler, clit.triggering_location, clit.triggering_sequence);
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_CHAINING as u8).u32(code);
                     w.u8(info.0).u8(info.1).u32(info.2).u32(info.3);
                     w.u8(tc).u8(tl as u8).u32(ts).u64(description).u32(depth);
@@ -2291,7 +2293,7 @@ impl<H: Host> Duel<H> {
                 };
                 let fe = ch.triggering_effect;
                 let handler = self.effect_get_handler(fe).expect("a chained effect has a handler");
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_OPSELECTED as u8).u8(player).u64(65);
                 });
                 {
@@ -2382,7 +2384,7 @@ impl<H: Host> Duel<H> {
                     "special summon counters of the old oath rulings are not ported yet"
                 );
                 let count = clit.chain_count;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_CHAINED as u8).u8(count);
                 });
                 let player = clit.triggering_player;
@@ -2486,7 +2488,7 @@ impl<H: Host> Duel<H> {
         let e = cait.triggering_effect;
         match step {
             0 => {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_CHAIN_SOLVING as u8).u8(cait.chain_count);
                 });
                 if let Some(h) = self.effect_get_handler(e) {
@@ -2546,7 +2548,7 @@ impl<H: Host> Duel<H> {
                     let status_disabled = u64::from(self.cards[handler.0 as usize].status) & (c::STATUS_DISABLED | c::STATUS_FORBIDDEN) != 0 && related;
                     if self.is_chain_disabled(cait.chain_count) || status_disabled {
                         if cait.flag & CHAIN_DISABLE_EFFECT == 0 {
-                            emit(&mut self.out, |w| {
+                            emit!(self, |w| {
                                 w.u8(c::MSG_CHAIN_DISABLED as u8).u8(cait.chain_count);
                             });
                         }
@@ -2597,7 +2599,7 @@ impl<H: Host> Duel<H> {
                 Flow::Jump(9)
             }
             10 => {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_CHAIN_SOLVED as u8).u8(cait.chain_count);
                 });
                 let handler = self.effect_get_handler(e).expect("a chained effect has a handler");
@@ -2678,7 +2680,7 @@ impl<H: Host> Duel<H> {
             12 => {
                 let moved = std::mem::take(&mut self.events.point_event);
                 self.events.used_event.extend(moved);
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_CHAIN_END as u8);
                 });
                 self.reset_chain();

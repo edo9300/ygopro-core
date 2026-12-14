@@ -176,15 +176,15 @@ messages! {
     /// `MSG_FIELD_DISABLED`: the mask of disabled zones.
     FieldDisabled = MSG_FIELD_DISABLED { flags: u32 },
     /// `MSG_SUMMONING`.
-    Summoning = MSG_SUMMONING { code: u32, loc: Loc },
+    Summoning = MSG_SUMMONING { code: u32, loc: Loc, summon_type: u32 },
     /// `MSG_SUMMONED`.
     Summoned = MSG_SUMMONED,
     /// `MSG_SPSUMMONING` (the code is 0 for a face-down card).
-    SpSummoning = MSG_SPSUMMONING { code: u32, loc: Loc },
+    SpSummoning = MSG_SPSUMMONING { code: u32, loc: Loc, summon_type: u32 },
     /// `MSG_SPSUMMONED`.
     SpSummoned = MSG_SPSUMMONED,
     /// `MSG_FLIPSUMMONING`.
-    FlipSummoning = MSG_FLIPSUMMONING { code: u32, loc: Loc },
+    FlipSummoning = MSG_FLIPSUMMONING { code: u32, loc: Loc, summon_type: u32 },
     /// `MSG_FLIPSUMMONED`.
     FlipSummoned = MSG_FLIPSUMMONED,
     /// `MSG_CHAINING`: the handler, the triggering place, the effect description and the new chain length.

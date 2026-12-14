@@ -32,7 +32,7 @@ impl<H: Host> Duel<H> {
     /// `MSG_DECK_TOP`: the top card of a deck is revealed (`count` cards were taken above it).
     pub(crate) fn emit_deck_top(&mut self, player: u8, count: u32, top: CardId) {
         let (code, position) = (self.cards[top.0 as usize].data.code, self.cards[top.0 as usize].position);
-        emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_DECK_TOP as u8).u8(player).u32(count).u32(code).u32(position);
         });
     }
@@ -119,7 +119,7 @@ impl<H: Host> Duel<H> {
             self.return_cards = ReturnCards::default();
             self.returns.clear();
             if self.core.select_cards.is_empty() && self.core.unselect_cards.is_empty() {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
                 });
                 return Flow::Done;
@@ -137,7 +137,7 @@ impl<H: Host> Duel<H> {
             cards.sort_by(|&a, &b| self.card_operation_less(a, b));
             let unselect = self.core.unselect_cards.clone();
             let infos = &self.cards;
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_SELECT_UNSELECT_CARD as u8).u8(player.id()).u8(u8::from(finishable)).u8(u8::from(cancelable)).u32(u32::from(min)).u32(u32::from(max)).u32(cards.len() as u32);
                 for id in &cards {
                     let card = &infos[id.0 as usize];
@@ -156,7 +156,7 @@ impl<H: Host> Duel<H> {
         }
         let retry = |this: &mut Self| {
             this.return_cards = ReturnCards::default();
-            emit(&mut this.out, |w| {
+            emit!(this, |w| {
                 w.u8(c::MSG_RETRY as u8);
             });
             Flow::Next
@@ -175,7 +175,7 @@ impl<H: Host> Duel<H> {
         let retval = self.returns.get(4..8).map_or(0, |b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])); // `returns.at<int32_t>(1)`: 0 unless all four bytes exist
         let (ns, nu) = (self.core.select_cards.len() as i32, self.core.unselect_cards.len() as i32);
         if retval < 0 || retval >= ns + nu {
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_RETRY as u8);
             });
             return Flow::Next;
@@ -191,7 +191,7 @@ impl<H: Host> Duel<H> {
             self.core.return_card_codes = (false, Vec::new());
             self.returns.clear();
             if *max == 0 || self.core.select_cards_codes.is_empty() {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
                 });
                 return Flow::Done;
@@ -206,7 +206,7 @@ impl<H: Host> Duel<H> {
             }
             let (mn, mx) = (u32::from(*min), u32::from(*max));
             let codes = self.core.select_cards_codes.clone();
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_SELECT_CARD as u8).u8(player.id()).u8(u8::from(cancelable || mn == 0)).u32(mn).u32(mx).u32(codes.len() as u32);
                 for (code, _) in &codes {
                     w.u32(*code).u8(player.id()).u8(0).u32(0).u32(0);
@@ -216,7 +216,7 @@ impl<H: Host> Duel<H> {
         }
         let retry = |this: &mut Self| {
             this.core.return_card_codes = (false, Vec::new());
-            emit(&mut this.out, |w| {
+            emit!(this, |w| {
                 w.u8(c::MSG_RETRY as u8);
             });
             Flow::Next
@@ -269,7 +269,7 @@ impl<H: Host> Duel<H> {
             self.return_cards = ReturnCards::default();
             self.returns.clear();
             if *max == 0 || self.core.select_cards.is_empty() {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
                 });
                 return Flow::Done;
@@ -285,7 +285,7 @@ impl<H: Host> Duel<H> {
             cards.sort_by(|&a, &b| self.card_operation_less(a, b));
             let (mn, mx) = (u32::from(*min), u32::from(*max));
             let infos = &self.cards;
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_SELECT_CARD as u8).u8(player.id()).u8(u8::from(cancelable || mn == 0)).u32(mn).u32(mx).u32(cards.len() as u32);
                 for id in &cards {
                     let card = &infos[id.0 as usize];
@@ -298,7 +298,7 @@ impl<H: Host> Duel<H> {
         }
         let retry = |this: &mut Self| {
             this.return_cards = ReturnCards::default();
-            emit(&mut this.out, |w| {
+            emit!(this, |w| {
                 w.u8(c::MSG_RETRY as u8);
             });
             Flow::Next
@@ -334,7 +334,7 @@ impl<H: Host> Duel<H> {
             self.return_cards = ReturnCards::default();
             self.returns.clear();
             if self.core.select_cards.is_empty() {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
                 });
                 return Flow::Done;
@@ -345,7 +345,7 @@ impl<H: Host> Duel<H> {
             let infos = &self.cards;
             let params = &self.core.sum_params;
             let must = &self.core.must_select_cards;
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_SELECT_SUM as u8).u8(player.id()).u8(u8::from(max == 0)).u32(acc & 0xffff).u32(min as u32).u32(maxv as u32).u32(must.len() as u32);
                 for id in must {
                     let card = &infos[id.0 as usize];
@@ -366,7 +366,7 @@ impl<H: Host> Duel<H> {
         }
         let retry = |this: &mut Self| {
             this.return_cards = ReturnCards::default();
-            emit(&mut this.out, |w| {
+            emit!(this, |w| {
                 w.u8(c::MSG_RETRY as u8);
             });
             Flow::Next
@@ -641,7 +641,7 @@ impl<H: Host> Duel<H> {
                 let card = &self.cards[id.0 as usize];
                 if u64::from(card.data.card_type) & c::TYPE_TOKEN != 0 {
                     // a token leaves the game: moved to a zeroed location
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_MOVE as u8).u32(card.data.code);
                         card.write_info_location(w);
                         w.u8(0).u8(0).u32(0).u32(0).u32(card.reason);
@@ -694,6 +694,7 @@ impl<H: Host> Duel<H> {
                 if card.controller != Some(owner) || card.location != dest {
                     let before = card.clone();
                     let seq = card.sendto.sequence;
+                    self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
                     if let Some(holder) = before.overlay_target {
                         if !detach.contains(&holder) {
                             detach.push(holder);
@@ -742,7 +743,7 @@ impl<H: Host> Duel<H> {
                 let (_, flag) = self.useable_count_other(Some(id), controller.id(), crate::field::SZONE, controller.id(), crate::zones::LOCATION_REASON_TOFIELD, 0xff);
                 let flag = ((flag << 8) & 0xff00) | 0xffff_e0ff;
                 let code = self.cards[id.0 as usize].data.code;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(controller.id()).u64(u64::from(code));
                 });
                 self.proc.emplace(Unit::SelectPlace { player: controller, flag, count: 1, disable_field: false });
@@ -751,6 +752,7 @@ impl<H: Host> Duel<H> {
             8 => {
                 let id = cv[*cvit];
                 let before = self.cards[id.0 as usize].clone();
+                self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
                 let oloc = before.location;
                 let controller = before.controller.unwrap_or(before.owner);
                 let seq = u32::from(self.returns_byte(2));
@@ -989,6 +991,7 @@ impl<H: Host> Duel<H> {
                     let Some(&id) = self.field.players[p].main.last() else { break };
                     self.card_reset(id, c::RESET_TOGRAVE as u32, c::RESET_EVENT as u32);
                     let before = self.cards[id.0 as usize].clone();
+                    self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
                     self.card_enable_field_effect(id, false);
                     if !self.core.current_chain.is_empty() {
                         self.core.just_sent_cards.push(id);
@@ -1191,7 +1194,7 @@ impl<H: Host> Duel<H> {
             3 => {
                 for e in self.core.dec_count_reserve.clone() {
                     let code = self.effect_get_handler(e).map_or(0, |h| self.cards[h.0 as usize].data.code);
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_HINT as u8).u8(c::HINT_CARD as u8).u8(0).u64(u64::from(code));
                     });
                 }
@@ -1222,7 +1225,7 @@ impl<H: Host> Duel<H> {
     pub(super) fn select_tribute(&mut self, player: Player, cancelable: bool, min: u8, max: u8, zone: u32, target: Option<CardId>, toplayer: u8, must: &mut Vec<CardId>, extra_release_effect: &mut Option<crate::ids::EffectId>, step: u16) -> Flow {
         let reason = crate::zones::LOCATION_REASON_TOFIELD;
         let hint = |this: &mut Self| {
-            emit(&mut this.out, |w| {
+            emit!(this, |w| {
                 w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(500);
             });
         };
@@ -1365,7 +1368,7 @@ impl<H: Host> Duel<H> {
             self.return_cards = ReturnCards::default();
             self.returns.clear();
             if *max == 0 || self.core.select_cards.is_empty() {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
                 });
                 return Flow::Done;
@@ -1377,7 +1380,7 @@ impl<H: Host> Duel<H> {
             cards.sort_by(|&a, &b| self.card_operation_less(a, b));
             let (mn, mx) = (u32::from(*min), u32::from(*max));
             let infos = &self.cards;
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_SELECT_TRIBUTE as u8).u8(player.id()).u8(u8::from(cancelable || mn == 0)).u32(mn).u32(mx).u32(cards.len() as u32);
                 for id in &cards {
                     let card = &infos[id.0 as usize];
@@ -1389,7 +1392,7 @@ impl<H: Host> Duel<H> {
         }
         let retry = |this: &mut Self| {
             this.return_cards = ReturnCards::default();
-            emit(&mut this.out, |w| {
+            emit!(this, |w| {
                 w.u8(c::MSG_RETRY as u8);
             });
             Flow::Next

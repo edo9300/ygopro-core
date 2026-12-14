@@ -3,6 +3,7 @@
 //! The engine behind `Duel::advance` is not ported yet; the API shape and
 //! its validation are, so a consumer can already be written against it.
 
+use crate::processor::emit;
 use crate::card::{Card, CardId};
 use crate::field::{self, Field, PlayerField};
 use crate::message::Message;
@@ -121,6 +122,39 @@ pub enum BuildError {
     Unsupported(&'static str),
 }
 
+/// Which of a monster's two values a [`StatChange`] reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatKind {
+    /// Attack (`get_attack`).
+    Attack,
+    /// Defense (`get_defense`).
+    Defense,
+}
+
+/// A change of a Monster Zone card's ATK or DEF seen between two messages (fork extension: `OCG_StatChangeHandler`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatChange {
+    /// 0-based ordinal, over the whole duel, of the message created next: the change happened before it.
+    pub msg_serial: u32,
+    /// The controller (0 or 1).
+    pub controller: u8,
+    /// Always the Monster Zone (`LOCATION_MZONE`).
+    pub location: u32,
+    /// Monster Zone index (0 to 6).
+    pub sequence: u32,
+    /// The card's code.
+    pub code: u32,
+    /// ATK or DEF.
+    pub kind: StatKind,
+    /// The last reported value.
+    pub old_value: i32,
+    /// The value now.
+    pub new_value: i32,
+}
+
+/// Receives [`StatChange`]s. See [`Duel::set_stat_change_handler`].
+pub type StatChangeHandler = Box<dyn FnMut(&StatChange)>;
+
 /// Creates a [`Duel`].
 pub struct DuelBuilder<H: Host> {
     pub(crate) host: H,
@@ -199,6 +233,9 @@ impl<H: Host> DuelBuilder<H> {
             unported_calls: Vec::new(),
             out: Vec::new(),
             out_generated: 0,
+            msg_serial: 0,
+            stat_handler: None,
+            in_stat_report: false,
             returns: Vec::new(),
             return_cards: crate::processor::ReturnCards::default(),
             lua: Some(lua),
@@ -249,6 +286,12 @@ pub struct Duel<H: Host> {
     /// How much of `out` an earlier `process` call generated: upstream's `buff`, cleared when the next
     /// `process` starts, while messages queued since (card creation, script calls) survive.
     pub(crate) out_generated: usize,
+    /// Upstream (fork): `duel::message_serial`, the number of messages created so far.
+    pub(crate) msg_serial: u32,
+    /// Upstream (fork): `duel::stat_change_callback`.
+    pub(crate) stat_handler: Option<StatChangeHandler>,
+    /// Upstream (fork): `duel::in_stat_report`.
+    pub(crate) in_stat_report: bool,
     /// The latest response. Upstream: `field::returns`.
     pub(crate) returns: Vec<u8>,
     /// Upstream: `field::return_cards`.
@@ -1863,7 +1906,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn emit_hint(&mut self, hint_type: u8, player: u8, description: u64) {
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_HINT as u8).u8(hint_type).u8(player).u64(description);
         });
     }
@@ -2118,7 +2161,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
         self.field.reset_sequence(&mut self.cards, p, crate::field::GRAVE);
         self.field.reset_sequence(&mut self.cards, p, crate::field::EXTRA);
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_SWAP_GRAVE_DECK as u8).u8(player).u32(ex_before).u32(bits.len() as u32);
             for b in &bits {
                 w.u8(*b);
@@ -2177,7 +2220,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.process_single_event();
         self.process_instant_event();
         // xyz materials are not modelled: every trailing entry is the empty location
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_SHUFFLE_SET_CARD as u8).u8(loc).u8(before.len() as u8);
             for k in &before {
                 k.write_info_location(w);
@@ -2314,12 +2357,13 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             return Ok(false);
         }
         let before = self.cards[card.0 as usize].clone();
+        self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
         if !self.move_card_pz(player, card, location as u8, seq, pzone) {
             return Ok(false);
         }
         if before.pzone != pzone {
             let after = &self.cards[card.0 as usize];
-            crate::processor::emit(&mut self.out, |w| {
+            emit(&mut self.out, |w| {
                 w.u8(c::MSG_MOVE as u8).u32(before.data.code);
                 before.write_info_location(w);
                 after.write_info_location(w);
@@ -2405,7 +2449,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
                 let k = &self.cards[id.0 as usize];
                 (k.data.code, k.controller.map_or(2, |p| p.id()), k.location, k.sequence)
             }).collect();
-            crate::processor::emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_CONFIRM_CARDS as u8).u8(player).u32(u32::try_from(list.len()).unwrap_or(u32::MAX));
                 for (code, ctl, loc, seq) in list {
                     w.u32(code).u8(ctl).u8(loc).u32(seq);
@@ -2661,7 +2705,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let chunks: Vec<&[CardId]> = cards.chunks(255).collect();
         for chunk in chunks {
             let infos: Vec<_> = chunk.iter().map(|id| self.cards[id.0 as usize].clone()).collect();
-            crate::processor::emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_REMOVE_CARDS as u8).u32(infos.len() as u32);
                 for k in &infos {
                     k.write_info_location(w);
@@ -2703,7 +2747,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         };
         picked.sort_unstable();
         let infos: Vec<_> = picked.iter().map(|id| self.cards[id.0 as usize].clone()).collect();
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_RANDOM_SELECTED as u8).u8(player).u32(infos.len() as u32);
             for k in &infos {
                 k.write_info_location(w);
@@ -2719,7 +2763,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     fn hint_selection(&mut self, cards: &[CardId], selection: bool) {
         use crate::types::constants as c;
         let infos: Vec<_> = cards.iter().map(|id| self.cards[id.0 as usize].clone()).collect();
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(if selection { c::MSG_CARD_SELECTED } else { c::MSG_BECOME_TARGET } as u8).u32(infos.len() as u32);
             for k in &infos {
                 k.write_info_location(w);
@@ -2738,7 +2782,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let main = &self.field.players[usize::from(player)].main;
         let top: Vec<CardId> = main.iter().rev().take(count).copied().collect();
         let infos: Vec<_> = top.iter().map(|id| self.cards[id.0 as usize].clone()).collect();
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_CONFIRM_DECKTOP as u8).u8(player).u32(infos.len() as u32);
             for k in &infos {
                 w.u32(k.data.code).u8(k.controller.map_or(2, crate::types::Player::id)).u8(k.location).u32(k.sequence);
@@ -2757,7 +2801,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let count = (count as usize).min(avail);
         let top: Vec<CardId> = pf.extra.iter().rev().skip(skip).take(count).copied().collect();
         let infos: Vec<_> = top.iter().map(|id| self.cards[id.0 as usize].clone()).collect();
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_CONFIRM_EXTRATOP as u8).u8(player).u32(infos.len() as u32);
             for k in &infos {
                 w.u32(k.data.code).u8(k.controller.map_or(2, crate::types::Player::id)).u8(k.location).u32(k.sequence);
@@ -3274,7 +3318,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     fn debug_string_message(&mut self, message: u8, text: &[u8]) {
         let max = if u64::from(message) == crate::types::constants::MSG_AI_NAME { 100 } else { 1024 };
         let text = &text[..text.len().min(max)];
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(message).u16(u16::try_from(text.len()).expect("at most 1024")).bytes(text).u8(0);
         });
     }
@@ -3510,12 +3554,13 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         use crate::types::constants as c;
         let all = std::mem::take(&mut self.cards[card.0 as usize].counters);
         let k = &self.cards[card.0 as usize];
+        let (ctl, loc, seq) = (k.controller.map_or(2, crate::types::Player::id), k.location, k.sequence as u8);
         let mut total = 0;
         for (&kind, n) in &all {
             let sum = n[0] + n[1];
             total += u32::from(sum);
-            crate::processor::emit(&mut self.out, |w| {
-                w.u8(c::MSG_REMOVE_COUNTER as u8).u16(kind).u8(k.controller.map_or(2, crate::types::Player::id)).u8(k.location).u8(k.sequence as u8).u16(sum);
+            emit!(self, |w| {
+                w.u8(c::MSG_REMOVE_COUNTER as u8).u16(kind).u8(ctl).u8(loc).u8(seq).u16(sum);
             });
         }
         total
@@ -3625,7 +3670,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             entry[1] += pcount;
         }
         let k = &self.cards[card.0 as usize];
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_ADD_COUNTER as u8).u16(cttype).u8(k.controller.map_or(2, crate::types::Player::id)).u8(k.location).u8(k.sequence as u8).u16(pcount);
         });
         let (effect, rp) = (self.core.reason_effect, self.core.reason_player);
@@ -3755,7 +3800,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         k.position = c::POS_FACEUP_DEFENSE as u32;
         let (Some(ctrl), seq, code, pos) = (k.controller, k.sequence, k.data.code, k.position) else { return };
         if seq as usize + 1 == self.field.players[usize::from(ctrl.id())].main.len() {
-            crate::processor::emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_DECK_TOP as u8).u8(ctrl.id()).u32(0).u32(code).u32(pos);
             });
         }
@@ -3955,7 +4000,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     fn set_life_points(&mut self, player: u8, lp: i32) {
         self.field.players[usize::from(player)].lp = lp;
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_LPUPDATE as u8).u8(player).u32(lp.cast_unsigned());
         });
     }
@@ -4315,6 +4360,19 @@ impl<H: Host> Duel<H> {
         self.card_get_type(id)
     }
 
+    /// Fork extension, `QUERY_CANNOT_ATTACK`: effects forbid this face-up Monster Zone monster to attack. Upstream (fork): `card::get_infos`
+    /// (the conditions of `is_capable_attack` minus the position and skip-battle-phase terms). Read-only.
+    fn query_cannot_attack(&mut self, id: CardId) -> bool {
+        use crate::types::constants as c;
+        let k = &self.cards[id.0 as usize];
+        if k.location != field::MZONE || u64::from(k.position) & c::POS_FACEUP == 0 || u64::from(self.card_get_type(id)) & c::TYPE_MONSTER == 0 {
+            return false;
+        }
+        self.card_is_affected_by_effect(id, c::EFFECT_FORBIDDEN as u32).is_some()
+            || ((self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_ATTACK as u32).is_some() || self.card_is_affected_by_effect(id, c::EFFECT_ATTACK_DISABLED as u32).is_some())
+                && self.card_is_affected_by_effect(id, c::EFFECT_UNSTOPPABLE_ATTACK as u32).is_none())
+    }
+
     /// The stats a query reports for a card with stat or level effects; `None` for the printed values.
     fn query_stats(&mut self, id: CardId) -> Option<[i32; 6]> {
         use crate::types::constants as c;
@@ -4372,9 +4430,10 @@ impl<H: Host> Duel<H> {
         let mut w = Writer::new();
         let related = self.is_related_to_chains(id) || self.query_is_public_effect(id);
         let stats = self.query_stats(id);
+        let cannot_attack = flags & crate::card::QUERY_CANNOT_ATTACK != 0 && self.query_cannot_attack(id);
         let props = self.query_props(id);
         let qtype = self.query_type(id);
-        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), qtype, props, stats, &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
+        self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), qtype, props, stats, cannot_attack, &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
         Some(w.finish())
     }
 
@@ -4426,10 +4485,11 @@ impl<H: Host> Duel<H> {
             let props: std::collections::HashMap<CardId, (u32, u64, [u32; 2])> = ids.iter().map(|&id| (id, self.query_props(id))).collect();
             let types: std::collections::HashMap<CardId, u32> = ids.iter().map(|&id| (id, self.query_type(id))).collect();
             let publics: std::collections::HashSet<CardId> = ids.iter().copied().filter(|&id| self.query_is_public_effect(id)).collect();
+            let cannot: std::collections::HashSet<CardId> = ids.iter().copied().filter(|&id| flags & crate::card::QUERY_CANNOT_ATTACK != 0 && self.query_cannot_attack(id)).collect();
             let stats: std::collections::HashMap<CardId, [i32; 6]> = ids.into_iter().filter_map(|id| self.query_stats(id).map(|s| (id, s))).collect();
             let pf = &self.field.players[usize::from(player.id())];
             let mut one = |slot: Option<CardId>| match slot {
-                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id) || publics.contains(&id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), types[&id], props[&id], stats.get(&id).copied(), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
+                Some(id) => self.cards[id.0 as usize].write_infos(flags, self.is_related_to_chains(id) || publics.contains(&id), self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), types[&id], props[&id], stats.get(&id).copied(), cannot.contains(&id), &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut body),
                 None => {
                     body.i16(0);
                 }
@@ -4498,7 +4558,70 @@ impl<H: Host> Duel<H> {
         let mut w = Writer::new();
         w.u8(crate::types::constants::MSG_RELOAD_FIELD as u8);
         self.write_field_info(&mut w);
-        crate::wire::push_frame(&mut self.out, &w.finish());
+        self.send_msg(&w.finish());
+    }
+
+    /// Appends one framed message. Upstream: `duel::new_message` (the fork reports stat changes first and numbers the message).
+    pub(crate) fn send_msg(&mut self, payload: &[u8]) {
+        self.report_stat_changes();
+        crate::wire::push_frame(&mut self.out, payload);
+        self.msg_serial += 1;
+    }
+
+    /// The creation of a message whose body is written later (upstream creates it, then changes the duel, then fills it in): the
+    /// stat changes are reported and the message numbered now; the frame is appended with the bare `processor::emit`.
+    pub(crate) fn begin_msg(&mut self) {
+        self.report_stat_changes();
+        self.msg_serial += 1;
+    }
+
+    /// Installs (or removes) the stat-change handler. Fork extension: `OCG_DuelSetStatChangeHandler`.
+    ///
+    /// With a handler, the ATK/DEF of every Monster Zone card is compared with the last reported value each time a message is
+    /// created and when [`Duel::process`] returns; the handler is called for each difference (players 0, 1; zones 0 to 6;
+    /// ATK before DEF). A card's first observation in the zone is its baseline and is not reported. No duel state changes.
+    pub fn set_stat_change_handler(&mut self, handler: Option<StatChangeHandler>) {
+        self.stat_handler = handler;
+    }
+
+    /// Upstream (fork): `duel::report_stat_changes`.
+    pub(crate) fn report_stat_changes(&mut self) {
+        if self.stat_handler.is_none() || self.in_stat_report {
+            return;
+        }
+        self.in_stat_report = true; // get_attack() may run Lua that creates messages
+        let mut changes = Vec::new();
+        for p in 0..2usize {
+            for seq in 0..self.field.players[p].mzone.len() {
+                let Some(id) = self.field.players[p].mzone[seq] else { continue };
+                if self.cards[id.0 as usize].location != field::MZONE {
+                    continue;
+                }
+                let now = [self.card_get_attack(id), self.card_get_defense(id)];
+                for (i, kind) in [StatKind::Attack, StatKind::Defense].into_iter().enumerate() {
+                    let seen = &mut self.cards[id.0 as usize].stat_reported[i];
+                    let old = std::mem::replace(seen, now[i]);
+                    if old != crate::card::STAT_UNSEEN && old != now[i] {
+                        changes.push(StatChange {
+                            msg_serial: self.msg_serial,
+                            controller: p as u8,
+                            location: c::LOCATION_MZONE as u32,
+                            sequence: seq as u32,
+                            code: self.cards[id.0 as usize].data.code,
+                            kind,
+                            old_value: old,
+                            new_value: now[i],
+                        });
+                    }
+                }
+            }
+        }
+        if let Some(handler) = self.stat_handler.as_mut() {
+            for change in &changes {
+                handler(change);
+            }
+        }
+        self.in_stat_report = false;
     }
 
     /// Advances the engine until it has messages for the host or needs an answer.
@@ -5248,7 +5371,7 @@ mod tests {
 
 /// `MSG_SWAP` for two cards of one controller and location trading sequences.
 fn emit_swap<H: Host>(d: &mut Duel<H>, before1: &Card, before2: &Card) {
-    crate::processor::emit(&mut d.out, |w| {
+    emit!(d, |w| {
         w.u8(crate::types::constants::MSG_SWAP as u8).u32(before1.data.code);
         before1.write_info_location(w);
         w.u32(before2.data.code);
