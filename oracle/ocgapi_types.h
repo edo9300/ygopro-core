@@ -61,6 +61,14 @@ typedef void (*OCG_DataReaderDone)(void* payload, OCG_CardData* data);
 typedef int (*OCG_ScriptReader)(void* payload, OCG_Duel duel, const char* name);
 typedef void (*OCG_LogHandler)(void* payload, const char* string, int type);
 
+/* Host notification (OCG_DuelSetStatChangeHandler): a monster-zone card's ATK or DEF, as
+ * returned by card::get_attack / get_defense, differs from the value last reported for it.
+ * msg_serial is the 0-based ordinal, over the whole duel, of the message that is created next
+ * (the change happened before that message). kind: 0 = ATK, 1 = DEF. */
+typedef void (*OCG_StatChangeHandler)(void* payload, uint32_t msg_serial, uint8_t con, uint32_t loc,
+                                      uint32_t seq, uint32_t code, uint8_t kind, int32_t old_value,
+                                      int32_t new_value);
+
 typedef struct OCG_DuelOptions {
 	uint64_t seed[4];
 	uint64_t flags;

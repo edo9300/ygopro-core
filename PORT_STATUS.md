@@ -35,6 +35,24 @@ tools/check_constants.sh                 # all generated constants vs the C++ co
 | End-phase hand-limit discard (SelectCard with all response encodings parsed, SendTo to the Graveyard incl. tokens) and Field Spell replacement via SendTo; 111 discards, 17 replacements | `the_end_phase_hand_limit_discard_matches_the_oracle`, `summoning_and_setting_matches_the_oracle` |
 | Oracle determinism across processes (ASLR on): 3 seed sets x 4 processes give identical transcript hashes | `oracle_transcripts_are_identical_across_processes` (`oracle_run` bin) |
 
+## Fork extensions (md fork of ocgcore)
+
+`oracle/` now carries the md fork's patches (stat-change handler, `QUERY_CANNOT_ATTACK`, summon type appended to
+`MSG_SUMMONING` / `MSG_SPSUMMONING` / `MSG_FLIPSUMMONING`), so `oracle/build.sh` builds the patched core and every oracle test
+compares the port with it. The port implements the same three: `Duel::set_stat_change_handler` (raised before each message
+is created, via the `emit!` macro, and at the end of `process`; `Card::stat_reported` is reset in `Field::add_card` /
+`remove_card`), `QUERY_CANNOT_ATTACK` in the card query, and the `u32` summon type after the place in the three messages.
+
+| Area | How |
+|---|---|
+| Stat-change events (order, message serials, baseline on entering the zone) of both cores, every scenario of every `run_full` test, call by call | `tests/common/mod.rs` (`run_full`), `fork_extensions_vs_oracle.rs` |
+| `QUERY_CANNOT_ATTACK` (`EFFECT_CANNOT_ATTACK`, `ATTACK_DISABLED`, `FORBIDDEN`; face-up/face-down, attack/defense, hand) | all location queries at every prompt use flags `0x07ffffff`; `fork_extensions_vs_oracle.rs` |
+| Summon type on the three summon messages | every summon / special summon / flip scenario (the messages are compared byte for byte) |
+
+Not covered: `EFFECT_UNSTOPPABLE_ATTACK` (code 404) is refused by the effect-support gate, so the "unless unstoppable" term of
+`QUERY_CANNOT_ATTACK` cannot be reached in a port duel yet. `MSG_DECK_TOP` of an Xyz-material removal is created after the moves
+(see `processor/ops.rs`), so its message serial is counted after theirs (upstream numbers it before).
+
 ## Harness (oracle side)
 
 - `Core` trait, prompt decoder, seeded biased `Responder` (idle, battle, place, position, card,

@@ -59,6 +59,40 @@ struct Ctx<'c> {
     logs: RefCell<Vec<String>>,
     /// Script names requested that the corpus could not supply.
     missing: RefCell<Vec<String>>,
+    /// Stat changes the fork's handler reported (see [`Duel::enable_stat_changes`]).
+    stats: RefCell<Vec<StatEvent>>,
+}
+
+/// One call of the fork's `OCG_StatChangeHandler`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatEvent {
+    /// Ordinal of the message created next.
+    pub serial: u32,
+    /// Controller.
+    pub controller: u8,
+    /// Location (always the Monster Zone).
+    pub location: u32,
+    /// Zone index.
+    pub sequence: u32,
+    /// Card code.
+    pub code: u32,
+    /// 0 ATK, 1 DEF.
+    pub kind: u8,
+    /// Previously reported value.
+    pub old: i32,
+    /// New value.
+    pub new: i32,
+}
+
+type RawStatHandler = extern "C" fn(*mut c_void, u32, u8, u32, u32, u32, u8, i32, i32);
+
+#[allow(clippy::too_many_arguments)]
+extern "C" fn stat_handler(payload: *mut c_void, serial: u32, controller: u8, location: u32, sequence: u32, code: u32, kind: u8, old: i32, new: i32) {
+    // SAFETY: payload is the `Ctx` owned by the `Duel`.
+    unsafe {
+        let ctx = &*(payload.cast::<Ctx<'_>>());
+        ctx.stats.borrow_mut().push(StatEvent { serial, controller, location, sequence, code, kind, old, new });
+    }
 }
 
 extern "C" fn card_reader(payload: *mut c_void, code: u32, out: *mut RawCardData) {
@@ -178,7 +212,7 @@ impl OracleLib {
         let load_script: LoadScriptFn = unsafe { *self.0.get::<LoadScriptFn>(b"OCG_LoadScript").unwrap() };
         let ctx = Box::new(Ctx {
             corpus, load_script,
-            setcodes: RefCell::new(Vec::new()), logs: RefCell::new(Vec::new()), missing: RefCell::new(Vec::new()),
+            setcodes: RefCell::new(Vec::new()), logs: RefCell::new(Vec::new()), missing: RefCell::new(Vec::new()), stats: RefCell::new(Vec::new()),
         });
         let cp: *mut c_void = std::ptr::addr_of!(*ctx).cast_mut().cast();
         let raw = |(lp, start, per_turn): (u32, u32, u32)| RawPlayer { starting_lp: lp, starting_draw_count: start, draw_count_per_turn: per_turn };
@@ -212,6 +246,21 @@ impl Duel<'_> {
     #[must_use]
     pub fn logs(&self) -> Vec<String> {
         self.ctx.logs.borrow().clone()
+    }
+
+    /// Installs the fork's stat-change handler (`OCG_DuelSetStatChangeHandler`); `false` when the library is a stock build.
+    pub fn enable_stat_changes(&mut self) -> bool {
+        // SAFETY: signature matches the fork's ocgapi.h; the payload (the boxed `Ctx`) outlives the duel.
+        unsafe {
+            let Ok(f) = self.lib.0.get::<unsafe extern "C" fn(*mut c_void, Option<RawStatHandler>, *mut c_void)>(b"OCG_DuelSetStatChangeHandler") else { return false };
+            f(self.ptr, Some(stat_handler), std::ptr::addr_of!(*self.ctx).cast_mut().cast());
+        }
+        true
+    }
+
+    /// The stat changes reported since the last call.
+    pub fn take_stat_changes(&mut self) -> Vec<StatEvent> {
+        std::mem::take(&mut *self.ctx.stats.borrow_mut())
     }
 
     /// Script names the core requested that the corpus did not have.

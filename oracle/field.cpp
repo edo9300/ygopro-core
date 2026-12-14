@@ -120,6 +120,7 @@ void field::reload_field_info() {
 void field::add_card(uint8_t playerid, card* pcard, uint8_t location, uint8_t sequence, bool pzone) {
 	if (pcard->current.location != 0)
 		return;
+	pcard->stat_reported[0] = pcard->stat_reported[1] = card::STAT_UNSEEN;
 	if (!is_location_useable(playerid, location, sequence))
 		return;
 	// explicitly allow fusion spell cards to start in the extra
@@ -208,6 +209,7 @@ void field::add_card(uint8_t playerid, card* pcard, uint8_t location, uint8_t se
 void field::remove_card(card* pcard) {
 	if (pcard->current.controler == PLAYER_NONE || pcard->current.location == 0)
 		return;
+	pcard->stat_reported[0] = pcard->stat_reported[1] = card::STAT_UNSEEN;
 	uint8_t playerid = pcard->current.controler;
 	switch (pcard->current.location) {
 	case LOCATION_MZONE:
