@@ -2590,6 +2590,21 @@ impl<H: Host> Duel<H> {
             }
             5 => {
                 self.core.chain_solving = false;
+                // continuous effects with `EFFECT_FLAG_DELAY` that were queued while the chain link was resolving run now
+                let tp = self.infos.turn_player.id();
+                if !self.core.delayed_continuous_tp.is_empty() {
+                    self.core.conti_player = tp;
+                    let ch = self.core.delayed_continuous_tp.remove(0);
+                    self.core.sub_solving_continuous.push(ch);
+                    self.proc.emplace(Unit::SolveContinuous { reason_effect: None, reason_player: 0 });
+                } else if !self.core.delayed_continuous_ntp.is_empty() {
+                    self.core.conti_player = 1 - tp;
+                    let ch = self.core.delayed_continuous_ntp.remove(0);
+                    self.core.sub_solving_continuous.push(ch);
+                    self.proc.emplace(Unit::SolveContinuous { reason_effect: None, reason_player: 0 });
+                } else {
+                    self.core.conti_player = PLAYER_NONE;
+                }
                 let player = cait.triggering_player;
                 self.raise_event(None, c::EVENT_CHAIN_SOLVED as u32, Some(e), 0, player, player, u32::from(cait.chain_count));
                 self.adjust_disable_check_list();
