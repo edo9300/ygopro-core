@@ -28,6 +28,7 @@ pub mod effects;
 pub mod ids;
 pub mod message;
 pub mod protocol;
+pub mod record;
 mod processor;
 mod zones;
 pub use processor::Status;

@@ -363,10 +363,18 @@ pub unsafe extern "C" fn OCG_DuelSetStatChangeHandler(duel: *mut c_void, handler
 pub unsafe extern "C" fn OCG_DuelProcess(duel: *mut c_void) -> c_int {
     // SAFETY: the C API's contract.
     let Some(s) = (unsafe { state(duel) }) else { return 0 };
-    match s.guarded("process", Duel::process) {
-        Some(Status::Awaiting) => 1,
-        Some(Status::Continue) => 2,
-        Some(Status::End) | None => 0,
+    // An unsupported rule is an error value, not a panic: it works with `panic = "abort"` too, and the host sees the reason in its log.
+    match s.guarded("process", Duel::try_process) {
+        Some(Ok(Status::Awaiting)) => 1,
+        Some(Ok(Status::Continue)) => 2,
+        Some(Ok(Status::End)) | None => 0,
+        Some(Err(e)) => {
+            s.dead = true;
+            if let Some(d) = s.duel.as_mut() {
+                d.host_mut().log(LogKind::Error, &format!("ocgcore stopped the duel: {e}"));
+            }
+            0
+        }
     }
 }
 

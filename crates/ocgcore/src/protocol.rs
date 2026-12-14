@@ -117,6 +117,19 @@ pub enum Shape {
         /// `Finish` cancels.
         cancelable: bool,
     },
+    /// `Cards` over `params.len()` candidates whose sum values (two per card: low and high half) must reach `target`.
+    Sum {
+        /// The value to reach.
+        target: i32,
+        /// Fewest cards (exact mode).
+        min: i32,
+        /// Most cards; 0 is the mode where no chosen card may be superfluous.
+        max: i32,
+        /// The forced cards' sum values.
+        must: Vec<u32>,
+        /// The candidates' sum values.
+        params: Vec<u32>,
+    },
     /// `Zones`: `count` of the `available` zones.
     Zones {
         /// How many.
@@ -254,9 +267,19 @@ pub enum Progress {
 /// The engine produced output the typed interface cannot represent.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EngineError {
+    /// The duel reached a rule the engine does not model; the duel is stopped.
+    #[error("unsupported: {0}")]
+    Unsupported(#[from] crate::api::DuelError),
     /// A framing or decoding problem.
     #[error("protocol error: {0}")]
-    Protocol(&'static str),
+    Protocol(String),
+}
+
+/// Whether `card` can be declared under the opcode `filter` of a [`Request::DeclareCard`]-style prompt (`Shape::Code`;
+/// the filter is in `Request::message`). A host uses it to list the legal codes.
+#[must_use]
+pub fn is_declarable(card: &crate::api::CardData, filter: &[u64]) -> bool {
+    crate::processor::is_declarable_card(card, filter)
 }
 
 impl Request {
@@ -300,7 +323,11 @@ fn shape_of(m: &Message) -> Option<(u8, Shape)> {
         M::SelectUnselectCard { player, finishable, cancelable, cards, unselect, .. } => {
             (*player, Shape::Unselect { selectable: cards.len(), selected: unselect.len(), finishable: *finishable != 0, cancelable: *cancelable != 0 })
         }
-        M::SelectSum { player, max, cards, .. } => (*player, Shape::Cards { n: cards.len(), min: 0, max: if *max == 0 { u32::MAX } else { *max }, cancelable: false, worth: Vec::new() }),
+        M::SelectSum { player, exact, target, min, max, must, cards } => {
+            // the message carries `exact = (max == 0)` and `max = max(max, min)`
+            let max = if *exact != 0 { 0 } else { *max as i32 };
+            (*player, Shape::Sum { target: *target as i32, min: *min as i32, max, must: must.iter().map(|c| c.param).collect(), params: cards.iter().map(|c| c.param).collect() })
+        }
         M::SelectPlace { player, count, flag } | M::SelectDisfield { player, count, flag } => (*player, Shape::Zones { count: usize::from(*count), available: free_zones(*player, *flag) }),
         M::SelectPosition { player, positions, .. } => (*player, Shape::Position { positions: u32::from(*positions) }),
         M::SelectCounter { player, count, cards, .. } => (*player, Shape::Counters { holders: cards.iter().map(|c| c.counters).collect(), total: u32::from(*count) }),
@@ -371,6 +398,14 @@ fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse
                 if sel.len() as u64 > u64::from(*max) || value < *min {
                     return illegal(format!("{} cards worth {value} selected: at most {max} cards worth at least {min} required", sel.len()));
                 }
+            }
+            Ok(card_indices(sel))
+        }
+        (Shape::Sum { target, min, max, must, params }, Response::Cards(sel)) => {
+            distinct(sel, params.len(), "card")?;
+            let all: Vec<u32> = must.iter().copied().chain(sel.iter().map(|&i| params[i])).collect();
+            if !crate::processor::sum_selection_ok(&all, sel.len(), *target, *min, *max) {
+                return illegal(format!("the selected cards do not make {target}"));
             }
             Ok(card_indices(sel))
         }
@@ -508,13 +543,21 @@ impl Duel {
     pub fn next(&mut self) -> Result<Progress, EngineError> {
         let mut events = Vec::new();
         loop {
-            match self.advance() {
+            match self.try_advance().map_err(EngineError::Unsupported)? {
                 crate::api::Step::Messages(m) => events.extend(m),
                 crate::api::Step::Finished => return Ok(Progress::Finished { events }),
                 crate::api::Step::Awaiting(_) => {
-                    let at = events.iter().rposition(|m| Request::from_message(m).is_some()).ok_or(EngineError::Protocol("a prompt was reported without a prompt message"))?;
-                    let request = Request::from_message(&events[at]).ok_or(EngineError::Protocol("unreachable"))?;
-                    events.truncate(at);
+                    // After a `Retry` the processor asks the same question again without repeating the prompt message.
+                    let request = match events.iter().rposition(|m| Request::from_message(m).is_some()) {
+                        Some(at) => {
+                            let request = Request::from_message(&events[at]).ok_or_else(|| EngineError::Protocol("unreachable".into()))?;
+                            events.truncate(at);
+                            request
+                        }
+                        None if matches!(events.last(), Some(Message::Retry)) && self.last_request.is_some() => self.last_request.clone().expect("checked"),
+                        None => return Err(EngineError::Protocol(format!("a prompt was reported without a prompt message; the last event is {:?}", events.last()))),
+                    };
+                    self.last_request = Some(request.clone());
                     self.pending_request = Some(request.clone());
                     return Ok(Progress::Prompt { events, request });
                 }

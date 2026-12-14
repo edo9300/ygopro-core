@@ -252,7 +252,10 @@ impl Duel {
     /// Upstream: `field::special_summon`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn special_summon(&mut self, targets: Vec<CardId>, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32) {
-        assert!(!self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD), "the old special summon counting is not ported yet");
+        if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
+            self.unsupported("the old special summon counting is not ported yet");
+            return;
+        }
         let mut positions = positions;
         if positions & c::POS_FACEDOWN as u32 != 0 && !self.filter_player_effect(sumplayer, c::EFFECT_DEVINE_LIGHT).is_empty() {
             positions = (positions & c::POS_FACEUP as u32) | ((positions & c::POS_FACEDOWN as u32) >> 1);
@@ -272,7 +275,10 @@ impl Duel {
     /// Upstream: `field::special_summon_step`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn special_summon_step(&mut self, target: CardId, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32) {
-        assert!(!self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD), "the old special summon counting is not ported yet");
+        if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
+            self.unsupported("the old special summon counting is not ported yet");
+            return;
+        }
         let mut positions = positions;
         if positions & c::POS_FACEDOWN as u32 != 0 && !self.filter_player_effect(sumplayer, c::EFFECT_DEVINE_LIGHT).is_empty() {
             positions = (positions & c::POS_FACEUP as u32) | ((positions & c::POS_FACEDOWN as u32) >> 1);

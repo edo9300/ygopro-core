@@ -317,7 +317,7 @@ impl Duel {
     }
 
     /// Upstream: `select_sum_check1`.
-    fn select_sum_check1(oparam: &[u32], size: usize, index: usize, acc: i32) -> bool {
+    pub(crate) fn select_sum_check1(oparam: &[u32], size: usize, index: usize, acc: i32) -> bool {
         if acc == 0 || index == size {
             return false;
         }
@@ -375,24 +375,8 @@ impl Duel {
             return retry(self);
         }
         let list = self.return_cards.list.clone();
-        let mcount = self.core.must_select_cards.len();
         let oparam: Vec<u32> = self.core.must_select_cards.iter().chain(list.iter()).map(|id| self.core.sum_params.get(id).copied().unwrap_or(0)).collect();
-        if max != 0 {
-            let tot = list.len() as i32;
-            if tot < min || tot > max || !Self::select_sum_check1(&oparam, list.len() + mcount, 0, acc as i32) {
-                return retry(self);
-            }
-            return Flow::Done;
-        }
-        let (mut sum, mut mx, mut mn) = (0i32, 0i32, 0x7fff_ffffi32);
-        for op in &oparam {
-            let (o1, o2) = ((op & 0xffff) as i32, (op >> 16) as i32);
-            let ms = if o2 != 0 && o2 < o1 { o2 } else { o1 };
-            sum += ms;
-            mx += o2.max(o1);
-            mn = mn.min(ms);
-        }
-        if mx < acc as i32 || sum - mn >= acc as i32 {
+        if !sum_selection_ok(&oparam, list.len(), acc as i32, min, max) {
             return retry(self);
         }
         Flow::Done
@@ -422,7 +406,10 @@ impl Duel {
         position: u32,
         ignore: bool,
     ) {
-        assert!(destination != 0, "sending to no location is not ported");
+        if destination == 0 {
+            self.unsupported("sending to no location is not ported");
+            return;
+        }
         if u64::from(destination) & c::LOCATION_ONFIELD != 0 {
             return;
         }
@@ -1526,4 +1513,25 @@ impl Duel {
         }
         0
     }
+}
+
+/// Whether a `SelectSum` answer is acceptable (`field::process(SelectSum)`): `params` are the sum values of the forced cards
+/// followed by the `chosen` cards (low half and high half are the two values a card can count as), `acc` the target.
+/// With `max != 0` the sum must be reached exactly with `min..=max` chosen cards; with `max == 0` it must be reached
+/// by the chosen cards and no card may be superfluous.
+pub(crate) fn sum_selection_ok(params: &[u32], chosen: usize, acc: i32, min: i32, max: i32) -> bool {
+    let mcount = params.len() - chosen;
+    if max != 0 {
+        let tot = chosen as i32;
+        return !(tot < min || tot > max || !crate::api::Duel::select_sum_check1(params, chosen + mcount, 0, acc));
+    }
+    let (mut sum, mut mx, mut mn) = (0i32, 0i32, 0x7fff_ffffi32);
+    for op in params {
+        let (o1, o2) = ((op & 0xffff) as i32, (op >> 16) as i32);
+        let ms = if o2 != 0 && o2 < o1 { o2 } else { o1 };
+        sum += ms;
+        mx += o2.max(o1);
+        mn = mn.min(ms);
+    }
+    !(mx < acc || sum - mn >= acc)
 }

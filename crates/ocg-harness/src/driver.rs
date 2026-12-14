@@ -9,6 +9,7 @@ use ocgcore::types::constants as c;
 use ocgcore::wire;
 
 /// A seeded random player. Its randomness is separate from the duel's own RNG.
+#[derive(Clone)]
 pub struct Responder {
     rng: Xoshiro256StarStar,
 }

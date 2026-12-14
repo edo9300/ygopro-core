@@ -3,7 +3,7 @@
 //! Upstream: `Processors::SpellSet`, `MoveToField`, `SelectPlace`, `SelectPosition`, and
 //! `field::move_card`, effect-free.
 
-use super::{emit, timing, Flow, Unit};
+use super::{emit, timing, Flow, PromptState, Unit};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
 use crate::field::{DECK, HAND, MZONE, SZONE};
@@ -330,10 +330,8 @@ impl Duel {
             0 => {
                 self.core.coin_results.clear();
                 let ce = &self.field.effects.continuous;
-                assert!(
-                    ce.range(c::EFFECT_TOSS_COIN_REPLACE as u32).is_empty() && ce.range(c::EFFECT_TOSS_COIN_CHOOSE as u32).is_empty(),
-                    "coin toss replace/choose effects are not ported yet"
-                );
+                let plain = ce.range(c::EFFECT_TOSS_COIN_REPLACE as u32).is_empty() && ce.range(c::EFFECT_TOSS_COIN_CHOOSE as u32).is_empty();
+                self.require(plain, "coin toss replace/choose effects are not ported yet");
                 let mut results = Vec::with_capacity(usize::from(count));
                 for _ in 0..count {
                     results.push(self.rng.next_in_range(0, 1) != 0);
@@ -366,10 +364,8 @@ impl Duel {
             0 => {
                 self.core.dice_results.clear();
                 let ce = &self.field.effects.continuous;
-                assert!(
-                    ce.range(c::EFFECT_TOSS_DICE_REPLACE as u32).is_empty() && ce.range(c::EFFECT_TOSS_DICE_CHOOSE as u32).is_empty(),
-                    "dice toss replace/choose effects are not ported yet"
-                );
+                let plain = ce.range(c::EFFECT_TOSS_DICE_REPLACE as u32).is_empty() && ce.range(c::EFFECT_TOSS_DICE_CHOOSE as u32).is_empty();
+                self.require(plain, "dice toss replace/choose effects are not ported yet");
                 let mut first = Vec::new();
                 for _ in 0..count1 {
                     first.push(self.rng.next_in_range(1, 6) as u8);
@@ -992,8 +988,8 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::AnnounceNumber&)`.
-    pub(super) fn announce_number(&mut self, player: Player, step: u16) -> Flow {
-        if step == 0 {
+    pub(super) fn announce_number(&mut self, player: Player, state: PromptState) -> Flow {
+        if state == PromptState::Ask {
             let options = self.core.select_options.clone();
             emit!(self, |w| {
                 w.u8(c::MSG_ANNOUNCE_NUMBER as u8).u8(player.id()).u8(options.len() as u8);
@@ -1974,8 +1970,8 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::SelectPosition&)`.
-    pub(super) fn select_position(&mut self, player: Player, code: u32, positions: u32, step: u16) -> Flow {
-        if step == 0 {
+    pub(super) fn select_position(&mut self, player: Player, code: u32, positions: u32, state: PromptState) -> Flow {
+        if state == PromptState::Ask {
             if positions == 0 {
                 self.set_returns_i32(c::POS_FACEUP_ATTACK as i32);
                 return Flow::Done;

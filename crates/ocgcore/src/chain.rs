@@ -2013,11 +2013,9 @@ impl Duel {
                     }
                 }
                 self.core.phase_action = true;
-                assert!(
-                    clit.opinfos.get(&0x200).is_none_or(|o| o.op_count == 0)
-                        || !(self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) || self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE)),
-                    "special summon counters of the old oath rulings are not ported yet"
-                );
+                let plain = clit.opinfos.get(&0x200).is_none_or(|o| o.op_count == 0)
+                    || !(self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) || self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE));
+                self.require(plain, "special summon counters of the old oath rulings are not ported yet");
                 let count = clit.chain_count;
                 emit!(self, |w| {
                     w.u8(c::MSG_CHAINED as u8).u8(count);
@@ -2225,10 +2223,8 @@ impl Duel {
                         self.with_lua(|lua| lua.release_function(replaced));
                     }
                 }
-                assert!(
-                    cait.backed_up_operation != 0 || cait.opinfos.get(&0x200).is_none_or(|o| o.op_count == 0) || !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD),
-                    "special summon counters of the old oath rulings are not ported yet"
-                );
+                let plain = cait.backed_up_operation != 0 || cait.opinfos.get(&0x200).is_none_or(|o| o.op_count == 0) || !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD);
+                self.require(plain, "special summon counters of the old oath rulings are not ported yet");
                 Flow::Next
             }
             5 => {

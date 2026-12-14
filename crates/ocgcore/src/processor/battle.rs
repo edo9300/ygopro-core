@@ -996,10 +996,7 @@ impl Duel {
     pub(super) fn battle_command(&mut self, phase_to_change_to: &mut u32, is_replaying_attack: &mut bool, attack_announce_failed: &mut bool, forced_attack: bool, forced_attack_done: &mut bool, repeat_battle_phase: &mut bool, second_battle_phase_is_optional: &mut bool, step: u16) -> Flow {
         let tp = self.infos.turn_player;
         let ti = usize::from(tp.id());
-        assert!(
-            !self.field.is_flag(c::DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP),
-            "the single-chain Damage Step is not ported"
-        );
+        self.require(!self.field.is_flag(c::DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP), "the single-chain Damage Step is not ported");
         match step {
             0 => {
                 if !self.core.chain_attack {

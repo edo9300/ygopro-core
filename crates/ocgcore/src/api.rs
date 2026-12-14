@@ -227,7 +227,10 @@ impl DuelBuilder {
             },
             started: false,
             pending_prompt: None,
+            error: None,
+            record: crate::record::DuelRecord { seed: self.seed, flags: self.flags, players: self.players, inputs: Vec::new() },
             pending_request: None,
+            last_request: None,
             proc: crate::processor::Processor::default(),
             infos: crate::processor::Infos::default(),
             core: crate::processor::Core::new(),
@@ -255,6 +258,15 @@ impl DuelBuilder {
     }
 }
 
+/// Why a duel cannot go on.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DuelError {
+    /// The duel reached a rule, effect shape or script function the engine does not model. Continuing would diverge from
+    /// the real rules, so the duel stops. The text says what.
+    #[error("{0}")]
+    Unsupported(String),
+}
+
 /// What a call to [`Duel::advance`] produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
@@ -276,8 +288,14 @@ pub struct Duel {
     pub(crate) started: bool,
     /// A prompt whose messages were returned by the previous `advance`.
     pending_prompt: Option<Player>,
+    /// Why the duel stopped (it is poisoned from then on).
+    pub(crate) error: Option<DuelError>,
+    /// The calls that made this duel (see [`crate::record`]).
+    pub(crate) record: crate::record::DuelRecord,
     /// The typed request `next` returned and `answer` has not consumed.
     pub(crate) pending_request: Option<crate::protocol::Request>,
+    /// The last request `next` returned, kept after it is answered: a `Retry` repeats it.
+    pub(crate) last_request: Option<crate::protocol::Request>,
     pub(crate) proc: crate::processor::Processor,
     pub(crate) infos: crate::processor::Infos,
     pub(crate) core: crate::processor::Core,
@@ -4072,6 +4090,7 @@ impl Duel {
 
     /// Draws from the duel's RNG; exposed so the generator can be checked against the oracle.
     pub fn next_random(&mut self, lo: i32, hi: i32) -> i32 {
+        self.record.inputs.push(crate::record::Input::Random { lo, hi });
         self.rng.next_in_range(lo, hi)
     }
 
@@ -4079,6 +4098,7 @@ impl Duel {
     /// `OCG_LoadScript`.
     pub fn load_script(&mut self, name: &str, source: &[u8]) -> bool
     {
+        self.record.inputs.push(crate::record::Input::LoadScript { name: name.to_owned(), source: source.into() });
         let mut errors = Vec::new();
         let ok = self.run_script(|lua| lua.load_script(source, name, &mut |m| errors.push(m.to_owned())));
         for e in errors {
@@ -4248,6 +4268,7 @@ impl Duel {
     /// Upstream: `duel::new_card` (allocation, `read_card`, registration with the interpreter).
     pub fn new_card(&mut self, info: NewCard) -> Result<(), BuildError>
     {
+        self.record.inputs.push(crate::record::Input::NewCard(info));
         if info.location.bits().count_ones() > 1 {
             return Ok(());
         }
@@ -4688,18 +4709,29 @@ impl Duel {
     /// # Panics
     /// If the processor meets a rule that is not ported yet (anything involving effects).
     pub fn advance(&mut self) -> Step {
+        match self.try_advance() {
+            Ok(step) => step,
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    /// Like [`advance`](Self::advance), but an unsupported rule is an error instead of a panic.
+    ///
+    /// # Errors
+    /// [`DuelError::Unsupported`], and from then on every call.
+    pub fn try_advance(&mut self) -> Result<Step, DuelError> {
         self.started = true;
         if let Some(player) = self.pending_prompt.take() {
-            return Step::Awaiting(player);
+            return Ok(Step::Awaiting(player));
         }
-        let status = self.process();
+        let status = self.try_process()?;
         let bytes = self.take_messages();
         let messages: Vec<Message> = crate::wire::frames(&bytes)
             .expect("the core frames its own output")
             .into_iter()
             .map(|f| Message::decode(f).expect("the core emits well-formed messages"))
             .collect();
-        match status {
+        Ok(match status {
             crate::processor::Status::End if messages.is_empty() => Step::Finished,
             crate::processor::Status::Awaiting => {
                 let player = self.awaited_player().expect("a prompt unit is waiting");
@@ -4711,7 +4743,7 @@ impl Duel {
                 }
             }
             _ => Step::Messages(messages),
-        }
+        })
     }
 }
 

@@ -17,7 +17,7 @@ mod cards;
 mod control;
 mod destroy;
 pub(crate) mod restrict;
-pub(crate) use cards::{ReturnCards, SendToParam};
+pub(crate) use cards::{sum_selection_ok, ReturnCards, SendToParam};
 mod ops;
 pub(crate) use ops::is_declarable as is_declarable_card;
 mod spsummon;
@@ -254,6 +254,27 @@ impl Unit {
     /// Upstream: `needs_answer`.
     fn needs_answer(&self) -> bool {
         matches!(self, Self::SelectIdleCmd { .. } | Self::SelectChain { .. } | Self::SelectEffectYesNo { .. } | Self::SelectYesNo { .. } | Self::SelectOption { .. } | Self::SortCard { .. } | Self::AnnounceMask { .. } | Self::AnnounceNumber { .. } | Self::RockPaperScissors { .. } | Self::AnnounceCard { .. } | Self::SelectUnselectCard { .. } | Self::SelectCardCodes { .. } | Self::SelectPlace { .. } | Self::SelectPosition { .. } | Self::SelectCard { .. } | Self::SelectSum { .. } | Self::SelectCounter { .. } | Self::SelectBattleCmd { .. } | Self::SelectTributeP { .. })
+    }
+}
+
+/// Where a simple prompt unit is: it has not asked yet, or it has asked and handles the answer (the answer handler runs
+/// again after a `MSG_RETRY`, so every step from the second on is `Answer`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PromptState {
+    /// Emit the question.
+    Ask,
+    /// Check the answer.
+    Answer,
+}
+
+impl PromptState {
+    /// The state of a unit at the numeric `step` the processor counts.
+    pub(crate) fn at(step: u16) -> Self {
+        if step == 0 {
+            Self::Ask
+        } else {
+            Self::Answer
+        }
     }
 }
 
@@ -642,16 +663,61 @@ pub(crate) type GateSig = [u64; 5];
 impl Duel {
     /// Queues the startup sequence. Upstream: `OCG_StartDuel`.
     pub fn start(&mut self) {
+        self.record.inputs.push(crate::record::Input::Start);
         self.started = true;
         self.proc.emplace(Unit::Startup);
+    }
+
+    /// Records that the duel reached something the processor does not model, which poisons the duel: the first reason is
+    /// kept, and the processor stops (`try_process` returns it, `process` panics with it).
+    pub(crate) fn unsupported(&mut self, what: impl Into<String>) {
+        if self.error.is_none() {
+            self.error = Some(crate::api::DuelError::Unsupported(what.into()));
+        }
+    }
+
+    /// `unsupported(what)` unless `ok`.
+    pub(crate) fn require(&mut self, ok: bool, what: &str) {
+        if !ok {
+            self.unsupported(what);
+        }
+    }
+
+    /// The error that stopped the duel, if any. A duel with an error does nothing more.
+    #[must_use]
+    pub fn error(&self) -> Option<&crate::api::DuelError> {
+        self.error.as_ref()
     }
 
     /// Runs the duel until it has output or needs input. Upstream: `OCG_DuelProcess`.
     ///
     /// # Panics
-    /// If any effect is registered: the effect-aware processor (triggers, chains, effect
-    /// activation) is not ported, so continuing would silently diverge from the C++ core.
+    /// If the duel meets a rule the processor does not model (see [`try_process`](Self::try_process)): continuing would
+    /// silently diverge from the C++ core.
     pub fn process(&mut self) -> Status {
+        match self.try_process() {
+            Ok(status) => status,
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    /// Like [`process`](Self::process), but a rule the processor does not model is an error instead of a panic. After an
+    /// error the duel is poisoned: every later call returns the same error.
+    ///
+    /// # Errors
+    /// [`DuelError::Unsupported`](crate::api::DuelError::Unsupported) with the reason.
+    pub fn try_process(&mut self) -> Result<Status, crate::api::DuelError> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        let status = self.process_checked();
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(status),
+        }
+    }
+
+    fn process_checked(&mut self) -> Status {
         // The support gate is a pure function of the fields in `GateSig` (and the handler's card type): an effect whose
         // signature matches the one already verified is not re-judged. Keep `GateSig` in step with `effect_is_supported`.
         if self.gate_gen != self.effects.generation() {
@@ -664,10 +730,11 @@ impl Duel {
         }
         // `PointEvent` step 8 / `QuickEffect` step 2: the obsolete-ignition rulings need ignition
         // effects and are not ported.
-        assert!(
-            self.field.effects.ignition.is_empty() || !(self.field.is_flag(c::DUEL_OCG_OBSOLETE_IGNITION) || self.field.is_flag(c::DUEL_TCG_FAST_EFFECT_IGNITION)),
-            "ignition effects with DUEL_OCG_OBSOLETE_IGNITION or DUEL_TCG_FAST_EFFECT_IGNITION are not ported yet"
-        );
+        let plain = self.field.effects.ignition.is_empty() || !(self.field.is_flag(c::DUEL_OCG_OBSOLETE_IGNITION) || self.field.is_flag(c::DUEL_TCG_FAST_EFFECT_IGNITION));
+        self.require(plain, "ignition effects with DUEL_OCG_OBSOLETE_IGNITION or DUEL_TCG_FAST_EFFECT_IGNITION are not ported yet");
+        if self.error.is_some() {
+            return Status::End;
+        }
         let generated = self.out_generated.min(self.out.len());
         self.out.drain(..generated);
         self.out_generated = 0;
@@ -705,16 +772,15 @@ impl Duel {
             i += off;
             let e = &self.effects[i];
             let sig = sig_of(e, &self.cards).expect("a mismatch has a handler");
-            assert!(
-                self.effect_is_supported(crate::ids::EffectId(u32::try_from(i).expect("effect count fits u32"))),
-                "an effect (type {:#x}, code {}) uses features the effect-aware processor does not port yet (flag {:#x}/{:#x}, range {:#x}, reset {:#x})",
-                e.kind,
-                e.code,
-                e.flag[0],
-                e.flag[1],
-                e.range,
-                e.reset_flag
-            );
+            if !self.effect_is_supported(crate::ids::EffectId(u32::try_from(i).expect("effect count fits u32"))) {
+                let e = &self.effects[i];
+                let what = format!(
+                    "an effect (type {:#x}, code {}) uses features the effect-aware processor does not port yet (flag {:#x}/{:#x}, range {:#x}, reset {:#x})",
+                    e.kind, e.code, e.flag[0], e.flag[1], e.range, e.reset_flag
+                );
+                self.unsupported(what);
+                return;
+            }
             self.gate_sig[i] = sig;
             i += 1;
         }
@@ -749,7 +815,13 @@ impl Duel {
 
     fn process_loop(&mut self) -> Status {
         loop {
-            assert!(self.unported_calls.is_empty(), "a script called functions that are not ported yet: {:?}", self.unported_calls);
+            if !self.unported_calls.is_empty() {
+                let calls = format!("{:?}", self.unported_calls);
+                self.unsupported(format!("a script called functions that are not ported yet: {calls}"));
+            }
+            if self.error.is_some() {
+                return Status::End;
+            }
             let status = self.process_once();
             if !(self.out.is_empty() && status == Status::Continue) {
                 return status;
@@ -806,6 +878,7 @@ impl Duel {
     /// Stores the answer to the pending prompt. Upstream: `OCG_DuelSetResponse`.
     /// Upstream: `duel::set_response`.
     pub fn respond(&mut self, bytes: &[u8]) {
+        self.record.inputs.push(crate::record::Input::Respond(bytes.to_vec()));
         self.returns = bytes.to_vec();
     }
 
@@ -839,8 +912,8 @@ impl Duel {
             Unit::PointEvent { skip_trigger, skip_freechain, skip_new } => self.point_event(*skip_trigger, *skip_freechain, *skip_new, step),
             Unit::QuickEffect { skip_freechain, priority_player, is_opponent } => self.quick_effect(*skip_freechain, *priority_player, is_opponent, step),
             Unit::SelectChain { player, spe_count, forced } => self.select_chain(*player, *spe_count, *forced, step),
-            Unit::SelectEffectYesNo { player, description, card } => self.select_effect_yes_no(*player, *description, *card, step),
-            Unit::SelectOption { player } => self.select_option(*player, step),
+            Unit::SelectEffectYesNo { player, description, card } => self.select_effect_yes_no(*player, *description, *card, PromptState::at(step)),
+            Unit::SelectOption { player } => self.select_option(*player, PromptState::at(step)),
             Unit::SortCard { player, is_chain } => self.sort_card(*player, *is_chain, step),
             Unit::SortChain { player } => self.sort_chain(*player, step),
             Unit::SelectFusion { player, fusion_materials, chkf, forced_materials, card } => self.select_fusion(*player, *fusion_materials, *chkf, *forced_materials, *card, step),
@@ -851,7 +924,7 @@ impl Duel {
                 if step < 1 { Flow::Next } else { Flow::Done }
             }
             Unit::AnnounceMask { player, count, available, attribute } => self.announce_mask(*player, *count, *available, *attribute, step),
-            Unit::AnnounceNumber { player } => self.announce_number(*player, step),
+            Unit::AnnounceNumber { player } => self.announce_number(*player, PromptState::at(step)),
             Unit::RockPaperScissors { repeat, hand0, asking } => self.rock_paper_scissors(*repeat, hand0, asking, step),
             Unit::AnnounceCard { player } => self.announce_card(*player, step),
             Unit::RemoveOverlay { reason, group, rplayer, own, oppo, min, max, used_replace, replaced } => self.remove_overlay(*reason, group, *rplayer, *own, *oppo, *min, *max, used_replace, replaced, step),
@@ -864,7 +937,7 @@ impl Duel {
             Unit::TossCoin { reason_effect, reason_player, player, count } => self.toss_coin(*reason_effect, *reason_player, *player, *count, step),
             Unit::TossDice { reason_effect, reason_player, player, count1, count2 } => self.toss_dice(*reason_effect, *reason_player, *player, *count1, *count2, step),
             Unit::SortDeck { sort_player, target_player, count, bottom } => self.sort_deck(*sort_player, *target_player, *count, *bottom, step),
-            Unit::SelectYesNo { player, description } => self.select_yes_no(*player, *description, step),
+            Unit::SelectYesNo { player, description } => self.select_yes_no(*player, *description, PromptState::at(step)),
             Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
             Unit::ChangePos { targets, reason_effect, reason_player, enable, oppo_selection } => self.change_pos(targets, *reason_effect, *reason_player, *enable, oppo_selection, step),
             Unit::SummonRule { player, target, zone, ignore_count, proc_effect, min_tribute, extra, max_allowed } => self.summon_rule(*player, *target, zone, *ignore_count, proc_effect, min_tribute, extra, max_allowed, step),
@@ -914,7 +987,7 @@ impl Duel {
                 self.move_to_field_unit(*target, *move_player, *player, *location, *positions, *enable, *zone, *confirm, *ret, *location_reason, *pzone, *rule, step)
             }
             Unit::SelectPlace { player, flag, count, disable_field } => self.select_place(*player, *flag, *count, *disable_field, step),
-            Unit::SelectPosition { player, code, positions } => self.select_position(*player, *code, *positions, step),
+            Unit::SelectPosition { player, code, positions } => self.select_position(*player, *code, *positions, PromptState::at(step)),
         }
     }
 
@@ -1229,7 +1302,10 @@ impl Duel {
                 *turn_player_ref = turn_player.opponent();
                 Flow::Restart
             }
-            _ => unimplemented!("Turn step {step}: battle phase and second main phase are not ported yet"),
+            _ => {
+                self.unsupported(format!("Turn step {step}: battle phase and second main phase are not ported yet"));
+                Flow::Done
+            }
         }
     }
 
@@ -1918,7 +1994,7 @@ impl Duel {
                         self.adjust_all();
                         self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
                     } else {
-                        assert!(pos != c::POS_FACEDOWN_ATTACK as u32, "repositioning a face-down attack monster is not ported yet");
+                        self.require(pos != c::POS_FACEDOWN_ATTACK as u32, "repositioning a face-down attack monster is not ported yet");
                         let controller = self.cards[target.0 as usize].controller.unwrap_or(tp);
                         self.proc.emplace(Unit::FlipSummon { player: controller, target });
                     }
@@ -1926,7 +2002,8 @@ impl Duel {
                     return Flow::Restart;
                 }
                 if ctype < 6 {
-                    unimplemented!("idle command {ctype} is not ported yet");
+                    self.unsupported(format!("idle command {ctype} is not ported yet"));
+                    return Flow::Done;
                 }
                 // BP (6) or EP (7): the opponent gets a window first
                 let tp = self.infos.turn_player;
@@ -2270,7 +2347,8 @@ impl Duel {
                 let kind = u64::from(self.effects[e.0 as usize].kind);
                 if kind & c::EFFECT_TYPE_ACTIONS == 0 {
                     // a control effect that lasts until this phase ends (see the `EFFECT_SET_CONTROL` scan in step 0)
-                    assert!(u64::from(self.effects[e.0 as usize].code) == c::EFFECT_SET_CONTROL, "hint effects in a phase window are not ported yet");
+                    let control = u64::from(self.effects[e.0 as usize].code) == c::EFFECT_SET_CONTROL;
+                    self.require(control, "hint effects in a phase window are not ported yet");
                     self.remove_swept_effect(e);
                     self.adjust_all();
                     return Flow::Jump(3);

@@ -56,7 +56,8 @@ struct Stats { duels: usize, won: usize, capped: usize, failed: usize, responses
 
 
 /// A random answer that is legal for `shape`, or `None` when the shape cannot be satisfied.
-fn typed_answer(r: &mut Responder, shape: &ocgcore::protocol::Shape) -> Option<ocgcore::protocol::Response> {
+fn typed_answer(r: &mut Responder, request: &ocgcore::protocol::Request, corpus: &Corpus) -> Option<ocgcore::protocol::Response> {
+    let shape = &request.shape;
     use ocgcore::protocol::{Response as R, RpsHand, Shape as S};
     let below = |r: &mut Responder, n: usize| r.below(n as u32) as usize;
     Some(match shape {
@@ -119,10 +120,28 @@ fn typed_answer(r: &mut Responder, shape: &ocgcore::protocol::Shape) -> Option<o
             let mut b = bits; for i in (1..b.len()).rev() { let j = below(r, i + 1); b.swap(i, j); }
             R::Mask(b[..*count as usize].iter().fold(0, |m, x| m | x))
         }
-        S::Code => return None,
+        S::Sum { params, .. } => {
+            let n = params.len();
+            let mut found: Vec<Vec<usize>> = Vec::new();
+            if n <= 14 {
+                for m in 0u32..(1 << n) { let sel: Vec<usize> = (0..n).filter(|i| m >> i & 1 == 1).collect(); if request.encode(&R::Cards(sel.clone())).is_ok() { found.push(sel); } }
+            } else {
+                for _ in 0..2000 { let k = 1 + below(r, 6); let mut sel: Vec<usize> = Vec::new(); while sel.len() < k { let i = below(r, n); if !sel.contains(&i) { sel.push(i); } } if request.encode(&R::Cards(sel.clone())).is_ok() { found.push(sel); break; } }
+            }
+            if found.is_empty() { return None; }
+            let k = below(r, found.len()); R::Cards(found.swap_remove(k))
+        }
+        S::Code => {
+            let ocgcore::message::Message::AnnounceCard { options, .. } = &request.message else { return None };
+            let codes: Vec<u32> = corpus.codes().collect();
+            (0..4000).find_map(|_| { let code = codes[below(r, codes.len())]; corpus.card(code).map(ocgcore::api::CardData::from).filter(|cd| ocgcore::protocol::is_declarable(cd, &options.0)).map(|_| R::Code(code)) })?
+        }
         S::Hand => R::Hand([RpsHand::Scissors, RpsHand::Rock, RpsHand::Paper][below(r, 3)]),
     })
 }
+
+const SNAP_STEPS: usize = 60;
+thread_local! { static SNAPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 fn run_duel(corpus: &Corpus, scripts: &Scripts, hide: bool, decks: [&[u32]; 2], extra: [&[u32]; 2], seed: u64, cap: usize, st: &mut Stats) {
     let cfg = PlayerConfig { life_points: 8000, starting_draw: 5, draw_per_turn: 1 };
@@ -152,18 +171,41 @@ fn run_duel(corpus: &Corpus, scripts: &Scripts, hide: bool, decks: [&[u32]; 2], 
         let won = if std::env::var_os("TYPED").is_some() {
             use ocgcore::protocol::Progress;
             let mut won = true;
+            let mut last_resp: Option<(String, String)> = None;
+            let snap_at = std::env::var("SNAP").ok().and_then(|v| v.parse::<usize>().ok()).map(|n| n + (seed as usize * 7) % 97);
             loop {
+                if Some(responses) == snap_at {
+                    // save/restore check: the record survives a byte round trip, and the restored duel plays on in lockstep
+                    let rec = ocgcore::record::DuelRecord::decode(&d.record().encode()).map_err(|e| format!("record decode: {e}"))?;
+                    if &rec != d.record() { return Err("record round trip differs".into()); }
+                    let host = MemHost { corpus: corpus.clone(), scripts: scripts.clone(), hide_cards: hide, logs: 0, lastlog: String::new() };
+                    let mut twin = Duel::restore(&rec, host).map_err(|e| format!("restore: {e}"))?;
+                    let (mut ra, mut rb) = (r.clone(), r.clone());
+                    for k in 0..SNAP_STEPS {
+                        let (pa, pb) = (d.next().map_err(|e| e.to_string())?, twin.next().map_err(|e| e.to_string())?);
+                        if pa != pb { return Err(format!("restored duel diverged {k} steps after the restore")); }
+                        let Progress::Prompt { request, .. } = pa else { break };
+                        let (xa, xb) = (typed_answer(&mut ra, &request, corpus), typed_answer(&mut rb, &request, corpus));
+                        if xa != xb { return Err("answers differ".into()); }
+                        let Some(x) = xa else { break };
+                        d.answer(&x).map_err(|e| e.to_string())?; twin.answer(&x).map_err(|e| e.to_string())?;
+                    }
+                    if d.record() != twin.record() { return Err("records differ after lockstep".into()); }
+                    SNAPS.with(|c| c.set(c.get() + 1));
+                }
                 let tp = Instant::now();
                 let p = d.next().map_err(|e| format!("{e}"))?;
                 let e = tp.elapsed(); ptime += e; maxp = maxp.max(e); calls += 1;
                 match p {
                     Progress::Finished { events } => { turns += events.iter().filter(|m| matches!(m, ocgcore::message::Message::NewTurn { .. })).count(); break; }
                     Progress::Prompt { events, request } => {
-                        if events.iter().any(|m| matches!(m, ocgcore::message::Message::Retry)) { return Err("MSG_RETRY".into()); }
+                        if events.iter().any(|m| matches!(m, ocgcore::message::Message::Retry)) { return Err(format!("MSG_RETRY after {:?}", std::mem::take(&mut last_resp))); }
+                        last_resp = None;
                         turns += events.iter().filter(|m| matches!(m, ocgcore::message::Message::NewTurn { .. })).count();
                         if responses >= cap { won = false; break; }
-                        let Some(resp) = typed_answer(&mut r, &request.shape) else { return Err(format!("no legal answer for {:?}", request.shape)); };
+                        let Some(resp) = typed_answer(&mut r, &request, corpus) else { return Err(format!("no legal answer for {:?}", request.shape)); };
                         d.answer(&resp).map_err(|e| format!("typed answer rejected: {e}: {resp:?} for {:?}", request.shape))?;
+                        last_resp = Some((format!("{:?}", request.message).chars().take(300).collect::<String>(), format!("{resp:?}")));
                         responses += 1;
                     }
                 }
@@ -227,6 +269,7 @@ thread_local! { static TRANSCRIPT: std::cell::Cell<u64> = const { std::cell::Cel
 fn report(name: &str, st: &Stats) {
     let ok = st.won + st.capped;
     println!("== {name}: {} duels: {} finished, {} hit response cap, {} failed", st.duels, st.won, st.capped, st.failed);
+    if std::env::var_os("SNAP").is_some() { println!("   save/restore checks passed: {}", SNAPS.with(|c| c.get())); }
     if ok > 0 {
         let play = st.play.as_secs_f64();
         println!("   play {:.3}s total => {:.1} duels/s ({:.2} ms/duel); setup {:.2} ms/duel; {:.0} responses/duel, {:.1} turns/duel, {:.0} process() calls/duel, {:.2} us/process() mean, max {:.2} ms; {:.1} kB msgs/duel; {:.1} us/response",
@@ -266,7 +309,15 @@ fn main() {
         }
         "probe" => {
             // which single cards survive a duel when mixed 3x into a vanilla deck
-            let list: Vec<u32> = std::fs::read_to_string(std::env::args().nth(2).unwrap()).unwrap().split(|c: char| !c.is_ascii_digit()).filter_map(|s| s.parse().ok()).collect();
+            let arg = std::env::args().nth(2).unwrap();
+            // `probe all`: every card that has a script (the offline support audit; run with TYPED=1 so a refusal is an error value)
+            let list: Vec<u32> = if arg == "all" {
+                let mut v: Vec<u32> = corpus.codes().filter(|c| corpus.script(&format!("c{c}.lua")).is_some()).collect();
+                v.sort_unstable();
+                v
+            } else {
+                std::fs::read_to_string(arg).unwrap().split(|c: char| !c.is_ascii_digit()).filter_map(|s| s.parse().ok()).collect()
+            };
             let mut okc = Vec::new();
             for code in list {
                 if corpus.card(code).is_none() { println!("{code}: not in cdb"); continue; }

@@ -1211,10 +1211,8 @@ impl Duel {
                     {
                         continue;
                     }
-                    assert!(
-                        reason_effect.is_none() || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POS_E as u32).is_none(),
-                        "EFFECT_CANNOT_CHANGE_POS_E is not ported yet"
-                    );
+                    let plain = reason_effect.is_none() || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POS_E as u32).is_none();
+                    self.require(plain, "EFFECT_CANNOT_CHANGE_POS_E is not ported yet");
                     kept.push((id, param));
                 }
                 *targets = kept;

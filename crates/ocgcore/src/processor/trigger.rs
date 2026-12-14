@@ -8,7 +8,7 @@
 //! effects, optional triggers that need `SelectEffectYesNo`) fail loudly where upstream would
 //! look at them, instead of silently skipping them.
 
-use super::{timing, Flow, Frame, Unit};
+use super::{timing, Flow, Frame, PromptState, Unit};
 use crate::api::Duel;
 use crate::chain::{eflag, Chain, TEvent, CHAIN_HAND_TRIGGER, PLAYER_NONE};
 use crate::ids::{CardId, EffectId};
@@ -522,7 +522,7 @@ impl Duel {
                 Flow::Restart
             }
             2 => {
-                assert!(self.core.ignition_priority_chains.is_empty(), "the obsolete ignition priority is not ported");
+                self.require(self.core.ignition_priority_chains.is_empty(), "the obsolete ignition priority is not ported");
                 // activate and quick effects keyed by a raised event
                 let raised: Vec<crate::chain::TEvent> = self.events.point_event.iter().chain(self.events.instant_event.iter()).cloned().collect();
                 for ev in &raised {
@@ -714,8 +714,8 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::SelectEffectYesNo&)`.
-    pub(super) fn select_effect_yes_no(&mut self, player: Player, description: u64, card: CardId, step: u16) -> Flow {
-        if step == 0 {
+    pub(super) fn select_effect_yes_no(&mut self, player: Player, description: u64, card: CardId, state: PromptState) -> Flow {
+        if state == PromptState::Ask {
             if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
                 self.set_returns_i32(1);
                 return Flow::Done;
@@ -743,8 +743,8 @@ impl Duel {
 
     /// Upstream: `field::process(Processors::SelectYesNo&)`.
     /// Upstream: `field::process(Processors::SelectOption&)`.
-    pub(super) fn select_option(&mut self, player: Player, step: u16) -> Flow {
-        if step == 0 {
+    pub(super) fn select_option(&mut self, player: Player, state: PromptState) -> Flow {
+        if state == PromptState::Ask {
             self.set_returns_i32(-1);
             if self.core.select_options.is_empty() {
                 emit!(self, |w| {
@@ -776,8 +776,8 @@ impl Duel {
         }
     }
 
-    pub(super) fn select_yes_no(&mut self, player: Player, description: u64, step: u16) -> Flow {
-        if step == 0 {
+    pub(super) fn select_yes_no(&mut self, player: Player, description: u64, state: PromptState) -> Flow {
+        if state == PromptState::Ask {
             if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
                 self.set_returns_i32(1);
                 return Flow::Done;
