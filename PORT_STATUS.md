@@ -2350,3 +2350,16 @@ Not changed: the obsolete ignition priority (`DUEL_OCG_OBSOLETE_IGNITION`, `DUEL
 
 Known environment failure (also at wave 4 HEAD, not caused by wave 5): `coverage_w2_vs_oracle::debug_card_to_string_wrapper_matches_the_oracle` ("native function left the Lua stack unbalanced") with the Lua checkout symlinked from the main worktree.
 
+
+ocg-diff sweeps against the Rust backend (`--games 1` per deck pair; selfcheck = the C core disagrees with itself, noise):
+
+| sweep | games | identical | gated | diverged | selfcheck |
+|---|---|---|---|---|---|
+| pool 200 seed 300 | 200 | 198 | 0 | 0 | 2 |
+| pool 200 seed 900 | 200 | 194 | 0 | 1 | 5 |
+| pool 200 seed 1500 | 200 | 194 | 0 | 0 | 6 |
+| pool 200 seed 5000 | 200 | 196 | 0 | 0 | 4 |
+| pool 100 seed 5000 | 100 | 99 | 0 | 0 | 1 |
+| pool 80 seed 2000 `--flags 0` | 80 | 79 | 0 | 0 | 1 |
+
+The one divergence (seed 900, pool150 vs pool151, Steel-Stringed Sacrifice) is C-vs-C noise: replayed with `OCG_DIFF_ONLY` it came out selfcheck every time (the C core itself differed from the C core, once at the same token); a real-card scenario with the card agrees with the oracle. No real divergence in the six sweeps.
