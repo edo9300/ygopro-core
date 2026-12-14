@@ -294,3 +294,30 @@ end",
         None,
     );
 }
+
+#[test]
+fn a_spell_is_not_offered_to_set_when_the_spell_trap_zone_limit_is_zero() {
+    // `card::is_setable_szone` uses `get_useable_count` (so `get_szone_limit`, i.e. EFFECT_MAX_SZONE), not only the free zones.
+    run_with(
+        &Scenario {
+            name: "sset szone limit",
+            script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD)
+  e1:SetProperty(EFFECT_FLAG_PLAYER_TARGET)
+  e1:SetCode(EFFECT_MAX_SZONE)
+  e1:SetRange(LOCATION_HAND)
+  e1:SetTargetRange(1, 0)
+  e1:SetValue(0)
+  c:RegisterEffect(e1)
+end",
+            cards: &[SPELL_HAND, card(0, 5_318_639, 0x02, 1, 0x8)],
+            responses: &[resp(7)],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
+}

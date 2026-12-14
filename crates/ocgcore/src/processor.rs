@@ -1828,7 +1828,7 @@ impl<H: Host> Duel<H> {
                 self.core.msetable = hand.iter().copied().filter(|&id| self.is_setable_mzone(id, tp)).collect();
                 let mut ssetable = Vec::new();
                 for &id in &hand {
-                    if self.is_setable_szone(id, tp) && !self.sset_blocked(id, tp.id()) {
+                    if self.is_setable_szone(id, tp) {
                         ssetable.push(id);
                     }
                 }
@@ -2897,18 +2897,9 @@ impl<H: Host> Duel<H> {
         false
     }
 
-    /// Upstream: `card::is_setable_szone(playerid, FALSE)` without effects.
+    /// Upstream: `card::is_setable_szone(playerid, FALSE)`.
     fn is_setable_szone(&mut self, id: CardId, player: Player) -> bool {
-        let t = u64::from(self.cards[id.0 as usize].data.card_type);
-        if t & c::TYPE_FIELD == 0 {
-            let pf = &self.field.players[usize::from(player.id())];
-            let used = ((pf.disabled_location | pf.used_location) >> 8) & 0x1f;
-            if 5 - used.count_ones() <= 0 {
-                return false;
-            }
-        }
-        // a monster needs EFFECT_MONSTER_SSET
-        t & c::TYPE_MONSTER == 0 || self.card_is_affected_by_effect(id, c::EFFECT_MONSTER_SSET as u32).is_some()
+        crate::script::lua::DuelAccess::card_setable_szone(self, id, player.id(), false).unwrap_or(false)
     }
 }
 
