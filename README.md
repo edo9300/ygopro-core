@@ -4,7 +4,28 @@ A bleeding-edge fork of [YGOPro core](https://github.com/Fluorohydride/ygopro) w
 
 This is the core logic and lua script processor of YGOPro. It maintains a state engine with an exposed API for Lua scripts. This library can be built independently of YGOPro clients and power server technologies.
 
-## Building
+## Rust port (work in progress)
+
+The branch `rust-port-continued` holds a Rust port of this core, developed against the C++ code as an oracle. **It is not finished and is not a drop-in replacement**: effect shapes it does not port yet make the Rust core stop with a loud panic (the effect-support gate) or a script error instead of guessing, and a few unported script functions are silent stubs that only record the call. `RUST_PORT_PLAN.md` is the plan and `PORT_STATUS.md` the slice-by-slice record of what is done, what was verified against the oracle and what is still missing.
+
+The full description (workspace layout, build, every test file, the gate and what it still refuses, known non-reproducible divergences, verification results) is in [`docs/RUST_PORT.md`](docs/RUST_PORT.md); memory-safety and benchmark runs are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md); the C++ items no Rust function claims are in `docs/upstream-coverage.md`.
+
+- `crates/ocgcore`: the Rust core (processor, effects, chains, Lua bridge over the bundled Lua).
+- `crates/ocg-harness`: loads the C++ build as an oracle and compares messages, logs and queries frame by frame.
+- `oracle/`: the original C++ sources (the oracle is built from here with `oracle/build.sh`); the `lua/` submodule stays at the root.
+- `tools/`: `fetch_corpus.sh`, `check_constants.sh` (constants match the C++ headers), `check_upstream_coverage.py` (`--ratchet` fails CI on new gaps).
+
+```
+git submodule update --init lua/src
+bash oracle/build.sh                         # build the C++ oracle (oracle/build/libocgcore.so)
+bash tools/fetch_corpus.sh                   # card scripts and database used by the harness
+cargo test --release --workspace             # unit tests and differential scenarios (they fail, not skip, without oracle/corpus)
+cargo test --release -p ocg-harness --test real_cards_diff -- --ignored --nocapture   # card probe; env: DIFF_ALL=<card type>, DIFF_CODES, DIFF_SEEDS, DIFF_FUZZ, DIFF_OPP, DIFF_TRACE
+```
+
+On NixOS get missing tools (g++, python3, sqlite) with `nix-shell -p <package> --run "<cmd>"`; the repository tracks no `devenv.nix` or flake (a local devenv setup, if present, is untracked).
+
+## Building the C++ core
 A C++17 compliant compiler is needed (Visual Studio 2017, GCC 7, Clang 5.0.0 or any newer version)
 The project uses the lua library, compiled from source alongside the main project
 and the premake5 build system.

@@ -1,0 +1,17 @@
+[package]
+name = "ocg-harness"
+description = "Differential test harness: drives the C++ oracle (and later the Rust core)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# Embedded Lua with API checks on (see `ocgcore`'s feature of the same name)
+lua-apicheck = ["ocgcore/lua-apicheck"]
+
+[dependencies]
+libloading = "0.8"
+ocgcore = { version = "0.1.0", path = "../ocgcore" }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+

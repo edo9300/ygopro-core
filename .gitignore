@@ -14,3 +14,20 @@ tmp/
 *.dll
 *.exp
 *.zip
+
+# Devenv
+.devenv*
+devenv.local.nix
+devenv.local.yaml
+
+# direnv
+.direnv
+
+# pre-commit
+.pre-commit-config.yaml
+target/
+oracle/build/
+corpus/
+
+# Rust harness binaries live in src/bin
+!crates/ocg-harness/src/bin/
