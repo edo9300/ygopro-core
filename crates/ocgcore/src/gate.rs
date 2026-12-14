@@ -34,7 +34,7 @@ const SINGLE_TRIGGER_EVENTS: [u64; 47] = [
     c::EVENT_DISCARD, c::EVENT_LEAVE_GRAVE, c::EVENT_TOHAND_CONFIRM, c::EVENT_CONFIRM, c::EVENT_LEVEL_UP, c::EVENT_DETACH_MATERIAL, c::EVENT_SSET,
 ];
 
-const CONTINUOUS_EVENTS: [u64; 64] = [
+const CONTINUOUS_EVENTS: [u64; 65] = [
     c::EVENT_PRE_BATTLE_DAMAGE,
     c::EVENT_PREDRAW, c::EVENT_EQUIP, c::EVENT_ADJUST, c::EVENT_CHAIN_DISABLED, c::EVENT_CHAIN_NEGATED, c::EVENT_BECOME_TARGET, c::EVENT_BE_MATERIAL,
     c::EVENT_DESTROY, c::EVENT_PAY_LPCOST,
@@ -78,7 +78,13 @@ const CONTINUOUS_EVENTS: [u64; 64] = [
     c::EVENT_SPSUMMON_SUCCESS,
     // slice T3: EVENT_LEAVE_GRAVE, EVENT_TOHAND_CONFIRM, EVENT_CONFIRM, EVENT_MOVE, EVENT_TOSS_DICE, EVENT_TOSS_COIN_NEGATE, EVENT_TOSS_DICE_NEGATE, EVENT_LEVEL_UP, EVENT_DETACH_MATERIAL, EVENT_TO_DECK, EVENT_BE_PRE_MATERIAL
     c::EVENT_LEAVE_GRAVE, c::EVENT_TOHAND_CONFIRM, c::EVENT_CONFIRM, c::EVENT_MOVE, c::EVENT_TOSS_DICE, c::EVENT_TOSS_COIN_NEGATE, c::EVENT_TOSS_DICE_NEGATE, c::EVENT_LEVEL_UP, c::EVENT_DETACH_MATERIAL, c::EVENT_TO_DECK, c::EVENT_BE_PRE_MATERIAL,
+    // gate P3: raised by `Duel.BreakEffect` (`break_effect` + `process_instant_event`); `process_trigger` skips it (processor.cpp:1218)
+    c::EVENT_BREAK_EFFECT,
 ];
+
+/// Continuous events whose listeners may have a Deck or Extra Deck range: the Special Summon raise reaches a continuous effect
+/// whatever the location of its handler (`process_instant_event` -> `effect::is_activateable` -> `in_range`), verified against the oracle.
+const DECK_RANGE_CONTINUOUS_EVENTS: [u64; 1] = [c::EVENT_SPSUMMON_SUCCESS];
 
 /// `EVENT_PHASE_START + phase` and `EVENT_PHASE + phase` for any phase bit: upstream raises the start events of the six main
 /// phases (`Turn`) and `EVENT_PHASE` from `PhaseEvent` of Draw, Standby, Battle Start, Battle and End only; the other codes
@@ -99,12 +105,15 @@ const T3_FIELD_TRIGGER_EVENTS: [u64; 5] = [c::EVENT_TOSS_COIN, c::EVENT_TOSS_DIC
 /// `EFFECT_FORCE_MZONE` (= `EFFECT_MUST_USE_MZONE`) by `forced_zones`, which is ported.
 /// Effect codes the upstream core never reads (only scripts do, through `Card.IsHasEffect` / `Duel.IsPlayerAffectedByEffect`):
 /// registering one changes nothing in the engine, so the gate treats them like script-defined markers.
-const SCRIPT_ONLY_CODES: [u64; 18] = [
+const SCRIPT_ONLY_CODES: [u64; 19] = [
     358, // EFFECT_EXTRA_MATERIAL (a script constant the core never reads)
     c::EFFECT_XYZ_MATERIAL, c::EFFECT_SYNCHRO_MATERIAL_CUSTOM, c::EFFECT_SPIRIT_DONOT_RETURN, c::EFFECT_SPIRIT_MAYNOT_RETURN, c::EFFECT_NECRO_VALLEY,
     c::EFFECT_NECRO_VALLEY_IM, c::EFFECT_SYNCHRO_CHECK, c::EFFECT_MUST_BE_SMATERIAL, c::EFFECT_MUST_BE_FMATERIAL, c::EFFECT_MUST_BE_XMATERIAL,
     c::EFFECT_MUST_BE_LMATERIAL, c::EFFECT_NO_EFFECT_DAMAGE, c::EFFECT_DISCARD_COST_CHANGE, c::EFFECT_HAND_SYNCHRO, c::EFFECT_REMOVE_SETCODE,
     c::EFFECT_EXTRA_PENDULUM_SUMMON, c::EFFECT_IRON_WALL,
+    // gate P3: `EFFECT_HAND_SYNCHRO + EFFECT_SYNCHRO_CHECK`, the code a Synchro-material value function registers on a hand monster
+    // (c3096468 and 6 more): the core reads neither constant, only `Card.IsHasEffect` / `Card.GetCardEffect` in `proc_synchro.lua` do
+    c::EFFECT_HAND_SYNCHRO + c::EFFECT_SYNCHRO_CHECK,
 ];
 
 /// Property, stat and procedure codes a global field effect (`Duel.RegisterEffect`) may carry: every one is read through
@@ -587,7 +596,7 @@ impl<'a, H: Host> Gate<'a, H> {
         let d = self.d;
         let kind = self.kind;
         kind == c::EFFECT_TYPE_SINGLE
-            && [c::EFFECT_CANNOT_CHANGE_CONTROL, c::EFFECT_ADD_EXTRA_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE_SET, c::EFFECT_CANNOT_MSET, c::EFFECT_ATTACK_COST, c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_CANNOT_TRIGGER, c::EFFECT_TO_GRAVE_REDIRECT, c::EFFECT_SYNCHRO_MATERIAL].contains(&u64::from(d.code))
+            && [c::EFFECT_CANNOT_CHANGE_CONTROL, c::EFFECT_ADD_EXTRA_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE_SET, c::EFFECT_CANNOT_MSET, c::EFFECT_ATTACK_COST, c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_CANNOT_TRIGGER, c::EFFECT_TO_GRAVE_REDIRECT, c::EFFECT_SYNCHRO_MATERIAL, c::EFFECT_NONTUNER].contains(&u64::from(d.code))
             && d.handler.is_some()
             && (d.operation == 0 || u64::from(d.code) == c::EFFECT_ATTACK_COST)
     }
@@ -663,7 +672,7 @@ impl<'a, H: Host> Gate<'a, H> {
             || (kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS
                 && (CONTINUOUS_EVENTS.contains(&u64::from(d.code)) || u64::from(d.code) == c::EVENT_FREE_CHAIN || REPLACE_COST_CODES.contains(&u64::from(d.code)) || self.counter_event() || self.rcounter_replace() || self.custom_event() || phase_event_code(u64::from(d.code)))
                 && d.handler.is_some()
-                && u64::from(d.range) & (c::LOCATION_DECK | c::LOCATION_EXTRA) == 0)
+                && (u64::from(d.range) & (c::LOCATION_DECK | c::LOCATION_EXTRA) == 0 || DECK_RANGE_CONTINUOUS_EVENTS.contains(&u64::from(d.code))))
         }
     }
 
