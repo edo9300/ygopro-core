@@ -169,3 +169,48 @@ end",
         );
     }
 }
+
+fn oath_proc_script(kind: &str) -> String {
+    let (code, extra) = match kind {
+        "summon" => ("EFFECT_SUMMON_PROC", "EVENT_SUMMON"),
+        _ => ("EFFECT_SPSUMMON_PROC", "EVENT_SPSUMMON"),
+    };
+    format!(
+        "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD)
+  e1:SetCode({code})
+  e1:SetProperty(EFFECT_FLAG_UNCOPYABLE+EFFECT_FLAG_CANNOT_DISABLE)
+  e1:SetRange(LOCATION_HAND)
+  e1:SetCountLimit(1, id, EFFECT_COUNT_CODE_OATH)
+  e1:SetCondition(function(e, c) Debug.Message('cond', c ~= nil) return c == nil or Duel.GetLocationCount(c:GetControler(), LOCATION_MZONE) > 0 end)
+  c:RegisterEffect(e1)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_IGNITION) e3:SetRange(LOCATION_HAND)
+  e3:SetCountLimit(1, id, EFFECT_COUNT_CODE_OATH)
+  e3:SetOperation(function() end)
+  c:RegisterEffect(e3)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode({extra})
+  e2:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+    Debug.Message('negating', eg:GetCount(), ep)
+    Duel.NegateSummon(eg)
+  end)
+  Duel.RegisterEffect(e2, 0)
+end"
+    )
+}
+
+#[test]
+fn a_negated_summon_gives_back_the_oath_count_of_its_procedure() {
+    // `SpSummonRule` / `SummonRule` negated path (DUEL_CANNOT_SUMMON_OATH_OLD off): an EFFECT_COUNT_CODE_OATH count of the
+    // procedure effect is taken back (`dec_effect_code`), so the same procedure is offered again.
+    for (name, kind, responses) in [
+        ("oath normal summon proc", "summon", vec![resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(7)]),
+        ("oath special summon proc", "spsummon", vec![resp(1), vec![0, 0x04, 0], resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)]),
+    ] {
+        let script = Box::leak(oath_proc_script(kind).into_boxed_str());
+        let responses: &'static [Vec<u8>] = Box::leak(responses.into_boxed_slice());
+        run(&Scenario { name, script, cards: &[card(0, 0, 0x02, 0, 0x8), card(0, 0, 0x02, 1, 0x8)], responses, expect: &[0x0b], activations: None, draws: (0, 0) });
+    }
+}

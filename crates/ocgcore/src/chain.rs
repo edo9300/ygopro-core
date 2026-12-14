@@ -545,6 +545,16 @@ impl<H: Host> Duel<H> {
         self.card_add_effect(handler, neg).expect("a disable-chain mark can be registered");
     }
 
+    /// The tail of the negated-summon cleanup (`DUEL_CANNOT_SUMMON_OATH_OLD` off): a count-limited procedure effect with
+    /// `EFFECT_COUNT_CODE_OATH` takes its count back (`dec_effect_code(count_code, count_flag, count_hopt_index, sumplayer)`).
+    pub(crate) fn dec_oath_procedure_count(&mut self, proc: EffectId, sumplayer: u8) {
+        let d = &self.effects[proc.0 as usize];
+        if d.flag[0] & eflag::COUNT_LIMIT != 0 && u64::from(d.count_flag) & c::EFFECT_COUNT_CODE_OATH != 0 {
+            let (code, flag, hopt) = (d.count_code, d.count_flag, d.count_hopt_index);
+            self.dec_effect_code(code, flag, hopt, sumplayer);
+        }
+    }
+
     /// Upstream: `field::dec_effect_code`.
     pub(crate) fn dec_effect_code(&mut self, code: u32, flag: u8, hopt_index: u8, player: u8) {
         if let Some(n) = self.count_map(flag).get_mut(&Self::count_key(code, flag, hopt_index, player)) {
