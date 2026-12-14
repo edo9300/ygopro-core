@@ -175,9 +175,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `card::get_summon_code`: the codes the card has for the summon context.
     pub(crate) fn card_get_summon_codes(&mut self, card: CardId, ctx: SummonCtx) -> Vec<u32> {
-        let mut effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), false);
-        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_REMOVE_CODE).unwrap(), false));
-        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_CHANGE_CODE).unwrap(), true));
+        let mut effects = self.card_filter_effects(card, &[(c::EFFECT_ADD_CODE, false), (c::EFFECT_REMOVE_CODE, false), (c::EFFECT_CHANGE_CODE, true)]);
         let mut codes = std::collections::BTreeSet::new();
         let mut changed = false;
         for e in effects {
@@ -213,9 +211,7 @@ impl<H: Host> Duel<H> {
     /// `EFFECT_ADD_CODE` inserts, `EFFECT_REMOVE_CODE` removes and `EFFECT_CHANGE_CODE` replaces (unlike `get_summon_code`, the
     /// current names are in the set before the effects run).
     pub(crate) fn card_is_summon_code_set(&mut self, card: CardId, ctx: SummonCtx) -> std::collections::BTreeSet<u32> {
-        let mut effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), false);
-        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_REMOVE_CODE).unwrap(), false));
-        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_CHANGE_CODE).unwrap(), true));
+        let mut effects = self.card_filter_effects(card, &[(c::EFFECT_ADD_CODE, false), (c::EFFECT_REMOVE_CODE, false), (c::EFFECT_CHANGE_CODE, true)]);
         let mut codes = std::collections::BTreeSet::new();
         codes.insert(self.card_get_code(card));
         let another = self.card_get_another_code(card);
@@ -245,9 +241,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `card::get_summon_set_card`.
     pub(crate) fn card_get_summon_set_card(&mut self, card: CardId, ctx: SummonCtx) -> Vec<u16> {
-        let mut effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), false);
-        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_REMOVE_CODE).unwrap(), false));
-        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_CHANGE_CODE).unwrap(), true));
+        let mut effects = self.card_filter_effects(card, &[(c::EFFECT_ADD_CODE, false), (c::EFFECT_REMOVE_CODE, false), (c::EFFECT_CHANGE_CODE, true)]);
         let mut codes = std::collections::BTreeSet::new();
         let mut changed = false;
         for e in effects {
@@ -326,9 +320,7 @@ impl<H: Host> Duel<H> {
         let mut alt = if ctx.sumtype != 0 && c_.location == crate::field::SZONE { kind } else { 0 };
         let mut changed = false;
         self.cards[i].temp_type = kind;
-        let mut effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_TYPE).unwrap(), false);
-        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_REMOVE_TYPE).unwrap(), false));
-        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_CHANGE_TYPE).unwrap(), true));
+        let mut effects = self.card_filter_effects(card, &[(c::EFFECT_ADD_TYPE, false), (c::EFFECT_REMOVE_TYPE, false), (c::EFFECT_CHANGE_TYPE, true)]);
         for e in effects {
             let (code, operation) = {
                 let d = &self.effects[e.0 as usize];
@@ -387,9 +379,7 @@ impl<H: Host> Duel<H> {
     fn bitfield_property(&mut self, card: CardId, base: u64, codes: [u64; 3], temp: fn(&mut crate::card::Card) -> &mut u64, ctx: SummonCtx) -> u64 {
         let i = card.0 as usize;
         *temp(&mut self.cards[i]) = base;
-        let mut effects = self.card_filter_effect(card, u32::try_from(codes[0]).unwrap(), false);
-        effects.extend(self.card_filter_effect(card, u32::try_from(codes[1]).unwrap(), false));
-        effects.extend(self.card_filter_effect(card, u32::try_from(codes[2]).unwrap(), true));
+        let mut effects = self.card_filter_effects(card, &[(codes[0], false), (codes[1], false), (codes[2], true)]);
         let (mut value, mut alt, mut changed) = (base, 0u64, false);
         for e in effects {
             let (code, operation) = {
@@ -516,10 +506,7 @@ impl<H: Host> Duel<H> {
         } else {
             &[(c::EFFECT_UPDATE_LEVEL, false), (c::EFFECT_CHANGE_LEVEL, false), (c::EFFECT_CHANGE_LEVEL_FINAL, true)]
         };
-        let mut effects = Vec::new();
-        for &(code, sort) in codes {
-            effects.extend(self.card_filter_effect(card, u32::try_from(code).unwrap(), sort));
-        }
+        let effects = self.card_filter_effects(card, codes);
         let (mut up, mut upc) = (0i64, 0i64);
         for e in effects {
             let (code, kind, single_range) = {
@@ -622,8 +609,7 @@ impl<H: Host> Duel<H> {
         let (update, change) = if left { (c::EFFECT_UPDATE_LSCALE, c::EFFECT_CHANGE_LSCALE) } else { (c::EFFECT_UPDATE_RSCALE, c::EFFECT_CHANGE_RSCALE) };
         let mut scale = i64::from(printed);
         self.cards[i].temp_scale[side] = printed;
-        let mut effects = self.card_filter_effect(card, u32::try_from(update).unwrap(), false);
-        effects.extend(self.card_filter_effect(card, u32::try_from(change).unwrap(), true));
+        let effects = self.card_filter_effects(card, &[(update, false), (change, true)]);
         let (mut up, mut upc) = (0i64, 0i64);
         for e in effects {
             let (code, kind, flags) = {
