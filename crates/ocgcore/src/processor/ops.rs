@@ -59,6 +59,56 @@ impl<H: Host> Duel<H> {
         self.move_to_field_confirm(target, move_player, player, location, positions, enable, zone, true);
     }
 
+    /// `field::move_to_field(card, move_player, player, destination, positions, enable, 0, zone)` as `Duel.MoveToField` calls it:
+    /// `destination` may be a symbolic zone (`LOCATION_PZONE`, `FZONE`, `MMZONE`, `STZONE`, `EMZONE`), which fixes the zone mask.
+    /// The early exits compare the destination as given (a card in the Spell/Trap Zone moved to `LOCATION_FZONE` is not skipped).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn move_to_field_symbolic(&mut self, target: CardId, move_player: Player, player: Player, destination: u16, positions: u32, enable: bool, zone: u32) -> Result<(), String> {
+        let dest = u64::from(destination);
+        let all = c::LOCATION_MZONE | c::LOCATION_MMZONE | c::LOCATION_EMZONE | c::LOCATION_SZONE | c::LOCATION_STZONE | c::LOCATION_PZONE | c::LOCATION_FZONE;
+        if dest & all == 0 || positions == 0 {
+            return Ok(());
+        }
+        let card = &self.cards[target.0 as usize];
+        if dest & c::LOCATION_PZONE != 0 && card.location == SZONE && card.pzone && Some(player) == card.controller {
+            return Ok(());
+        }
+        if destination == u16::from(card.location) && Some(player) == card.controller {
+            return Ok(());
+        }
+        // the C++ `zone` parameter is a `uint8_t`
+        let mut zone = zone & 0xff;
+        let mut pzone = false;
+        let mut dest = dest;
+        if dest == c::LOCATION_PZONE {
+            dest = c::LOCATION_SZONE;
+            pzone = true;
+        }
+        if dest == c::LOCATION_FZONE {
+            dest = c::LOCATION_SZONE;
+            zone = 1 << 5;
+        }
+        if dest == c::LOCATION_MMZONE {
+            dest = c::LOCATION_MZONE;
+            zone = 0x1f;
+        }
+        if dest == c::LOCATION_STZONE {
+            dest = c::LOCATION_SZONE;
+            zone = 0x1f;
+        }
+        if dest == c::LOCATION_EMZONE {
+            dest = c::LOCATION_MZONE;
+            zone = (1 << 5) | (1 << 6);
+        }
+        let location = (dest & 0xff) as u8;
+        if location != MZONE && location != SZONE {
+            // upstream carries the odd location byte into the processor, which only knows the two zones
+            return Err("Duel.MoveToField to a location that is not a zone is not reproducible".into());
+        }
+        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm: true, ret: 0, location_reason: 0, pzone, rule: false });
+        Ok(())
+    }
+
     /// `field::move_to_field(..., confirm)`: with `confirm` a single allowed zone is still asked for.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn move_to_field_confirm(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, confirm: bool) {

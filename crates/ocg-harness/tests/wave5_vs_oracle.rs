@@ -214,3 +214,51 @@ fn a_negated_summon_gives_back_the_oath_count_of_its_procedure() {
         run(&Scenario { name, script, cards: &[card(0, 0, 0x02, 0, 0x8), card(0, 0, 0x02, 1, 0x8)], responses, expect: &[0x0b], activations: None, draws: (0, 0) });
     }
 }
+
+fn run_spell_responses(name: &str, body: &str, cards: &[Card], flags: u64, responses: &'static [Vec<u8>]) {
+    run_full(&Scenario { name, script: spell_script(body), cards, responses, expect: &[0x0b], activations: Some(1), draws: (0, 0) }, true, None, flags);
+}
+
+#[test]
+fn move_to_field_takes_the_symbolic_monster_and_spell_zones() {
+    // `field::move_to_field` turns LOCATION_MMZONE / EMZONE / STZONE into a location and a zone mask before the processor runs
+    // (the old port refused these constants); an Extra Monster Zone mask is offered even without the rule bit.
+    let responses: &'static [Vec<u8>] = Box::leak(Box::new([resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 2], vec![0, 0x04, 5], vec![0, 0x04, 6], vec![0, 0x04, 1], resp(-1), resp(-1)]));
+    run_spell_responses(
+        "move to field symbolic",
+        "    local hand = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(function(c) return c ~= e:GetHandler() end, nil)
+    local m1, m2, st = hand:GetFirst(), hand:GetNext(), nil
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local onfield = g:GetFirst()
+    Debug.Message('mmzone', Duel.MoveToField(m1, tp, tp, LOCATION_MMZONE, POS_FACEUP_ATTACK, true), m1:GetLocation(), m1:GetSequence())
+    Debug.Message('emzone', Duel.MoveToField(m2, tp, tp, LOCATION_EMZONE, POS_FACEUP_ATTACK, true), m2:GetLocation(), m2:GetSequence())
+    Debug.Message('mzone to emzone', Duel.MoveToField(onfield, tp, tp, LOCATION_EMZONE, POS_FACEUP_ATTACK, true), onfield:GetLocation(), onfield:GetSequence())
+    Debug.Message('mzone to mmzone again', Duel.MoveToField(m1, tp, tp, LOCATION_MMZONE, POS_FACEUP_ATTACK, true), m1:GetSequence())",
+        &[SPELL, card(0, 1, 0x02, 1, 0x8), card(0, 1, 0x02, 2, 0x8), card(0, 1, 0x04, 0, 0x1)],
+        0x100_0000 | 0x2000,
+        responses,
+    );
+}
+
+#[test]
+fn move_to_field_takes_the_symbolic_spell_pendulum_and_field_zones() {
+    // LOCATION_STZONE (zone mask 0x1f), LOCATION_PZONE (a Pendulum card goes through the Pendulum Zone prompt) and LOCATION_FZONE
+    // with a Spell already in the Spell/Trap Zone (the destination is compared as given, so the move is not skipped).
+    const POT: u32 = 55144522;
+    const PENDULUM: u32 = 16178681;
+    let responses: &'static [Vec<u8>] = Box::leak(Box::new([resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x08, 3], vec![0, 0x08, 4], resp(-1), resp(-1)]));
+    run_spell_responses(
+        "move to field spell zones",
+        "    local hand = Duel.GetFieldGroup(tp, LOCATION_HAND, 0)
+    local pot = hand:Filter(function(c) return c:IsCode(55144522) end, nil):GetFirst()
+    local pend = hand:Filter(function(c) return c:IsCode(16178681) end, nil):GetFirst()
+    local umi = hand:Filter(function(c) return c:IsCode(22702055) end, nil):GetFirst()
+    Debug.Message('stzone', Duel.MoveToField(pot, tp, tp, LOCATION_STZONE, POS_FACEUP, true), pot:GetLocation(), pot:GetSequence())
+    Debug.Message('pzone', Duel.MoveToField(pend, tp, tp, LOCATION_PZONE, POS_FACEUP, true), pend:GetLocation(), pend:GetSequence())
+    Debug.Message('fzone', Duel.MoveToField(umi, tp, tp, LOCATION_FZONE, POS_FACEUP, true), umi:GetLocation(), umi:GetSequence())
+    Debug.Message('stzone again', Duel.MoveToField(pot, tp, tp, LOCATION_FZONE, POS_FACEUP, true), pot:GetLocation(), pot:GetSequence())",
+        &[SPELL, card(0, POT, 0x02, 1, 0x8), card(0, PENDULUM, 0x02, 2, 0x8), card(0, UMI, 0x02, 3, 0x8)],
+        0x100_0000 | 0x800,
+        responses,
+    );
+}
