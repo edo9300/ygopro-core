@@ -140,17 +140,41 @@ impl Cx<'_> {
     /// # Errors
     /// The first error `f` returns.
     pub fn for_each_table_or_stack_to(&mut self, from: i32, max: i32, mut f: impl FnMut(&mut Self) -> Result<(), ScriptError>) -> Result<(), ScriptError> {
-        // SAFETY (all blocks): valid state; each step keeps the stack balanced, and `lua_next`
-        // only fails on an invalid key, which cannot happen for keys it produced itself.
+        // SAFETY (all blocks): valid state; each step keeps the stack balanced. The keys are first copied (in `lua_next` order) into
+        // a scratch table: `f` may run arbitrary code that stores into the traversed table, and `lua_next` raises "invalid key to
+        // next" (a longjmp over this Rust frame) when its key was removed or the table rehashed. Each key's *current* value is then
+        // read raw, and a key whose value became nil is skipped, which is what `lua_next` does with a field cleared during a
+        // traversal; keys added by `f` are not visited (upstream leaves that undefined).
         if unsafe { ffi::lua_type(self.l, from) } == ffi::LUA_TTABLE {
-            if unsafe { ffi::lua_checkstack(self.l, 3) } == 0 {
+            if unsafe { ffi::lua_checkstack(self.l, 5) } == 0 {
                 return Err(ScriptError::new("stack overflow"));
             }
+            let table = unsafe { ffi::lua_absindex(self.l, from) };
+            let base = unsafe { ffi::lua_gettop(self.l) };
+            unsafe { ffi::lua_createtable(self.l, 0, 0) };
+            let mut count = 0i64;
             unsafe { ffi::lua_pushnil(self.l) };
-            while unsafe { ffi::lua_next(self.l, from) } != 0 {
-                f(self)?;
-                unsafe { ffi::lua_settop(self.l, -2) };
+            while unsafe { ffi::lua_next(self.l, table) } != 0 {
+                unsafe {
+                    ffi::lua_settop(self.l, -2);
+                    ffi::lua_pushvalue(self.l, -1);
+                    count += 1;
+                    ffi::lua_rawseti(self.l, -3, count);
+                }
             }
+            for i in 1..=count {
+                unsafe {
+                    ffi::lua_rawgeti(self.l, base + 1, i);
+                    ffi::lua_pushvalue(self.l, -1);
+                    if ffi::lua_rawget(self.l, table) == ffi::LUA_TNIL {
+                        ffi::lua_settop(self.l, base + 1);
+                        continue;
+                    }
+                }
+                f(self)?;
+                unsafe { ffi::lua_settop(self.l, base + 1) };
+            }
+            unsafe { ffi::lua_settop(self.l, base) };
             return Ok(());
         }
         for idx in from..=max {
@@ -462,6 +486,8 @@ unsafe fn run(l: *mut ffi::lua_State, f: NativeFn) -> c_int {
         let mut cx = Cx { l, _state: std::marker::PhantomData, pushed: 0, overflowed: false };
         // core-initiated calls made while this native runs use this thread
         let previous = cx.data().current.replace(std::ptr::NonNull::new(l));
+        // an allocation failure while this frame is live aborts instead of raising over it (see `alloc`)
+        let in_native = super::alloc::InNative::enter();
         let outcome = match catch_unwind(AssertUnwindSafe(|| f(&mut cx))) {
             Ok(Ok(_)) if cx.overflowed => Err("stack overflow".to_owned()),
             // debug builds: a native's results are what it pushed, on top of its arguments
@@ -473,6 +499,7 @@ unsafe fn run(l: *mut ffi::lua_State, f: NativeFn) -> c_int {
             Ok(Err(e)) => Err(e.0),
             Err(_) => Err("panic in native function".to_owned()),
         };
+        drop(in_native);
         cx.data().current.set(previous);
         outcome
     };
@@ -860,5 +887,127 @@ mod tests {
         }
         s.exec(b"z = 2", "=t").unwrap();
         assert_eq!(s.global_integer("z"), Some(2));
+    }
+
+    /// Sums the values of the table argument; for each visited value it also removes the current key and inserts many new keys
+    /// into the traversed table, which makes `lua_next` fail with "invalid key to next" on the next step.
+    fn sum_mutating(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        let mut sum = 0i64;
+        let mut visited = 0i64;
+        let l = cx.l;
+        cx.for_each_table_or_stack(1, |cx| {
+            sum += cx.integer(-1).unwrap_or(0);
+            visited += 1;
+            // SAFETY: test code on a valid state with room on the stack; the table is argument 1.
+            unsafe {
+                ffi::lua_pushvalue(l, -2);
+                ffi::lua_pushnil(l);
+                ffi::lua_rawset(l, 1);
+                for k in 0..64 {
+                    ffi::lua_pushinteger(l, 1000 + visited * 100 + k);
+                    ffi::lua_pushinteger(l, 7);
+                    ffi::lua_rawset(l, 1);
+                }
+            }
+            Ok(())
+        })?;
+        cx.push_integer(sum);
+        cx.push_integer(visited);
+        Ok(Flow::Return)
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    fn a_traversal_survives_the_closure_rewriting_the_table() {
+        let mut s = State::new();
+        s.register("sum_mutating", sum_mutating);
+        s.exec(b"t = {a = 1, b = 2, c = 3, 10, 20, 30}; sum, n = sum_mutating(t)", "=t").unwrap();
+        assert_eq!(s.global_integer("sum"), Some(66));
+        assert_eq!(s.global_integer("n"), Some(6));
+        assert_eq!(s.stack_size(), 0);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    fn a_traversal_sees_values_changed_and_skips_fields_cleared_by_the_closure() {
+        fn clear_next(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+            let l = cx.l;
+            let mut seen = Vec::new();
+            cx.for_each_table_or_stack(1, |cx| {
+                seen.push(cx.integer(-1).unwrap_or(-1));
+                // SAFETY: test code; clears t[3] and rewrites t[2] while the traversal runs.
+                unsafe {
+                    ffi::lua_pushnil(l);
+                    ffi::lua_rawseti(l, 1, 3);
+                    ffi::lua_pushinteger(l, 99);
+                    ffi::lua_rawseti(l, 1, 2);
+                }
+                Ok(())
+            })?;
+            cx.push_integer(seen.len().try_into().unwrap_or(0));
+            cx.push_integer(seen.iter().sum());
+            Ok(Flow::Return)
+        }
+        let mut s = State::new();
+        s.register("clear_next", clear_next);
+        // array order 1, 2, 3: the first visit clears 3 and sets 2 to 99; the traversal sees 99 for key 2 and never visits key 3
+        s.exec(b"n, sum = clear_next({1, 2, 3})", "=t").unwrap();
+        assert_eq!(s.global_integer("n"), Some(2));
+        assert_eq!(s.global_integer("sum"), Some(100));
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    fn allocation_failure_under_a_script_pcall_is_an_ordinary_error() {
+        // `string.rep` refuses sizes above INT_MAX before allocating ("resulting string too large"), so the failure is made with a limit
+        let check = |s: &mut State, code: &[u8]| {
+            let shown = s.exec(code, "=t");
+            assert!(matches!(&shown, Err(LuaError::Runtime(m)) if m.ends_with("false:not enough memory")), "{shown:?}");
+        };
+        let mut s = State::with_memory_limit(1 << 20);
+        s.register("add", add);
+        check(&mut s, b"ok, e = pcall(string.rep, 'x', 1 << 22); error(tostring(ok) .. ':' .. tostring(e))");
+        // the state is usable afterwards, and the failed allocation was not counted
+        s.exec(b"x = ('y'):rep(1000)", "=t").unwrap();
+        assert!(s.memory_used() < 1 << 20);
+        // after a native ran (and returned), the rule is lifted again for Lua code
+        check(&mut s, b"add(1, 2); ok, e = pcall(string.rep, 'x', 1 << 22); error(tostring(ok) .. ':' .. tostring(e))");
+        // an unprotected failure in a load or a chunk is an error value (`LuaError::Memory` for the parser), not a crash
+        assert!(matches!(s.exec(format!("x = '{}'", "z".repeat(2 << 20)).as_bytes(), "=t"), Err(LuaError::Memory)));
+        let e = s.exec(b"local s = string.rep('x', 1 << 22)", "=t");
+        assert!(matches!(e, Err(LuaError::Memory)), "{e:?}");
+        s.exec(b"x = 1", "=t").unwrap();
+    }
+
+    fn big_push(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+        cx.push_str(&"x".repeat(4 << 20));
+        Ok(Flow::Return)
+    }
+
+    /// A failing allocation inside a native function aborts with a message instead of raising over the native's frame.
+    #[test]
+    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    fn allocation_failure_inside_a_native_aborts_cleanly() {
+        if std::env::var_os("OCG_Z2_ABORT_CHILD").is_some() {
+            let mut s = State::with_memory_limit(1 << 20);
+            s.register("big_push", big_push);
+            // under a script pcall: upstream-style recovery is impossible inside the native, so the process aborts
+            let _ = s.exec(b"pcall(big_push)", "=t");
+            std::process::exit(0); // not reached
+        }
+        let exe = std::env::current_exe().unwrap();
+        let out = std::process::Command::new(exe)
+            .args(["--exact", "script::lua::native::tests::allocation_failure_inside_a_native_aborts_cleanly", "--nocapture", "--test-threads=1"])
+            .env("OCG_Z2_ABORT_CHILD", "1")
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "the child must not survive");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("PANIC: out of memory in Lua while a native function was running"), "{err}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            assert_eq!(out.status.signal(), Some(6), "SIGABRT expected: {:?}", out.status);
+        }
     }
 }
