@@ -279,3 +279,22 @@ end",
         draws: (0, 0),
     });
 }
+
+#[test]
+fn identical_copies_keep_the_idle_list_order() {
+    // Identical copies (Gemini monsters in hand and on the field, two Utopia in the Extra Deck): the Summon /
+    // Special Summon lists of `MSG_SELECT_IDLECMD` list them in the same order in both cores.
+    run_with(
+        &Scenario {
+            name: "identical copies idle order",
+            script: "-- keep scripts: 57549932, 84013237",
+            cards: &[card(0, 57549932, 0x02, 0, 0x8), card(0, 57549932, 0x02, 1, 0x8), card(0, 57549932, 0x04, 0, 0x1), card(0, 57549932, 0x04, 1, 0x1), card(0, 84013237, 0x40, 0, 0x8), card(0, 84013237, 0x40, 1, 0x8)],
+            responses: &[resp(7), vec![0xfe]],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
+}
