@@ -224,3 +224,33 @@ end",
         draws: (0, 0),
     });
 }
+
+#[test]
+fn check_activate_effect_runs_the_functions_with_the_reason_effect() {
+    // `field::check_event_c` calls `peffect->is_activate_ready(core.reason_effect, ..)`: the trap's target function sees the
+    // effect that is running (an ignition effect), not its own Activate effect. Traptrix Holeutea's target needs
+    // `e:IsHasType(EFFECT_TYPE_ACTIVATE)`, so `CheckActivateEffect` is nil from an ignition effect (Traptrix Rafflesia's cost).
+    run_with(
+        &Scenario {
+            name: "check activate effect",
+            script: "-- keep scripts: 74577599
+function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION)
+  e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetMatchingGroup(function(c) return c:CheckActivateEffect(false, true, true) ~= nil end, tp, LOCATION_HAND, 0, nil)
+    if #g > 0 then Duel.Damage(tp, 300, REASON_EFFECT) end
+  end)
+  c:RegisterEffect(e1)
+end",
+            cards: &[card(0, 0, 0x04, 0, 0x1), card(0, 74577599, 0x02, 0, 0x8)],
+            responses: &[resp(5), vec![0xfe]],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
+}
