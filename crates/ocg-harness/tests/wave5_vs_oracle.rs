@@ -262,3 +262,23 @@ fn move_to_field_takes_the_symbolic_spell_pendulum_and_field_zones() {
         responses,
     );
 }
+
+#[test]
+fn copy_and_replace_effect_of_a_card_without_a_loaded_script() {
+    // `card::copy_effect` / `replace_effect` go through `interpreter::call_code_function`, which creates the class `c<code>`
+    // and reads its script; with no script the call logs "attempt to call an error function" and the copy still counts
+    // (copy id, the EFFECT_ADD_TYPE effect of a Normal Monster). The old port stopped the duel with a script error.
+    run_spell(
+        "copy without script",
+        "    local m = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local n = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    Debug.Message('type', m:GetType())
+    Debug.Message('copy', m:CopyEffect(16178681, RESET_EVENT + RESETS_STANDARD, 1))
+    Debug.Message('after copy', m:GetType(), #{m:GetCardEffect()})
+    Debug.Message('copy missing code', m:CopyEffect(99999999, RESET_EVENT + RESETS_STANDARD, 1))
+    Debug.Message('replace', n:ReplaceEffect(16178681, RESET_EVENT + RESETS_STANDARD, 1))
+    Debug.Message('after replace', n:GetType(), #{n:GetCardEffect()})
+    Debug.Message('replace missing code', n:ReplaceEffect(99999998, RESET_EVENT + RESETS_STANDARD))",
+        &[SPELL, card(0, 1, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
+    );
+}

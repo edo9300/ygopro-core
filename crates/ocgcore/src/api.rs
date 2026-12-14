@@ -3094,16 +3094,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.core.copy_reset = reset;
         self.core.copy_reset_count = u16::from(count);
         let handle = self.cards[card.0 as usize].lua.clone();
+        self.ensure_card_class(code);
         let mut errors = Vec::new();
-        let called = self.with_lua(|lua| lua.call_code_function(code, "initial_effect", &[crate::script::lua::Param::Object(&handle)], &mut |m| errors.push(m.to_owned())));
+        self.with_lua(|lua| lua.call_code_function(code, "initial_effect", &[crate::script::lua::Param::Object(&handle)], &mut |m| errors.push(m.to_owned())));
         for e in errors {
             self.host.log(LogKind::Error, &e);
-        }
-        if called.is_none() {
-            self.cards[card.0 as usize].status &= !copying;
-            self.core.copy_reset = cr;
-            self.core.copy_reset_count = crc;
-            return Err("CopyEffect of a card whose script is not loaded is not ported yet".to_owned());
         }
         self.infos.copy_id += 1;
         self.cards[card.0 as usize].status &= !copying;
@@ -3156,17 +3151,15 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             self.cards[card.0 as usize].status |= copying;
         }
         let handle = self.cards[card.0 as usize].lua.clone();
+        self.ensure_card_class(code);
         let mut errors = Vec::new();
-        let called = self.with_lua(|lua| lua.call_code_function(code, "initial_effect", &[crate::script::lua::Param::Object(&handle)], &mut |m| errors.push(m.to_owned())));
+        self.with_lua(|lua| lua.call_code_function(code, "initial_effect", &[crate::script::lua::Param::Object(&handle)], &mut |m| errors.push(m.to_owned())));
         for e in errors {
             self.host.log(LogKind::Error, &e);
         }
         self.cards[card.0 as usize].status &= !(initializing | copying);
         self.core.copy_reset = cr;
         self.core.copy_reset_count = crc;
-        if called.is_none() {
-            return Err("ReplaceEffect with a card whose script is not loaded is not ported yet".to_owned());
-        }
         self.infos.copy_id += 1;
         self.cards[card.0 as usize].status |= c::STATUS_EFFECT_REPLACED as u32;
         let card_type = u64::from(self.cards[card.0 as usize].data.card_type);
@@ -4088,6 +4081,30 @@ impl<H: Host> Duel<H> {
             self.host.log(LogKind::Error, &e);
         }
         ok
+    }
+
+    /// Upstream: `interpreter::load_card_script(code)` as `call_code_function` does it first: when `c<code>` is not a global
+    /// yet, creates the class table and reads `c<code>.lua` (a missing script leaves an empty class).
+    fn ensure_card_class(&mut self, code: u32) {
+        let source = self.host.load_script(&format!("c{code}.lua")).map(Cow::into_owned);
+        let errors = std::cell::RefCell::new(Vec::new());
+        let body = |lua: &mut crate::script::lua::State| {
+            let mut read = |state: &mut crate::script::lua::State, name: &str| match &source {
+                Some(bytes) => state.load_script(bytes, name, &mut |m| errors.borrow_mut().push(m.to_owned())),
+                None => false,
+            };
+            lua.load_card_script(code, &mut read);
+            lua.pop_card_table();
+        };
+        if self.lua.is_some() {
+            self.run_script(body);
+        } else {
+            let mut view = self.lua_ref.state_view();
+            body(&mut view);
+        }
+        for e in errors.into_inner() {
+            self.host.log(LogKind::Error, &e);
+        }
     }
 
     /// Loads the card's class script and runs its `initial_effect`. Upstream: the script half of
