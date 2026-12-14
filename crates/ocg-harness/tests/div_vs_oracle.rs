@@ -91,3 +91,18 @@ fn different_dimension_ground_banishes_a_card_discarded_from_the_deck() {
         activations: None, draws: (0, 0),
     }, true, None);
 }
+
+#[test]
+fn counter_trap_offered_in_the_damage_step() {
+    // Blue-Eyes White Dragon (the opponent's) destroys Wandering Titan of Tartarus in battle; the Titan's Graveyard
+    // trigger (a discard as cost) is chained during the Damage Step and the Set Solemn Strike (a Counter Trap, so exempt
+    // from the Damage Step restriction) is offered in response in the oracle.
+    run_with(&Scenario {
+        name: "counter trap in the damage step",
+        script: "-- keep scripts: 43363035, 40605147",
+        cards: &[card(0, 43363035, 0x04, 0, 0x1), card(0, 1, 0x02, 0, 0x8), card(1, 89631139, 0x04, 0, 0x1), card(1, 40605147, 0x08, 0, 0x8)],
+        responses: &[resp(7), vec![0xfe], resp(6), vec![0xfe], resp(1), vec![0xfe], ocg_harness::prompt::cards_response(&[0]), vec![0xfe], resp(1), ocg_harness::prompt::cards_response(&[0]), vec![0xfe]],
+        expect: &[0x0b, 0x32, 0x10],
+        activations: None, draws: (0, 1),
+    }, true, None);
+}

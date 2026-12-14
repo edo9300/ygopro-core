@@ -1182,8 +1182,10 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let phase = u64::from(self.infos.phase);
-        if (!(1132..=1149).contains(&code) && phase == c::PHASE_DAMAGE && flags & eflag::DAMAGE_STEP == 0 && !self.get_cteffect(e, player, false))
-            || (!(1134..=1136).contains(&code) && phase == c::PHASE_DAMAGE_CAL && flags & eflag::DAMAGE_CAL == 0 && !self.get_cteffect(e, player, false))
+        // Counter Traps are exempt from the Damage Step restriction
+        if htype & c::TYPE_COUNTER == 0
+            && ((!(1132..=1149).contains(&code) && phase == c::PHASE_DAMAGE && flags & eflag::DAMAGE_STEP == 0 && !self.get_cteffect(e, player, false))
+                || (!(1134..=1136).contains(&code) && phase == c::PHASE_DAMAGE_CAL && flags & eflag::DAMAGE_CAL == 0 && !self.get_cteffect(e, player, false)))
         {
             return false;
         }
