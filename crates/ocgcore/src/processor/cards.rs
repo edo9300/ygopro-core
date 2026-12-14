@@ -957,8 +957,9 @@ impl<H: Host> Duel<H> {
         self.card_add_effect(card, id).expect("a hint effect is always registrable");
     }
 
-    /// Upstream: `field::process(Processors::DiscardDeck&)` for the Graveyard (redirect effects are refused
-    /// by the support gate, as is `GLOBALFLAG_DECK_REVERSE_CHECK`).
+    /// Upstream: `field::process(Processors::DiscardDeck&)`. The destination is the Graveyard unless a
+    /// `EFFECT_TO_GRAVE_REDIRECT` effect (Different Dimension Ground, Macro Cosmos...) sends the card elsewhere.
+    /// `GLOBALFLAG_DECK_REVERSE_CHECK` is refused by the support gate.
     pub(super) fn discard_deck_unit(&mut self, player: Player, count: u16, reason: u32, step: u16) -> Flow {
         let p = usize::from(player.id());
         match step {
@@ -976,6 +977,10 @@ impl<H: Host> Duel<H> {
                     card.reason_effect = effect;
                     card.reason_player = rp;
                     card.reason = reason;
+                    let redirect = self.card_destination_redirect(id, c::LOCATION_GRAVE, reason) & 0xffff;
+                    if redirect != 0 {
+                        self.cards[id.0 as usize].sendto.location = redirect as u8;
+                    }
                 }
                 if self.core.deck_reverse_check && self.field.players[p].main.len() > usize::from(count) {
                     let ptop = self.field.players[p].main[self.field.players[p].main.len() - 1 - usize::from(count)];
@@ -984,19 +989,32 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             1 => {
-                let (mut tograve, mut discarded) = (Vec::new(), Vec::new());
+                let (mut tohand, mut todeck, mut tograve, mut removed, mut discarded) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
                 for _ in 0..count {
                     let Some(&id) = self.field.players[p].main.last() else { break };
-                    self.card_reset(id, c::RESET_TOGRAVE as u32, c::RESET_EVENT as u32);
+                    let dest = self.cards[id.0 as usize].sendto.location;
+                    if dest == GRAVE {
+                        self.card_reset(id, c::RESET_TOGRAVE as u32, c::RESET_EVENT as u32);
+                    } else if dest == HAND {
+                        self.card_reset(id, c::RESET_TOHAND as u32, c::RESET_EVENT as u32);
+                        self.cards[id.0 as usize].status &= !(c::STATUS_PROC_COMPLETE as u32);
+                    } else if dest == DECK {
+                        self.card_reset(id, c::RESET_TODECK as u32, c::RESET_EVENT as u32);
+                        self.cards[id.0 as usize].status &= !(c::STATUS_PROC_COMPLETE as u32);
+                    } else if dest == crate::field::REMOVED {
+                        let which = if self.cards[id.0 as usize].reason & c::REASON_TEMPORARY as u32 != 0 { c::RESET_TEMP_REMOVE } else { c::RESET_REMOVE };
+                        self.card_reset(id, which as u32, c::RESET_EVENT as u32);
+                    }
                     let before = self.cards[id.0 as usize].clone();
                     self.card_enable_field_effect(id, false);
+                    self.card_cancel_field_effect(id);
                     if !self.core.current_chain.is_empty() {
                         self.core.just_sent_cards.push(id);
                     }
                     let owner = self.cards[id.0 as usize].owner;
                     // upstream pops the deck directly (no `remove_card`), so no shuffle is requested
                     let check = self.core.shuffle_deck_check[p];
-                    self.move_card_public(owner, id, GRAVE, 0);
+                    self.move_card_public(owner, id, dest, 0);
                     self.core.shuffle_deck_check[p] = check;
                     self.card_enable_field_effect(id, true);
                     self.cards[id.0 as usize].position = c::POS_FACEUP as u32;
@@ -1007,18 +1025,43 @@ impl<H: Host> Duel<H> {
                         card.write_info_location(w);
                         w.u32(card.reason);
                     });
+                    if dest == HAND {
+                        if self.cards[id.0 as usize].controller != Some(self.cards[id.0 as usize].owner) {
+                            self.add_hint_effect(id, 67, 0x1000 | 0x1fe_0000);
+                        }
+                        if !self.core.current_chain.is_empty() {
+                            let reset = (c::RESET_EVENT | c::RESET_TOFIELD | c::RESET_LEAVE | c::RESET_TODECK | c::RESET_TOHAND | c::RESET_TEMP_REMOVE | c::RESET_REMOVE | c::RESET_TOGRAVE | c::RESET_TURN_SET | c::RESET_CHAIN) as u32;
+                            self.add_hint_effect(id, 225, reset);
+                        }
+                    }
                     let card = &self.cards[id.0 as usize];
                     let (e, r, rp) = (card.reason_effect, card.reason, card.reason_player);
-                    self.raise_single_event(id, None, c::EVENT_TO_GRAVE as u32, e, r, rp, 0, 0);
-                    tograve.push(id);
-                    let card = &self.cards[id.0 as usize];
-                    let (e, r, rp) = (card.reason_effect, card.reason, card.reason_player);
+                    let code = if dest == HAND {
+                        tohand.push(id);
+                        Some(c::EVENT_TO_HAND)
+                    } else if dest == DECK || dest == crate::field::EXTRA {
+                        todeck.push(id);
+                        Some(c::EVENT_TO_DECK)
+                    } else if dest == GRAVE {
+                        tograve.push(id);
+                        Some(c::EVENT_TO_GRAVE)
+                    } else if dest == crate::field::REMOVED {
+                        removed.push(id);
+                        Some(c::EVENT_REMOVE)
+                    } else {
+                        None
+                    };
+                    if let Some(code) = code {
+                        self.raise_single_event(id, None, code as u32, e, r, rp, 0, 0);
+                    }
                     self.raise_single_event(id, None, c::EVENT_MOVE as u32, e, r, rp, 0, 0);
                     discarded.push(id);
                 }
                 let (effect, rp) = (self.core.reason_effect, self.core.reason_player);
-                if !tograve.is_empty() {
-                    self.raise_event_cards(Some(tograve), c::EVENT_TO_GRAVE as u32, effect, reason, rp, 0, 0);
+                for (list, code) in [(tohand, c::EVENT_TO_HAND), (todeck, c::EVENT_TO_DECK), (tograve, c::EVENT_TO_GRAVE), (removed, c::EVENT_REMOVE)] {
+                    if !list.is_empty() {
+                        self.raise_event_cards(Some(list), code as u32, effect, reason, rp, 0, 0);
+                    }
                 }
                 self.raise_event_cards(Some(discarded.clone()), c::EVENT_MOVE as u32, effect, reason, rp, 0, 0);
                 self.core.discarded_set = discarded;

@@ -36,3 +36,58 @@ fn delayed_continuous_effect_on_a_draw_during_a_chain() {
         activations: None, draws: (0, 0),
     }, true, None);
 }
+
+#[test]
+fn different_dimension_ground_banishes_instead_of_the_graveyard() {
+    // Different Dimension Ground (a Normal Trap, chained to Dark Hole): an EFFECT_TO_GRAVE_REDIRECT field effect
+    // (value LOCATION_REMOVED) for both players; Dark Hole then destroys the monsters and the oracle banishes them.
+    run_with(&Scenario {
+        name: "different dimension ground",
+        script: "-- keep scripts: 31849106, 53129443",
+        cards: &[card(0, 31849106, 0x08, 0, 0x8), card(0, 53129443, 0x02, 0, 0x8), card(0, 1, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
+        responses: &[resp(-1), resp(-1), resp(5), vec![0, 0x08, 1], resp(-1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1), AUTO_PASS.to_vec()],
+        expect: &[0x0b, 0x32, 0x10],
+        activations: None, draws: (0, 0),
+    }, true, None);
+}
+
+#[test]
+fn different_dimension_ground_banishes_a_card_sent_from_the_deck() {
+    // The same redirect for a card sent from the Deck to the Graveyard by an effect (Foolish Burial).
+    run_with(&Scenario {
+        name: "different dimension ground, deck to grave",
+        script: "-- keep scripts: 31849106, 81439173",
+        cards: &[card(0, 31849106, 0x08, 0, 0x8), card(0, 81439173, 0x02, 0, 0x8)],
+        responses: &[resp(-1), resp(-1), resp(5), vec![0, 0x08, 1], resp(-1), resp(0), resp(-1), resp(-1), ocg_harness::prompt::cards_response(&[0]), AUTO_PASS.to_vec()],
+        expect: &[0x0b, 0x32, 0x10],
+        activations: None, draws: (0, 0),
+    }, true, None);
+}
+
+#[test]
+fn flip_summonable_after_the_monster_turned_itself_face_down() {
+    // Ghostrick Skeleton turns itself face-down (Duel.ChangePosition by its own ignition effect); the idle
+    // prompt after the chain must list the same repositionable cards in both cores.
+    run_with(&Scenario {
+        name: "ghostrick skeleton",
+        script: "-- keep scripts: 51196805",
+        cards: &[card(0, 51196805, 0x04, 0, 0x1)],
+        responses: &[resp(5), resp(-1), resp(-1), AUTO_PASS.to_vec()],
+        expect: &[0x0b, 0x35],
+        activations: None, draws: (0, 0),
+    }, true, None);
+}
+
+#[test]
+fn different_dimension_ground_banishes_a_card_discarded_from_the_deck() {
+    // Duel.DiscardDeck (That Grass Looks Greener) puts the card straight into the Graveyard unless a
+    // redirect effect (Different Dimension Ground) sends it elsewhere: the oracle banishes it (Shield Worm's mill).
+    run_with(&Scenario {
+        name: "different dimension ground, discard deck",
+        script: "-- keep scripts: 31849106, 11110587",
+        cards: &[card(0, 31849106, 0x08, 0, 0x8), card(0, 11110587, 0x02, 0, 0x8), card(0, 1, 0x01, 0, 0x8)],
+        responses: &[resp(-1), resp(-1), resp(5), vec![0, 0x08, 1], resp(-1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1), AUTO_PASS.to_vec()],
+        expect: &[0x0b, 0x32, 0x10],
+        activations: None, draws: (0, 0),
+    }, true, None);
+}
