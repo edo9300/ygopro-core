@@ -598,7 +598,7 @@ impl<'a, H: Host> Gate<'a, H> {
         let d = self.d;
         let kind = self.kind;
         kind == c::EFFECT_TYPE_SINGLE
-            && [c::EFFECT_CANNOT_CHANGE_CONTROL, c::EFFECT_ADD_EXTRA_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE_SET, c::EFFECT_CANNOT_MSET, c::EFFECT_ATTACK_COST, c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_CANNOT_TRIGGER, c::EFFECT_TO_GRAVE_REDIRECT, c::EFFECT_SYNCHRO_MATERIAL, c::EFFECT_NONTUNER, c::EFFECT_GEMINI_SUMMONABLE].contains(&u64::from(d.code))
+            && [c::EFFECT_CANNOT_CHANGE_CONTROL, c::EFFECT_ADD_EXTRA_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE_SET, c::EFFECT_CANNOT_MSET, c::EFFECT_ATTACK_COST, c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_CANNOT_TRIGGER, c::EFFECT_TO_GRAVE_REDIRECT, c::EFFECT_SYNCHRO_MATERIAL, c::EFFECT_NONTUNER, c::EFFECT_GEMINI_SUMMONABLE, c::EFFECT_UNION_STATUS, c::EFFECT_OLDUNION_STATUS, c::EFFECT_CANNOT_ACTIVATE].contains(&u64::from(d.code))
             && d.handler.is_some()
             && (d.operation == 0 || u64::from(d.code) == c::EFFECT_ATTACK_COST)
     }
@@ -697,8 +697,10 @@ impl<'a, H: Host> Gate<'a, H> {
             || [c::EFFECT_SYNCHRO_LEVEL, c::EFFECT_RITUAL_LEVEL, c::EFFECT_XYZ_LEVEL, c::EFFECT_CANNOT_BE_FUSION_MATERIAL, c::EFFECT_CANNOT_BE_SYNCHRO_MATERIAL, c::EFFECT_CANNOT_BE_XYZ_MATERIAL, c::EFFECT_CANNOT_BE_LINK_MATERIAL, c::EFFECT_CANNOT_BE_MATERIAL].contains(&u64::from(d.code)));
         // `aux.RegisterClientHint`: a typeless global effect that only carries a player hint (`MSG_PLAYER_HINT` on add and reset).
         let global_hint = global && kind == 0 && d.code == 0 && d.flag[0] & 0x800 != 0 && d.flag[0] & 0x0400_0000 != 0;
+        // a typeless, codeless global effect with no hint flags: a label carrier (`SetLabelObject` target); an inert aura effect (`field::add_effect`)
+        let global_carrier = global && kind == 0 && d.code == 0 && d.operation == 0 && d.condition == 0 && d.flag[0] & (0x800 | 0x0400_0000) == 0;
         let global_grant = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_GRANT;
-        let shape = if global { global_continuous || global_trigger || global_aura || global_hint || global_grant || (self.extra_release() && kind == c::EFFECT_TYPE_FIELD) } else { shape };
+        let shape = if global { global_continuous || global_trigger || global_aura || global_hint || global_carrier || global_grant || (self.extra_release() && kind == c::EFFECT_TYPE_FIELD) } else { shape };
         shape
             // `EFFECT_FLAG_EVENT_PLAYER` picks the triggering player from the event (`is_activateable`, `check_count_limit` / trigger
             // queueing, chain-building): every consumer is ported and every raise site's `event_player` was audited against the oracle

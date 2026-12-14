@@ -375,3 +375,18 @@ fn p2_gemini_cards_play_the_same_in_both_cores() {
 fn p2_cannot_disable_spsummon_cards_play_the_same_in_both_cores() {
     real_cards("CANNOT_DISABLE_SPSUMMON", &[17_469_113, 24_643_913, 41_517_789, 4_335_427, 52_653_092, 91_588_074, 93_368_494], 4, 120);
 }
+
+/// The 23 Union monsters (`EFFECT_UNION_STATUS` / `EFFECT_OLDUNION_STATUS` singles, registered when one is equipped / unequipped): played with
+/// fillers, the random client equips them to a filler (`get_union_count`, `CheckEquipTarget`, `CheckUnionTarget` read the markers).
+#[test]
+fn p2_union_cards_play_the_same_in_both_cores() {
+    let codes = [6_355_563u32, 7_369_217, 19_190_082, 23_265_594, 30_012_506, 31_768_112, 33_744_268, 38_783_169, 39_299_733, 39_890_958, 42_940_404, 48_568_432, 63_676_256, 64_500_000, 70_298_454, 77_411_244, 78_349_103, 79_538_761, 81_951_640, 87_564_935, 87_798_440, 89_357_740, 99_249_638];
+    real_cards("Union", &codes, 8, 200);
+}
+
+/// The 22 cards that register a `SINGLE` `EFFECT_CANNOT_ACTIVATE` (inert: only `filter_player_effect` reads the code, and only for aura effects).
+#[test]
+fn p2_single_cannot_activate_cards_play_the_same_in_both_cores() {
+    let codes = [712_559u32, 7_044_562, 8_820_526, 10_928_224, 12_152_769, 16_938_770, 21_862_633, 29_369_059, 32_061_744, 33_438_666, 39_695_323, 48_422_921, 48_940_337, 49_904_658, 53_989_821, 57_775_790, 60_709_218, 60_822_251, 79_759_861, 81_000_306, 98_570_539];
+    real_cards("CANNOT_ACTIVATE", &codes, 8, 200);
+}
