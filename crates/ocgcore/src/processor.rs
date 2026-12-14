@@ -500,6 +500,8 @@ pub(crate) struct Core {
     pub(crate) reserved_step: u16,
     /// Upstream: `core.effect_damage_step` (0 none, 1 calculation started by `Duel.CalculateDamage`, 2 finishing).
     pub(crate) effect_damage_step: u8,
+    /// Upstream: `BattleCommand::previous_point_event_had_any_trigger_to_resolve` (DUEL_6_STEP_BATLLE_STEP).
+    pub(crate) prev_point_event_had_trigger: bool,
     /// Upstream: `core.summoning_card`.
     pub(crate) summoning_card: Option<CardId>,
     /// Upstream: `core.summoning_proc_group_type`.

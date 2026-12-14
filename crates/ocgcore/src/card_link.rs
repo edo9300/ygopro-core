@@ -337,8 +337,12 @@ impl<H: Host> Duel<H> {
         }
         zones |= swap_halves(opp_zones);
         if !actually_linked {
-            let effects: Vec<_> = self.field.effects.aura.range(u32::try_from(c::EFFECT_BECOME_LINKED_ZONE).unwrap_or(0));
-            assert!(effects.into_iter().all(|e| !self.effect_is_available(e)), "EFFECT_BECOME_LINKED_ZONE is not ported yet");
+            for e in self.filter_field_effect(c::EFFECT_BECOME_LINKED_ZONE) {
+                let value = self.effect_get_value(e, None, &[]) as u32;
+                if value != 0 {
+                    zones |= (value >> (16 * player)) & 0x7f;
+                }
+            }
         }
         zones
     }

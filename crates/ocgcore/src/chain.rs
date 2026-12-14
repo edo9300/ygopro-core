@@ -545,6 +545,16 @@ impl<H: Host> Duel<H> {
         self.card_add_effect(handler, neg).expect("a disable-chain mark can be registered");
     }
 
+    /// The tail of the negated-summon cleanup (`DUEL_CANNOT_SUMMON_OATH_OLD` off): a count-limited procedure effect with
+    /// `EFFECT_COUNT_CODE_OATH` takes its count back (`dec_effect_code(count_code, count_flag, count_hopt_index, sumplayer)`).
+    pub(crate) fn dec_oath_procedure_count(&mut self, proc: EffectId, sumplayer: u8) {
+        let d = &self.effects[proc.0 as usize];
+        if d.flag[0] & eflag::COUNT_LIMIT != 0 && u64::from(d.count_flag) & c::EFFECT_COUNT_CODE_OATH != 0 {
+            let (code, flag, hopt) = (d.count_code, d.count_flag, d.count_hopt_index);
+            self.dec_effect_code(code, flag, hopt, sumplayer);
+        }
+    }
+
     /// Upstream: `field::dec_effect_code`.
     pub(crate) fn dec_effect_code(&mut self, code: u32, flag: u8, hopt_index: u8, player: u8) {
         if let Some(n) = self.count_map(flag).get_mut(&Self::count_key(code, flag, hopt_index, player)) {
@@ -1085,7 +1095,10 @@ impl<H: Host> Duel<H> {
             let skip = (htype & c::TYPE_FIELD != 0 && !limit_zone && value <= 0) || (!limit_zone && v & (c::LOCATION_FZONE | c::LOCATION_HAND) as u32 != 0);
             if !skip {
                 if !limit_zone && v & c::LOCATION_MZONE as u32 != 0 {
-                    panic!("activating into the monster zone is not ported yet");
+                    let (count, _) = self.useable_count_card(Some(handler), player, c::LOCATION_MZONE as u8, player, crate::zones::LOCATION_REASON_TOFIELD, 0xff);
+                    if count <= 0 {
+                        return false;
+                    }
                 } else if htype & c::TYPE_PENDULUM != 0 || (!limit_zone && v & c::LOCATION_PZONE as u32 != 0) {
                     let pl = crate::types::Player::from_id(player).expect("a player");
                     if !self.field.pzone_useable(pl, 0) && !self.field.pzone_useable(pl, 1) {
@@ -1782,8 +1795,7 @@ impl<H: Host> Duel<H> {
                     let reason_player = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
                     self.change_position_one(handler, c::POS_FACEUP as u32, reason_player, false);
                 } else {
-                    // a Field Spell from the hand goes to the Field Zone (`LOCATION_FZONE`: Spell zone, sequence 5)
-                    let mut zone = if htype & c::TYPE_FIELD != 0 { 1 << 5 } else { 0xff };
+                    let mut zone = 0xffu32;
                     if htype & (c::TYPE_FIELD | c::TYPE_PENDULUM) == 0 && self.effects[e.0 as usize].flag[0] & eflag::LIMIT_ZONE != 0 {
                         let (tp, evt) = (self.core.new_chains[0].triggering_player, self.core.new_chains[0].evt.clone());
                         zone = self.effect_limit_zone(e, tp, &evt);
@@ -1791,13 +1803,25 @@ impl<H: Host> Duel<H> {
                             return Flow::Done;
                         }
                     }
-                    assert!(self.effects[e.0 as usize].flag[1] & eflag::FLAG2_FORCE_ACTIVATE_LOCATION == 0, "EFFECT_FLAG2_FORCE_ACTIVATE_LOCATION is not ported yet");
-                    self.card_enable_field_effect(handler, false);
-                    if location == c::LOCATION_HAND && htype & c::TYPE_PENDULUM != 0 {
-                        self.move_to_pzone(handler, controller, controller, c::POS_FACEUP as u32, false, zone, true);
-                    } else {
-                        self.move_to_field(handler, controller, controller, c::LOCATION_SZONE as u8, c::POS_FACEUP as u32, false, zone);
+                    let mut loc = c::LOCATION_SZONE;
+                    if self.effects[e.0 as usize].flag[1] & eflag::FLAG2_FORCE_ACTIVATE_LOCATION != 0 {
+                        // `loc = peffect->get_value()`: the effect names the location it is activated into
+                        let value = self.effect_get_value(e, None, &[]);
+                        if value == 0 {
+                            return Flow::Done;
+                        }
+                        loc = u64::from(value as u32);
+                    } else if location == c::LOCATION_HAND {
+                        if htype & c::TYPE_PENDULUM != 0 {
+                            loc = c::LOCATION_PZONE;
+                        } else if htype & c::TYPE_FIELD != 0 {
+                            loc = c::LOCATION_FZONE;
+                        }
                     }
+                    self.card_enable_field_effect(handler, false);
+                    let positions = if loc == c::LOCATION_MZONE { c::POS_FACEUP_ATTACK } else { c::POS_FACEUP } as u32;
+                    // `move_to_field(handler, controler, controler, loc, positions, FALSE, 0, zone)`
+                    self.move_to_field_symbolic(handler, controller, controller, loc as u16, positions, false, zone).expect("the activation location is a zone");
                 }
                 Flow::Next
             }
@@ -2149,8 +2173,14 @@ impl<H: Host> Duel<H> {
                     return Flow::Jump(3);
                 }
                 if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0 && related && cait.replace_op == 0 {
-                    assert!(!self.field.is_flag(c::DUEL_1_FACEUP_FIELD), "the 1-faceup-field ruling is not ported yet");
                     self.card_enable_field_effect(handler, true);
+                    if self.field.is_flag(c::DUEL_1_FACEUP_FIELD) && u64::from(self.cards[handler.0 as usize].data.card_type) & c::TYPE_FIELD != 0 {
+                        let controller = self.cards[handler.0 as usize].controller.expect("a chained card has a controller");
+                        let fscard = self.field.players[usize::from(1 - controller.id())].szone[5];
+                        if let Some(fscard) = fscard.filter(|f| self.cards[f.0 as usize].position & c::POS_FACEUP as u32 != 0) {
+                            self.card_enable_field_effect(fscard, false);
+                        }
+                    }
                     self.adjust_instant();
                 }
                 // creating a continuous target must run even when the link is disabled
@@ -2249,6 +2279,20 @@ impl<H: Host> Duel<H> {
                     && self.cards[handler.0 as usize].relate_effect.contains(&(e, cait.chain_id))
                 {
                     self.cards[handler.0 as usize].status |= c::STATUS_LEAVE_CONFIRMED as u32;
+                }
+                if self.field.is_flag(c::DUEL_1_FACEUP_FIELD) {
+                    let k = &self.cards[handler.0 as usize];
+                    if u64::from(k.data.card_type) & c::TYPE_FIELD != 0
+                        && u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0
+                        && k.status & c::STATUS_LEAVE_CONFIRMED as u32 == 0
+                        && k.relate_effect.contains(&(e, cait.chain_id))
+                    {
+                        let controller = k.controller.expect("a chained card has a controller").id();
+                        let fscard = self.field.players[usize::from(1 - controller)].szone[5];
+                        if let Some(fscard) = fscard.filter(|f| self.cards[f.0 as usize].position & c::POS_FACEUP as u32 != 0) {
+                            self.destroy_cards(vec![fscard], None, c::REASON_RULE as u32, 1 - controller, 0);
+                        }
+                    }
                 }
                 self.effects[e.0 as usize].active_type = 0;
                 self.effects[e.0 as usize].active_handler = None;

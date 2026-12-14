@@ -744,8 +744,7 @@ impl<H: Host> Duel<H> {
                 if let Some(pe) = *proc_effect {
                     if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                         self.remove_oath_effect(pe);
-                        let d = &self.effects[pe.0 as usize];
-                        assert!(!(d.flag[0] & crate::chain::eflag::COUNT_LIMIT != 0 && u64::from(d.count_flag) & c::EFFECT_COUNT_CODE_OATH != 0), "oath count codes on a procedure are not ported yet");
+                        self.dec_oath_procedure_count(pe, player.id());
                     }
                 }
                 for e in self.core.summon_cost_effects.clone() {

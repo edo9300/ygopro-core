@@ -671,15 +671,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         (l.release, l.ex_list, l.oneof, l.rcount)
     }
 
-    fn lua_readjust(&mut self) -> Result<(), String> {
+    fn lua_readjust(&mut self) -> Result<bool, String> {
         let handler = self.core.reason_effect.and_then(|e| self.effect_get_handler(e)).ok_or("Duel.Readjust needs a reason effect with a handler")?;
         let n = self.core.readjust_map.entry(handler).or_insert(0);
         *n += 1;
         if *n > 3 {
-            return Err("Duel.Readjust sending its card to the Graveyard after the fourth call is not ported yet".into());
+            // upstream: `send_to(adjcard, nullptr, REASON_RULE, reason_player, PLAYER_NONE, LOCATION_GRAVE, 0, POS_FACEUP)`, then yields
+            let rp = crate::types::Player::from_id(self.core.reason_player);
+            self.send_to_grave_by(vec![handler], None, crate::types::constants::REASON_RULE as u32, rp, None);
+            return Ok(true);
         }
         self.core.re_adjust = true;
-        Ok(())
+        Ok(false)
     }
 
     fn lua_adjust_instantly(&mut self) {
@@ -2289,27 +2292,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn move_to_field_lua(&mut self, card: CardId, move_player: u8, player: u8, destination: u16, positions: u8, enable: bool, zone: u32) -> Result<(), String> {
-        use crate::types::constants as c;
         let (Some(mp), Some(p)) = (crate::types::Player::from_id(move_player), crate::types::Player::from_id(player)) else { return Err("invalid player".into()) };
-        let dest = u64::from(destination);
         // upstream does both before `move_to_field` decides whether anything moves
         self.card_enable_field_effect(card, false);
         self.adjust_instant();
-        if dest == c::LOCATION_PZONE {
-            self.move_to_pzone(card, mp, p, u32::from(positions), enable, zone, true);
-            return Ok(());
-        }
-        let (location, zone) = if dest == c::LOCATION_FZONE {
-            (c::LOCATION_SZONE as u8, 1u32 << 5)
-        } else if dest == c::LOCATION_MZONE || dest == c::LOCATION_SZONE {
-            (dest as u8, zone)
-        } else if dest & (c::LOCATION_MZONE | c::LOCATION_SZONE | c::LOCATION_PZONE | c::LOCATION_FZONE) == 0 || positions == 0 {
-            return Ok(());
-        } else {
-            return Err("moving to this zone (pendulum, main/extra monster, spell/trap) is not ported yet".into());
-        };
-        self.move_to_field(card, mp, p, location, u32::from(positions), enable, zone);
-        Ok(())
+        self.move_to_field_symbolic(card, mp, p, destination, u32::from(positions), enable, zone)
     }
 
     fn card_scale(&mut self, card: CardId, left: bool) -> u32 {
@@ -3107,16 +3094,11 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.core.copy_reset = reset;
         self.core.copy_reset_count = u16::from(count);
         let handle = self.cards[card.0 as usize].lua.clone();
+        self.ensure_card_class(code);
         let mut errors = Vec::new();
-        let called = self.with_lua(|lua| lua.call_code_function(code, "initial_effect", &[crate::script::lua::Param::Object(&handle)], &mut |m| errors.push(m.to_owned())));
+        self.with_lua(|lua| lua.call_code_function(code, "initial_effect", &[crate::script::lua::Param::Object(&handle)], &mut |m| errors.push(m.to_owned())));
         for e in errors {
             self.host.log(LogKind::Error, &e);
-        }
-        if called.is_none() {
-            self.cards[card.0 as usize].status &= !copying;
-            self.core.copy_reset = cr;
-            self.core.copy_reset_count = crc;
-            return Err("CopyEffect of a card whose script is not loaded is not ported yet".to_owned());
         }
         self.infos.copy_id += 1;
         self.cards[card.0 as usize].status &= !copying;
@@ -3169,17 +3151,15 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             self.cards[card.0 as usize].status |= copying;
         }
         let handle = self.cards[card.0 as usize].lua.clone();
+        self.ensure_card_class(code);
         let mut errors = Vec::new();
-        let called = self.with_lua(|lua| lua.call_code_function(code, "initial_effect", &[crate::script::lua::Param::Object(&handle)], &mut |m| errors.push(m.to_owned())));
+        self.with_lua(|lua| lua.call_code_function(code, "initial_effect", &[crate::script::lua::Param::Object(&handle)], &mut |m| errors.push(m.to_owned())));
         for e in errors {
             self.host.log(LogKind::Error, &e);
         }
         self.cards[card.0 as usize].status &= !(initializing | copying);
         self.core.copy_reset = cr;
         self.core.copy_reset_count = crc;
-        if called.is_none() {
-            return Err("ReplaceEffect with a card whose script is not loaded is not ported yet".to_owned());
-        }
         self.infos.copy_id += 1;
         self.cards[card.0 as usize].status |= c::STATUS_EFFECT_REPLACED as u32;
         let card_type = u64::from(self.cards[card.0 as usize].data.card_type);
@@ -4101,6 +4081,30 @@ impl<H: Host> Duel<H> {
             self.host.log(LogKind::Error, &e);
         }
         ok
+    }
+
+    /// Upstream: `interpreter::load_card_script(code)` as `call_code_function` does it first: when `c<code>` is not a global
+    /// yet, creates the class table and reads `c<code>.lua` (a missing script leaves an empty class).
+    fn ensure_card_class(&mut self, code: u32) {
+        let source = self.host.load_script(&format!("c{code}.lua")).map(Cow::into_owned);
+        let errors = std::cell::RefCell::new(Vec::new());
+        let body = |lua: &mut crate::script::lua::State| {
+            let mut read = |state: &mut crate::script::lua::State, name: &str| match &source {
+                Some(bytes) => state.load_script(bytes, name, &mut |m| errors.borrow_mut().push(m.to_owned())),
+                None => false,
+            };
+            lua.load_card_script(code, &mut read);
+            lua.pop_card_table();
+        };
+        if self.lua.is_some() {
+            self.run_script(body);
+        } else {
+            let mut view = self.lua_ref.state_view();
+            body(&mut view);
+        }
+        for e in errors.into_inner() {
+            self.host.log(LogKind::Error, &e);
+        }
     }
 
     /// Loads the card's class script and runs its `initial_effect`. Upstream: the script half of
