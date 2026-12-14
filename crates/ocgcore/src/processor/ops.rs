@@ -155,20 +155,6 @@ impl<H: Host> Duel<H> {
         self.proc.emplace(Unit::MoveToField { target, move_player: player, player, location: SZONE, positions, enable: false, zone: 0xff, confirm: true, ret: 2, location_reason: 0, pzone: false, rule: false });
     }
 
-    /// `field::move_to_field(..., LOCATION_PZONE, ...)`: puts a Pendulum card into a free Pendulum Zone.
-    /// `zone` bit 0 allows the left zone, bit 1 the right one.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn move_to_pzone(&mut self, target: CardId, move_player: Player, player: Player, positions: u32, enable: bool, zone: u32, confirm: bool) {
-        if positions == 0 {
-            return;
-        }
-        let card = &self.cards[target.0 as usize];
-        if card.location == SZONE && card.pzone && Some(player) == card.controller {
-            return;
-        }
-        self.proc.emplace(Unit::MoveToField { target, move_player, player, location: SZONE, positions, enable, zone, confirm, ret: 0, location_reason: 0, pzone: true, rule: false });
-    }
-
     /// `field::move_to_field(..., ret = 1, ..., LOCATION_REASON::RETURN_TOFIELD)`: returns a temporarily banished card (`Duel.ReturnToField`).
     pub(crate) fn return_to_field(&mut self, target: CardId, player: Player, location: u8, positions: u32, zone: u32) {
         if positions == 0 {

@@ -311,3 +311,41 @@ fn getters_take_summon_context_arguments() {
         &[SPELL, card(0, 1, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
     );
 }
+
+fn force_activate_script(value: &str, extra: &str) -> &'static str {
+    Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetProperty(0, EFFECT_FLAG2_FORCE_ACTIVATE_LOCATION)
+  e1:SetValue({value})
+  e1:SetOperation(function(e, tp)
+    local h = e:GetHandler()
+    Debug.Message('resolving', h:GetLocation(), h:GetSequence(), h:GetPosition(), h:GetType())
+{extra}
+  end)
+  c:RegisterEffect(e1)
+end"
+        )
+        .into_boxed_str(),
+    )
+}
+
+fn force_activate(name: &str, value: &str, responses: Vec<Vec<u8>>) {
+    let responses: &'static [Vec<u8>] = Box::leak(responses.into_boxed_slice());
+    run_full(&Scenario { name, script: force_activate_script(value, ""), cards: &[SPELL], responses, expect: &[0x0b], activations: None, draws: (0, 0) }, true, None, 0x100_0000);
+}
+
+// EFFECT_FLAG2_FORCE_ACTIVATE_LOCATION: AddChain puts the activated card into the location the effect's value names (a Spell card
+// into the Monster Zone face-up attack, with the zone check of `is_activateable`); a value of 0 ends the step without activating (the oracle then loops forever, so that case has no test).
+#[test]
+fn force_activate_location_into_the_monster_zone() {
+    force_activate("force activate mzone", "LOCATION_MZONE", vec![resp(5), vec![0, 0x04, 2], resp(-1), resp(-1), resp(-1), resp(-1)]);
+}
+
+#[test]
+fn force_activate_location_into_the_spell_zone() {
+    force_activate("force activate szone", "LOCATION_SZONE", vec![resp(5), vec![0, 0x08, 2], resp(-1), resp(-1), resp(-1), resp(-1)]);
+}

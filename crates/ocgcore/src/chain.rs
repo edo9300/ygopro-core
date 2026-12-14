@@ -1095,7 +1095,10 @@ impl<H: Host> Duel<H> {
             let skip = (htype & c::TYPE_FIELD != 0 && !limit_zone && value <= 0) || (!limit_zone && v & (c::LOCATION_FZONE | c::LOCATION_HAND) as u32 != 0);
             if !skip {
                 if !limit_zone && v & c::LOCATION_MZONE as u32 != 0 {
-                    panic!("activating into the monster zone is not ported yet");
+                    let (count, _) = self.useable_count_card(Some(handler), player, c::LOCATION_MZONE as u8, player, crate::zones::LOCATION_REASON_TOFIELD, 0xff);
+                    if count <= 0 {
+                        return false;
+                    }
                 } else if htype & c::TYPE_PENDULUM != 0 || (!limit_zone && v & c::LOCATION_PZONE as u32 != 0) {
                     let pl = crate::types::Player::from_id(player).expect("a player");
                     if !self.field.pzone_useable(pl, 0) && !self.field.pzone_useable(pl, 1) {
@@ -1792,8 +1795,7 @@ impl<H: Host> Duel<H> {
                     let reason_player = self.cards[handler.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
                     self.change_position_one(handler, c::POS_FACEUP as u32, reason_player, false);
                 } else {
-                    // a Field Spell from the hand goes to the Field Zone (`LOCATION_FZONE`: Spell zone, sequence 5)
-                    let mut zone = if htype & c::TYPE_FIELD != 0 { 1 << 5 } else { 0xff };
+                    let mut zone = 0xffu32;
                     if htype & (c::TYPE_FIELD | c::TYPE_PENDULUM) == 0 && self.effects[e.0 as usize].flag[0] & eflag::LIMIT_ZONE != 0 {
                         let (tp, evt) = (self.core.new_chains[0].triggering_player, self.core.new_chains[0].evt.clone());
                         zone = self.effect_limit_zone(e, tp, &evt);
@@ -1801,13 +1803,25 @@ impl<H: Host> Duel<H> {
                             return Flow::Done;
                         }
                     }
-                    assert!(self.effects[e.0 as usize].flag[1] & eflag::FLAG2_FORCE_ACTIVATE_LOCATION == 0, "EFFECT_FLAG2_FORCE_ACTIVATE_LOCATION is not ported yet");
-                    self.card_enable_field_effect(handler, false);
-                    if location == c::LOCATION_HAND && htype & c::TYPE_PENDULUM != 0 {
-                        self.move_to_pzone(handler, controller, controller, c::POS_FACEUP as u32, false, zone, true);
-                    } else {
-                        self.move_to_field(handler, controller, controller, c::LOCATION_SZONE as u8, c::POS_FACEUP as u32, false, zone);
+                    let mut loc = c::LOCATION_SZONE;
+                    if self.effects[e.0 as usize].flag[1] & eflag::FLAG2_FORCE_ACTIVATE_LOCATION != 0 {
+                        // `loc = peffect->get_value()`: the effect names the location it is activated into
+                        let value = self.effect_get_value(e, None, &[]);
+                        if value == 0 {
+                            return Flow::Done;
+                        }
+                        loc = u64::from(value as u32);
+                    } else if location == c::LOCATION_HAND {
+                        if htype & c::TYPE_PENDULUM != 0 {
+                            loc = c::LOCATION_PZONE;
+                        } else if htype & c::TYPE_FIELD != 0 {
+                            loc = c::LOCATION_FZONE;
+                        }
                     }
+                    self.card_enable_field_effect(handler, false);
+                    let positions = if loc == c::LOCATION_MZONE { c::POS_FACEUP_ATTACK } else { c::POS_FACEUP } as u32;
+                    // `move_to_field(handler, controler, controler, loc, positions, FALSE, 0, zone)`
+                    self.move_to_field_symbolic(handler, controller, controller, loc as u16, positions, false, zone).expect("the activation location is a zone");
                 }
                 Flow::Next
             }
