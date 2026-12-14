@@ -44,7 +44,7 @@ impl LuaRef {
     /// it must not be kept.
     #[must_use]
     pub(crate) fn state_view(&self) -> State {
-        State { l: self.l(), data: self.data.clone(), owner: false }
+        State { l: self.l(), data: self.data.clone(), owner: false, alloc: None }
     }
 
     /// Releases a registry reference to a function. Upstream: `interpreter::release_function_handle`.

@@ -4,6 +4,7 @@
 //! error runs under `lua_pcall`, so no `longjmp` ever crosses a Rust frame.
 #![allow(unsafe_code)]
 
+mod alloc;
 mod ffi;
 mod context;
 mod balance;
@@ -50,6 +51,8 @@ pub struct State {
     /// Whether this value owns the Lua state (and closes it on drop). False for the views
     /// [`LuaRef::state_view`] makes.
     pub(super) owner: bool,
+    /// The allocator's data; declared last so it is freed after `lua_close` (fields drop after `Drop::drop`).
+    alloc: Option<Box<alloc::AllocState>>,
 }
 
 // `State` is deliberately not `Send`: `LuaRef`s and views share its data through non-atomic reference counts and
@@ -74,8 +77,31 @@ impl State {
     /// Panics if Lua cannot allocate the state.
     #[must_use]
     pub fn with_options(unsafe_libraries: bool) -> Self {
-        // SAFETY: luaL_newstate has no preconditions; the result is checked.
-        let l = unsafe { ffi::luaL_newstate() };
+        Self::with_options_and_limit(unsafe_libraries, usize::MAX)
+    }
+
+    /// Like [`State::new`] with an allocation limit in bytes: once Lua holds that much, allocations fail like an exhausted
+    /// system (`not enough memory`). A test hook for the out-of-memory paths; production states use `usize::MAX`.
+    ///
+    /// # Panics
+    /// Panics if Lua cannot allocate the state.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_memory_limit(limit: usize) -> Self {
+        Self::with_options_and_limit(false, limit)
+    }
+
+    /// Bytes Lua currently holds (an approximation: blocks made while the state was created are not counted).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn memory_used(&self) -> usize {
+        self.alloc.as_ref().map_or(0, |a| a.used())
+    }
+
+    fn with_options_and_limit(unsafe_libraries: bool, limit: usize) -> Self {
+        let alloc = alloc::AllocState::new(limit);
+        // SAFETY: the allocator data is heap allocated, moved into the `State` below and freed after `lua_close`.
+        let l = unsafe { ffi::new_state(std::ptr::from_ref::<alloc::AllocState>(&alloc).cast_mut().cast()) };
         assert!(!l.is_null(), "lua: out of memory creating state");
         let open = |name: &CStr, f: ffi::lua_CFunction| {
             // SAFETY: `l` is a valid state; library openers only allocate. The module table
@@ -104,7 +130,7 @@ impl State {
             nil_out(c"dofile");
             nil_out(c"loadfile");
         }
-        let mut state = Self { l, data: std::rc::Rc::default(), owner: true };
+        let mut state = Self { l, data: std::rc::Rc::default(), owner: true, alloc: Some(alloc) };
         // SAFETY: the extra space is pointer-sized and owned by us; the data outlives the Lua state
         // (fields drop after `Drop::drop`, which closes Lua first).
         unsafe { *ffi::extraspace(l).cast::<*const objects::StateData>() = std::rc::Rc::as_ptr(&state.data) };

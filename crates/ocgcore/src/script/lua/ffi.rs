@@ -42,16 +42,22 @@ pub type lua_CFunction = unsafe extern "C-unwind" fn(*mut lua_State) -> c_int;
 pub type lua_KFunction = unsafe extern "C-unwind" fn(*mut lua_State, c_int, isize) -> c_int;
 
 extern "C-unwind" {
-    pub fn luaL_newstate() -> *mut lua_State;
+    fn luaL_newstate() -> *mut lua_State;
+    fn lua_setallocf(l: *mut lua_State, f: super::alloc::LuaAlloc, ud: *mut c_void);
+    pub fn lua_absindex(l: *mut lua_State, idx: c_int) -> c_int;
+    pub fn lua_rawseti(l: *mut lua_State, idx: c_int, n: i64);
     pub fn luaL_requiref(l: *mut lua_State, modname: *const c_char, openf: lua_CFunction, glb: c_int);
     pub fn luaopen_base(l: *mut lua_State) -> c_int;
     pub fn luaopen_string(l: *mut lua_State) -> c_int;
     pub fn luaopen_table(l: *mut lua_State) -> c_int;
     pub fn luaopen_math(l: *mut lua_State) -> c_int;
     pub fn luaopen_io(l: *mut lua_State) -> c_int;
-    pub fn lua_close(l: *mut lua_State);
-    pub fn luaL_loadbufferx(l: *mut lua_State, buf: *const c_char, sz: usize, name: *const c_char, mode: *const c_char) -> c_int;
-    pub fn lua_pcallk(l: *mut lua_State, nargs: c_int, nresults: c_int, msgh: c_int, ctx: isize, k: Option<lua_KFunction>) -> c_int;
+    #[link_name = "lua_close"]
+    fn raw_lua_close(l: *mut lua_State);
+    #[link_name = "luaL_loadbufferx"]
+    fn raw_luaL_loadbufferx(l: *mut lua_State, buf: *const c_char, sz: usize, name: *const c_char, mode: *const c_char) -> c_int;
+    #[link_name = "lua_pcallk"]
+    fn raw_lua_pcallk(l: *mut lua_State, nargs: c_int, nresults: c_int, msgh: c_int, ctx: isize, k: Option<lua_KFunction>) -> c_int;
     pub fn lua_tolstring(l: *mut lua_State, idx: c_int, len: *mut usize) -> *const c_char;
     pub fn lua_tointegerx(l: *mut lua_State, idx: c_int, isnum: *mut c_int) -> i64;
     pub fn lua_getglobal(l: *mut lua_State, name: *const c_char) -> c_int;
@@ -93,7 +99,8 @@ extern "C-unwind" {
     pub fn lua_typename(l: *mut lua_State, tp: c_int) -> *const c_char;
     pub fn lua_yieldk(l: *mut lua_State, nresults: c_int, ctx: isize, k: Option<lua_KFunction>) -> c_int;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
-    pub fn lua_resume(l: *mut lua_State, from: *mut lua_State, nargs: c_int, nres: *mut c_int) -> c_int;
+    #[link_name = "lua_resume"]
+    fn raw_lua_resume(l: *mut lua_State, from: *mut lua_State, nargs: c_int, nres: *mut c_int) -> c_int;
     pub fn luaL_ref(l: *mut lua_State, t: c_int) -> c_int;
     pub fn luaL_unref(l: *mut lua_State, t: c_int, r: c_int);
 }
@@ -208,4 +215,56 @@ pub unsafe fn setglobal_p(l: *mut lua_State, name: *const c_char) -> bool {
     let done = setfield_p(l, -2, name);
     lua_settop(l, -2); // the globals table
     done
+}
+
+// ---- Protected-call wrappers (see `alloc`): inside these Lua can recover from an allocation failure ----
+
+/// `luaL_newstate` (so the panic function and the warning setup are upstream's), then the allocator is replaced by
+/// [`super::alloc::alloc`] over `ud` (it wraps the same `realloc` / `free`). The few blocks made before the swap are not counted.
+///
+/// # Safety
+/// `ud` must stay valid until the state is closed.
+pub unsafe fn new_state(ud: *mut c_void) -> *mut lua_State {
+    let l = luaL_newstate();
+    if !l.is_null() {
+        lua_setallocf(l, super::alloc::alloc, ud);
+    }
+    l
+}
+
+/// `lua_close`: finalizers run in protected calls.
+///
+/// # Safety
+/// `l` must be a valid state, closed once.
+pub unsafe fn lua_close(l: *mut lua_State) {
+    let _p = super::alloc::Protected::enter();
+    raw_lua_close(l);
+}
+
+#[allow(non_snake_case)]
+/// `luaL_loadbufferx`: the parser runs protected (an allocation failure is `LUA_ERRMEM`).
+///
+/// # Safety
+/// As the C function.
+pub unsafe fn luaL_loadbufferx(l: *mut lua_State, buf: *const c_char, sz: usize, name: *const c_char, mode: *const c_char) -> c_int {
+    let _p = super::alloc::Protected::enter();
+    raw_luaL_loadbufferx(l, buf, sz, name, mode)
+}
+
+/// `lua_pcallk`.
+///
+/// # Safety
+/// As the C function.
+pub unsafe fn lua_pcallk(l: *mut lua_State, nargs: c_int, nresults: c_int, msgh: c_int, ctx: isize, k: Option<lua_KFunction>) -> c_int {
+    let _p = super::alloc::Protected::enter();
+    raw_lua_pcallk(l, nargs, nresults, msgh, ctx, k)
+}
+
+/// `lua_resume`: runs protected.
+///
+/// # Safety
+/// As the C function.
+pub unsafe fn lua_resume(l: *mut lua_State, from: *mut lua_State, nargs: c_int, nres: *mut c_int) -> c_int {
+    let _p = super::alloc::Protected::enter();
+    raw_lua_resume(l, from, nargs, nres)
 }
