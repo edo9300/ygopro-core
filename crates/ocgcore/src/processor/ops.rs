@@ -1657,6 +1657,25 @@ impl<H: Host> Duel<H> {
                     self.set_returns_byte(2, seq);
                     return Flow::Next;
                 }
+                // `EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE`: the opponent picks the zone (each applicable effect hands the choice over again)
+                let mut move_player = move_player;
+                if location_reason == crate::zones::LOCATION_REASON_SUMMON || location_reason == crate::zones::LOCATION_REASON_SPSUMMON || location_reason == crate::zones::LOCATION_REASON_SET {
+                    for peff in self.filter_player_effect(move_player.id(), c::EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE) {
+                        let d = &self.effects[peff.0 as usize];
+                        if d.flag[0] & crate::chain::eflag::COUNT_LIMIT != 0 && d.count_limit == 0 {
+                            continue;
+                        }
+                        let op = d.operation;
+                        if op != 0 {
+                            let args = [crate::effects::CArg::Effect(Some(peff)), crate::effects::CArg::Card(target), crate::effects::CArg::Int(i64::from(move_player.id())), crate::effects::CArg::Int(i64::from(location_reason))];
+                            if !self.check_condition_args(op, &args) {
+                                continue;
+                            }
+                        }
+                        self.effect_dec_count(peff, 2);
+                        move_player = Player::from_id(1 - move_player.id()).expect("a player id");
+                    }
+                }
                 let flag = if move_player == player {
                     if location == SZONE { ((flag & 0xff) << 8) | 0xffff_00ff } else { (flag & 0xff) | 0xffff_ff00 }
                 } else if location == SZONE {

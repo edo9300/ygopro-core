@@ -319,7 +319,7 @@ impl Card {
     ///
     /// Each requested field is `u16 size, u32 flag, value`; `IS_PUBLIC` and the terminating
     /// `QUERY_END` are always written.
-    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, equip_target: Option<&Card>, card_type: u32, props: (u32, u64, [u32; 2], u32, (u32, u32)), stats: Option<[i32; 6]>, cannot_attack: bool, targets: &[&Card], materials: &[u32], w: &mut Writer) {
+    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, equip_target: Option<&Card>, card_type: u32, props: (u32, u64, [u32; 2], u32, (u32, u32, u8)), stats: Option<[i32; 6]>, cannot_attack: bool, targets: &[&Card], materials: &[u32], w: &mut Writer) {
         let field32 = |w: &mut Writer, flag: u32, v: u32| {
             if flags & flag != 0 {
                 w.u16(8).u32(flag).u32(v);
@@ -396,7 +396,7 @@ impl Card {
             w.u16(5).u32(QUERY_CANNOT_ATTACK).u8(u8::from(cannot_attack));
         }
         if flags & QUERY_IS_HIDDEN != 0 {
-            w.u16(5).u32(QUERY_IS_HIDDEN).u8(0);
+            w.u16(5).u32(QUERY_IS_HIDDEN).u8(props.4 .2);
         }
         w.u16(4).u32(QUERY_END);
     }
@@ -494,7 +494,7 @@ mod tests {
     #[test]
     fn query_always_ends_with_public_and_end_markers() {
         let mut w = Writer::new();
-        card(TYPE_MONSTER, 4).write_infos(0, false, None, None, 0, (0, 0, [0, 0], 0, (0, 0)), None, false, &[], &[], &mut w);
+        card(TYPE_MONSTER, 4).write_infos(0, false, None, None, 0, (0, 0, [0, 0], 0, (0, 0, 0)), None, false, &[], &[], &mut w);
         // IS_PUBLIC (u16 5, u32 flag, u8) then QUERY_END (u16 4, u32 flag)
         assert_eq!(w.finish().len(), 7 + 6);
     }

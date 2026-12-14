@@ -272,3 +272,55 @@ fn phase_event_step_26_discards_the_events_still_pending_when_a_phase_ends() {
         });
     }
 }
+
+#[test]
+fn darkness_hide_sets_the_hidden_flag_of_the_query() {
+    // `card::get_infos`: `QUERY_IS_HIDDEN` is `is_affected_by_effect(EFFECT_DARKNESS_HIDE)` (the port always wrote 0). The location
+    // queries the harness compares at every prompt carry it.
+    run_spell(
+        "darkness hide",
+        "    local m = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local h = Effect.CreateEffect(m)
+    h:SetType(EFFECT_TYPE_SINGLE) h:SetCode(EFFECT_DARKNESS_HIDE)
+    m:RegisterEffect(h)
+    local au = Effect.CreateEffect(e:GetHandler())
+    au:SetType(EFFECT_TYPE_FIELD) au:SetCode(EFFECT_DARKNESS_HIDE) au:SetTargetRange(0, LOCATION_MZONE)
+    Duel.RegisterEffect(au, tp)
+    Duel.Draw(tp, 1, REASON_EFFECT)",
+        &[SPELL, card(0, 1, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1), card(0, 1, 0x01, 0, 0x8)],
+    );
+}
+
+#[test]
+fn oppo_chooses_spsummon_zone_hands_the_zone_prompt_over() {
+    // `MoveToField` step 0: every available player `EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE` effect (whose operation, called with
+    // (e, card, player, reason), accepts) passes the `MSG_SELECT_PLACE` to the other player and spends one use.
+    run_with(
+        &Scenario {
+            name: "oppo chooses zone",
+            script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local a = Effect.CreateEffect(e:GetHandler())
+    a:SetType(EFFECT_TYPE_FIELD) a:SetCode(EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE) a:SetProperty(EFFECT_FLAG_PLAYER_TARGET)
+    a:SetTargetRange(1, 0) a:SetCountLimit(1)
+    a:SetOperation(function(e2, c, p, r) Debug.Message('oppo op', c:GetCode(), p, r) return true end)
+    Duel.RegisterEffect(a, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(function(c) return c ~= e:GetHandler() end, nil)
+    Debug.Message('summon', Duel.SpecialSummon(g:GetFirst(), 0, tp, tp, false, false, POS_FACEUP))
+    Debug.Message('summon again', Duel.SpecialSummon(g:GetNext(), 0, tp, tp, false, false, POS_FACEUP))
+  end)
+  c:RegisterEffect(e1)
+end",
+            cards: &[SPELL, card(0, 1, 0x02, 1, 0x8), card(0, 1, 0x02, 2, 0x8)],
+            responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 1], resp(1)],
+            expect: &[0x0b],
+            activations: Some(1),
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
+}
