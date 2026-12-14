@@ -413,10 +413,11 @@ impl<H: Host> Duel<H> {
         match step {
             0 => {
                 let re = self.core.reason_effect;
-                let ok = self.core.attacker.is_some_and(|a| {
-                    let k = &self.cards[a.0 as usize];
-                    k.fieldid_r == self.core.pre_field[0] && k.location == MZONE
-                });
+                let ok = self.core.effect_damage_step == 0
+                    && self.core.attacker.is_some_and(|a| {
+                        let k = &self.cards[a.0 as usize];
+                        k.fieldid_r == self.core.pre_field[0] && k.location == MZONE
+                    });
                 let attacker = self.core.attacker;
                 let ok = ok
                     && attacker.is_some_and(|a| {

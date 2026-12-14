@@ -318,3 +318,36 @@ fn copied_pendulum_activation_effect_on_a_monster_is_admitted() {
         None,
     );
 }
+
+#[test]
+fn negate_attack_does_nothing_inside_an_effect_damage_step() {
+    // `AttackDisable` (`Duel.NegateAttack`) returns false while `core.effect_damage_step != 0` (a Damage Step started by
+    // `Duel.CalculateDamage`): the Damage Step quick effect negates the attack, which fails, so the 200 damage is not dealt.
+    run(&Scenario {
+        name: "negate attack in an effect damage step",
+        script: "
+function s.initial_effect(c)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_IGNITION)
+  e0:SetRange(LOCATION_MZONE)
+  e0:SetOperation(function(e, tp)
+    local tc = Duel.GetFirstMatchingCard(nil, tp, 0, LOCATION_MZONE, nil)
+    Duel.CalculateDamage(e:GetHandler(), tc)
+  end)
+  c:RegisterEffect(e0)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_QUICK_O)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetProperty(EFFECT_FLAG_DAMAGE_STEP)
+  e1:SetRange(LOCATION_MZONE)
+  e1:SetCondition(function() return Duel.GetCurrentPhase() == PHASE_DAMAGE end)
+  e1:SetOperation(function(e, tp) if Duel.NegateAttack() then Duel.Damage(tp, 200, REASON_EFFECT) end end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[card(0, 0, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
+        responses: &[resp(5), resp(-1), resp(-1), resp(0), vec![0xfe]],
+        expect: &[0x0b, 0x10],
+        activations: None,
+        draws: (0, 0),
+    });
+}
