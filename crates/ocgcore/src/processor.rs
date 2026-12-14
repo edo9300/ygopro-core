@@ -1810,7 +1810,10 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 let hand = self.field.players[usize::from(tp.id())].hand.clone();
-                self.core.summonable = hand.iter().copied().filter(|&id| self.is_can_be_summoned(id, tp)).collect();
+                let mut summonable: Vec<CardId> = hand.iter().copied().filter(|&id| self.is_can_be_summoned(id, tp)).collect();
+                let on_field: Vec<CardId> = self.field.players[usize::from(tp.id())].mzone.iter().flatten().copied().collect();
+                summonable.extend(on_field.into_iter().filter(|&id| self.is_can_be_summoned(id, tp)));
+                self.core.summonable = summonable;
                 self.core.spsummonable = self.spsummonable_cards_for_idle(tp.id());
                 // Cards on the field that can be summoned again (Gemini) need effects.
                 let mzone: Vec<CardId> = self.field.players[usize::from(tp.id())].mzone.iter().flatten().copied().collect();
@@ -2803,7 +2806,15 @@ impl<H: Host> Duel<H> {
             return false;
         }
         if self.cards[id.0 as usize].location == MZONE {
-            return false; // a Gemini summon needs EFFECT_GEMINI_SUMMONABLE
+            // a Gemini summon
+            if self.cards[id.0 as usize].position & c::POS_FACEDOWN as u32 != 0 {
+                return false;
+            }
+            if self.card_is_affected_by_effect(id, c::EFFECT_GEMINI_SUMMONABLE as u32).is_none() || self.card_is_affected_by_effect(id, c::EFFECT_GEMINI_STATUS as u32).is_some() {
+                return false;
+            }
+            return crate::script::lua::DuelAccess::player_can_summon_card(self, 0x1200_0000, player.id(), id, player.id(), false)
+                && self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_SUMMON as u32).is_none();
         }
         if self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_SUMMON as u32).is_some() {
             return false;

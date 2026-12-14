@@ -331,3 +331,47 @@ const P1_CARDS: [u32; 192] = [
 fn p1_real_flip_cards_play_the_same_in_both_cores() {
     real_cards("P1 real cards", &P1_CARDS, 3, 120);
 }
+
+// ---- P2: Gemini summon (`EFFECT_GEMINI_SUMMONABLE`, `SUMMON_TYPE_GEMINI`, `EFFECT_GEMINI_STATUS`) ----
+
+fn hand_card(code: u32, sequence: u32) -> Card {
+    Card { team: 0, code, location: 0x02, sequence, position: 0x8 }
+}
+
+fn gemini_scenario(name: &'static str, script: &'static str, cards: Vec<Card>, responses: Vec<Vec<u8>>) {
+    run_with(&Scenario { name, script, cards: leak(cards), responses: leak(responses), expect: &[0x0b], activations: None, draws: (0, 0) }, true, None);
+}
+
+fn field_card(code: u32, sequence: u32, position: u32) -> Card {
+    Card { team: 0, code, location: 0x04, sequence, position }
+}
+
+/// A face-up Gemini monster on the field is offered again by the Idle prompt and summoned again (no zone prompt, `SUMMON_TYPE_GEMINI`,
+/// `EFFECT_GEMINI_STATUS`), once.
+#[test]
+fn gemini_monster_is_summoned_again_from_the_field() {
+    gemini_scenario("gemini twice", "-- keep scripts: 16984449", vec![field_card(16_984_449, 0, 0x1)], vec![resp(0), AUTO_PASS.to_vec()]);
+}
+
+/// The summon count is spent by a Normal Summon of the hand, so the field Gemini monster is not offered; with the count free, both the
+/// hand card (index 0) and the field card (index 1) are; a face-down one is not.
+#[test]
+fn gemini_resummon_respects_the_summon_count_and_position() {
+    gemini_scenario("gemini count", "-- keep scripts: 16984449, 15767889", vec![hand_card(15_767_889, 0), field_card(16_984_449, 0, 0x1)], vec![resp(0), vec![0xfd, 0], AUTO_PASS.to_vec()]);
+    gemini_scenario("gemini field second", "-- keep scripts: 16984449, 15767889", vec![hand_card(15_767_889, 0), field_card(16_984_449, 0, 0x1)], vec![resp(1 << 16), AUTO_PASS.to_vec()]);
+    gemini_scenario("gemini facedown", "-- keep scripts: 16984449", vec![field_card(16_984_449, 0, 0x8)], vec![AUTO_PASS.to_vec()]);
+}
+
+/// The 45 Gemini monsters of the pool (`SINGLE | EFFECT_GEMINI_SUMMONABLE`), one in the hand, 4 seeds of 120 responses.
+#[test]
+fn p2_gemini_cards_play_the_same_in_both_cores() {
+    let codes: Vec<u32> = include_str!("gemini_codes.txt").lines().filter_map(|l| l.trim().parse().ok()).collect();
+    assert_eq!(codes.len(), 45);
+    real_cards("Gemini", &codes, 4, 120);
+}
+
+/// The 7 monsters that register `EFFECT_CANNOT_DISABLE_SPSUMMON` on themselves (`SINGLE`), read by the Special Summon units.
+#[test]
+fn p2_cannot_disable_spsummon_cards_play_the_same_in_both_cores() {
+    real_cards("CANNOT_DISABLE_SPSUMMON", &[17_469_113, 24_643_913, 41_517_789, 4_335_427, 52_653_092, 91_588_074, 93_368_494], 4, 120);
+}

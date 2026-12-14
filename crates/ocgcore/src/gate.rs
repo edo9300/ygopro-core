@@ -598,7 +598,7 @@ impl<'a, H: Host> Gate<'a, H> {
         let d = self.d;
         let kind = self.kind;
         kind == c::EFFECT_TYPE_SINGLE
-            && [c::EFFECT_CANNOT_CHANGE_CONTROL, c::EFFECT_ADD_EXTRA_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE_SET, c::EFFECT_CANNOT_MSET, c::EFFECT_ATTACK_COST, c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_CANNOT_TRIGGER, c::EFFECT_TO_GRAVE_REDIRECT, c::EFFECT_SYNCHRO_MATERIAL, c::EFFECT_NONTUNER].contains(&u64::from(d.code))
+            && [c::EFFECT_CANNOT_CHANGE_CONTROL, c::EFFECT_ADD_EXTRA_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE, c::EFFECT_DECREASE_TRIBUTE_SET, c::EFFECT_CANNOT_MSET, c::EFFECT_ATTACK_COST, c::EFFECT_ADD_TYPE, c::EFFECT_REMOVE_TYPE, c::EFFECT_CHANGE_TYPE, c::EFFECT_CANNOT_TRIGGER, c::EFFECT_TO_GRAVE_REDIRECT, c::EFFECT_SYNCHRO_MATERIAL, c::EFFECT_NONTUNER, c::EFFECT_GEMINI_SUMMONABLE].contains(&u64::from(d.code))
             && d.handler.is_some()
             && (d.operation == 0 || u64::from(d.code) == c::EFFECT_ATTACK_COST)
     }
@@ -620,11 +620,11 @@ impl<'a, H: Host> Gate<'a, H> {
             || self.single_trigger()
     }
 
-    /// `EFFECT_CANNOT_DISABLE_SUMMON` on a card or as an aura: read only by the Normal Summon unit (step 13), through `card_is_affected_by_effect`.
+    /// `EFFECT_CANNOT_DISABLE_SUMMON` / `EFFECT_CANNOT_DISABLE_SPSUMMON` on a card or as an aura: read only by the Normal Summon (step 13) and Special Summon units, through `card_is_affected_by_effect`.
     fn cannot_disable_summon(&self) -> bool {
         let d = self.d;
         let kind = self.kind;
-        (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && u64::from(d.code) == c::EFFECT_CANNOT_DISABLE_SUMMON && d.handler.is_some()
+        (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && [c::EFFECT_CANNOT_DISABLE_SUMMON, c::EFFECT_CANNOT_DISABLE_SPSUMMON].contains(&u64::from(d.code)) && d.handler.is_some()
     }
 
     /// `EFFECT_TYPE_FIELD | EFFECT_TYPE_GRANT`: copies its label-object effect onto the cards it affects (`field::adjust_grant_effect`, `Adjust` step 8).
