@@ -71,3 +71,46 @@ fn readjust_after_the_third_call_sends_the_handler_to_the_grave() {
         &[SPELL, card(0, 1, 0x04, 0, 0x1)],
     );
 }
+
+const UMI: u32 = 22702055;
+const YAMI: u32 = 59197169;
+const FACEUP_FIELD: u64 = 0x100_0000 | 0x400;
+
+#[test]
+fn faceup_field_ruling_destroys_the_old_field_spell_on_move_to_field() {
+    // `MoveToField` step 0: with DUEL_1_FACEUP_FIELD the Field Spell already in the zone is destroyed (`destroy`, REASON_RULE),
+    // without it sent to the Graveyard (`send_to`).
+    for (name, flags) in [("faceup field move", FACEUP_FIELD), ("faceup field move off", 0x100_0000)] {
+        run_spell_flags(
+            name,
+            "    local f = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(function(c) return c:IsCode(22702055) end, nil):GetFirst()
+    Debug.Message('move', Duel.MoveToField(f, tp, tp, LOCATION_FZONE, POS_FACEUP, true))
+    local old = Duel.GetFieldCard(tp, LOCATION_GRAVE, 0)
+    Debug.Message('old', old and old:GetCode(), old and old:GetReason())",
+            &[SPELL, card(0, UMI, 0x02, 1, 0x8), card(0, YAMI, 0x08, 5, 0x1)],
+            flags,
+        );
+    }
+}
+
+#[test]
+fn faceup_field_ruling_removes_the_opponents_faceup_field_spell_on_activation() {
+    // activating a Field Spell with DUEL_1_FACEUP_FIELD: the opponent's face-up Field Spell stops working when the activation
+    // starts to resolve (`enable_field_effect(false)`) and is destroyed (REASON_RULE) when it is done.
+    for (name, flags) in [("faceup field activation", FACEUP_FIELD), ("faceup field activation off", 0x100_0000)] {
+        run_full(
+            &Scenario {
+                name,
+                script: "",
+                cards: &[card(0, 0, 0x02, 0, 0x8), card(1, YAMI, 0x08, 5, 0x1)],
+                responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
+                expect: &[0x0b],
+                activations: Some(1),
+                draws: (0, 0),
+            },
+            true,
+            Some(UMI),
+            flags,
+        );
+    }
+}

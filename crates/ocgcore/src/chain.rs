@@ -2149,8 +2149,14 @@ impl<H: Host> Duel<H> {
                     return Flow::Jump(3);
                 }
                 if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0 && related && cait.replace_op == 0 {
-                    assert!(!self.field.is_flag(c::DUEL_1_FACEUP_FIELD), "the 1-faceup-field ruling is not ported yet");
                     self.card_enable_field_effect(handler, true);
+                    if self.field.is_flag(c::DUEL_1_FACEUP_FIELD) && u64::from(self.cards[handler.0 as usize].data.card_type) & c::TYPE_FIELD != 0 {
+                        let controller = self.cards[handler.0 as usize].controller.expect("a chained card has a controller");
+                        let fscard = self.field.players[usize::from(1 - controller.id())].szone[5];
+                        if let Some(fscard) = fscard.filter(|f| self.cards[f.0 as usize].position & c::POS_FACEUP as u32 != 0) {
+                            self.card_enable_field_effect(fscard, false);
+                        }
+                    }
                     self.adjust_instant();
                 }
                 // creating a continuous target must run even when the link is disabled
@@ -2249,6 +2255,20 @@ impl<H: Host> Duel<H> {
                     && self.cards[handler.0 as usize].relate_effect.contains(&(e, cait.chain_id))
                 {
                     self.cards[handler.0 as usize].status |= c::STATUS_LEAVE_CONFIRMED as u32;
+                }
+                if self.field.is_flag(c::DUEL_1_FACEUP_FIELD) {
+                    let k = &self.cards[handler.0 as usize];
+                    if u64::from(k.data.card_type) & c::TYPE_FIELD != 0
+                        && u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0
+                        && k.status & c::STATUS_LEAVE_CONFIRMED as u32 == 0
+                        && k.relate_effect.contains(&(e, cait.chain_id))
+                    {
+                        let controller = k.controller.expect("a chained card has a controller").id();
+                        let fscard = self.field.players[usize::from(1 - controller)].szone[5];
+                        if let Some(fscard) = fscard.filter(|f| self.cards[f.0 as usize].position & c::POS_FACEUP as u32 != 0) {
+                            self.destroy_cards(vec![fscard], None, c::REASON_RULE as u32, 1 - controller, 0);
+                        }
+                    }
                 }
                 self.effects[e.0 as usize].active_type = 0;
                 self.effects[e.0 as usize].active_handler = None;

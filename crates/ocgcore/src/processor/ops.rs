@@ -1575,9 +1575,12 @@ impl<H: Host> Duel<H> {
                 }
                 if location == SZONE && zone == 1 << 5 && is_field_spell {
                     if let Some(old) = self.field.players[usize::from(player.id())].szone[5] {
-                        assert!(!self.field.is_flag(c::DUEL_1_FACEUP_FIELD), "destroying the old Field Spell is not ported yet");
                         let controller = self.cards[old.0 as usize].controller.expect("on the field");
-                        self.send_to_grave(vec![old], c::REASON_RULE as u32, Some(controller), None);
+                        if self.field.is_flag(c::DUEL_1_FACEUP_FIELD) {
+                            self.destroy_cards(vec![old], None, c::REASON_RULE as u32, controller.id(), 0);
+                        } else {
+                            self.send_to_grave(vec![old], c::REASON_RULE as u32, Some(controller), None);
+                        }
                         self.adjust_all();
                     }
                     // the zone is fixed (step 1 uses sequence 5): no count, no prompt
