@@ -258,3 +258,39 @@ end",
         None,
     );
 }
+
+#[test]
+fn an_idle_activation_of_an_xyz_material_effect_is_listed_with_the_xyz_monster() {
+    // MSG_SELECT_IDLECMD (and MSG_SELECT_BATTLECMD) write `effect::get_handler()` for the activatable effects, like
+    // MSG_SELECT_CHAIN: for an EFFECT_TYPE_XMATERIAL effect that is the Xyz Monster that holds the Overlay Unit.
+    run_with(
+        &Scenario {
+            name: "xmaterial idle activation",
+            script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE) e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local xyz, m1
+    for tc in aux.Next(g) do
+      if tc:GetCode() == 11398059 then xyz = tc elseif not m1 then m1 = tc end
+    end
+    if not m1 then return end
+    local ex = Effect.CreateEffect(m1)
+    ex:SetType(EFFECT_TYPE_XMATERIAL+EFFECT_TYPE_IGNITION)
+    ex:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+    m1:RegisterEffect(ex)
+    Duel.Overlay(xyz, m1)
+  end)
+  c:RegisterEffect(e1)
+end",
+            cards: &[SPELL_HAND, card(0, 11398059, 0x04, 0, 0x1), card(0, 1, 0x04, 1, 0x1)],
+            responses: &[resp(5), vec![0, 0x08, 0], vec![0xfe], resp(7)],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
+}

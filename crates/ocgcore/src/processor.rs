@@ -2052,7 +2052,7 @@ impl<H: Host> Duel<H> {
             .iter()
             .map(|ch| {
                 let d = &self.effects[ch.triggering_effect.0 as usize];
-                let k = &self.cards[d.handler.expect("an activated effect has a handler").0 as usize];
+                let k = &self.cards[self.effect_get_handler(ch.triggering_effect).expect("an activated effect has a handler").0 as usize];
                 let mode = self.effect_get_client_mode(ch.triggering_effect);
                 (k.data.code, k.controller.map_or(2, Player::id), k.location, k.sequence, d.description, mode)
             })
