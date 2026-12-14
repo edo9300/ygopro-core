@@ -683,7 +683,7 @@ impl<H: Host> Duel<H> {
                 .map(|ch| {
                     let d = &self.effects[ch.triggering_effect.0 as usize];
                     let mode = self.effect_get_client_mode(ch.triggering_effect);
-                    let handler = d.handler.expect("a chain option has a handler");
+                    let handler = self.effect_get_handler(ch.triggering_effect).expect("a chain option has a handler");
                     (self.cards[handler.0 as usize].data.code, handler, d.description, mode)
                 })
                 .collect();

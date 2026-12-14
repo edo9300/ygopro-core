@@ -1645,7 +1645,10 @@ impl<H: Host> Duel<H> {
         let p = usize::from(player.id());
         if reason & c::REASON_RULE as u32 == 0 {
             // `is_player_can_draw`
-            assert!(self.filter_player_effect(player.id(), c::EFFECT_CANNOT_DRAW).is_empty(), "EFFECT_CANNOT_DRAW effects are not ported yet");
+            if self.is_player_affected_by_effect(player.id(), c::EFFECT_CANNOT_DRAW).is_some() {
+                self.set_returns_i32(0);
+                return Flow::Done;
+            }
         }
         if *count == 0 {
             self.set_returns_i32(0);
@@ -1828,7 +1831,7 @@ impl<H: Host> Duel<H> {
                 self.core.msetable = hand.iter().copied().filter(|&id| self.is_setable_mzone(id, tp)).collect();
                 let mut ssetable = Vec::new();
                 for &id in &hand {
-                    if self.is_setable_szone(id, tp) && !self.sset_blocked(id, tp.id()) {
+                    if self.is_setable_szone(id, tp) {
                         ssetable.push(id);
                     }
                 }
@@ -2052,7 +2055,7 @@ impl<H: Host> Duel<H> {
             .iter()
             .map(|ch| {
                 let d = &self.effects[ch.triggering_effect.0 as usize];
-                let k = &self.cards[d.handler.expect("an activated effect has a handler").0 as usize];
+                let k = &self.cards[self.effect_get_handler(ch.triggering_effect).expect("an activated effect has a handler").0 as usize];
                 let mode = self.effect_get_client_mode(ch.triggering_effect);
                 (k.data.code, k.controller.map_or(2, Player::id), k.location, k.sequence, d.description, mode)
             })
@@ -2349,7 +2352,14 @@ impl<H: Host> Duel<H> {
                 self.adjust_all();
                 Flow::Next
             }
-            26 => Flow::Done,
+            26 => {
+                self.core.quick_f_chain.clear();
+                self.events.instant_event.clear();
+                self.events.point_event.clear();
+                self.events.delayed_activate_event.clear();
+                self.events.full_event.clear();
+                Flow::Done
+            }
             _ => Flow::Next,
         }
     }
@@ -2867,8 +2877,11 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let Some(controller) = card.controller else { return true };
-        // the unique-on-field check is not ported; `STATUS_FORBIDDEN` is not modelled
+        if crate::script::lua::DuelAccess::check_unique_onfield(self, id, controller.id(), c::LOCATION_MZONE as u32, None) {
+            return false;
+        }
         if !crate::script::lua::DuelAccess::player_can_flip_summon_card(self, controller.id(), id)
+            || self.cards[id.0 as usize].status as u64 & c::STATUS_FORBIDDEN != 0
             || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_FLIP_SUMMON as u32).is_some()
             || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POSITION as u32).is_some()
         {
@@ -2902,18 +2915,9 @@ impl<H: Host> Duel<H> {
         false
     }
 
-    /// Upstream: `card::is_setable_szone(playerid, FALSE)` without effects.
+    /// Upstream: `card::is_setable_szone(playerid, FALSE)`.
     fn is_setable_szone(&mut self, id: CardId, player: Player) -> bool {
-        let t = u64::from(self.cards[id.0 as usize].data.card_type);
-        if t & c::TYPE_FIELD == 0 {
-            let pf = &self.field.players[usize::from(player.id())];
-            let used = ((pf.disabled_location | pf.used_location) >> 8) & 0x1f;
-            if 5 - used.count_ones() <= 0 {
-                return false;
-            }
-        }
-        // a monster needs EFFECT_MONSTER_SSET
-        t & c::TYPE_MONSTER == 0 || self.card_is_affected_by_effect(id, c::EFFECT_MONSTER_SSET as u32).is_some()
+        crate::script::lua::DuelAccess::card_setable_szone(self, id, player.id(), false).unwrap_or(false)
     }
 }
 

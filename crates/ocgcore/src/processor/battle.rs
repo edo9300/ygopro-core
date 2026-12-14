@@ -1341,7 +1341,7 @@ impl<H: Host> Duel<H> {
             9 => {
                 let attacker = self.core.attacker.expect("attacking");
                 if !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).is_empty() || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 || self.core.attack_rollback {
-                    return Flow::Jump(9);
+                    return Flow::Jump(10);
                 }
                 self.hint_event(24);
                 self.core.hint_timing = [timing::BATTLE_PHASE; 2];
@@ -2211,7 +2211,7 @@ impl<H: Host> Duel<H> {
             .iter()
             .map(|ch| {
                 let d = &self.effects[ch.triggering_effect.0 as usize];
-                let k = &self.cards[d.handler.expect("an activated effect has a handler").0 as usize];
+                let k = &self.cards[self.effect_get_handler(ch.triggering_effect).expect("an activated effect has a handler").0 as usize];
                 let mode = self.effect_get_client_mode(ch.triggering_effect);
                 (k.data.code, k.controller.map_or(2, Player::id), k.location, k.sequence, d.description, mode)
             })

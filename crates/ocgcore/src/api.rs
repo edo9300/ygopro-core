@@ -1164,13 +1164,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     /// `(code, alias_or_0)` of the original code rule; `None` while `EFFECT_ADD_CODE` effects exist.
-    fn card_original_code_rule(&mut self, card: CardId) -> Option<(u32, u32)> {
+    /// `Card.GetOriginalCodeRule` / `IsOriginalCodeRule`: the code (alias when there is no `EFFECT_ADD_CODE` effect) and, when
+    /// an `EFFECT_ADD_CODE` effect applies, the value of the last one (in effect order).
+    fn card_original_code_rule(&mut self, card: CardId) -> (u32, Option<u32>) {
         use crate::types::constants as c;
-        if !self.card_filter_effect(card, c::EFFECT_ADD_CODE as u32, false).is_empty() {
-            return None;
-        }
+        let eset = self.card_filter_effect(card, c::EFFECT_ADD_CODE as u32, true);
         let d = &self.cards[card.0 as usize].data;
-        Some(if d.alias != 0 { (d.alias, 0) } else { (d.code, 0) })
+        let (alias, code) = (d.alias, d.code);
+        if alias != 0 && eset.is_empty() {
+            return (alias, None);
+        }
+        let other = eset.last().map(|&e| u32::try_from(self.effect_get_value(e, Some(card), &[]) & 0xffff_ffff).unwrap_or(0));
+        (code, other)
     }
 
     fn effect_activatable_lua(&mut self, effect: crate::ids::EffectId, player: u8, neglect_loc: bool, neglect_target: bool) -> bool {
@@ -1503,7 +1508,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
 
     /// Upstream: `field::is_player_can_draw`, plus the deck size check of `Duel.IsPlayerCanDraw`.
     fn player_can_draw(&mut self, player: u8, count: u32) -> bool {
-        let affected = !self.filter_player_effect(player, crate::types::constants::EFFECT_CANNOT_DRAW).is_empty();
+        let affected = self.is_player_affected_by_effect(player, crate::types::constants::EFFECT_CANNOT_DRAW).is_some();
         !affected && self.field.players[usize::from(player)].main.len() >= count as usize
     }
 
@@ -3810,11 +3815,8 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.emit_card_hint(card, hint, value);
     }
 
-    fn card_has_conditional_code_effect(&mut self, card: CardId) -> bool {
-        use crate::types::constants as c;
-        [c::EFFECT_ADD_CODE, c::EFFECT_REMOVE_CODE, c::EFFECT_CHANGE_CODE]
-            .into_iter()
-            .any(|code| self.card_filter_effect(card, u32::try_from(code).expect("fits"), false).into_iter().any(|e| self.effects[e.0 as usize].operation != 0))
+    fn card_is_summon_code_set(&mut self, card: CardId, scard: Option<CardId>, sumtype: u64, player: u8) -> Vec<u32> {
+        Duel::card_is_summon_code_set(self, card, crate::card_props::SummonCtx { scard, sumtype, player }).into_iter().collect()
     }
 
     fn card_check_equip_like(&mut self, card: CardId, target: CardId, limit_code: u32) -> bool {
@@ -4344,8 +4346,10 @@ impl<H: Host> Duel<H> {
     }
 
     /// `card::get_attribute` and `card::get_race` for a query: the live getters, as upstream calls them.
-    fn query_props(&mut self, id: CardId) -> (u32, u64, [u32; 2]) {
-        (self.card_get_attribute(id) as u32, self.card_get_race(id), [self.card_get_scale(id, true), self.card_get_scale(id, false)])
+    fn query_props(&mut self, id: CardId, flags: u32) -> (u32, u64, [u32; 2], u32) {
+        // `QUERY_ALIAS` reports `get_code()`, the name after the code effects (upstream evaluates it only when requested)
+        let code = if flags & crate::types::constants::QUERY_ALIAS as u32 != 0 { self.card_get_code(id) } else { 0 };
+        (self.card_get_attribute(id) as u32, self.card_get_race(id), [self.card_get_scale(id, true), self.card_get_scale(id, false)], code)
     }
 
     /// `card::get_type` for a query: the unconditional, plain-valued type effects (`Duel.Equip`'s
@@ -4431,7 +4435,7 @@ impl<H: Host> Duel<H> {
         let related = self.is_related_to_chains(id) || self.query_is_public_effect(id);
         let stats = self.query_stats(id);
         let cannot_attack = flags & crate::card::QUERY_CANNOT_ATTACK != 0 && self.query_cannot_attack(id);
-        let props = self.query_props(id);
+        let props = self.query_props(id, flags);
         let qtype = self.query_type(id);
         self.cards[id.0 as usize].write_infos(flags, related, self.cards[id.0 as usize].reason_card.map(|r| &self.cards[r.0 as usize]), self.cards[id.0 as usize].equiping_target.map(|t| &self.cards[t.0 as usize]), qtype, props, stats, cannot_attack, &self.cards[id.0 as usize].target_cards.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(), &self.cards[id.0 as usize].xyz_materials.iter().map(|t| self.cards[t.0 as usize].data.code).collect::<Vec<_>>(), &mut w);
         Some(w.finish())
@@ -4482,7 +4486,7 @@ impl<H: Host> Duel<H> {
                     _ => pf.list(loc).map(|l| l.to_vec()).unwrap_or_default(),
                 }
             };
-            let props: std::collections::HashMap<CardId, (u32, u64, [u32; 2])> = ids.iter().map(|&id| (id, self.query_props(id))).collect();
+            let props: std::collections::HashMap<CardId, (u32, u64, [u32; 2], u32)> = ids.iter().map(|&id| (id, self.query_props(id, flags))).collect();
             let types: std::collections::HashMap<CardId, u32> = ids.iter().map(|&id| (id, self.query_type(id))).collect();
             let publics: std::collections::HashSet<CardId> = ids.iter().copied().filter(|&id| self.query_is_public_effect(id)).collect();
             let cannot: std::collections::HashSet<CardId> = ids.iter().copied().filter(|&id| flags & crate::card::QUERY_CANNOT_ATTACK != 0 && self.query_cannot_attack(id)).collect();

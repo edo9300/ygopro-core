@@ -199,18 +199,22 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let Some(handler) = self.effect_get_handler(e) else { return false };
-        let owner = self.effect_get_owner(e).unwrap_or(handler);
-        let (hc, oc) = (&self.cards[handler.0 as usize], &self.cards[owner.0 as usize]);
+        // an effect made without an owner (upstream's `new_effect` leaves it null: the `AttackDisable` marker) is never its handler's own
+        let owner = self.effect_get_owner(e);
+        let hc = &self.cards[handler.0 as usize];
+        let owner_status = owner.map(|o| u64::from(self.cards[o.0 as usize].status));
         let faceup = |card: &crate::card::Card| card.position & st(c::POS_FACEUP) != 0;
         let has = |card: &crate::card::Card, s: u64| card.status & st(s) != 0;
+        let owner_has = |s: u64| owner_status.is_some_and(|os| os & s != 0);
         let forbidden = self.effect_can_be_forbidden(e);
         let (owner_relate, cannot_disable) = (self.eflag(e, flag::OWNER_RELATE), self.eflag(e, flag::CANNOT_DISABLE));
+        let own_handler = owner == Some(handler);
         // the owner-related checks shared by the three type groups
         let blocked = || {
-            (owner_relate && forbidden && has(oc, c::STATUS_FORBIDDEN))
-                || (owner == handler && forbidden && has(hc, c::STATUS_FORBIDDEN))
-                || (owner_relate && !cannot_disable && has(oc, c::STATUS_DISABLED))
-                || (owner == handler && !cannot_disable && has(hc, c::STATUS_DISABLED))
+            (owner_relate && forbidden && owner_has(c::STATUS_FORBIDDEN))
+                || (own_handler && forbidden && has(hc, c::STATUS_FORBIDDEN))
+                || (owner_relate && !cannot_disable && owner_has(c::STATUS_DISABLED))
+                || (own_handler && !cannot_disable && has(hc, c::STATUS_DISABLED))
         };
         let (single_range, effect_enabled, immediately) = (self.eflag(e, flag::SINGLE_RANGE), has(hc, c::STATUS_EFFECT_ENABLED), self.eflag(e, flag::IMMEDIATELY_APPLY));
         if kind & (t(c::EFFECT_TYPE_SINGLE) | t(c::EFFECT_TYPE_XMATERIAL)) != 0 && kind & t(c::EFFECT_TYPE_FIELD) == 0 {
