@@ -2349,7 +2349,14 @@ impl<H: Host> Duel<H> {
                 self.adjust_all();
                 Flow::Next
             }
-            26 => Flow::Done,
+            26 => {
+                self.core.quick_f_chain.clear();
+                self.events.instant_event.clear();
+                self.events.point_event.clear();
+                self.events.delayed_activate_event.clear();
+                self.events.full_event.clear();
+                Flow::Done
+            }
             _ => Flow::Next,
         }
     }
