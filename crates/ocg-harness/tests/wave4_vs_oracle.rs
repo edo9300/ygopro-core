@@ -224,3 +224,51 @@ fn link_rating_and_markers_follow_their_effects() {
         &[SPELL, card(0, LINK_SPIDER, 0x04, 1, 0x1), card(0, 1, 0x04, 0, 0x1), card(0, 1, 0x04, 2, 0x1)],
     );
 }
+
+// ---- PhaseEvent step 26 ----
+
+fn phase_script(raise_on: u32) -> &'static str {
+    Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  local n = 0
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e1:SetCode(EVENT_ADJUST)
+  e1:SetOperation(function(e, tp)
+    n = n + 1
+    Debug.Message('adjust', n, Duel.GetCurrentPhase(), Duel.GetCurrentChain())
+    if n == {raise_on} then Duel.RaiseEvent(e:GetHandler(), EVENT_CUSTOM+7, e, 0, 0, 0, 0) end
+  end)
+  Duel.RegisterEffect(e1, 0)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e2:SetCode(EVENT_CUSTOM+7)
+  e2:SetOperation(function(e) Debug.Message('custom fired', Duel.GetCurrentPhase()) end)
+  Duel.RegisterEffect(e2, 0)
+  local e3 = Effect.CreateEffect(c)
+  e3:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) e3:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+  e3:SetOperation(function(e) Debug.Message('main1 check', Duel.CheckEvent(EVENT_CUSTOM+7)) end)
+  Duel.RegisterEffect(e3, 0)
+end"
+        )
+        .into_boxed_str(),
+    )
+}
+
+#[test]
+fn phase_event_step_26_discards_the_events_still_pending_when_a_phase_ends() {
+    // step 26 of `PhaseEvent` clears `instant_event`, `point_event`, `full_event`, `delayed_activate_event` and `quick_f_chain`.
+    // An event raised by the `EVENT_ADJUST` pass at the end of the draw / standby phase (the 1st..3rd adjust of the duel) has run
+    // its continuous effect, but stays in `instant_event`: the oracle reports `Duel.CheckEvent` false at the start of the Main
+    // Phase, a port that leaves the lists alone reports true (and a later window fires the event again).
+    for raise_on in 1..=3 {
+        run(&Scenario {
+            name: "phase event step 26",
+            script: phase_script(raise_on),
+            cards: &[card(0, 0, 0x01, 0, 0x8), card(0, 1, 0x01, 1, 0x8), card(1, 1, 0x01, 0, 0x8)],
+            responses: &[resp(7), vec![0xfe], resp(7), vec![0xfe], resp(7), vec![0xfe]],
+            expect: &[],
+            activations: None,
+            draws: (0, 1),
+        });
+    }
+}
