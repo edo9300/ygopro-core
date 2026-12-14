@@ -223,8 +223,10 @@ impl<'a, H: Host> Gate<'a, H> {
     fn single_trigger(&self) -> bool {
         let d = self.d;
         let kind = self.kind;
+        // gate P1: a Flip effect (`EFFECT_TYPE_FLIP`; `Effect:SetType` makes it a forced trigger on `EVENT_FLIP` unless it is optional)
+        let flip = if u64::from(d.code) == c::EVENT_FLIP { c::EFFECT_TYPE_FLIP } else { 0 };
         kind & (c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_CONTINUOUS) != 0
-            && kind & !(c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_CONTINUOUS | c::EFFECT_TYPE_ACTIONS) == 0
+            && kind & !(c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_CONTINUOUS | c::EFFECT_TYPE_ACTIONS | flip) == 0
             && kind & c::EFFECT_TYPE_SINGLE != 0
             && (SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code)) || self.custom_event() || self.counter_event())
             && d.handler.is_some()

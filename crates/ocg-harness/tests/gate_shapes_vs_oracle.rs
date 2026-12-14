@@ -229,9 +229,105 @@ fn hand_synchro_check_effect_on_a_hand_monster() {
     scenario("hand synchro check", "", HAND_SYNCHRO_BODY, vec![SPELL_HAND, HAND_MON], plain());
 }
 
+// ---- P1: Flip effects (`EFFECT_TYPE_SINGLE | EFFECT_TYPE_FLIP | EFFECT_TYPE_TRIGGER_F/O`, code `EVENT_FLIP`) ----
+
+/// Absorbing Jar, Morphing Jar, Dice Jar, Worm Noble: real Flip monsters (forced, no target to choose).
+const ABSORBING_JAR: u32 = 3_900_605;
+const MORPHING_JAR: u32 = 33_508_719;
+const DICE_JAR: u32 = 3_549_275;
+const WORM_NOBLE: u32 = 7_700_132;
+
+fn fd_mon(team: u8, code: u32, sequence: u32) -> Card {
+    Card { team, code, location: 0x04, sequence, position: 0x8 }
+}
+
+/// A spell that turns every face-down monster on the field face-up (`ChangePosition`, reason: a resolving chain link) next to the real
+/// Flip monsters whose scripts are kept.
+fn flip_spell(keep: &str) -> &'static str {
+    let s = format!(
+        "-- keep scripts: {keep}
+function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, LOCATION_MZONE):Filter(Card.IsFacedown, nil)
+    Debug.Message('flipping', g:GetCount(), Duel.ChangePosition(g, POS_FACEUP_DEFENSE))
+  end)
+  c:RegisterEffect(e1)
+end"
+    );
+    Box::leak(s.into_boxed_str())
+}
+
+fn flip_scenario(name: &'static str, script: &'static str, cards: Vec<Card>, responses: Vec<Vec<u8>>) {
+    run_with(&Scenario { name, script, cards: leak(cards), responses: leak(responses), expect: &[0x0b], activations: None, draws: (0, 0) }, true, None);
+}
+
+/// A forced Flip effect, the monster turned face-up by an effect (`ChangePosition`: `EVENT_FLIP` on the card, `EVENT_CHANGE_POS`, the
+/// trigger after the chain link, `delayed_enable_set`).
+#[test]
+fn flip_effect_of_a_monster_turned_up_by_a_spell() {
+    let spell = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
+    flip_scenario("flip, by spell", flip_spell("3900605"), vec![spell, fd_mon(0, ABSORBING_JAR, 0)], vec![resp(5), vec![0, 0x08, 0], AUTO_PASS.to_vec()]);
+}
+
+/// Two Flip monsters turned up by one spell: two simultaneous Flip triggers of one player (chain order chosen), and one of each player.
+#[test]
+fn several_flip_effects_from_one_event_form_one_chain() {
+    let spell = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
+    flip_scenario("flip twice", flip_spell("3900605, 33508719"), vec![spell, fd_mon(0, ABSORBING_JAR, 0), fd_mon(0, MORPHING_JAR, 1)], vec![resp(5), vec![0, 0x08, 0], AUTO_PASS.to_vec()]);
+    let spell = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
+    flip_scenario("flip, both players", flip_spell("3900605, 33508719"), vec![spell, fd_mon(0, ABSORBING_JAR, 0), fd_mon(1, MORPHING_JAR, 0)], vec![resp(5), vec![0, 0x08, 0], AUTO_PASS.to_vec()]);
+}
+
+/// Flip Summon from the idle prompt (`EVENT_FLIP` on the card, `EVENT_FLIP_SUMMON_SUCCESS`, then the Flip trigger).
+#[test]
+fn flip_effect_when_flip_summoned() {
+    flip_scenario("flip summon", "-- keep scripts: 3900605, 3549275", vec![fd_mon(0, ABSORBING_JAR, 0), fd_mon(0, DICE_JAR, 1)], vec![resp(2), AUTO_PASS.to_vec()]);
+}
+
+/// A face-down Flip monster attacked: it is turned face-up at the damage step (`EVENT_FLIP` raised with `flip_delayed` bookkeeping), and
+/// Worm Noble's Flip effect resolves in the Damage Step.
+#[test]
+fn flip_effect_of_an_attacked_monster() {
+    let attacker = Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 };
+    flip_scenario(
+        "flip, attacked",
+        "-- keep scripts: 7700132, 3900605",
+        vec![attacker, fd_mon(1, WORM_NOBLE, 0), fd_mon(1, ABSORBING_JAR, 1)],
+        vec![resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], vec![0xff, 1]],
+    );
+}
+
 /// The real cards of the shapes: Dracotail Gulamel / Arthalion / Shaulas, Magical Meltdown, Artmage Pact -Awakening-, Branded Lost
 /// (`EVENT_BREAK_EFFECT`), Ghost Mourner & Moonlit Chill (`EVENT_SPSUMMON_SUCCESS`, `LOCATION_ALL`).
 #[test]
 fn p3_real_cards_play_the_same_in_both_cores() {
     real_cards("P3 real cards", &[79_755_671, 33_760_966, 42_125_140, 47_679_935, 23_599_634, 18_973_184, 52_038_441], 4, 80);
+}
+
+/// The 192 Flip monsters of the pool that have a script (`SINGLE | FLIP | TRIGGER_F/O` on `EVENT_FLIP`; the census list), one card in hand, fillers,
+/// 3 seeds of 120 responses each.
+const P1_CARDS: [u32; 192] = [
+    62121, 759393, 1347977, 1571945, 2088870, 3056267, 3549275, 3900605, 5010422, 5257687, 6783559, 7089711, 7392745, 7700132, 7802006,
+    7914843, 8634636, 9076207, 10389794, 11159464, 11677278, 13409151, 13532663, 14506878, 14618326, 14644902, 16226786, 16768387, 19327348,
+    21502796, 23920796, 23927567, 24140059, 24317029, 27132350, 28118128, 28465301, 28933734, 29216198, 30069398, 31440542, 31560081,
+    32362575, 33066139, 33508719, 34124316, 35195612, 35209994, 37101832, 37620434, 37744402, 37970940, 38247752, 38815069, 39180960,
+    40267580, 42679662, 43066927, 43716289, 44072894, 45141844, 45702357, 46461247, 47985614, 49144107, 50074522, 50122883, 50415441,
+    51043243, 51371017, 54652250, 54747648, 55763552, 56605802, 56839613, 57346400, 57409948, 58760121, 60694662, 61831093, 62437709,
+    63018132, 65878864, 67248304, 67646312, 69579761, 71283180, 72053645, 72427512, 72439556, 73318863, 73414375, 73431236, 74364659,
+    74713516, 75946257, 76593718, 77491079, 78636495, 78706415, 79106360, 80551022, 81522098, 81843628, 81863068, 81873903, 81985784,
+    82099401, 82176812, 82933935, 83994646, 84550200, 84926738, 85401123, 85489096, 86801871, 87557188, 87621407, 88438982, 88650530,
+    89732524, 90020065, 90147755, 93730409, 96384007, 98263709, 1151281, 3717252, 4939890, 5220687, 6104968, 6361316, 10698416, 11375683,
+    12678601, 15710054, 16428514, 16769305, 20281581, 21607304, 24158464, 24635329, 27189308, 28357177, 30328508, 30608985, 31118030,
+    31759689, 32231618, 37445295, 41255165, 42713844, 42921475, 42932862, 46083111, 47556396, 48468330, 48659020, 49919798, 51023024,
+    51205763, 52551211, 53620899, 64734090, 64977888, 65976795, 66069967, 66675911, 67284107, 67503139, 67744384, 67853262, 68625727,
+    68860936, 71315423, 77723643, 78202553, 79279397, 79627627, 83293307, 85586937, 88316955, 91501248, 92079625, 92784374, 92970404,
+    93920745, 94142993, 94230224, 95072744, 95218695, 97518132,
+];
+
+#[test]
+fn p1_real_flip_cards_play_the_same_in_both_cores() {
+    real_cards("P1 real cards", &P1_CARDS, 3, 120);
 }
