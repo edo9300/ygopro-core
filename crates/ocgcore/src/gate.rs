@@ -704,8 +704,10 @@ impl<'a, H: Host> Gate<'a, H> {
         let global_hint = global && kind == 0 && d.code == 0 && d.flag[0] & 0x800 != 0 && d.flag[0] & 0x0400_0000 != 0;
         // a typeless, codeless global effect with no hint flags: a label carrier (`SetLabelObject` target); an inert aura effect (`field::add_effect`)
         let global_carrier = global && kind == 0 && d.code == 0 && d.operation == 0 && d.condition == 0 && d.flag[0] & (0x800 | 0x0400_0000) == 0;
+        // a `SINGLE` effect registered by `Duel.RegisterEffect`: it sits in the field's aura list, which `card_is_affected_by_effect` never reads, so it is inert
+        let global_single_inert = global && kind == c::EFFECT_TYPE_SINGLE && u64::from(d.code) == c::EFFECT_CANNOT_SELECT_BATTLE_TARGET && d.operation == 0;
         let global_grant = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_GRANT;
-        let shape = if global { global_continuous || global_trigger || global_aura || global_hint || global_carrier || global_grant || (self.extra_release() && kind == c::EFFECT_TYPE_FIELD) || (kind == c::EFFECT_TYPE_FIELD && (self.extra_ritual_material() || self.cannot_use_as_cost())) } else { shape };
+        let shape = if global { global_continuous || global_trigger || global_aura || global_hint || global_carrier || global_single_inert || global_grant || (self.extra_release() && kind == c::EFFECT_TYPE_FIELD) || (kind == c::EFFECT_TYPE_FIELD && (self.extra_ritual_material() || self.cannot_use_as_cost())) } else { shape };
         shape
             // `EFFECT_FLAG_EVENT_PLAYER` picks the triggering player from the event (`is_activateable`, `check_count_limit` / trigger
             // queueing, chain-building): every consumer is ported and every raise site's `event_player` was audited against the oracle
