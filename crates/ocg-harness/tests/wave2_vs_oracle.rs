@@ -48,3 +48,33 @@ fn equip_type_self_destroy_effect_destroys_the_equip_card() {
         Some(38210374),
     );
 }
+
+#[test]
+fn pendulum_goes_to_the_graveyard_when_it_cannot_go_to_the_extra_deck() {
+    // `field::move_card` sends a Pendulum monster that leaves the field for the Graveyard to the Extra Deck only when
+    // `card::is_capable_send_to_extra` allows it (an EFFECT_CANNOT_TO_DECK effect keeps it in the Graveyard).
+    run(&Scenario {
+        name: "pendulum cannot to deck",
+        script: "-- pendulum
+function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION)
+  e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    local c = e:GetHandler()
+    local d = Effect.CreateEffect(c)
+    d:SetType(EFFECT_TYPE_FIELD)
+    d:SetCode(EFFECT_CANNOT_TO_DECK)
+    d:SetTargetRange(LOCATION_MZONE, LOCATION_MZONE)
+    Duel.RegisterEffect(d, tp)
+    Debug.Message('sent', Duel.SendtoGrave(c, REASON_EFFECT), c:GetLocation())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[card(0, 0, 0x04, 0, 0x1)],
+        responses: &[resp(5), vec![0xfe]],
+        expect: &[0x32],
+        activations: None,
+        draws: (0, 0),
+    });
+}
