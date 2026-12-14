@@ -26,3 +26,23 @@ fn battle_start_window_offers_a_free_chain_quick_effect_of_the_turn_player() {
         Some(49139666),
     );
 }
+
+#[test]
+fn equip_type_self_destroy_effect_destroys_the_equip_card() {
+    // Explossum (38210374) equips itself to a face-up Xyz monster the opponent controls and registers an
+    // EFFECT_TYPE_EQUIP + EFFECT_SELF_DESTROY effect with a condition (the equipped monster has no Xyz material):
+    // `adjust_self_destroy_set` finds it through `is_affected_by_effect` (equip effects count) and destroys the card.
+    run_with(
+        &Scenario {
+            name: "equip self destroy",
+            script: "",
+            cards: &[card(0, 0, 0x02, 0, 0x8), card(1, 84013237, 0x04, 0, 0x1)],
+            responses: &[resp(5), ocg_harness::prompt::cards_response(&[0]), vec![0xfe], vec![0, 0x08, 0], vec![0xfe], resp(7), vec![0xfe]],
+            expect: &[0x46, 0x5d, 0x32],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        Some(38210374),
+    );
+}
