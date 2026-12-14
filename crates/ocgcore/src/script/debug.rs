@@ -86,8 +86,9 @@ fn pre_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let summon_type = u32::from_lua(cx, 2)?;
     let location = Option::<u8>::from_lua(cx, 3)?.unwrap_or(0);
     let sequence = Option::<u8>::from_lua(cx, 4)?.unwrap_or(0);
+    let pzone = Option::<bool>::from_lua(cx, 5)?.unwrap_or(false);
     if let Some(h) = cx.context::<DuelHandle>() {
-        h.duel().debug_pre_summon(card, summon_type, location, u32::from(sequence));
+        h.duel().debug_pre_summon(card, summon_type, location, u32::from(sequence), pzone);
     }
     Ok(Flow::Return)
 }

@@ -3307,9 +3307,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         self.reload_field_info();
     }
 
-    fn debug_pre_summon(&mut self, card: CardId, summon_type: u32, location: u8, sequence: u32) {
+    fn debug_pre_summon(&mut self, card: CardId, summon_type: u32, location: u8, sequence: u32, pzone: bool) {
         let k = &mut self.cards[card.0 as usize];
         k.summon_type = summon_type;
+        k.summon_pzone = pzone;
         k.summon_location = location;
         k.summon_sequence = sequence;
     }
@@ -3501,6 +3502,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         let mut probe = Card::new(CardData::default(), crate::types::Player::One);
         probe.location = k.summon_location;
         probe.sequence = k.summon_sequence;
+        probe.pzone = k.summon_pzone;
         probe.is_location(loc)
     }
 

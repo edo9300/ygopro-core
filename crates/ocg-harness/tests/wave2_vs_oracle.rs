@@ -72,7 +72,7 @@ function s.initial_effect(c)
   c:RegisterEffect(e1)
 end",
         cards: &[card(0, 0, 0x04, 0, 0x1)],
-        responses: &[resp(5), vec![0xfe]],
+        responses: &[resp(5), resp(-1), resp(-1), vec![0xfd, 1], resp(1), vec![0xfe]],
         expect: &[0x32],
         activations: None,
         draws: (0, 0),
@@ -148,9 +148,44 @@ fn registering_an_effect_on_a_card_immune_to_the_reason_effect_is_dropped() {
   c:RegisterEffect(e1)
 end",
         cards: &[card(0, 0, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
-        responses: &[resp(5), vec![0xfe]],
+        responses: &[resp(5), resp(-1), resp(-1), vec![0xfd, 1], resp(1), vec![0xfe]],
         expect: &[0x0b],
         activations: None,
         draws: (0, 0),
     });
+}
+
+#[test]
+fn summon_location_remembers_the_pendulum_zone() {
+    // `summon.pzone`: a Pendulum Special Summoned out of the Pendulum Zone is `IsSummonLocation(LOCATION_PZONE)` (Abyss
+    // Actor - Liberty Dramatist's forced trigger depends on it).
+    run_full(
+        &Scenario {
+            name: "summon from pzone",
+            script: "-- pendulum
+function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION)
+  e1:SetRange(LOCATION_HAND+LOCATION_PZONE)
+  e1:SetOperation(function(e, tp)
+    local c = e:GetHandler()
+    if c:IsLocation(LOCATION_HAND) then
+      Debug.Message('move', Duel.MoveToField(c, tp, tp, LOCATION_PZONE, POS_FACEUP, true), c:IsLocation(LOCATION_PZONE))
+      return
+    end
+    Debug.Message('sp', Duel.SpecialSummon(c, 0, tp, tp, true, true, POS_FACEUP))
+    if c:IsSummonLocation(LOCATION_PZONE) then Duel.Damage(tp, 700, REASON_EFFECT) end
+  end)
+  c:RegisterEffect(e1)
+end",
+            cards: &[card(0, 0, 0x02, 0, 0x8)],
+            responses: &[resp(5), resp(-1), resp(-1), vec![0, 0x08, 0], vec![0xfe], resp(5), resp(-1), resp(-1), vec![0xfd, 1], resp(1), vec![0xfe]],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        false,
+        None,
+        0x100_0000 | 0x800,
+    );
 }

@@ -447,7 +447,7 @@ pub(crate) trait DuelAccess {
     fn force_attack(&mut self, attacker: crate::ids::CardId, target: crate::ids::CardId);
     /// `Duel.CalculateDamage`.
     fn calculate_damage(&mut self, attacker: crate::ids::CardId, target: Option<crate::ids::CardId>, new_attack: bool);
-    fn debug_pre_summon(&mut self, card: crate::ids::CardId, summon_type: u32, location: u8, sequence: u32);
+    fn debug_pre_summon(&mut self, card: crate::ids::CardId, summon_type: u32, location: u8, sequence: u32, pzone: bool);
     /// `Debug.ReloadFieldBegin`: clears the duel; returns the Lua handles of the dropped cards and effects.
     fn debug_reload_field_begin(&mut self, flag: u64, rule: u8, build: bool) -> Vec<crate::script::lua::ObjHandle>;
     /// `Debug.ReloadFieldEnd` (before its yield).
