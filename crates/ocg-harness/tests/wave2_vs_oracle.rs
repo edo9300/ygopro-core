@@ -72,7 +72,7 @@ function s.initial_effect(c)
   c:RegisterEffect(e1)
 end",
         cards: &[card(0, 0, 0x04, 0, 0x1)],
-        responses: &[resp(5), resp(-1), resp(-1), vec![0xfd, 1], resp(1), vec![0xfe]],
+        responses: &[resp(5), vec![0xfe]],
         expect: &[0x32],
         activations: None,
         draws: (0, 0),
@@ -148,7 +148,7 @@ fn registering_an_effect_on_a_card_immune_to_the_reason_effect_is_dropped() {
   c:RegisterEffect(e1)
 end",
         cards: &[card(0, 0, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
-        responses: &[resp(5), resp(-1), resp(-1), vec![0xfd, 1], resp(1), vec![0xfe]],
+        responses: &[resp(5), vec![0xfe]],
         expect: &[0x0b],
         activations: None,
         draws: (0, 0),
