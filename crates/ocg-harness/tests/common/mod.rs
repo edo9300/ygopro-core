@@ -256,6 +256,35 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
                     assert!(oq == rq, "{label}: team {team} location {loc:#x} query differs at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", oq.len(), rq.len(), &oq[at.saturating_sub(120)..oq.len().min(at + 24)], &rq[at.saturating_sub(120)..rq.len().min(at + 24)]);
                 }
             }
+            // a response `[0xfd, which]` answers a zone prompt with the first (`which == 0`), the last (`1`) or the first Extra
+            // Monster Zone (`2`) free Monster Zone of the asking player (the mask is the oracle's), and a position prompt with the first allowed position
+            // (an answer the oracle's prompt does not ask for is dropped: the scenario then has fewer prompts than answers)
+            while next < s.responses.len() && s.responses[next].first() == Some(&0xfd) {
+                let frames = ocgcore::wire::frames(&ob).unwrap();
+                let fits = frames.iter().rev().find(|f| ocg_harness::prompt::is_select(f[0])).and_then(|f| ocg_harness::prompt::decode(f).ok()).is_some_and(|p| matches!(p, ocg_harness::prompt::Prompt::Place { .. } | ocg_harness::prompt::Prompt::Position { .. }));
+                if fits {
+                    break;
+                }
+                next += 1;
+            }
+            if next < s.responses.len() && s.responses[next].first() == Some(&0xfd) {
+                let which = s.responses[next].get(1).copied().unwrap_or(0);
+                let frames = ocgcore::wire::frames(&ob).unwrap();
+                let frame = frames.iter().rev().find(|f| ocg_harness::prompt::is_select(f[0])).expect("a prompt frame");
+                let answer = match ocg_harness::prompt::decode(frame).expect("decodable prompt") {
+                    ocg_harness::prompt::Prompt::Place { player, flag, .. } => {
+                        let free: Vec<u8> = (0..7u8).filter(|seq| flag & (1u32 << u32::from(*seq)) == 0).collect();
+                        let seq = match which { 0 => free.first(), 1 => free.last(), _ => free.iter().find(|s| **s >= 5).or(free.first()) }.copied().unwrap_or_else(|| panic!("{label}: no free Monster Zone in the mask {flag:#x}"));
+                        vec![player, 0x04, seq]
+                    }
+                    ocg_harness::prompt::Prompt::Position { positions, .. } => resp(i32::from(positions & positions.wrapping_neg())),
+                    other => panic!("{label}: response 0xfd does not fit {other:?}"),
+                };
+                oracle.set_response(&answer);
+                rust.respond(&answer);
+                next += 1;
+                continue;
+            }
             // a response `[0xff]` means "pass every chain window (forced ones take the first option) until the next idle prompt";
             // `[0xff, yes]` also answers a yes/no prompt with `yes` and a battle command prompt with "to Main Phase 2"
             if next < s.responses.len() && s.responses[next].first() == Some(&0xff) && s.responses[next].len() <= 2 {

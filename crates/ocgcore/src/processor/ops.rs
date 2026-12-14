@@ -69,7 +69,7 @@ impl<H: Host> Duel<H> {
         if location == card.location && Some(player) == card.controller {
             return;
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm, ret: 0, location_reason: 0, pzone: false });
+        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm, ret: 0, location_reason: 0, pzone: false, rule: false });
     }
 
     /// `field::move_to_field(..., rule = FALSE, reason)` for a Normal Summon or Set (`LOCATION_REASON::SUMMON` / `SET`).
@@ -82,12 +82,27 @@ impl<H: Host> Duel<H> {
         if location == card.location && Some(player) == card.controller {
             return;
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable: false, zone, confirm: true, ret: 0, location_reason, pzone: false });
+        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable: false, zone, confirm: true, ret: 0, location_reason, pzone: false, rule: false });
+    }
+
+    /// `field::move_to_field(..., LOCATION_MZONE, ..., rule, LOCATION_REASON::SPSUMMON)`: a Special Summon into the
+    /// Monster Zone. `rule` is TRUE for a summon procedure (the Extra Monster Zone bits of `zone` are then not
+    /// offered on top of the zone count).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn move_to_field_spsummon(&mut self, target: CardId, move_player: Player, player: Player, positions: u32, zone: u32, rule: bool) {
+        if positions == 0 {
+            return;
+        }
+        let card = &self.cards[target.0 as usize];
+        if MZONE == card.location && Some(player) == card.controller {
+            return;
+        }
+        self.proc.emplace(Unit::MoveToField { target, move_player, player, location: MZONE, positions, enable: false, zone, confirm: true, ret: 0, location_reason: crate::zones::LOCATION_REASON_SPSUMMON, pzone: false, rule });
     }
 
     /// `field::move_to_field(..., ret = 2)`: a Trap Monster turned face-down returns to the Spell/Trap Zone.
     pub(crate) fn move_trap_monster_back(&mut self, target: CardId, player: Player, positions: u32) {
-        self.proc.emplace(Unit::MoveToField { target, move_player: player, player, location: SZONE, positions, enable: false, zone: 0xff, confirm: true, ret: 2, location_reason: 0, pzone: false });
+        self.proc.emplace(Unit::MoveToField { target, move_player: player, player, location: SZONE, positions, enable: false, zone: 0xff, confirm: true, ret: 2, location_reason: 0, pzone: false, rule: false });
     }
 
     /// `field::move_to_field(..., LOCATION_PZONE, ...)`: puts a Pendulum card into a free Pendulum Zone.
@@ -101,7 +116,7 @@ impl<H: Host> Duel<H> {
         if card.location == SZONE && card.pzone && Some(player) == card.controller {
             return;
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player, player, location: SZONE, positions, enable, zone, confirm, ret: 0, location_reason: 0, pzone: true });
+        self.proc.emplace(Unit::MoveToField { target, move_player, player, location: SZONE, positions, enable, zone, confirm, ret: 0, location_reason: 0, pzone: true, rule: false });
     }
 
     /// `field::move_to_field(..., ret = 1, ..., LOCATION_REASON::RETURN_TOFIELD)`: returns a temporarily banished card (`Duel.ReturnToField`).
@@ -113,7 +128,7 @@ impl<H: Host> Duel<H> {
         if location == card.location && Some(player) == card.controller {
             return;
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player: player, player, location, positions, enable: true, zone, confirm: true, ret: 1, location_reason: 0x9, pzone: false });
+        self.proc.emplace(Unit::MoveToField { target, move_player: player, player, location, positions, enable: true, zone, confirm: true, ret: 1, location_reason: 0x9, pzone: false, rule: false });
     }
 
     pub(crate) fn move_card_pz(&mut self, player: Player, id: CardId, location: u8, sequence: u32, pzone: bool) -> bool {
@@ -1538,7 +1553,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::process(Processors::MoveToField&)`, effect-free, a fresh card (`ret == 0`).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn move_to_field_unit(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, confirm: bool, ret: u8, location_reason: u32, pzone: bool, step: u16) -> Flow {
+    pub(super) fn move_to_field_unit(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, confirm: bool, ret: u8, location_reason: u32, pzone: bool, rule: bool, step: u16) -> Flow {
         let card = &self.cards[target.0 as usize];
         let is_field_spell = u64::from(card.data.card_type) & c::TYPE_FIELD != 0 && u64::from(card.data.card_type) & (c::TYPE_SPELL | c::TYPE_TRAP) != 0;
         match step {
@@ -1596,9 +1611,18 @@ impl<H: Host> Duel<H> {
                 } else {
                     crate::zones::LOCATION_REASON_TOFIELD
                 };
-                let (count, mut flag) = self.useable_count_other(Some(target), player.id(), location, move_player.id(), real_reason, zone);
-                // `zone & 0x60` only matters for explicit extra zones; not requested yet
-                assert!(location != MZONE || zone & 0x60 == 0 || zone == 0xff, "extra monster zone requests are not ported yet");
+                let (mut count, mut flag) = self.useable_count_card(Some(target), player.id(), location, move_player.id(), real_reason, zone);
+                if location == MZONE && zone & 0x60 != 0 && zone != 0xff && !rule {
+                    let pl = player;
+                    if zone & 0x20 != 0 && self.field.is_location_useable(pl, MZONE, 5) {
+                        flag &= !(1 << 5);
+                        count += 1;
+                    }
+                    if zone & 0x40 != 0 && self.field.is_location_useable(pl, MZONE, 6) {
+                        flag &= !(1 << 6);
+                        count += 1;
+                    }
+                }
                 if location == SZONE {
                     flag |= !zone;
                 }
