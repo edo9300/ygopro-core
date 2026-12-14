@@ -49,9 +49,10 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | `QUERY_CANNOT_ATTACK` (`EFFECT_CANNOT_ATTACK`, `ATTACK_DISABLED`, `FORBIDDEN`; face-up/face-down, attack/defense, hand) | all location queries at every prompt use flags `0x07ffffff`; `fork_extensions_vs_oracle.rs` |
 | Summon type on the three summon messages | every summon / special summon / flip scenario (the messages are compared byte for byte) |
 
-Not covered: `EFFECT_UNSTOPPABLE_ATTACK` (code 404) is refused by the effect-support gate, so the "unless unstoppable" term of
-`QUERY_CANNOT_ATTACK` cannot be reached in a port duel yet. `MSG_DECK_TOP` of an Xyz-material removal is created after the moves
-(see `processor/ops.rs`), so its message serial is counted after theirs (upstream numbers it before).
+`EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were
+already ported). Upstream creates `MSG_MOVE` before the card changes place and fills it in afterwards; the port builds it
+afterwards, so the move sites call `Duel::begin_msg` (report + number) at the point upstream creates the message.
+Other sites that build a message after the state change are not audited beyond what the scenarios cover.
 
 ## Harness (oracle side)
 

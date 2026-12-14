@@ -3,7 +3,7 @@
 //! Upstream: `Processors::SelectCard`, `Processors::SendTo` (rule moves to the Graveyard only,
 //! no effects), `field::send_to`, `field::parse_response_cards`.
 
-use super::{timing, Flow, Unit};
+use super::{emit, timing, Flow, Unit};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
 use crate::field::{DECK, GRAVE, HAND, MZONE};
@@ -694,6 +694,7 @@ impl<H: Host> Duel<H> {
                 if card.controller != Some(owner) || card.location != dest {
                     let before = card.clone();
                     let seq = card.sendto.sequence;
+                    self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
                     if let Some(holder) = before.overlay_target {
                         if !detach.contains(&holder) {
                             detach.push(holder);
@@ -708,7 +709,7 @@ impl<H: Host> Duel<H> {
                     let position = self.cards[id.0 as usize].sendto.position;
                     self.cards[id.0 as usize].position = position;
                     let card = &self.cards[id.0 as usize];
-                    emit!(self, |w| {
+                    emit(&mut self.out, |w| {
                         w.u8(c::MSG_MOVE as u8).u32(before.data.code);
                         before.write_info_location(w);
                         card.write_info_location(w);
@@ -751,6 +752,7 @@ impl<H: Host> Duel<H> {
             8 => {
                 let id = cv[*cvit];
                 let before = self.cards[id.0 as usize].clone();
+                self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
                 let oloc = before.location;
                 let controller = before.controller.unwrap_or(before.owner);
                 let seq = u32::from(self.returns_byte(2));
@@ -764,7 +766,7 @@ impl<H: Host> Duel<H> {
                 self.move_card_public(controller, id, crate::field::SZONE, seq);
                 self.cards[id.0 as usize].position = c::POS_FACEUP as u32;
                 let card = &self.cards[id.0 as usize];
-                emit!(self, |w| {
+                emit(&mut self.out, |w| {
                     w.u8(c::MSG_MOVE as u8).u32(before.data.code);
                     before.write_info_location(w);
                     card.write_info_location(w);
@@ -989,6 +991,7 @@ impl<H: Host> Duel<H> {
                     let Some(&id) = self.field.players[p].main.last() else { break };
                     self.card_reset(id, c::RESET_TOGRAVE as u32, c::RESET_EVENT as u32);
                     let before = self.cards[id.0 as usize].clone();
+                    self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
                     self.card_enable_field_effect(id, false);
                     if !self.core.current_chain.is_empty() {
                         self.core.just_sent_cards.push(id);
@@ -1001,7 +1004,7 @@ impl<H: Host> Duel<H> {
                     self.card_enable_field_effect(id, true);
                     self.cards[id.0 as usize].position = c::POS_FACEUP as u32;
                     let card = &self.cards[id.0 as usize];
-                    emit!(self, |w| {
+                    emit(&mut self.out, |w| {
                         w.u8(c::MSG_MOVE as u8).u32(before.data.code);
                         before.write_info_location(w);
                         card.write_info_location(w);

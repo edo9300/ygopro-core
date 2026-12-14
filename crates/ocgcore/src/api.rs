@@ -3,6 +3,7 @@
 //! The engine behind `Duel::advance` is not ported yet; the API shape and
 //! its validation are, so a consumer can already be written against it.
 
+use crate::processor::emit;
 use crate::card::{Card, CardId};
 use crate::field::{self, Field, PlayerField};
 use crate::message::Message;
@@ -2356,12 +2357,13 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
             return Ok(false);
         }
         let before = self.cards[card.0 as usize].clone();
+        self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
         if !self.move_card_pz(player, card, location as u8, seq, pzone) {
             return Ok(false);
         }
         if before.pzone != pzone {
             let after = &self.cards[card.0 as usize];
-            emit!(self, |w| {
+            emit(&mut self.out, |w| {
                 w.u8(c::MSG_MOVE as u8).u32(before.data.code);
                 before.write_info_location(w);
                 after.write_info_location(w);
@@ -4563,6 +4565,13 @@ impl<H: Host> Duel<H> {
     pub(crate) fn send_msg(&mut self, payload: &[u8]) {
         self.report_stat_changes();
         crate::wire::push_frame(&mut self.out, payload);
+        self.msg_serial += 1;
+    }
+
+    /// The creation of a message whose body is written later (upstream creates it, then changes the duel, then fills it in): the
+    /// stat changes are reported and the message numbered now; the frame is appended with the bare `processor::emit`.
+    pub(crate) fn begin_msg(&mut self) {
+        self.report_stat_changes();
         self.msg_serial += 1;
     }
 

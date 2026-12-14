@@ -175,6 +175,7 @@ impl<H: Host> Duel<H> {
                         return false;
                     }
                     let before = self.cards[id.0 as usize].clone();
+                    self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
                     if !self.core.current_chain.is_empty() && !self.core.just_sent_cards.contains(&id) {
                         self.core.just_sent_cards.push(id);
                     }
@@ -212,7 +213,7 @@ impl<H: Host> Duel<H> {
                     }
                     if pre_ctl == player {
                         let card = &self.cards[id.0 as usize];
-                        emit!(self, |w| {
+                        emit(&mut self.out, |w| {
                             w.u8(c::MSG_MOVE as u8).u32(before.data.code);
                             before.write_info_location(w);
                             card.write_info_location(w);
@@ -678,6 +679,11 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 let decktop_at = self.out.len();
+                // upstream creates (and so numbers) these messages here, before the moves
+                for _ in 0..decktop_msg.iter().filter(|&&m| m).count() {
+                    self.report_stat_changes();
+                    self.msg_serial += 1;
+                }
                 for id in cv {
                     self.cards[id.0 as usize].reason = (c::REASON_XYZ | c::REASON_MATERIAL) as u32;
                     self.card_reset(id, (c::RESET_LEAVE | c::RESET_OVERLAY) as u32, c::RESET_EVENT as u32);
@@ -690,6 +696,7 @@ impl<H: Host> Duel<H> {
                     }
                     self.card_clear_card_target(id);
                     let before = self.cards[id.0 as usize].clone();
+                    self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
                     if let Some(holder) = before.overlay_target {
                         self.card_xyz_remove(holder, id);
                     } else {
@@ -702,7 +709,7 @@ impl<H: Host> Duel<H> {
                     }
                     self.card_xyz_add(target, id);
                     let after = self.cards[id.0 as usize].clone();
-                    emit!(self, |w| {
+                    emit(&mut self.out, |w| {
                         w.u8(c::MSG_MOVE as u8).u32(before.data.code);
                         before.write_info_location(w);
                         after.write_info_location(w);
@@ -712,7 +719,6 @@ impl<H: Host> Duel<H> {
                 if decktop_msg[0] || decktop_msg[1] {
                     // upstream creates `MSG_DECK_TOP` before the moves and fills it afterwards (empty when the top is not visible)
                     let mut frames = Vec::new();
-                    let mut created = 0;
                     for p in 0..2usize {
                         if !decktop_msg[p] {
                             continue;
@@ -726,11 +732,8 @@ impl<H: Host> Duel<H> {
                         emit(&mut frames, |w| {
                             w.u8(c::MSG_DECK_TOP as u8).u8(p as u8).u32(taken).u32(code).u32(position);
                         });
-                        created += 1;
                     }
                     self.out.splice(decktop_at..decktop_at, frames);
-                    // (upstream numbers these before the moves; here they only count)
-                    self.msg_serial += created;
                 }
                 if !from_grave.is_empty() {
                     self.raise_event_cards(Some(from_grave), c::EVENT_LEAVE_GRAVE as u32, re, 0, rp, 0, 0);
@@ -1273,9 +1276,10 @@ impl<H: Host> Duel<H> {
     /// Writes the `MSG_MOVE` around an in-place reorder.
     fn emit_move_pair(&mut self, id: CardId, code: u32, change: impl FnOnce(&mut Self)) {
         let before = self.cards[id.0 as usize].clone();
+        self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
         change(self);
         let card = &self.cards[id.0 as usize];
-        emit!(self, |w| {
+        emit(&mut self.out, |w| {
             w.u8(c::MSG_MOVE as u8).u32(code);
             before.write_info_location(w);
             card.write_info_location(w);
@@ -1692,6 +1696,7 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 let before = self.cards[target.0 as usize].clone();
+                self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
                 let seq = before.temp_sequence;
                 // Upstream ignores the result of `field::move_card`. It really can fail: a Trap Monster turned
                 // face-down (`ret == 2`, without DUEL_TRAP_MONSTERS_NOT_USE_ZONE) is sent back to the Spell/Trap
@@ -1704,7 +1709,7 @@ impl<H: Host> Duel<H> {
                 card.position = position;
                 card.status &= !(c::STATUS_LEAVE_CONFIRMED as u32);
                 let card = &self.cards[target.0 as usize];
-                emit!(self, |w| {
+                emit(&mut self.out, |w| {
                     w.u8(c::MSG_MOVE as u8).u32(before.data.code);
                     before.write_info_location(w);
                     card.write_info_location(w);

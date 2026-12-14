@@ -1487,6 +1487,8 @@ impl<H: Host> Duel<H> {
                 c::EFFECT_ONLY_BE_ATTACKED, c::EFFECT_ONLY_ATTACK_MONSTER, c::EFFECT_MUST_ATTACK_MONSTER, c::EFFECT_EXTRA_ATTACK, c::EFFECT_EXTRA_ATTACK_MONSTER,
                 c::EFFECT_ATTACK_ALL, c::EFFECT_DIRECT_ATTACK, c::EFFECT_CANNOT_DIRECT_ATTACK, c::EFFECT_IGNORE_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET,
                 c::EFFECT_CANNOT_SELECT_BATTLE_TARGET, c::EFFECT_FIRST_ATTACK, c::EFFECT_MUST_ATTACK, c::EFFECT_BATTLE_DESTROY_REDIRECT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_MATCH_KILL, c::EFFECT_CANNOT_ATTACK_ANNOUNCE,
+                // read by `card_is_capable_attack(_announce)` and the Adjust attack-cancel step
+                c::EFFECT_UNSTOPPABLE_ATTACK,
             ]
             .contains(&u64::from(d.code))
             && d.handler.is_some();

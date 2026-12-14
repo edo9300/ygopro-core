@@ -23,14 +23,18 @@ end"
 }
 
 fn idle_only(name: &'static str, script: &'static str, position: u32, team: u8) {
+    idle_then(name, script, position, team, &[resp(7)], &[0x0b]);
+}
+
+fn idle_then(name: &'static str, script: &'static str, position: u32, team: u8, responses: &[Vec<u8>], expect: &[u8]) {
     // (the opponent's card for EFFECT_FORBIDDEN: the port does not offer our own forbidden monster the same idle commands)
     let (mine, theirs) = if team == 0 { (0, 1) } else { (1, 0) };
     run(&Scenario {
         name,
         script,
         cards: &[Card { team, position, ..MZONE0 }, Card { team: theirs, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: mine, code: 1, location: 0x04, sequence: 3, position: 0x1 }],
-        responses: &[resp(7)],
-        expect: &[0x0b],
+        responses,
+        expect,
         activations: None, draws: (0, 0),
     });
 }
@@ -43,11 +47,23 @@ fn cannot_attack_effects_set_the_query_field() {
         ("cannot attack", "EFFECT_CANNOT_ATTACK", ""),
         ("attack disabled", "EFFECT_ATTACK_DISABLED", ""),
         ("forbidden", "EFFECT_FORBIDDEN", ""),
-        // (EFFECT_UNSTOPPABLE_ATTACK, code 404, is refused by the port's effect-support gate, so the "unless unstoppable" term of
-        // the query is not reachable in a port duel yet)
+        ("cannot attack, unstoppable", "EFFECT_CANNOT_ATTACK", "unstoppable"),
+        ("attack disabled, unstoppable", "EFFECT_ATTACK_DISABLED", "unstoppable"),
+        ("forbidden, unstoppable", "EFFECT_FORBIDDEN", "unstoppable"),
+        ("unstoppable alone", "EFFECT_UNSTOPPABLE_ATTACK", ""),
     ] {
-        let _ = extra;
-        let script = single(code, "");
+        let mut script = single(code, "");
+        if extra == "unstoppable" {
+            script = script.replace(
+                "end",
+                "  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_SINGLE)
+  e2:SetCode(EFFECT_UNSTOPPABLE_ATTACK)
+  e2:SetRange(LOCATION_MZONE)
+  c:RegisterEffect(e2)
+end",
+            );
+        }
         let script = leak(script);
         let team = u8::from(code == "EFFECT_FORBIDDEN");
         idle_only(leak(format!("{name} face-up attack")), script, 0x1, team);
