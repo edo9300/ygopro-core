@@ -390,3 +390,11 @@ fn p2_single_cannot_activate_cards_play_the_same_in_both_cores() {
     let codes = [712_559u32, 7_044_562, 8_820_526, 10_928_224, 12_152_769, 16_938_770, 21_862_633, 29_369_059, 32_061_744, 33_438_666, 39_695_323, 48_422_921, 48_940_337, 49_904_658, 53_989_821, 57_775_790, 60_709_218, 60_822_251, 79_759_861, 81_000_306, 98_570_539];
     real_cards("CANNOT_ACTIVATE", &codes, 8, 200);
 }
+
+/// The remaining one-card shapes: Vicious Claw (`FIELD` `EFFECT_CANNOT_USE_AS_COST`), Forbidden Ritual Art (`FIELD` `EFFECT_EXTRA_RITUAL_MATERIAL`),
+/// Number 26: Spaceway Octobypass (`SINGLE` `EFFECT_CANNOT_SELECT_BATTLE_TARGET`), Explossum, Mistaken Accusation. The random lockstep
+/// rarely reaches the runtime registration of these; the card-targeted `ocg-diff` pool (`docs`) is the measurement that does.
+#[test]
+fn p2_one_card_shapes_play_the_same_in_both_cores() {
+    real_cards("one-card shapes", &[75_524_092, 12_157_563, 39_622_156, 38_210_374, 89_883_517], 20, 300);
+}
