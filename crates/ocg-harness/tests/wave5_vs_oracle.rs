@@ -282,3 +282,32 @@ fn copy_and_replace_effect_of_a_card_without_a_loaded_script() {
         &[SPELL, card(0, 1, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
     );
 }
+
+#[test]
+fn getters_take_summon_context_arguments() {
+    // `GetCode` / `GetType` / `GetAttribute` / `GetRace` / `GetSetCard` / `IsSetCard` / `IsSummonCode` and the property predicates with
+    // `(scard, sumtype, playerid)`; the stat getters (`GetLevel`, `GetRank`, `GetLink`) ignore extra arguments. A property effect
+    // with an operation only applies when the operation accepts the summon context.
+    run_spell(
+        "summon context getters",
+        "    local m = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local sc = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    local function reg(code, value, accept)
+      local x = Effect.CreateEffect(m)
+      x:SetType(EFFECT_TYPE_SINGLE) x:SetCode(code) x:SetValue(value)
+      x:SetOperation(function(e, scard, sumtype, player) Debug.Message('op', code, scard == sc, sumtype, player) return accept end)
+      m:RegisterEffect(x)
+    end
+    reg(EFFECT_ADD_CODE, 4444, true) reg(EFFECT_ADD_TYPE, TYPE_TUNER, true) reg(EFFECT_ADD_RACE, RACE_DRAGON, false)
+    reg(EFFECT_ADD_ATTRIBUTE, ATTRIBUTE_LIGHT, true) reg(EFFECT_ADD_SETCODE, 0x123, true)
+    local function show(tag, ...) Debug.Message(tag, ...) end
+    show('code', m:GetCode(), m:GetCode(sc, SUMMON_TYPE_FUSION, tp), m:GetCode(sc, SUMMON_TYPE_SYNCHRO))
+    show('type', m:GetType(), m:GetType(sc, SUMMON_TYPE_SYNCHRO, tp), m:GetType(nil, SUMMON_TYPE_FUSION))
+    show('race', m:GetRace(), m:GetRace(sc, SUMMON_TYPE_LINK, tp), m:GetAttribute(), m:GetAttribute(sc, SUMMON_TYPE_XYZ, tp))
+    show('set', m:IsSetCard(0x123), m:IsSetCard(0x123, sc, SUMMON_TYPE_SYNCHRO, tp), m:IsSetCard({0x1, 0x123}, sc, SUMMON_TYPE_XYZ), #{m:GetSetCard(sc, SUMMON_TYPE_SYNCHRO, tp)})
+    show('summon code', m:IsSummonCode(sc, SUMMON_TYPE_SYNCHRO, tp, 4444), m:IsSummonCode(sc, SUMMON_TYPE_SYNCHRO, tp, 1, 2), m:IsSummonCode(nil, 0, 2, 4444, 9))
+    show('is', m:IsType(TYPE_TUNER, sc, SUMMON_TYPE_SYNCHRO, tp), m:IsRace(RACE_DRAGON, sc, SUMMON_TYPE_LINK, tp), m:IsAttribute(ATTRIBUTE_LIGHT, sc, SUMMON_TYPE_XYZ, tp), m:IsExactType(TYPE_TUNER, sc, SUMMON_TYPE_SYNCHRO, tp))
+    show('stats', m:GetLevel(sc, SUMMON_TYPE_SYNCHRO, tp), m:GetRank(sc), m:GetLink(sc, 1, 2), m:GetLinkMarker(sc))",
+        &[SPELL, card(0, 1, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
+    );
+}

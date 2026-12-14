@@ -83,15 +83,11 @@ fn get_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// A getter that goes through the duel (effects applied); `$refuse` rejects the optional
-/// summon-context arguments that are not supported yet.
+/// A getter that goes through the duel (effects applied); extra arguments are ignored, as upstream does.
 macro_rules! effect_getter {
-    ($name:ident, $method:ident, $refuse:expr) => {
+    ($name:ident, $method:ident) => {
         fn $name(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
             let id = CardId::from_lua(cx, 1)?;
-            if $refuse && cx.arg_count() > 1 {
-                return Err(ScriptError::new("summon-context arguments are not supported yet"));
-            }
             let v = duel_of(cx)?.$method(id);
             cx.push_integer(i64::try_from(v).unwrap_or(i64::MAX));
             Ok(Flow::Return)
@@ -114,8 +110,8 @@ fn get_race(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.push_integer(i64::try_from(v).unwrap_or(i64::MAX));
     Ok(Flow::Return)
 }
-effect_getter!(get_level, card_get_level, false);
-effect_getter!(get_rank, card_get_rank, false);
+effect_getter!(get_level, card_get_level);
+effect_getter!(get_rank, card_get_rank);
 
 /// `Card:GetType()`: the current type, effects applied.
 fn get_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
@@ -140,8 +136,8 @@ getter!(get_original_level, |k| {
 getter!(get_original_rank, |k| if k.data().card_type & c::TYPE_XYZ as u32 == 0 { 0 } else { i64::from(k.data().level) });
 getter!(get_original_left_scale, |k| i64::from(k.data().left_scale));
 getter!(get_original_right_scale, |k| i64::from(k.data().right_scale));
-effect_getter!(get_link, card_get_link, false);
-effect_getter!(get_link_marker, card_get_link_marker, false);
+effect_getter!(get_link, card_get_link);
+effect_getter!(get_link_marker, card_get_link_marker);
 /// An attack/defense getter: the current value (effects applied), never negative.
 macro_rules! stat_getter {
     ($name:ident, $stat:expr) => {
