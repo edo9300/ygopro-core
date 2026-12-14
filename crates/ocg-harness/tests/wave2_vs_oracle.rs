@@ -254,3 +254,28 @@ end",
         None,
     );
 }
+
+#[test]
+fn rock_paper_scissors_repeats_on_a_tie_by_default() {
+    // `Duel.RockPaperScissors()` has `repeat = true` by default: after a tie (both show 1) the prompt is asked again
+    // (Transmission Gear loops forever against an always-tying player in the oracle).
+    run(&Scenario {
+        name: "rps default repeat",
+        script: "
+function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION)
+  e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    local r = Duel.RockPaperScissors()
+    Duel.Damage(tp, 100 + r, REASON_EFFECT)
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[card(0, 0, 0x04, 0, 0x1)],
+        responses: &[resp(5), resp(-1), resp(-1), resp(1), resp(1), resp(1), resp(2), vec![0xfe]],
+        expect: &[0x0b, 0x85, 0x5b],
+        activations: None,
+        draws: (0, 0),
+    });
+}

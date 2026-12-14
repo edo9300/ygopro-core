@@ -1934,7 +1934,8 @@ fn announce_card_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Duel.RockPaperScissors(repeat)`: 0 when the first player wins, 1 for the second, 2 for a tie.
 fn rock_paper_scissors(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let repeat = opt_bool(cx, 1)?;
+    // upstream `lua_get<bool, true>`: the argument defaults to true (a tie repeats the game)
+    let repeat = if cx.arg_count() >= 1 && !cx.is_nil(1) { bool::from_lua(cx, 1)? } else { true };
     duel(cx)?.start_rock_paper_scissors(repeat);
     Ok(Flow::YieldThen(rps_done))
 }
