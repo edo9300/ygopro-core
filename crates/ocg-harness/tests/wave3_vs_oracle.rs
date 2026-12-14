@@ -48,16 +48,10 @@ end",
         draws: (0, 0),
     };
     // The order is address-dependent in the oracle (the pointer hash of an `unordered_map`): when two effects of the card land in
-    // one bucket the oracle's order is not newest-first, so one mismatch in a few tries is the oracle's own noise. Without the
-    // port's fix every try differs.
-    let mut last = None;
-    for _ in 0..8 {
-        match std::panic::catch_unwind(|| run(&scenario)) {
-            Ok(()) => return,
-            Err(e) => last = Some(e),
-        }
-    }
-    std::panic::resume_unwind(last.expect("a failed try"));
+    // one bucket the oracle's order is not newest-first. So the port must match in most tries (newest-first is the common
+    // case); an oldest-first port matches only in the rare tries with a collision.
+    let passes = (0..12).filter(|_| std::panic::catch_unwind(|| run(&scenario)).is_ok()).count();
+    assert!(passes >= 8, "the port matched the oracle's remove-hint order in only {passes} of 12 tries");
 }
 
 #[test]
