@@ -1645,7 +1645,10 @@ impl<H: Host> Duel<H> {
         let p = usize::from(player.id());
         if reason & c::REASON_RULE as u32 == 0 {
             // `is_player_can_draw`
-            assert!(self.filter_player_effect(player.id(), c::EFFECT_CANNOT_DRAW).is_empty(), "EFFECT_CANNOT_DRAW effects are not ported yet");
+            if self.is_player_affected_by_effect(player.id(), c::EFFECT_CANNOT_DRAW).is_some() {
+                self.set_returns_i32(0);
+                return Flow::Done;
+            }
         }
         if *count == 0 {
             self.set_returns_i32(0);
@@ -2856,8 +2859,11 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let Some(controller) = card.controller else { return true };
-        // the unique-on-field check is not ported; `STATUS_FORBIDDEN` is not modelled
+        if crate::script::lua::DuelAccess::check_unique_onfield(self, id, controller.id(), c::LOCATION_MZONE as u32, None) {
+            return false;
+        }
         if !crate::script::lua::DuelAccess::player_can_flip_summon_card(self, controller.id(), id)
+            || self.cards[id.0 as usize].status as u64 & c::STATUS_FORBIDDEN != 0
             || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_FLIP_SUMMON as u32).is_some()
             || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POSITION as u32).is_some()
         {

@@ -38,7 +38,7 @@ fn second_code(code: u32) -> u32 {
 
 impl<H: Host> Duel<H> {
     fn last_plain_add_code(&mut self, card: CardId) -> Option<EffectId> {
-        let effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), false);
+        let effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), true);
         effects.into_iter().rev().find(|&e| self.effects[e.0 as usize].operation == 0)
     }
 
@@ -207,6 +207,40 @@ impl<H: Host> Duel<H> {
             }
         }
         codes.into_iter().collect()
+    }
+
+    /// The code set of `Card.IsSummonCode` (upstream: `LUA_FUNCTION(IsSummonCode)`): the current names, then every conditional
+    /// `EFFECT_ADD_CODE` inserts, `EFFECT_REMOVE_CODE` removes and `EFFECT_CHANGE_CODE` replaces (unlike `get_summon_code`, the
+    /// current names are in the set before the effects run).
+    pub(crate) fn card_is_summon_code_set(&mut self, card: CardId, ctx: SummonCtx) -> std::collections::BTreeSet<u32> {
+        let mut effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), false);
+        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_REMOVE_CODE).unwrap(), false));
+        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_CHANGE_CODE).unwrap(), true));
+        let mut codes = std::collections::BTreeSet::new();
+        codes.insert(self.card_get_code(card));
+        let another = self.card_get_another_code(card);
+        if another != 0 {
+            codes.insert(another);
+        }
+        for e in effects {
+            let (code, operation) = {
+                let d = &self.effects[e.0 as usize];
+                (u64::from(d.code), d.operation)
+            };
+            if operation == 0 || !self.summon_condition(operation, ctx) {
+                continue;
+            }
+            let value = u32::try_from(self.effect_get_value(e, Some(card), &[]) & 0xffff_ffff).unwrap_or(0);
+            if code == c::EFFECT_ADD_CODE {
+                codes.insert(value);
+            } else if code == c::EFFECT_REMOVE_CODE {
+                codes.remove(&value);
+            } else {
+                codes.clear();
+                codes.insert(value);
+            }
+        }
+        codes
     }
 
     /// Upstream: `card::get_summon_set_card`.

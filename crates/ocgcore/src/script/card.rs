@@ -1967,13 +1967,15 @@ fn set_turn_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Card:GetOriginalCodeRule()`.
+/// `Card:GetOriginalCodeRule()`: the original code in the duel and, with an `EFFECT_ADD_CODE` effect, its value.
 fn get_original_code_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
-    let Some((code, _)) = duel_of(cx)?.card_original_code_rule(id) else {
-        return Err(ScriptError::new("EFFECT_ADD_CODE effects are not ported yet"));
-    };
+    let (code, other) = duel_of(cx)?.card_original_code_rule(id);
     cx.push_integer(i64::from(code));
+    if let Some(other) = other {
+        cx.push_integer(i64::from(other));
+        return Ok(Flow::Return);
+    }
     Ok(Flow::Return)
 }
 
@@ -1981,9 +1983,8 @@ fn get_original_code_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn is_original_code_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    let Some((code1, code2)) = duel_of(cx)?.card_original_code_rule(id) else {
-        return Err(ScriptError::new("EFFECT_ADD_CODE effects are not ported yet"));
-    };
+    let (code1, other) = duel_of(cx)?.card_original_code_rule(id);
+    let code2 = other.unwrap_or(0);
     let mut found = false;
     cx.for_each_table_or_stack(2, |cx| {
         if found || cx.is_nil(-1) {
@@ -2065,26 +2066,21 @@ fn is_direct_attacked(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Card:IsSummonCode(scard, sumtype, player, code...)`. Code effects with an operation
-/// (conditional on the summon) are not ported.
+/// `Card:IsSummonCode(scard, sumtype, player, code...)`.
 fn is_summon_code(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(5)?;
-    let _scard = Option::<CardId>::from_lua(cx, 2)?;
-    let _sumtype = u64::from_lua(cx, 3)?;
-    let _player = Option::<u8>::from_lua(cx, 4)?;
-    if duel_of(cx)?.card_has_conditional_code_effect(id) {
-        return Err(ScriptError::new("conditional EFFECT_ADD_CODE/REMOVE_CODE/CHANGE_CODE effects are not ported yet"));
-    }
-    let code1 = duel_of(cx)?.card_get_code(id);
-    let code2 = duel_of(cx)?.card_get_another_code(id);
+    let scard = Option::<CardId>::from_lua(cx, 2)?;
+    let sumtype = u64::from_lua(cx, 3)?;
+    let player = Option::<u8>::from_lua(cx, 4)?.unwrap_or(2);
+    let codes = duel_of(cx)?.card_is_summon_code_set(id, scard, sumtype, player);
     let mut found = false;
     cx.for_each_table_or_stack(5, |cx| {
         if found || cx.is_nil(-1) {
             return Ok(());
         }
         let t = u32::from_lua(cx, -1)?;
-        found = code1 == t || (code2 != 0 && code2 == t);
+        found = codes.contains(&t);
         Ok(())
     })?;
     cx.push_boolean(found);

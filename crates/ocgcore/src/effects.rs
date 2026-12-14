@@ -469,17 +469,13 @@ impl<H: Host> Duel<H> {
         }
     }
 
-    /// Upstream: `card::remove_effect`. Counter-permit and unique-check codes (which need more
-    /// state) are refused. The disable-check bookkeeping is skipped: no admitted effect can
+    /// Upstream: `card::remove_effect`. The disable-check bookkeeping is skipped: no admitted effect can
     /// disable anything.
     pub(crate) fn card_remove_effect(&mut self, card_id: CardId, effect_id: EffectId) -> Result<(), String> {
         let (kind, code, flag, reset_flag) = {
             let d = &self.effects[effect_id.0 as usize];
             (d.kind, u64::from(d.code), d.flag[0], d.reset_flag)
         };
-        if code == c::EFFECT_UNIQUE_CHECK {
-            return Err("removing a unique-check effect is not supported yet".to_owned());
-        }
         let fx = &mut self.cards[card_id.0 as usize].effects;
         let container = if kind & ty(c::EFFECT_TYPE_SINGLE) != 0 {
             &mut fx.single
@@ -574,6 +570,12 @@ impl<H: Host> Duel<H> {
         if flag & FLAG_CLIENT_HINT != 0 {
             let description = self.effects[effect_id.0 as usize].description;
             self.emit_card_hint(card_id, c::CHINT_DESC_REMOVE as u8, description);
+        }
+        if code == c::EFFECT_UNIQUE_CHECK {
+            self.remove_unique_card(card_id);
+            let k = &mut self.cards[card_id.0 as usize];
+            k.unique_pos = [0; 2];
+            k.unique_code = 0;
         }
         Ok(())
     }
@@ -699,8 +701,25 @@ impl<H: Host> Duel<H> {
             if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_TOFIELD | c::RESET_TURN_SET) {
                 self.cards[card_id.0 as usize].counters.clear();
             }
+            if any(c::RESET_TOFIELD) {
+                self.cards[card_id.0 as usize].pre_equip_target = None;
+            }
             if any(c::RESET_DISABLE) {
-                assert!(self.cards[card_id.0 as usize].counters.values().all(|n| n[1] == 0), "resetting the permitted counters on RESET_DISABLE is not ported yet");
+                // the counters that only the disabled effect permits (`counters[kind][1]`) are removed, with a message
+                let kinds: Vec<(u16, u16)> = self.cards[card_id.0 as usize].counters.iter().filter(|(_, n)| n[1] > 0).map(|(&k, n)| (k, n[1])).collect();
+                for (kind, n) in kinds {
+                    let card = &self.cards[card_id.0 as usize];
+                    emit!(self, |w| {
+                        w.u8(c::MSG_REMOVE_COUNTER as u8).u16(kind).u8(card.controller.map_or(2, crate::types::Player::id)).u8(card.location).u8(card.sequence as u8).u16(n);
+                    });
+                    let counters = &mut self.cards[card_id.0 as usize].counters;
+                    if let Some(entry) = counters.get_mut(&kind) {
+                        entry[1] = 0;
+                        if entry[0] == 0 {
+                            counters.remove(&kind);
+                        }
+                    }
+                }
             }
             if any(base | c::RESET_OVERLAY | c::RESET_MSCHANGE | c::RESET_LEAVE | c::RESET_TOFIELD | c::RESET_TURN_SET) {
                 // `reset_effect_count`: every count-limited effect of the card is recharged

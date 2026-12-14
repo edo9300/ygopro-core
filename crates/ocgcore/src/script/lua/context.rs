@@ -552,7 +552,7 @@ pub(crate) trait DuelAccess {
     /// `Card:SetHint`: emits `MSG_CARD_HINT`.
     fn card_hint(&mut self, card: crate::ids::CardId, hint: u8, value: u64);
     /// Whether an `EFFECT_ADD_CODE`/`REMOVE_CODE`/`CHANGE_CODE` effect with an operation applies to the card.
-    fn card_has_conditional_code_effect(&mut self, card: crate::ids::CardId) -> bool;
+    fn card_is_summon_code_set(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>, sumtype: u64, player: u8) -> Vec<u32>;
     /// `Card:CheckEquipTarget` / `CheckUnionTarget`: `limit_code` is `EFFECT_EQUIP_LIMIT` or `EFFECT_UNION_LIMIT`.
     fn card_check_equip_like(&mut self, card: crate::ids::CardId, target: crate::ids::CardId, limit_code: u32) -> bool;
     fn start_equip(&mut self, player: u8, equip_card: crate::ids::CardId, target: crate::ids::CardId, faceup: bool, is_step: bool);
@@ -732,7 +732,7 @@ pub(crate) trait DuelAccess {
     fn card_ritual_level(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>) -> u32;
     fn card_check_xyz_level(&mut self, card: crate::ids::CardId, xyz: Option<crate::ids::CardId>, lv: u32) -> bool;
     fn card_is_not_tuner(&mut self, card: crate::ids::CardId, scard: Option<crate::ids::CardId>, player: u8) -> bool;
-    fn card_original_code_rule(&mut self, card: crate::ids::CardId) -> Option<(u32, u32)>;
+    fn card_original_code_rule(&mut self, card: crate::ids::CardId) -> (u32, Option<u32>);
     fn effect_activatable_lua(&mut self, effect: crate::ids::EffectId, player: u8, neglect_loc: bool, neglect_target: bool) -> bool;
     fn lua_change_target_cards(&mut self, chaincount: u8, targets: Vec<crate::ids::CardId>);
     fn lua_change_target_player(&mut self, chaincount: u8, player: u8);

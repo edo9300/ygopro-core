@@ -248,11 +248,6 @@ impl Card {
 
     // ---- getters (no-effect case) ----
 
-    /// Upstream: `card::get_code`. With no effects: the alias if there is one, else the code.
-    pub(crate) fn code(&self) -> u32 {
-        if self.data.alias != 0 { self.data.alias } else { self.data.code }
-    }
-
 
     /// Upstream: `card::get_level`.
     pub(crate) fn level(&self) -> u32 {
@@ -335,7 +330,7 @@ impl Card {
     ///
     /// Each requested field is `u16 size, u32 flag, value`; `IS_PUBLIC` and the terminating
     /// `QUERY_END` are always written.
-    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, equip_target: Option<&Card>, card_type: u32, props: (u32, u64, [u32; 2]), stats: Option<[i32; 6]>, cannot_attack: bool, targets: &[&Card], materials: &[u32], w: &mut Writer) {
+    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, equip_target: Option<&Card>, card_type: u32, props: (u32, u64, [u32; 2], u32), stats: Option<[i32; 6]>, cannot_attack: bool, targets: &[&Card], materials: &[u32], w: &mut Writer) {
         let field32 = |w: &mut Writer, flag: u32, v: u32| {
             if flags & flag != 0 {
                 w.u16(8).u32(flag).u32(v);
@@ -343,7 +338,7 @@ impl Card {
         };
         field32(w, QUERY_CODE, self.data.code);
         field32(w, QUERY_POSITION, self.position);
-        field32(w, QUERY_ALIAS, self.code());
+        field32(w, QUERY_ALIAS, props.3);
         field32(w, QUERY_TYPE, card_type);
         // `stats`: level, rank, attack, defense, base attack and base defense after the stat effects
         field32(w, QUERY_LEVEL, stats.map_or_else(|| self.level(), |s| s[0].cast_unsigned()));
@@ -511,7 +506,7 @@ mod tests {
     #[test]
     fn query_always_ends_with_public_and_end_markers() {
         let mut w = Writer::new();
-        card(TYPE_MONSTER, 4).write_infos(0, false, None, None, 0, (0, 0, [0, 0]), None, false, &[], &[], &mut w);
+        card(TYPE_MONSTER, 4).write_infos(0, false, None, None, 0, (0, 0, [0, 0], 0), None, false, &[], &[], &mut w);
         // IS_PUBLIC (u16 5, u32 flag, u8) then QUERY_END (u16 4, u32 flag)
         assert_eq!(w.finish().len(), 7 + 6);
     }
