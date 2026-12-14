@@ -65,16 +65,16 @@ fn different_dimension_ground_banishes_a_card_sent_from_the_deck() {
 }
 
 #[test]
-fn flip_summonable_after_the_monster_turned_itself_face_down() {
-    // Ghostrick Skeleton turns itself face-down (Duel.ChangePosition by its own ignition effect); the idle
-    // prompt after the chain must list the same repositionable cards in both cores.
+fn not_flip_summonable_after_attacking_and_turning_face_down() {
+    // Ghostrick Skeleton attacks directly, then (Main Phase 2) turns itself face-down; `announce_count > 0`
+    // keeps it out of the flip-summonable (repositionable) list of the idle prompt in the oracle.
     run_with(&Scenario {
-        name: "ghostrick skeleton",
+        name: "attacked then turned face-down",
         script: "-- keep scripts: 51196805",
-        cards: &[card(0, 51196805, 0x04, 0, 0x1)],
-        responses: &[resp(5), resp(-1), resp(-1), AUTO_PASS.to_vec()],
+        cards: &[card(1, 51196805, 0x04, 0, 0x1)],
+        responses: &[resp(7), vec![0xfe], resp(6), vec![0xfe], resp(1), vec![0xfe], resp(2), vec![0xfe], resp(5), vec![0xfe], AUTO_PASS.to_vec()],
         expect: &[0x0b, 0x35],
-        activations: None, draws: (0, 0),
+        activations: None, draws: (0, 1),
     }, true, None);
 }
 
