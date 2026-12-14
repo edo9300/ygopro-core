@@ -104,6 +104,11 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
         for (code, text) in texts {
             c = c.with_script(&format!("c{code}.lua"), &text);
         }
+        // the lines after the `-- keep scripts:` line, when there are any, are the synthetic card's script (next to the real ones)
+        let rest: Vec<&str> = list.lines().skip(1).collect();
+        if rest.iter().any(|l| !l.trim().is_empty()) {
+            c = c.with_script(&format!("c{card}.lua"), &format!("local s = self_table\n{}", rest.join("\n")));
+        }
         c
     } else if let Some(code) = real {
         let text = base.script(&format!("c{code}.lua")).expect("the real card has a script");

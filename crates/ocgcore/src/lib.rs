@@ -21,6 +21,7 @@ pub mod card;
 mod card_link;
 mod card_props;
 mod chain;
+mod gate;
 pub(crate) mod field;
 pub mod effect_logic;
 pub mod effects;

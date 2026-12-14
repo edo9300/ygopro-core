@@ -34,7 +34,7 @@ fn answer(r: &mut Responder, pick: &mut Responder, p: &Prompt) -> Vec<u8> {
 }
 
 /// One card, one seed. `Ok(frames_seen)` when both cores agreed to the end of the run.
-fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses: usize) -> Result<usize, String> {
+pub fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_responses: usize) -> Result<usize, String> {
     let mut monsters: Vec<u32> = base.codes().filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ == 0x21 && r.level == 4 && r.attack == 1000)).collect();
     monsters.sort_unstable();
     let filler = monsters[1];

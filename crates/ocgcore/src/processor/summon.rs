@@ -360,7 +360,22 @@ impl<H: Host> Duel<H> {
                     return Flow::Done;
                 }
                 if self.cards[target.0 as usize].location == MZONE {
-                    return Flow::Done; // a Gemini summon needs EFFECT_GEMINI_SUMMONABLE
+                    // a Gemini summon: no procedure, the card is already on the field
+                    if self.cards[target.0 as usize].position & c::POS_FACEDOWN as u32 != 0 {
+                        return Flow::Done;
+                    }
+                    let extra_count = self.card_is_affected_by_effect(target, c::EFFECT_EXTRA_SUMMON_COUNT as u32).is_some();
+                    if !ignore_count && (self.core.extra_summon[p] || !extra_count) && self.core.summon_count[p] >= self.summon_count_limit(p as u8) {
+                        return Flow::Done;
+                    }
+                    if self.card_is_affected_by_effect(target, c::EFFECT_GEMINI_SUMMONABLE as u32).is_none() || self.card_is_affected_by_effect(target, c::EFFECT_GEMINI_STATUS as u32).is_some() {
+                        return Flow::Done;
+                    }
+                    if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x1200_0000, player.id(), target, player.id(), false) {
+                        return Flow::Done;
+                    }
+                    self.cards[target.0 as usize].material_cards.clear();
+                    return Flow::Next;
                 }
                 let (res, eset) = self.card_filter_summon_procedure(target, player, ignore_count, min_tribute, zone);
                 if let Some(pe) = *proc_effect {
@@ -395,6 +410,10 @@ impl<H: Host> Duel<H> {
             }
             1 => {
                 let extras = self.card_filter_effect(target, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true);
+                if self.cards[target.0 as usize].location == MZONE {
+                    *extra = if !ignore_count && !self.core.extra_summon[p] { extras.first().copied() } else { None };
+                    return Flow::Jump(4);
+                }
                 if proc_effect.is_none() {
                     let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                     *proc_effect = *self.core.summon_choices.get(choice).expect("the selected option names an ordinary Summon or a procedure");
@@ -497,7 +516,10 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             5 => {
-                if proc_effect.is_some() {
+                let gemini = self.cards[target.0 as usize].location == MZONE;
+                if gemini {
+                    // nothing to pay or release
+                } else if proc_effect.is_some() {
                     if self.returns_i32() == 0 {
                         return Flow::Done;
                     }
@@ -514,7 +536,45 @@ impl<H: Host> Duel<H> {
                         self.proc.emplace(Unit::ExecuteOperation { effect: e, player: player.id() });
                     }
                 }
-                if proc_effect.is_some() { Flow::Jump(6) } else { Flow::Next }
+                if gemini { Flow::Jump(9) } else if proc_effect.is_some() { Flow::Jump(6) } else { Flow::Next }
+            }
+            10 => {
+                // the Gemini summon: the monster stays where it is and gains the Gemini status
+                self.card_enable_field_effect(target, false);
+                let seq = self.cards[target.0 as usize].sequence;
+                {
+                    let k = &mut self.cards[target.0 as usize];
+                    k.summon_location = MZONE;
+                    k.summon_sequence = u32::from(seq);
+                    k.summon_type |= 0x1000_0000; // SUMMON_TYPE_NORMAL
+                    k.reason_effect = None;
+                    k.reason_player = player.id();
+                }
+                crate::script::lua::DuelAccess::card_enable_gemini_state(self, target);
+                Flow::Next
+            }
+            11 => {
+                if ignore_count {
+                    return Flow::Next;
+                }
+                match *extra {
+                    None => self.core.summon_count[p] += 1,
+                    Some(pextra) => {
+                        self.core.extra_summon[p] = true;
+                        if let Some(handler) = self.effect_get_handler(pextra) {
+                            let code = self.cards[handler.0 as usize].data.code;
+                            emit!(self, |w| {
+                                w.u8(c::MSG_HINT as u8).u8(c::HINT_CARD as u8).u8(0).u64(u64::from(code));
+                            });
+                        }
+                        if self.effects[pextra.0 as usize].operation != 0 {
+                            self.core.proc_params = vec![super::ProcParam::Card(target)];
+                            self.events.sub_solving_event.push(crate::chain::TEvent::default());
+                            self.proc.emplace(Unit::ExecuteOperation { effect: pextra, player: player.id() });
+                        }
+                    }
+                }
+                Flow::Next
             }
             13 => {
                 if self.core.current_chain.is_empty() {
