@@ -1094,7 +1094,23 @@ fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
     let effect = EffectId::from_lua(cx, 2)?;
-    let _forced = Option::<bool>::from_lua(cx, 3)?.unwrap_or(false);
+    let forced = Option::<bool>::from_lua(cx, 3)?.unwrap_or(false);
+    {
+        // an effect owned by the temp card is dropped; unless `forced`, a card that the reason effect does not affect
+        // (immune to it) does not get the effect either: it is freed with the reset effects
+        let duel = duel_of(cx)?;
+        if duel.temp_card().is_some() && duel.effect_owner_card(effect) == duel.temp_card() {
+            return Ok(Flow::Return);
+        }
+        if !forced {
+            if let Some(re) = duel.reason_effect_value() {
+                if duel.card_immune_to_effect(card, re) == Some(true) {
+                    duel.push_reseted_effect(effect);
+                    return Ok(Flow::Return);
+                }
+            }
+        }
+    }
     let duel = cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))?;
     let id = match duel.effect_mut(effect) {
         None => return Err(ScriptError::new("Attempting to access deleted object.")),

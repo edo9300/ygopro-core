@@ -584,6 +584,8 @@ pub(crate) trait DuelAccess {
     fn life_points(&self, player: u8) -> Option<i32>;
     /// Upstream: `field::temp_card`, the code-0 card that owns global effects.
     fn temp_card(&self) -> Option<crate::ids::CardId>;
+    /// `core.reseted_effects.insert(effect)`.
+    fn push_reseted_effect(&mut self, effect: crate::ids::EffectId);
     /// The id the next created card gets.
     fn next_card_id(&self) -> crate::ids::CardId;
     /// Creates the temporary card with its Lua object.

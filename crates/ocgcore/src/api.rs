@@ -2516,6 +2516,10 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         }
     }
 
+    fn push_reseted_effect(&mut self, effect: crate::ids::EffectId) {
+        self.field.effects.reseted.push(effect);
+    }
+
     fn temp_card(&self) -> Option<CardId> {
         self.core.temp_card
     }

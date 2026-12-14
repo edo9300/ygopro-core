@@ -112,3 +112,45 @@ end",
         draws: (0, 0),
     });
 }
+
+#[test]
+fn registering_an_effect_on_a_card_immune_to_the_reason_effect_is_dropped() {
+    // `Card.RegisterEffect` without `forced`: when a reason effect is running and the card is immune to it
+    // (`!card::is_affect_by_effect(reason_effect)`), the effect is not registered and goes to `reseted_effects`
+    // (Gingerbread House's +600 on a Dragunity attacker under Dragunity Draft).
+    run(&Scenario {
+        name: "register on immune card",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION)
+  e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    local im = Effect.CreateEffect(e:GetHandler())
+    im:SetType(EFFECT_TYPE_SINGLE)
+    im:SetCode(EFFECT_IMMUNE_EFFECT)
+    im:SetValue(function(e, te) return te:GetOwnerPlayer() == 0 end)
+    g:RegisterEffect(im, true)
+    Duel.AdjustInstantly(g)
+    local before = g:GetAttack()
+    local u = Effect.CreateEffect(e:GetHandler())
+    u:SetType(EFFECT_TYPE_SINGLE)
+    u:SetCode(EFFECT_UPDATE_ATTACK)
+    u:SetValue(600)
+    Debug.Message('reg', g:RegisterEffect(u))
+    Debug.Message('atk', before, g:GetAttack())
+    local f = Effect.CreateEffect(e:GetHandler())
+    f:SetType(EFFECT_TYPE_SINGLE)
+    f:SetCode(EFFECT_UPDATE_ATTACK)
+    f:SetValue(300)
+    Debug.Message('forced', g:RegisterEffect(f, true) ~= nil, g:GetAttack())
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[card(0, 0, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
+        responses: &[resp(5), vec![0xfe]],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
+}
