@@ -809,9 +809,10 @@ pub(crate) trait DuelAccess {
     fn start_select_cards(&mut self, player: u8, cancelable: bool, min: u16, max: u16, cards: Vec<crate::ids::CardId>);
     /// `(return_cards.canceled, return_cards.list)`.
     fn return_cards(&self) -> (bool, Vec<crate::ids::CardId>);
-    /// The target bookkeeping of `Duel.SelectTarget` on `get_chain(0)`: adds the cards to the
-    /// chain's targets, relates them to the link and announces them. `None` without a chain link.
-    fn add_chain_targets(&mut self, cards: &[crate::ids::CardId], one_message: bool) -> Option<()>;
+    /// The target bookkeeping of `Duel.SelectTarget` / `Duel.SetTargetCard` on `get_chain(0)`: adds the cards to the
+    /// chain's targets, relates them to the link and announces them (`group`: the argument was a Group). `None` without a
+    /// chain link; `Some(Some(group))` for a continuous effect, whose target group is what `SelectTarget` returns.
+    fn add_chain_targets(&mut self, cards: &[crate::ids::CardId], one_message: bool, group: bool) -> Option<Option<crate::ids::GroupId>>;
     /// The cards of `get_chain(0)->target_cards`; `None` without a chain link.
     fn chain_target_cards(&self) -> Option<Vec<crate::ids::CardId>>;
     /// `get_chain(0)->target_player = ...` (`param == false`) or `target_param` (`true`).

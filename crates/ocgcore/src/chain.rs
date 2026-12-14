@@ -800,14 +800,14 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::change_target_player`.
     pub(crate) fn change_target_player(&mut self, chaincount: u8, playerid: u8) {
         if let Some(i) = self.chain_index(u32::from(chaincount)) {
-            self.core.current_chain[i].target_player = playerid;
+            self.chain_at_mut(i).target_player = playerid;
         }
     }
 
     /// Upstream: `field::change_target_param`.
     pub(crate) fn change_target_param(&mut self, chaincount: u8, param: i32) {
         if let Some(i) = self.chain_index(u32::from(chaincount)) {
-            self.core.current_chain[i].target_param = param;
+            self.chain_at_mut(i).target_param = param;
         }
     }
 
@@ -1167,26 +1167,36 @@ impl<H: Host> Duel<H> {
         true
     }
 
-    /// The bookkeeping of `Duel.SelectTarget` after the player chose: `get_chain(0)` gets the
+    /// The bookkeeping of `Duel.SelectTarget` / `Duel.SetTargetCard` after the player chose: `get_chain(0)` gets the
     /// targets, each card is related to the link, and `MSG_BECOME_TARGET` is sent for
-    /// `EFFECT_FLAG_CARD_TARGET` effects.
-    pub(crate) fn chain_add_targets(&mut self, cards: &[CardId], one_message: bool) -> Option<()> {
-        let idx = self.core.current_chain.len().checked_sub(1)?;
-        let group = match self.core.current_chain[idx].target_cards {
+    /// `EFFECT_FLAG_CARD_TARGET` effects. For a continuous effect (a replace effect: `get_chain(0)` is the newest link of
+    /// `continuous_chain`) the cards are only collected (`SetTargetCard` with a Group assigns the whole container) and the
+    /// target group is returned.
+    pub(crate) fn chain_add_targets(&mut self, cards: &[CardId], one_message: bool, group_arg: bool) -> Option<Option<GroupId>> {
+        let slot = self.chain_index(0)?;
+        let group = match self.chain_at(slot).target_cards {
             Some(g) => g,
             None => {
                 self.groups.push(crate::script::GroupData::new(Vec::new()));
                 let g = GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
                 self.groups[g.0 as usize].read_only = true;
-                self.core.current_chain[idx].target_cards = Some(g);
+                self.chain_at_mut(slot).target_cards = Some(g);
                 g
             }
         };
+        let (e, id) = (self.chain_at(slot).triggering_effect, self.chain_at(slot).chain_id);
+        if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS != 0 {
+            if one_message && group_arg {
+                self.groups[group.0 as usize].container.clear();
+            }
+            for &card in cards {
+                self.groups[group.0 as usize].insert(card);
+            }
+            return Some(Some(group));
+        }
         for &card in cards {
             self.groups[group.0 as usize].insert(card);
         }
-        let (e, id) = (self.core.current_chain[idx].triggering_effect, self.core.current_chain[idx].chain_id);
-        assert!(u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS == 0, "targets of continuous effects are not ported yet");
         let card_target = self.effects[e.0 as usize].flag[0] & eflag::CARD_TARGET != 0;
         let mut sorted = cards.to_vec();
         sorted.sort_unstable();
@@ -1213,7 +1223,7 @@ impl<H: Host> Duel<H> {
                 }
             }
         }
-        Some(())
+        Some(None)
     }
 
     /// Upstream: `effect::get_owner_player`.

@@ -78,3 +78,37 @@ end",
         draws: (0, 0),
     });
 }
+
+#[test]
+fn replace_effects_keep_their_targets_in_the_continuous_chain() {
+    // `field::get_chain(0)` is the newest link of `continuous_chain` while the reason effect is a continuous effect (and
+    // there may be no chain link at all, as in a battle destruction): `Duel.SetTargetCard` / `Duel.SelectTarget` in the
+    // target function of a replace effect store the cards there, and `Duel.GetFirstTarget` in its operation reads them
+    // back (Muckraker From the Underworld).
+    run(&Scenario {
+        name: "replace targets",
+        script: "function s.initial_effect(c)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS)
+  e2:SetCode(EFFECT_DESTROY_REPLACE)
+  e2:SetRange(LOCATION_MZONE)
+  e2:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+    if chk == 0 then return true end
+    Duel.SetTargetCard(Duel.GetFieldGroup(1 - tp, LOCATION_MZONE, 0))
+    Debug.Message('targets', Duel.GetFirstTarget() ~= nil, Duel.GetChainInfo(0, CHAININFO_TARGET_CARDS) ~= nil)
+    return true
+  end)
+  e2:SetOperation(function(e, tp)
+    local tc = Duel.GetFirstTarget()
+    Debug.Message('first', tc ~= nil and tc:GetControler())
+    Duel.Hint(HINT_CARD, 0, 1)
+  end)
+  c:RegisterEffect(e2)
+end",
+        cards: &[card(0, 0, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
+        responses: &[resp(7), vec![0xfe], resp(6), vec![0xfe], resp(1), ocg_harness::prompt::cards_response(&[0]), vec![0xfe], resp(3), vec![0xfe]],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
+}

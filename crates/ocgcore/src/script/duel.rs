@@ -3155,8 +3155,14 @@ fn select_target_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         cx.push_nil();
         return Ok(Flow::Return);
     }
-    if duel(cx)?.add_chain_targets(&list, false).is_some() {
-        push_new_group(cx, list)?;
+    match duel(cx)?.add_chain_targets(&list, false, false) {
+        // a continuous effect gets its own target group back
+        Some(Some(group)) => {
+            let h = duel(cx)?.group_handle(group);
+            cx.push_object(&h);
+        }
+        Some(None) => push_new_group(cx, list)?,
+        None => {}
     }
     Ok(Flow::Return)
 }
@@ -3176,13 +3182,13 @@ fn set_target_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     use crate::script::lua::{ObjKind, ObjRef};
     cx.check_action_permission()?;
     cx.check_count(1)?;
-    let cards = match cx.object(1) {
+    let (cards, group) = match cx.object(1) {
         Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
-        Some(ObjRef::Live(ObjKind::Card, id)) => vec![crate::ids::CardId(id)],
-        Some(ObjRef::Live(ObjKind::Group, id)) => duel(cx)?.group_cards(crate::ids::GroupId(id)),
+        Some(ObjRef::Live(ObjKind::Card, id)) => (vec![crate::ids::CardId(id)], false),
+        Some(ObjRef::Live(ObjKind::Group, id)) => (duel(cx)?.group_cards(crate::ids::GroupId(id)), true),
         _ => return Err(cx.param_error_for(1, "Card")),
     };
-    duel(cx)?.add_chain_targets(&cards, true);
+    duel(cx)?.add_chain_targets(&cards, true, group);
     Ok(Flow::Return)
 }
 

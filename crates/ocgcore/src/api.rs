@@ -1200,16 +1200,16 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 
     fn chain_event(&self, chain_count: u32) -> Option<crate::chain::TEvent> {
-        self.chain_index(chain_count).map(|i| self.core.current_chain[i].evt.clone())
+        self.chain_index(chain_count).map(|i| self.chain_at(i).evt.clone())
     }
 
     fn chain_operation_count(&self, chain_count: u32) -> Option<usize> {
-        self.chain_index(chain_count).map(|i| self.core.current_chain[i].opinfos.len())
+        self.chain_index(chain_count).map(|i| self.chain_at(i).opinfos.len())
     }
 
     fn clear_chain_target_cards(&mut self) {
         if let Some(i) = self.chain_index(0) {
-            if let Some(g) = self.core.current_chain[i].target_cards {
+            if let Some(g) = self.chain_at(i).target_cards {
                 self.groups[g.0 as usize].container.clear();
             }
         }
@@ -1923,20 +1923,20 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     fn set_operation_info(&mut self, chain_count: u32, category: u64, cards: Option<crate::ids::GroupId>, count: u8, player: u8, param: i32, possible: bool) {
         if let Some(i) = self.chain_index(chain_count) {
             let info = crate::chain::OpTarget { op_cards: cards, op_count: count, op_player: player, op_param: param };
-            let ch = &mut self.core.current_chain[i];
+            let ch = self.chain_at_mut(i);
             if possible { &mut ch.possible_opinfos } else { &mut ch.opinfos }.insert(category, info);
         }
     }
 
     fn get_operation_info(&self, chain_count: u32, category: u64, possible: bool) -> Option<Option<(Option<crate::ids::GroupId>, u8, u8, i32)>> {
         let i = self.chain_index(chain_count)?;
-        let ch = &self.core.current_chain[i];
+        let ch = self.chain_at(i);
         Some(if possible { &ch.possible_opinfos } else { &ch.opinfos }.get(&category).map(|o| (o.op_cards, o.op_count, o.op_player, o.op_param)))
     }
 
     fn clear_operation_info(&mut self, chain_count: u32) {
         if let Some(i) = self.chain_index(chain_count) {
-            self.core.current_chain[i].opinfos.clear();
+            self.chain_at_mut(i).opinfos.clear();
         }
     }
 
@@ -1986,17 +1986,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         (self.return_cards.canceled, self.return_cards.list.clone())
     }
 
-    fn add_chain_targets(&mut self, cards: &[CardId], one_message: bool) -> Option<()> {
-        Duel::chain_add_targets(self, cards, one_message)
+    fn add_chain_targets(&mut self, cards: &[CardId], one_message: bool, group: bool) -> Option<Option<crate::ids::GroupId>> {
+        Duel::chain_add_targets(self, cards, one_message, group)
     }
 
     fn chain_target_cards(&self) -> Option<Vec<CardId>> {
-        let ch = self.core.current_chain.last()?;
+        let ch = self.chain_at(self.chain_index(0)?);
         Some(ch.target_cards.map(|g| self.groups[g.0 as usize].container.clone()).unwrap_or_default())
     }
 
     fn set_chain_target_value(&mut self, param: bool, value: i32) {
-        if let Some(ch) = self.core.current_chain.last_mut() {
+        if let Some(i) = self.chain_index(0) {
+            let ch = self.chain_at_mut(i);
             if param {
                 ch.target_param = value;
             } else {
@@ -2021,7 +2022,7 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         use crate::script::lua::ChainInfo as I;
         use crate::types::constants as c;
         let Some(i) = self.chain_index(u32::from(chain_count)) else { return I::Invalid };
-        let ch = &self.core.current_chain[i];
+        let ch = self.chain_at(i);
         let loc = u64::from(ch.triggering_location);
         let card_type = u64::from(self.effects[ch.triggering_effect.0 as usize].card_type);
         let st = &ch.state;
@@ -4032,6 +4033,13 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
     }
 }
 
+/// Where `field::get_chain` found a link: `core.current_chain` or `core.continuous_chain`.
+#[derive(Clone, Copy)]
+pub(crate) enum ChainSlot {
+    Current(usize),
+    Continuous(usize),
+}
+
 impl<H: Host> Duel<H> {
     /// `field::get_draw_count`: the draw-per-turn value, raised by `EFFECT_DRAW_COUNT` effects (0 stops it).
     pub(crate) fn get_draw_count(&mut self, player: u8) -> i32 {
@@ -4441,15 +4449,36 @@ impl<H: Host> Duel<H> {
         Some(w.finish())
     }
 
-    /// Upstream: `field::get_chain`: index into `current_chain` (`0` or out of range is the last
-    /// link). Chains of continuous effects are not ported.
-    pub(crate) fn chain_index(&self, chain_count: u32) -> Option<usize> {
+    /// Upstream: `field::get_chain`: `0` is the newest link of `continuous_chain` while the reason effect is a continuous
+    /// effect (`Duel.GetFirstTarget` inside a replace effect), otherwise the last link of `current_chain`; a count out of
+    /// range is the last link too.
+    pub(crate) fn chain_index(&self, chain_count: u32) -> Option<ChainSlot> {
+        let ct = chain_count as u8; // upstream narrows to `uint8_t`
+        if ct == 0
+            && !self.core.continuous_chain.is_empty()
+            && self.core.reason_effect.is_some_and(|e| u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS != 0)
+        {
+            return Some(ChainSlot::Continuous(self.core.continuous_chain.len() - 1));
+        }
         let n = self.core.current_chain.len();
         if n == 0 {
             return None;
         }
-        let ct = chain_count as u8; // upstream narrows to `uint8_t`
-        Some(if ct == 0 || usize::from(ct) > n { n - 1 } else { usize::from(ct) - 1 })
+        Some(ChainSlot::Current(if ct == 0 || usize::from(ct) > n { n - 1 } else { usize::from(ct) - 1 }))
+    }
+
+    pub(crate) fn chain_at(&self, slot: ChainSlot) -> &crate::chain::Chain {
+        match slot {
+            ChainSlot::Current(i) => &self.core.current_chain[i],
+            ChainSlot::Continuous(i) => &self.core.continuous_chain[i],
+        }
+    }
+
+    pub(crate) fn chain_at_mut(&mut self, slot: ChainSlot) -> &mut crate::chain::Chain {
+        match slot {
+            ChainSlot::Current(i) => &mut self.core.current_chain[i],
+            ChainSlot::Continuous(i) => &mut self.core.continuous_chain[i],
+        }
     }
 
     /// Upstream: `card::is_related_to_chains`: the card is `STATUS_CHAINING` and a chain link it
