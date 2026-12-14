@@ -257,8 +257,12 @@ fn negate_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     chain_native(cx, |d, n| d.disable_chain(n))
 }
 
+/// `Duel.IsChainNegatable(chaincount)`: upstream only checks that there is a parameter, never reads it (scripts
+/// pass a nil `ev` global here) and always answers true.
 fn is_chain_negatable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    chain_native(cx, |d, n| d.is_chain_negatable(n))
+    cx.check_count(1)?;
+    cx.push_boolean(true);
+    Ok(Flow::Return)
 }
 
 fn is_chain_disablable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
