@@ -1532,6 +1532,13 @@ fn add_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (kind, count) = (u16::from_lua(cx, 2)?, u16::from_lua(cx, 3)?);
     let singly = cx.arg_count() >= 4 && !cx.is_nil(4) && bool::from_lua(cx, 4)?;
     let rp = duel_of(cx)?.reason_player();
+    // upstream: `self->is_affect_by_effect(core.reason_effect)` gates the whole call
+    if let Some(re) = duel_of(cx)?.reason_effect_value() {
+        if duel_of(cx)?.card_immune_to_effect(card, re) == Some(true) {
+            cx.push_boolean(false);
+            return Ok(Flow::Return);
+        }
+    }
     match duel_of(cx)?.card_add_counter(card, rp, kind, count, singly) {
         Some(b) => cx.push_boolean(b),
         None => return Err(ScriptError::new("EFFECT_CANNOT_PLACE_COUNTER effects are not ported yet")),

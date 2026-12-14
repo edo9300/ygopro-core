@@ -189,3 +189,38 @@ end",
         0x100_0000 | 0x800,
     );
 }
+
+#[test]
+fn add_counter_fails_on_a_card_immune_to_the_reason_effect() {
+    // `Card.AddCounter` is `is_affect_by_effect(core.reason_effect) ? add_counter(..) : false` (Maiden in Love's counter).
+    // The card is immune to its own described ignition effect, so the counter must not be placed (no damage follows).
+    run(&Scenario {
+        name: "counter on immune card",
+        script: "
+function s.initial_effect(c)
+  c:EnableCounterPermit(0x1)
+  local e0 = Effect.CreateEffect(c)
+  e0:SetType(EFFECT_TYPE_SINGLE)
+  e0:SetProperty(EFFECT_FLAG_SINGLE_RANGE)
+  e0:SetRange(LOCATION_MZONE)
+  e0:SetCode(EFFECT_IMMUNE_EFFECT)
+  e0:SetValue(function(e, te) return te:GetDescription() == 1234 end)
+  c:RegisterEffect(e0)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetDescription(1234)
+  e1:SetType(EFFECT_TYPE_IGNITION)
+  e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    local c = e:GetHandler()
+    Debug.Message('add', c:AddCounter(0x1, 1))
+    if c:GetCounter(0x1) > 0 then Duel.Damage(tp, 700, REASON_EFFECT) end
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[card(0, 0, 0x04, 0, 0x1)],
+        responses: &[resp(5), vec![0xfe]],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
+}
