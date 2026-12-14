@@ -9,12 +9,14 @@ const fn card(team: u8, code: u32, location: u32, sequence: u32, position: u32) 
 }
 
 #[test]
-fn battle_start_window_offers_a_free_chain_quick_effect_of_the_turn_player() {
-    // E Stranger Big Bang (Level 8+, Quick Effect FREE_CHAIN usable in the turn player's Battle Phase): entering the
-    // Battle Phase opens the PhaseEvent window (`MSG_HINT` HINT_EVENT 28, then SELECT_CHAIN) in the C core.
+fn level_effects_apply_in_effect_id_order_across_update_and_change() {
+    // `card::get_level` collects EFFECT_UPDATE_LEVEL, EFFECT_CHANGE_LEVEL and EFFECT_CHANGE_LEVEL_FINAL effects in one set and
+    // `filter_effect(.., sort = TRUE)` sorts the whole set by effect id. E Stranger Big Bang raises its Level (UPDATE, e2),
+    // then sets it to 5 (CHANGE, e3), then raises it again on a later turn: the second UPDATE is newer than the CHANGE and
+    // counts (Level 8, so the Battle Start window offers e3 again). Both cores must show the same Level (field query) and window.
     run_with(
         &Scenario {
-            name: "battle start window",
+            name: "level effect order",
             script: "",
             cards: &[card(1, 0, 0x04, 0, 0x1), card(0, 1, 0x04, 0, 0x1), card(0, 1, 0x04, 1, 0x1), card(1, 1, 0x04, 1, 0x1)],
             responses: &[resp(7), vec![0xfe], resp(5), vec![0xfe], resp(6), resp(-1), resp(0), vec![0xfe], ocg_harness::prompt::cards_response(&[0]), vec![0xfe], resp(3), vec![0xfe], resp(7), vec![0xfe], resp(5), vec![0xfe], resp(6), resp(-1)],
