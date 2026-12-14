@@ -4,7 +4,7 @@
 //! and `Adjust`'s win check, effect-free. The six-step Battle Step and the single-chain Damage
 //! Step flags are not ported.
 
-use super::{emit, timing, Flow, Frame, Unit};
+use super::{timing, Flow, Frame, Unit};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
 use crate::ids::EffectId;
@@ -16,7 +16,7 @@ use crate::wire::Writer;
 impl<H: Host> Duel<H> {
     fn hint_event(&mut self, code: u64) {
         for p in 0..2u8 {
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(p).u64(code);
             });
         }
@@ -179,7 +179,7 @@ impl<H: Host> Duel<H> {
                             self.return_cards.list = vec![*only];
                         } else {
                             let pid = *playerid;
-                            emit(&mut self.out, |w| {
+                            emit!(self, |w| {
                                 w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(pid).u64(534);
                             });
                             self.proc.emplace(Unit::SelectCard { player: Player::from_id(pid).expect("a player"), cancelable: false, min: 1, max: 1 });
@@ -320,7 +320,7 @@ impl<H: Host> Duel<H> {
             }
         }
         if winp != 5 {
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_WIN as u8).u8(winp).u8(rea);
             });
             self.core.overdraw = [false; 2];
@@ -328,7 +328,7 @@ impl<H: Host> Duel<H> {
             self.core.win_reason = 0;
         } else if self.core.win_player != 5 {
             let (wp, wr) = (self.core.win_player, self.core.win_reason);
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_WIN as u8).u8(wp).u8(wr as u8);
             });
             self.core.win_player = 5;
@@ -472,7 +472,7 @@ impl<H: Host> Duel<H> {
             if std::mem::replace(&mut self.core.deck_reversed, reversed) != reversed {
                 self.reverse_deck(0);
                 self.reverse_deck(1);
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_REVERSE_DECK as u8);
                 });
                 if reversed {
@@ -772,7 +772,7 @@ impl<H: Host> Duel<H> {
         // admitted effect can move a card in between
         {
             let (cards, a) = (&self.cards, attacker);
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_ATTACK as u8);
                 cards[a.0 as usize].write_info_location(w);
                 write_location_or_none(w, cards, target);
@@ -854,13 +854,13 @@ impl<H: Host> Duel<H> {
                 self.cards[a.0 as usize].announced_cards.add(tup);
                 self.attack_all_target_check();
                 let (cards, target) = (&self.cards, t);
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_ATTACK as u8);
                     cards[a.0 as usize].write_info_location(w);
                     write_location_or_none(w, cards, target);
                 });
                 self.infos.phase = c::PHASE_DAMAGE as u32;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_DAMAGE_STEP_START as u8);
                 });
                 self.core.pre_field[0] = self.cards[a.0 as usize].fieldid_r;
@@ -913,7 +913,7 @@ impl<H: Host> Duel<H> {
                 }
                 self.core.activity[tp.id() as usize][super::ACT_BATTLE_PHASE] += 1;
                 if !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).is_empty() || self.core.force_turn_end {
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_BATTLE_START as u16);
                     });
                     self.reset_phase(c::PHASE_BATTLE_START as u32);
@@ -921,7 +921,7 @@ impl<H: Host> Duel<H> {
                     self.reset_phase(c::PHASE_BATTLE as u32);
                     self.adjust_all();
                     let phase = self.infos.phase as u16;
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
                     });
                     return Flow::Done;
@@ -959,7 +959,7 @@ impl<H: Host> Duel<H> {
                 self.reset_phase(c::PHASE_BATTLE_START as u32);
                 self.infos.phase = c::PHASE_BATTLE_STEP as u32;
                 self.clear_pending_triggers_pub();
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_BATTLE_START as u16);
                 });
                 self.proc.emplace_at(Unit::BattleCommand { phase_to_change_to: 0, is_replaying_attack: false, attack_announce_failed: false, forced_attack: true, forced_attack_done: false, repeat_battle_phase: false, second_battle_phase_is_optional: false }, 1);
@@ -984,7 +984,7 @@ impl<H: Host> Duel<H> {
                 self.core.attacker = None;
                 self.core.attack_target = None;
                 let phase = self.infos.phase as u16;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
                 });
                 Flow::Done
@@ -1095,7 +1095,7 @@ impl<H: Host> Duel<H> {
                 if *forced_attack_done || (ctype != 0 && ctype != 1) {
                     // the end of the Battle Phase; `phase_to_change_to` is ignored after a forced attack
                     *phase_to_change_to = ctype as u32;
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(tp.opponent().id()).u64(29);
                     });
                     self.core.select_chains.clear();
@@ -1166,7 +1166,7 @@ impl<H: Host> Duel<H> {
                     return Flow::Next;
                 }
                 *phase_to_change_to = ctype as u32;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(tp.opponent().id()).u64(29);
                 });
                 self.core.select_chains.clear();
@@ -1237,11 +1237,11 @@ impl<H: Host> Duel<H> {
                         self.return_cards.list.push(self.core.select_cards[0]);
                     } else {
                         let k = &self.cards[attacker.0 as usize];
-                        emit(&mut self.out, |w| {
+                        emit!(self, |w| {
                             w.u8(c::MSG_CARD_SELECTED as u8).u32(1);
                             k.write_info_location(w);
                         });
-                        emit(&mut self.out, |w| {
+                        emit!(self, |w| {
                             w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.opponent().id()).u64(549);
                         });
                         self.proc.emplace(Unit::SelectCard { player: tp.opponent(), cancelable: false, min: 1, max: 1 });
@@ -1250,7 +1250,7 @@ impl<H: Host> Duel<H> {
                         }
                     }
                 } else {
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.id()).u64(549);
                     });
                     let cancelable = self.core.attack_cancelable;
@@ -1265,7 +1265,7 @@ impl<H: Host> Duel<H> {
                 } else if !self.core.select_cards.is_empty() {
                     let opposel = !self.filter_player_effect(tp.id(), c::EFFECT_PATRICIAN_OF_DARKNESS).is_empty();
                     let sel_player = if opposel { tp.opponent() } else { tp };
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(sel_player.id()).u64(549);
                     });
                     let cancelable = self.core.attack_cancelable && !opposel;
@@ -1315,7 +1315,7 @@ impl<H: Host> Duel<H> {
                 self.core.attack_cancelable = true;
                 let attacker = self.core.attacker.expect("attacking");
                 let (cards, target) = (&self.cards, self.core.attack_target);
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_ATTACK as u8);
                     cards[attacker.0 as usize].write_info_location(w);
                     write_location_or_none(w, cards, target);
@@ -1359,7 +1359,7 @@ impl<H: Host> Duel<H> {
                 let attacker = self.core.attacker.expect("attacking");
                 if self.card_is_affected_by_effect(attacker, c::EFFECT_ATTACK_DISABLED as u32).is_some() {
                     self.card_reset(attacker, c::EFFECT_ATTACK_DISABLED as u32, c::RESET_CODE as u32);
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_ATTACK_DISABLED as u8);
                     });
                     self.cards[attacker.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
@@ -1447,7 +1447,7 @@ impl<H: Host> Duel<H> {
                     return Flow::Jump(5);
                 }
                 self.core.select_cards = same;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.id()).u64(549);
                 });
                 let cancelable = self.core.attack_cancelable;
@@ -1479,7 +1479,7 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             20 => {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_DAMAGE_STEP_START as u8);
                 });
                 if let Some(a) = self.core.attacker {
@@ -1788,7 +1788,7 @@ impl<H: Host> Duel<H> {
                     card.status &= !(c::STATUS_OPPO_BATTLE as u32 | c::STATUS_BATTLE_DESTROYED as u32);
                 }
                 self.infos.phase = c::PHASE_BATTLE_STEP as u32;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_DAMAGE_STEP_END as u8);
                 });
                 self.reset_phase(c::PHASE_DAMAGE as u32);
@@ -2173,7 +2173,7 @@ impl<H: Host> Duel<H> {
             }
         }
         let cards = &self.cards;
-        emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_BATTLE as u8);
             cards[attacker.0 as usize].write_info_location(w);
             w.u32(aa).u32(ad).u8(u8::from(destroyed[0]));
@@ -2197,7 +2197,7 @@ impl<H: Host> Duel<H> {
                 || (t == 2 && !self.core.to_m2)
                 || (t == 3 && !self.core.to_ep);
             if invalid {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
                 return Flow::Next;
@@ -2219,7 +2219,7 @@ impl<H: Host> Duel<H> {
         let attackers = self.core.attackable.clone();
         let (to_m2, to_ep) = (self.core.to_m2, self.core.to_ep);
         let cards = &self.cards;
-        emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_SELECT_BATTLECMD as u8).u8(player.id());
             w.u32(activations.len() as u32);
             for &(code, controler, location, sequence, description, mode) in &activations {

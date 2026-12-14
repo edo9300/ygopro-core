@@ -8,7 +8,7 @@
 //! effects, optional triggers that need `SelectEffectYesNo`) fail loudly where upstream would
 //! look at them, instead of silently skipping them.
 
-use super::{emit, timing, Flow, Frame, Unit};
+use super::{timing, Flow, Frame, Unit};
 use crate::api::{Duel, Host};
 use crate::chain::{eflag, Chain, TEvent, CHAIN_HAND_TRIGGER, PLAYER_NONE};
 use crate::ids::{CardId, EffectId};
@@ -688,7 +688,7 @@ impl<H: Host> Duel<H> {
                 })
                 .collect();
             let cards = &self.cards;
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_SELECT_CHAIN as u8).u8(player.id()).u8(spe_count).u8(u8::from(forced));
                 w.u32(timing[p]).u32(timing[1 - p]).u32(options.len() as u32);
                 for (code, handler, description, mode) in &options {
@@ -704,7 +704,7 @@ impl<H: Host> Duel<H> {
                 return Flow::Done;
             }
             if usize::try_from(ret).map_or(true, |i| i >= self.core.select_chains.len()) {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
                 return Flow::Next;
@@ -722,7 +722,7 @@ impl<H: Host> Duel<H> {
             }
             let k = &self.cards[card.0 as usize];
             let code = k.data.code;
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_SELECT_EFFECTYN as u8).u8(player.id()).u32(code);
                 k.write_info_location(w);
                 w.u64(description);
@@ -732,7 +732,7 @@ impl<H: Host> Duel<H> {
         } else {
             let ret = self.returns_i32();
             if ret != 0 && ret != 1 {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
                 return Flow::Next;
@@ -747,7 +747,7 @@ impl<H: Host> Duel<H> {
         if step == 0 {
             self.set_returns_i32(-1);
             if self.core.select_options.is_empty() {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
                 });
                 return Flow::Done;
@@ -757,7 +757,7 @@ impl<H: Host> Duel<H> {
                 return Flow::Done;
             }
             let options = self.core.select_options.clone();
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_SELECT_OPTION as u8).u8(player.id()).u8(options.len() as u8);
                 for o in &options {
                     w.u64(*o);
@@ -767,7 +767,7 @@ impl<H: Host> Duel<H> {
         } else {
             let ret = self.returns_i32();
             if ret < 0 || ret as usize >= self.core.select_options.len() {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
                 return Flow::Next;
@@ -782,7 +782,7 @@ impl<H: Host> Duel<H> {
                 self.set_returns_i32(1);
                 return Flow::Done;
             }
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_SELECT_YESNO as u8).u8(player.id()).u64(description);
             });
             self.set_returns_i32(-1);
@@ -790,7 +790,7 @@ impl<H: Host> Duel<H> {
         } else {
             let ret = self.returns_i32();
             if ret != 0 && ret != 1 {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
                 return Flow::Next;

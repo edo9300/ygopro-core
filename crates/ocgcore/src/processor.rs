@@ -621,7 +621,8 @@ pub(crate) struct Core {
     pub(crate) ssetable: Vec<CardId>,
 }
 
-/// Appends one framed message. Upstream: `duel::new_message` + `generate_buffer`.
+/// Appends one framed message to a bare buffer, without numbering it or reporting stat changes (see `emit!`).
+/// Upstream: `duel::new_message` + `generate_buffer`.
 pub(crate) fn emit(out: &mut Vec<u8>, build: impl FnOnce(&mut Writer)) {
     let mut w = Writer::new();
     build(&mut w);
@@ -668,6 +669,8 @@ impl<H: Host> Duel<H> {
         self.out_generated = 0;
         let status = self.process_loop();
         self.out_generated = self.out.len();
+        // fork: `OCG_DuelProcess` ends with `report_stat_changes()`
+        self.report_stat_changes();
         status
     }
 
@@ -997,7 +1000,7 @@ impl<H: Host> Duel<H> {
                 self.infos.turn_id_by_player[usize::from(turn_player.id())] += 1;
                 self.field.turn_id = self.infos.turn_id;
                 self.infos.turn_player = turn_player;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_NEW_TURN as u8).u8(turn_player.id());
                 });
                 if !self.field.is_flag(c::DUEL_RELAY) && self.infos.turn_id != 1 {
@@ -1026,12 +1029,12 @@ impl<H: Host> Duel<H> {
                     return Flow::Jump(3);
                 }
                 let phase = self.infos.phase as u16;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
                 });
                 self.raise_event(None, c::EVENT_PREDRAW as u32, None, 0, 0, turn_player.id(), 0);
                 self.process_instant_event();
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(turn_player.id()).u64(27);
                 });
                 if !self.core.new_fchain.is_empty() || !self.core.new_ochain.is_empty() {
@@ -1065,7 +1068,7 @@ impl<H: Host> Duel<H> {
                     return Flow::Jump(6);
                 }
                 let phase = self.infos.phase as u16;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
                 });
                 self.raise_event(None, (c::EVENT_PHASE_START + c::PHASE_STANDBY) as u32, None, 0, 0, turn_player.id(), 0);
@@ -1093,7 +1096,7 @@ impl<H: Host> Duel<H> {
             9 => {
                 self.clear_pending_triggers();
                 let phase = self.infos.phase as u16;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
                 });
                 self.proc.emplace(Unit::IdleCommand { phase_to_change_to: 0 });
@@ -1108,7 +1111,7 @@ impl<H: Host> Duel<H> {
                 self.core.phase_action = false;
                 self.core.activity[self.infos.turn_player as usize][ACT_BATTLE_PHASE] += 1;
                 self.clear_pending_triggers();
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_BATTLE_START as u16);
                 });
                 if !self.filter_player_effect(turn_player.id(), c::EFFECT_SKIP_BP).is_empty() || self.core.force_turn_end {
@@ -1177,7 +1180,7 @@ impl<H: Host> Duel<H> {
             15 => {
                 self.clear_pending_triggers();
                 let phase = self.infos.phase as u16;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(phase);
                 });
                 self.infos.can_shuffle = true;
@@ -1192,7 +1195,7 @@ impl<H: Host> Duel<H> {
                     self.adjust_all();
                     return Flow::Jump(18);
                 }
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_END as u16);
                 });
                 self.raise_event(None, (c::EVENT_PHASE_START + c::PHASE_END) as u32, None, 0, 0, turn_player.id(), 0);
@@ -1326,7 +1329,7 @@ impl<H: Host> Duel<H> {
                     jump = reason & rdamage != 0;
                     self.core.hint_timing[p] |= timing::RECOVER;
                     self.field.players[p].lp = self.field.players[p].lp.wrapping_add(amount as i32);
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_RECOVER as u8).u8(target).u32(amount);
                     });
                     self.raise_event(None, c::EVENT_RECOVER as u32, reason_effect, reason, reason_player, target, amount);
@@ -1334,7 +1337,7 @@ impl<H: Host> Duel<H> {
                     jump = *reflected || reason & rrecover != 0;
                     self.core.hint_timing[p] |= timing::DAMAGE;
                     self.field.players[p].lp = self.field.players[p].lp.wrapping_sub(amount as i32);
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_DAMAGE as u8).u8(target).u32(amount);
                     });
                     self.raise_event(reason_card, c::EVENT_DAMAGE as u32, reason_effect, reason, reason_player, target, amount);
@@ -1342,7 +1345,7 @@ impl<H: Host> Duel<H> {
                         let cannot_lose = !self.filter_player_effect(target, c::EFFECT_CANNOT_LOSE_LP).is_empty();
                         if self.field.players[p].lp <= 0 && self.core.attack_target.is_none() && !cannot_lose && self.card_is_affected_by_effect(a, c::EFFECT_MATCH_KILL as u32).is_some() {
                             let code = self.cards[a.0 as usize].data.code;
-                            emit(&mut self.out, |w| {
+                            emit!(self, |w| {
                                 w.u8(c::MSG_MATCH_KILL as u8).u32(code);
                             });
                         }
@@ -1377,7 +1380,7 @@ impl<H: Host> Duel<H> {
         match step {
             0 => {
                 let description = if reason & c::REASON_DISCARD as u32 != 0 { 501 } else { 504 };
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(description);
                 });
                 self.proc.emplace(Unit::SelectCard { player, cancelable: false, min: min as u8, max: max as u8 });
@@ -1413,7 +1416,7 @@ impl<H: Host> Duel<H> {
             n[1] -= count;
         }
         let k = &self.cards[card.0 as usize];
-        crate::processor::emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_REMOVE_COUNTER as u8).u16(kind).u8(k.controller.map_or(2, crate::types::Player::id)).u8(k.location).u8(k.sequence as u8).u16(count);
         });
         true
@@ -1541,7 +1544,7 @@ impl<H: Host> Duel<H> {
             cards.sort_by(|&a, &b| self.card_operation_less(a, b));
             let infos = &self.cards;
             let counters = |id: CardId| infos[id.0 as usize].counters.get(&countertype).map_or(0, |n| n[0] + n[1]);
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_SELECT_COUNTER as u8).u8(player.id()).u16(countertype).u16(count).u32(cards.len() as u32);
                 for &id in &cards {
                     let k = &infos[id.0 as usize];
@@ -1555,7 +1558,7 @@ impl<H: Host> Duel<H> {
         for (i, &id) in self.core.select_cards.iter().enumerate() {
             let n = self.returns.get(2 * i..2 * i + 2).map_or(0, |b| i16::from_le_bytes([b[0], b[1]]));
             if self.card_counter_total(id, countertype) < n as u32 {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
                 return Flow::Next;
@@ -1563,7 +1566,7 @@ impl<H: Host> Duel<H> {
             ct = ct.wrapping_add(n as u16);
         }
         if ct != count {
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_RETRY as u8);
             });
             return Flow::Next;
@@ -1616,7 +1619,7 @@ impl<H: Host> Duel<H> {
                 let Some(peff) = peff else {
                     self.field.players[p].lp -= *cost as i32;
                     let paid = *cost;
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_PAY_LPCOST as u8).u8(player.id()).u32(paid);
                     });
                     self.raise_event(None, c::EVENT_PAY_LPCOST as u32, reason_effect, 0, player.id(), player.id(), paid);
@@ -1692,7 +1695,7 @@ impl<H: Host> Duel<H> {
             let public_count = drawn.iter().filter(|&&id| self.card_is_affected_by_effect(id, c::EFFECT_PUBLIC as u32).is_some()).count();
             let cards = &self.cards;
             let n = drawn.len() as u32;
-            emit(&mut self.out, |w| {
+            emit!(self, |w| {
                 w.u8(c::MSG_DRAW as u8).u8(player.id()).u32(n);
                 for id in &drawn {
                     let card = &cards[id.0 as usize];
@@ -1702,7 +1705,7 @@ impl<H: Host> Duel<H> {
             if self.core.deck_reversed && public_count < drawn.len() {
                 let cards = &self.cards;
                 let set = drawn_set.clone();
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_CONFIRM_CARDS as u8).u8(1 - player.id()).u32(set.len() as u32);
                     for id in &set {
                         let k = &cards[id.0 as usize];
@@ -1917,7 +1920,7 @@ impl<H: Host> Duel<H> {
                 }
                 // BP (6) or EP (7): the opponent gets a window first
                 let tp = self.infos.turn_player;
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(tp.opponent().id()).u64(23);
                 });
                 self.core.hint_timing[usize::from(tp.id())] = timing::MAIN_END;
@@ -2026,7 +2029,7 @@ impl<H: Host> Duel<H> {
                 || (t == 7 && !self.core.to_ep)
                 || (t == 8 && !(self.infos.can_shuffle && hand > 1));
             if invalid {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
                 return Flow::Next;
@@ -2055,7 +2058,7 @@ impl<H: Host> Duel<H> {
         let to_bp = self.infos.phase == c::PHASE_MAIN1 as u32 && self.core.to_bp;
         let to_ep = self.core.to_ep;
         let shuffle = self.infos.can_shuffle && self.field.players[usize::from(player.id())].hand.len() > 1;
-        emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_SELECT_IDLECMD as u8).u8(player.id());
             w.u32(summon.len() as u32);
             for &id in &summon {
@@ -2226,7 +2229,7 @@ impl<H: Host> Duel<H> {
                     c::PHASE_BATTLE => 25,
                     _ => 26,
                 };
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_EVENT as u8).u8(check_player.id()).u64(hint);
                 });
                 if tf_count == 0 && to_count == 1 && free_chain_count == 0 && cn_count == 0 {
@@ -2315,7 +2318,7 @@ impl<H: Host> Duel<H> {
                     return Flow::Jump(24);
                 }
                 self.core.select_cards = hand.clone();
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(tp.id()).u64(501);
                 });
                 let to_discard = u8::try_from(hand.len() - limit).unwrap_or(u8::MAX);
@@ -2467,7 +2470,7 @@ impl<H: Host> Duel<H> {
         }
         self.core.shuffle_hand_check[p] = false;
         let codes: Vec<u32> = self.field.players[p].hand.iter().map(|id| self.cards[id.0 as usize].data.code).collect();
-        emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_SHUFFLE_HAND as u8).u8(player.id()).u32(codes.len() as u32);
             for code in &codes {
                 w.u32(*code);
@@ -2485,7 +2488,7 @@ impl<H: Host> Duel<H> {
                 let d = &self.effects[e.0 as usize];
                 if d.flag[0] & 0x0400_0000 != 0 && d.flag[0] & 0x0800 == 0 {
                     let (description, card) = (d.description, &self.cards[id.0 as usize]);
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_CARD_HINT as u8);
                         card.write_info_location(w);
                         w.u8(c::CHINT_DESC_ADD as u8).u64(description);
@@ -2511,7 +2514,7 @@ impl<H: Host> Duel<H> {
             self.field.reset_sequence(&mut self.cards, player, crate::field::EXTRA);
         }
         let codes: Vec<u32> = self.field.players[p].extra.iter().map(|id| self.cards[id.0 as usize].data.code).collect();
-        emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_SHUFFLE_EXTRA as u8).u8(player.id()).u32(codes.len() as u32);
             for code in &codes {
                 w.u32(*code);
@@ -2533,7 +2536,7 @@ impl<H: Host> Duel<H> {
             }
             self.field.reset_sequence(&mut self.cards, player, crate::field::DECK);
         }
-        emit(&mut self.out, |w| {
+        emit!(self, |w| {
             w.u8(c::MSG_SHUFFLE_DECK as u8).u8(player.id());
         });
         self.core.shuffle_deck_check[p] = false;
@@ -2606,7 +2609,7 @@ impl<H: Host> Duel<H> {
         let hint = |this: &mut Self, e: crate::ids::EffectId| {
             if let Some(h) = this.effects[e.0 as usize].handler {
                 let code = this.cards[h.0 as usize].data.code;
-                emit(&mut this.out, |w| {
+                emit!(this, |w| {
                     w.u8(c::MSG_HINT as u8).u8(c::HINT_CARD as u8).u8(0).u64(u64::from(code));
                 });
             }

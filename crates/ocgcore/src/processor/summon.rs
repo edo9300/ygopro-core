@@ -4,7 +4,7 @@
 //! Summon or Set (a monster of level 5 or more) needs tribute selection, which is not ported:
 //! those steps panic with `unimplemented!`.
 
-use super::{emit, timing, Flow, Unit};
+use super::{timing, Flow, Unit};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
 use crate::effects::CArg;
@@ -37,7 +37,7 @@ impl<H: Host> Duel<H> {
             }
             if field_only || !is_field || self.effect_in_range_of_chain(e, u64::from(ch.triggering_location)) {
                 let (k, code) = (&self.cards[handler.0 as usize], self.cards[handler.0 as usize].data.code);
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_MISSED_EFFECT as u8);
                     k.write_info_location(w);
                     w.u32(code);
@@ -577,7 +577,7 @@ impl<H: Host> Duel<H> {
                         self.core.extra_summon[p] = true;
                         if let Some(handler) = self.effect_get_handler(pextra) {
                             let code = self.cards[handler.0 as usize].data.code;
-                            emit(&mut self.out, |w| {
+                            emit!(self, |w| {
                                 w.u8(c::MSG_HINT as u8).u8(c::HINT_CARD as u8).u8(0).u64(u64::from(code));
                             });
                         }
@@ -629,9 +629,9 @@ impl<H: Host> Duel<H> {
                 card.reason = c::REASON_SUMMON as u32;
                 card.summon_player = Some(player);
                 let card = &self.cards[target.0 as usize];
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_SUMMONING as u8).u32(card.data.code);
-                    card.write_info_location(w);
+                    card.write_info_location_summon(w);
                 });
                 let materials = self.cards[target.0 as usize].material_cards.clone();
                 if !materials.is_empty() {
@@ -689,7 +689,7 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             17 => {
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_SUMMONED as u8);
                 });
                 self.adjust_instant();
@@ -946,7 +946,7 @@ impl<H: Host> Duel<H> {
                         self.core.extra_summon[p] = true;
                         if let Some(handler) = self.effects[pextra.0 as usize].handler {
                             let code = self.cards[handler.0 as usize].data.code;
-                            emit(&mut self.out, |w| {
+                            emit!(self, |w| {
                                 w.u8(c::MSG_HINT as u8).u8(c::HINT_CARD as u8).u8(0).u64(u64::from(code));
                             });
                         }
@@ -986,7 +986,7 @@ impl<H: Host> Duel<H> {
                 card.status |= c::STATUS_SUMMON_TURN as u32;
                 card.summon_player = Some(player);
                 let card = &self.cards[target.0 as usize];
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_SET as u8).u32(card.data.code);
                     card.write_info_location(w);
                 });
@@ -1034,9 +1034,9 @@ impl<H: Host> Duel<H> {
                 card.position = c::POS_FACEUP_ATTACK as u32;
                 card.summon_player = Some(player);
                 let card = &self.cards[target.0 as usize];
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_FLIPSUMMONING as u8).u32(card.data.code);
-                    card.write_info_location(w);
+                    card.write_info_location_summon(w);
                 });
                 if self.card_is_affected_by_effect(target, c::EFFECT_CANNOT_DISABLE_FLIP_SUMMON as u32).is_some() {
                     return Flow::Jump(2);
@@ -1072,7 +1072,7 @@ impl<H: Host> Duel<H> {
                     self.core.activity[p][super::ACT_FLIPSUMMON] += 1;
                     self.check_card_counter(target, 4, p as u8);
                 }
-                emit(&mut self.out, |w| {
+                emit!(self, |w| {
                     w.u8(c::MSG_FLIPSUMMONED as u8);
                 });
                 self.adjust_instant();
@@ -1166,7 +1166,7 @@ impl<H: Host> Duel<H> {
                 } else if ssets.len() as i32 > fcount {
                     let ct = u8::try_from(ssets.len() as i32 - fcount).unwrap_or(u8::MAX);
                     self.core.select_cards = ssets;
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(playerid).u64(502);
                     });
                     self.proc.emplace(Unit::SelectCard { player: Player::from_id(playerid).expect("a Trap Monster's controller is 0 or 1"), cancelable: false, min: ct, max: ct });
@@ -1216,7 +1216,7 @@ impl<H: Host> Duel<H> {
                     }
                     let card = &self.cards[id.0 as usize];
                     let control = card.controller.expect("on the field");
-                    emit(&mut self.out, |w| {
+                    emit!(self, |w| {
                         w.u8(c::MSG_POS_CHANGE as u8).u32(card.data.code).u8(control.id()).u8(card.location).u8(card.sequence as u8);
                         w.u8(opos as u8).u8(npos as u8);
                     });

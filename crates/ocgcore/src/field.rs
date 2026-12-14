@@ -252,6 +252,7 @@ impl Field {
         if location == 0 {
             return;
         }
+        cards[id.0 as usize].stat_reported = [crate::card::STAT_UNSEEN; 2];
         let pf = &mut self.players[idx(player)];
         let remove_at = |v: &mut Vec<CardId>| {
             v.remove(sequence as usize);
@@ -309,7 +310,11 @@ impl Field {
     ///
     /// Returns `false` (and does nothing) if the card is already placed or the zone is taken.
     pub(crate) fn add_card(&mut self, cards: &mut [Card], player: Player, id: CardId, mut location: u8, sequence: u32, pzone: bool) -> bool {
-        if cards[id.0 as usize].location != 0 || !self.is_location_useable(player, location, sequence) {
+        if cards[id.0 as usize].location != 0 {
+            return false;
+        }
+        cards[id.0 as usize].stat_reported = [crate::card::STAT_UNSEEN; 2];
+        if !self.is_location_useable(player, location, sequence) {
             return false;
         }
         let ed_types = self.extra_deck_types();

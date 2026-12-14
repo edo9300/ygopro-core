@@ -30,6 +30,10 @@ u32c!(
     QUERY_COVER, LINK_MARKER_BOTTOM_LEFT, LINK_MARKER_BOTTOM, LINK_MARKER_BOTTOM_RIGHT, LINK_MARKER_RIGHT,
     LINK_MARKER_TOP_RIGHT, LINK_MARKER_TOP, LINK_MARKER_TOP_LEFT, LINK_MARKER_LEFT
 );
+/// Fork extension (`ocgapi_constants.h`): `u8`, 1 = a face-up Monster Zone monster that effects forbid to attack.
+/// Upstream (fork): `card::STAT_UNSEEN`.
+pub(crate) const STAT_UNSEEN: i32 = i32::MIN;
+pub(crate) const QUERY_CANNOT_ATTACK: u32 = 0x0400_0000;
 const QUERY_END: u32 = 0x8000_0000; // `c::QUERY_END` does not fit the macro's cast lint-free; same value.
 #[allow(clippy::cast_possible_truncation)]
 const LOCATION_MZONE: u8 = c::LOCATION_MZONE as u8;
@@ -153,6 +157,8 @@ pub struct Card {
     pub(crate) temp_position: u32,
     /// Upstream: `summon.type`.
     pub(crate) summon_type: u32,
+    /// Last ATK/DEF reported to the host (`stat_reported`); `STAT_UNSEEN` outside the Monster Zone. Fork extension.
+    pub(crate) stat_reported: [i32; 2],
     /// Upstream: `release_param`: how many Tributes the card counts as for the Summon being prepared.
     pub(crate) release_param: u32,
     /// Upstream: `summon.location`.
@@ -222,7 +228,7 @@ impl Default for Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, pzone: false, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, attack_announce_count: 0, equiping_target: None, pre_equip_target: None, equiping_cards: Vec::new(), immune_effect: Vec::new(), unique_pos: [0; 2], unique_code: 0, unique_function: 0, unique_location: 0, unique_fieldid: 0, unique_effect: None, attacked_count: 0, attacked_cards: AttackerMap::default(), announced_cards: AttackerMap::default(), indestructable_effects: std::collections::BTreeMap::new(), direct_attackable: false, spsummon_code: 0, spsummon_counter: [0; 2], spsummon_counter_rst: [0; 2], attack_all_target: true, assume: std::collections::BTreeMap::new(), attack_controler: None, battled_cards: AttackerMap::default(), effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: 0, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), xyz_materials: Vec::new(), overlay_target: None, pre_overlay_target: None, ov_loc: None, material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, 0), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_scale: [u32::MAX; 2], temp_stats: [-1; 4], temp_position: u32::MAX, summon_type: 0, release_param: 1, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, pzone: false, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, attack_announce_count: 0, equiping_target: None, pre_equip_target: None, equiping_cards: Vec::new(), immune_effect: Vec::new(), unique_pos: [0; 2], unique_code: 0, unique_function: 0, unique_location: 0, unique_fieldid: 0, unique_effect: None, attacked_count: 0, attacked_cards: AttackerMap::default(), announced_cards: AttackerMap::default(), indestructable_effects: std::collections::BTreeMap::new(), direct_attackable: false, spsummon_code: 0, spsummon_counter: [0; 2], spsummon_counter_rst: [0; 2], attack_all_target: true, assume: std::collections::BTreeMap::new(), attack_controler: None, battled_cards: AttackerMap::default(), effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: 0, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), xyz_materials: Vec::new(), overlay_target: None, pre_overlay_target: None, ov_loc: None, material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, 0), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_scale: [u32::MAX; 2], temp_stats: [-1; 4], temp_position: u32::MAX, summon_type: 0, stat_reported: [STAT_UNSEEN; 2], release_param: 1, summon_location: 0, summon_sequence: 0, spsummon_param: 0 }
     }
 
     /// The card's printed data.
@@ -329,7 +335,7 @@ impl Card {
     ///
     /// Each requested field is `u16 size, u32 flag, value`; `IS_PUBLIC` and the terminating
     /// `QUERY_END` are always written.
-    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, equip_target: Option<&Card>, card_type: u32, props: (u32, u64, [u32; 2]), stats: Option<[i32; 6]>, targets: &[&Card], materials: &[u32], w: &mut Writer) {
+    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, equip_target: Option<&Card>, card_type: u32, props: (u32, u64, [u32; 2]), stats: Option<[i32; 6]>, cannot_attack: bool, targets: &[&Card], materials: &[u32], w: &mut Writer) {
         let field32 = |w: &mut Writer, flag: u32, v: u32| {
             if flags & flag != 0 {
                 w.u16(8).u32(flag).u32(v);
@@ -402,10 +408,20 @@ impl Card {
         if flags & QUERY_LINK != 0 {
             w.u16(12).u32(QUERY_LINK).u32(self.link()).u32(self.link_marker());
         }
+        if flags & QUERY_CANNOT_ATTACK != 0 {
+            w.u16(5).u32(QUERY_CANNOT_ATTACK).u8(u8::from(cannot_attack));
+        }
         if flags & QUERY_IS_HIDDEN != 0 {
             w.u16(5).u32(QUERY_IS_HIDDEN).u8(0);
         }
         w.u16(4).u32(QUERY_END);
+    }
+
+    /// `get_info_location` followed by the summon type: the tail of `MSG_SUMMONING`, `MSG_SPSUMMONING` and `MSG_FLIPSUMMONING`
+    /// (fork extension, `operations.cpp`: `message->write<uint32_t>(target->summon.type)`).
+    pub(crate) fn write_info_location_summon(&self, w: &mut Writer) {
+        self.write_info_location(w);
+        w.u32(self.summon_type);
     }
 
     /// Upstream: `card::get_info_location`; an overlay material reports its target's place and its own index.
@@ -495,7 +511,7 @@ mod tests {
     #[test]
     fn query_always_ends_with_public_and_end_markers() {
         let mut w = Writer::new();
-        card(TYPE_MONSTER, 4).write_infos(0, false, None, None, 0, (0, 0, [0, 0]), None, &[], &[], &mut w);
+        card(TYPE_MONSTER, 4).write_infos(0, false, None, None, 0, (0, 0, [0, 0]), None, false, &[], &[], &mut w);
         // IS_PUBLIC (u16 5, u32 flag, u8) then QUERY_END (u16 4, u32 flag)
         assert_eq!(w.finish().len(), 7 + 6);
     }
