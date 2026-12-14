@@ -764,7 +764,11 @@ impl<H: Host> Duel<H> {
             }
         }
         let fx = self.cards[card_id.0 as usize].effects.clone();
-        let all: Vec<EffectId> = [&fx.single, &fx.field, &fx.equip, &fx.target, &fx.xmaterial].into_iter().flat_map(|k| k.0.iter().map(|&(_, e)| e)).collect();
+        let mut all: Vec<EffectId> = [&fx.single, &fx.field, &fx.equip, &fx.target, &fx.xmaterial].into_iter().flat_map(|k| k.0.iter().map(|&(_, e)| e)).collect();
+        // upstream walks `card::indexer`, an `unordered_map` keyed by pointer: libstdc++ yields the newest insertion
+        // first when the buckets do not collide, which newest-effect-first reproduces (the order of the
+        // CHINT_DESC_REMOVE hints and of the other removal messages)
+        all.sort_by_key(|e| std::cmp::Reverse(e.0));
         for e in all {
             if self.effect_reset(e, id, reset_type) {
                 self.card_remove_effect(card_id, e).expect("registration refused effects that cannot be removed");

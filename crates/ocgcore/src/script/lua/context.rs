@@ -383,8 +383,6 @@ pub(crate) trait DuelAccess {
     fn negate_chain(&mut self, chaincount: u8) -> bool;
     /// `field::disable_chain`.
     fn disable_chain(&mut self, chaincount: u8) -> bool;
-    /// `field::is_chain_negatable`.
-    fn is_chain_negatable(&mut self, chaincount: u8) -> bool;
     /// `Duel.IsChainDisablable`: always true outside chain resolution.
     /// `core.chain_solving`, `core.phase_action`.
     /// `field::change_position` with `(au, ad, du, dd)` and the flag, as `Duel.ChangePosition` calls it.

@@ -628,12 +628,8 @@ impl<H: Host> Duel<H> {
     /// The cards of the turn player the idle command lists as special summonable by procedure.
     pub(crate) fn spsummonable_cards_for_idle(&mut self, tp: u8) -> Vec<CardId> {
         let mut out = Vec::new();
-        let mut procs = Vec::new();
-        for e in self.field.effects.aura.range(t(c::EFFECT_SPSUMMON_PROC)) {
-            if self.effect_is_available(e) {
-                procs.push(e);
-            }
-        }
+        // `filter_field_effect` sorts the set by effect id (the order the effects were registered), not by the order they entered the field
+        let procs = self.filter_field_effect(c::EFFECT_SPSUMMON_PROC);
         for peff in procs {
             let Some(card) = self.effect_get_handler(peff) else { continue };
             let controller = self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, Player::id);
@@ -644,7 +640,7 @@ impl<H: Host> Duel<H> {
                 out.push(card);
             }
         }
-        let group_procs: Vec<EffectId> = self.field.effects.aura.range(t(c::EFFECT_SPSUMMON_PROC_G)).into_iter().filter(|&e| self.effect_is_available(e)).collect();
+        let group_procs: Vec<EffectId> = self.filter_field_effect(c::EFFECT_SPSUMMON_PROC_G);
         for peff in group_procs {
             let Some(card) = self.effect_get_handler(peff) else { continue };
             if !self.effect_check_count_limit(peff, tp) {
@@ -1175,7 +1171,7 @@ impl<H: Host> Duel<H> {
     /// `first_only` the search stops at the first one (`Duel.IsPlayerCanProcedureSummonGroup`).
     pub(crate) fn procedure_group_candidates(&mut self, sumplayer: u8, summon_type: u32, first_only: bool) -> Vec<EffectId> {
         let mut found = Vec::new();
-        let procs: Vec<EffectId> = self.field.effects.aura.range(t(c::EFFECT_SPSUMMON_PROC_G)).into_iter().filter(|&e| self.effect_is_available(e)).collect();
+        let procs: Vec<EffectId> = self.filter_field_effect(c::EFFECT_SPSUMMON_PROC_G);
         for peff in procs {
             if self.effect_get_value(peff, None, &[]) as u32 != summon_type {
                 continue;

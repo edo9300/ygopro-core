@@ -1634,6 +1634,9 @@ impl<H: Host> Duel<H> {
                     des.push(id);
                     let other_controller = other.and_then(|o| self.cards[o.0 as usize].controller);
                     let card = &mut self.cards[id.0 as usize];
+                    // upstream saves `temp.reason*` before overwriting them: a cancelled destruction restores them
+                    card.temp_reason = (card.reason, card.reason_effect, card.reason_player);
+                    card.reason_effect = None;
                     card.reason_card = other;
                     card.reason = c::REASON_BATTLE as u32;
                     card.reason_player = other_controller.map_or(crate::chain::PLAYER_NONE, Player::id);
