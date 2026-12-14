@@ -933,8 +933,8 @@ fn select_tribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Duel.Readjust()`.
 fn readjust(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    duel(cx)?.lua_readjust().map_err(|m| ScriptError::new(&m))?;
-    Ok(Flow::Return)
+    let sent = duel(cx)?.lua_readjust().map_err(|m| ScriptError::new(&m))?;
+    Ok(if sent { Flow::Yield } else { Flow::Return })
 }
 
 /// `Duel.AdjustInstantly([card])`.

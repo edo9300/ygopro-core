@@ -671,15 +671,18 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         (l.release, l.ex_list, l.oneof, l.rcount)
     }
 
-    fn lua_readjust(&mut self) -> Result<(), String> {
+    fn lua_readjust(&mut self) -> Result<bool, String> {
         let handler = self.core.reason_effect.and_then(|e| self.effect_get_handler(e)).ok_or("Duel.Readjust needs a reason effect with a handler")?;
         let n = self.core.readjust_map.entry(handler).or_insert(0);
         *n += 1;
         if *n > 3 {
-            return Err("Duel.Readjust sending its card to the Graveyard after the fourth call is not ported yet".into());
+            // upstream: `send_to(adjcard, nullptr, REASON_RULE, reason_player, PLAYER_NONE, LOCATION_GRAVE, 0, POS_FACEUP)`, then yields
+            let rp = crate::types::Player::from_id(self.core.reason_player);
+            self.send_to_grave_by(vec![handler], None, crate::types::constants::REASON_RULE as u32, rp, None);
+            return Ok(true);
         }
         self.core.re_adjust = true;
-        Ok(())
+        Ok(false)
     }
 
     fn lua_adjust_instantly(&mut self) {

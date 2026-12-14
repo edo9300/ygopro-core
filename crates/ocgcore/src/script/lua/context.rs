@@ -674,7 +674,7 @@ pub(crate) trait DuelAccess {
     fn card_summon_tribute_count(&mut self, card: crate::ids::CardId) -> Option<(u32, u32)>;
     /// `field::get_summon_release_list(target, ..., mg, ex)`: `(release_list, ex_list, ex_list_oneof, return value)`.
     fn summon_release_lists_lua(&mut self, target: crate::ids::CardId, mg: Option<Vec<crate::ids::CardId>>, ex: bool) -> (Vec<crate::ids::CardId>, Vec<crate::ids::CardId>, Vec<crate::ids::CardId>, u32);
-    fn lua_readjust(&mut self) -> Result<(), String>;
+    fn lua_readjust(&mut self) -> Result<bool, String>;
     fn lua_adjust_instantly(&mut self);
     /// `Card:SetTurnCounter`: stores the counter and emits `MSG_CARD_HINT` (`CHINT_TURN`).
     fn card_set_turn_counter(&mut self, card: crate::ids::CardId, count: u16);
