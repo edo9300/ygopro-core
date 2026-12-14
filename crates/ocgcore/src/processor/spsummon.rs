@@ -199,7 +199,7 @@ impl<H: Host> Duel<H> {
         if self.card_is_affected_by_effect(card, t(c::EFFECT_CANNOT_SPECIAL_SUMMON)).is_some() || self.cards[card.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0 {
             return false;
         }
-        if zone != 0xff && self.useable_count_other(Some(card), toplayer, MZONE, sumplayer, crate::zones::LOCATION_REASON_TOFIELD, zone).0 <= 0 {
+        if zone != 0xff && self.useable_count_card(Some(card), toplayer, MZONE, sumplayer, crate::zones::LOCATION_REASON_TOFIELD, zone).0 <= 0 {
             return false;
         }
         if !self.check_spsummon_cost_condition(card, sumplayer, sumtype) {
@@ -251,7 +251,6 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::special_summon`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn special_summon(&mut self, targets: Vec<CardId>, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32) {
-        assert!(!self.field.is_flag(c::DUEL_EMZONE), "the Extra Monster Zone rules are not ported yet");
         assert!(!self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD), "the old special summon counting is not ported yet");
         let mut positions = positions;
         if positions & c::POS_FACEDOWN as u32 != 0 && !self.filter_player_effect(sumplayer, c::EFFECT_DEVINE_LIGHT).is_empty() {
@@ -272,7 +271,6 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::special_summon_step`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn special_summon_step(&mut self, target: CardId, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32) {
-        assert!(!self.field.is_flag(c::DUEL_EMZONE), "the Extra Monster Zone rules are not ported yet");
         assert!(!self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD), "the old special summon counting is not ported yet");
         let mut positions = positions;
         if positions & c::POS_FACEDOWN as u32 != 0 && !self.filter_player_effect(sumplayer, c::EFFECT_DEVINE_LIGHT).is_empty() {
@@ -312,7 +310,7 @@ impl<H: Host> Duel<H> {
                 if on_field || !self.is_player_can_spsummon(reason_effect, sumtype, positions, sumplayer.id(), playerid, target) || (!nocheck && not_monster) {
                     return Flow::Jump(4);
                 }
-                if self.useable_count_other(Some(target), playerid, MZONE, sumplayer.id(), crate::zones::LOCATION_REASON_TOFIELD, zone).0 <= 0 {
+                if self.useable_count_card(Some(target), playerid, MZONE, sumplayer.id(), crate::zones::LOCATION_REASON_TOFIELD, zone).0 <= 0 {
                     if u64::from(self.cards[target.0 as usize].location) != c::LOCATION_GRAVE {
                         self.core.ss_tograve_set.push(target);
                     }
@@ -343,7 +341,35 @@ impl<H: Host> Duel<H> {
                     let sp = self.cards[target.0 as usize].summon_player.expect("a summoned card has a summon player").id();
                     self.check_card_counter(target, 3, sp);
                 }
-                self.move_to_field(target, sumplayer, Player::from_id(playerid).expect("a summon target player is 0 or 1"), MZONE, positions, false, zone);
+                let mut zone = zone;
+                let target_player = Player::from_id(playerid).expect("a summon target player is 0 or 1");
+                let extra = zone & 0xff == 0;
+                if let Some(group) = targets.filter(|_| self.field.is_flag(c::DUEL_EMZONE)) {
+                    let sp = sumplayer.id();
+                    let (mut ct1, flag1) = self.tofield_count(Some(target), playerid, MZONE, sp, crate::zones::LOCATION_REASON_TOFIELD, zone);
+                    let (mut ct2, flag2) = self.spsummonable_count_fromex(target, playerid, sp, zone);
+                    for pcard in self.groups[group.0 as usize].container.clone() {
+                        if u64::from(self.cards[pcard.0 as usize].location) == c::LOCATION_MZONE {
+                            continue;
+                        }
+                        if u64::from(self.cards[pcard.0 as usize].location) != c::LOCATION_EXTRA {
+                            ct1 -= 1;
+                        } else {
+                            ct2 -= 1;
+                        }
+                    }
+                    if u64::from(self.cards[target.0 as usize].location) != c::LOCATION_EXTRA {
+                        if ct2 == 0 {
+                            zone &= flag2;
+                            if !extra {
+                                zone &= !0x60;
+                            }
+                        }
+                    } else if ct1 == 0 {
+                        zone &= flag1;
+                    }
+                }
+                self.move_to_field_spsummon(target, sumplayer, target_player, positions, zone, false);
                 Flow::Next
             }
             2 => {
@@ -570,7 +596,7 @@ impl<H: Host> Duel<H> {
             let sumtype = retval.first().map_or(0, |&v| v as u32);
             let zone = retval.get(1).map_or(0xff, |&v| v as u32);
             let ignore_zone = retval.get(2).is_some_and(|&v| v != 0);
-            if zone != 0xff && !ignore_zone && self.useable_count_other(Some(card), toplayer, MZONE, player, crate::zones::LOCATION_REASON_TOFIELD, zone).0 <= 0 {
+            if zone != 0xff && !ignore_zone && self.useable_count_card(Some(card), toplayer, MZONE, player, crate::zones::LOCATION_REASON_TOFIELD, zone).0 <= 0 {
                 continue;
             }
             if summon_type != 0 && summon_type != sumtype {
@@ -731,7 +757,7 @@ impl<H: Host> Duel<H> {
                     }
                     positions &= self.effect_get_value(eff, None, &[]) as u32;
                 }
-                self.move_to_field(target, sp, Player::from_id(targetplayer).expect("a target player is 0 or 1"), MZONE, positions, false, zone);
+                self.move_to_field_spsummon(target, sp, Player::from_id(targetplayer).expect("a target player is 0 or 1"), positions, zone, true);
                 {
                     let k = &mut self.cards[target.0 as usize];
                     k.reason = c::REASON_SPSUMMON as u32;
@@ -962,7 +988,7 @@ impl<H: Host> Duel<H> {
                 } else if ct1 == 0 {
                     zone = flag1;
                 }
-                self.move_to_field(pcard, sp, sp, MZONE, positions, false, zone);
+                self.move_to_field_spsummon(pcard, sp, sp, positions, zone, true);
                 Flow::Next
             }
             24 => {

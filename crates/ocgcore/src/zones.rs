@@ -416,6 +416,15 @@ impl<H: Host> Duel<H> {
         }
     }
 
+    /// Upstream: `field::get_useable_count`: a card in the Extra Deck going to the Monster Zone follows the Extra
+    /// Deck rules (`get_useable_count_fromex`), everything else `get_useable_count_other`.
+    pub(crate) fn useable_count_card(&mut self, card: Option<CardId>, player: u8, location: u8, uplayer: u8, reason: u32, zone: u32) -> (i32, u32) {
+        match card {
+            Some(k) if u64::from(location) == c::LOCATION_MZONE && u64::from(self.cards[k.0 as usize].location) == c::LOCATION_EXTRA => self.useable_count_fromex(k, player, uplayer, zone),
+            _ => self.useable_count_other(card, player, location, uplayer, reason, zone),
+        }
+    }
+
     /// Upstream: `field::get_useable_count_other`: the zone count, capped by the limit effects.
     pub(crate) fn useable_count_other(&mut self, card: Option<CardId>, player: u8, location: u8, uplayer: u8, reason: u32, zone: u32) -> (i32, u32) {
         let (count, list) = self.tofield_count(card, player, location, uplayer, reason, zone);

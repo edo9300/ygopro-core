@@ -46,7 +46,7 @@ impl<H: Host> Duel<H> {
         if k.location != MZONE {
             return false;
         }
-        if !ignore_mzone && self.useable_count_other(Some(card), 1 - ctl.id(), MZONE, ctl.id(), crate::zones::LOCATION_REASON_CONTROL, zone).0 <= 0 {
+        if !ignore_mzone && self.useable_count_card(Some(card), 1 - ctl.id(), MZONE, ctl.id(), crate::zones::LOCATION_REASON_CONTROL, zone).0 <= 0 {
             return false;
         }
         if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE)
