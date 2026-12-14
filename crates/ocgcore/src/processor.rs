@@ -481,6 +481,8 @@ pub(crate) struct Core {
     pub(crate) tributes: Vec<CardId>,
     /// Upstream: `core.summon_cancelable`.
     pub(crate) summon_cancelable: bool,
+    /// Upstream: `core.summon_depth`: nesting of `SummonRule` (a Summon started by a summon procedure's operation).
+    pub(crate) summon_depth: u8,
     /// Upstream: `core.select_effects` of `SummonRule`: the ordinary Summon (`None`) and the summon procedures on offer.
     pub(crate) summon_choices: Vec<Option<crate::ids::EffectId>>,
     /// Upstream: `SummonRule::summon_cost_effects` (the `EFFECT_SUMMON_COST` effects of the card being summoned).

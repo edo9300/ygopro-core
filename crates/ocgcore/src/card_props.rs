@@ -634,6 +634,93 @@ impl<H: Host> Duel<H> {
         scale as u32
     }
 
+    /// Upstream: `card::get_link`.
+    pub(crate) fn card_get_link(&mut self, card: CardId) -> u32 {
+        let i = card.0 as usize;
+        if self.cards[i].data.card_type & c::TYPE_LINK as u32 == 0 || u64::from(self.cards[i].status) & c::STATUS_NO_LEVEL != 0 {
+            return 0;
+        }
+        if let Some(v) = self.cards[i].assume.get(&9) {
+            return *v as u32;
+        }
+        if u64::from(self.cards[i].location) & c::LOCATION_MZONE == 0 {
+            return self.cards[i].data.level;
+        }
+        if self.cards[i].temp_link != u32::MAX {
+            return self.cards[i].temp_link;
+        }
+        let mut link = i64::from(self.cards[i].data.level);
+        self.cards[i].temp_link = link as u32;
+        let effects = self.card_filter_effects(card, &[(c::EFFECT_UPDATE_LINK, false), (c::EFFECT_CHANGE_LINK, false), (c::EFFECT_CHANGE_LINK_FINAL, true)]);
+        let (mut up, mut upc) = (0i64, 0i64);
+        for e in effects {
+            let (code, kind, single_range) = {
+                let d = &self.effects[e.0 as usize];
+                (u64::from(d.code), u64::from(d.kind), d.flag[0] & crate::chain::eflag::SINGLE_RANGE != 0)
+            };
+            let v = i64::from(self.stat_value(e, card));
+            if code == c::EFFECT_UPDATE_LINK {
+                if kind & c::EFFECT_TYPE_SINGLE != 0 && !single_range {
+                    up += v;
+                } else {
+                    upc += v;
+                }
+            } else if code == c::EFFECT_CHANGE_LINK {
+                link = v;
+                up = 0;
+            } else {
+                link = v;
+                up = 0;
+                upc = 0;
+            }
+            self.cards[i].temp_link = (link + up + upc) as u32;
+        }
+        link += up + upc;
+        if link < 1 && self.card_get_type(card) & c::TYPE_MONSTER as u32 != 0 && !self.affected(card, c::EFFECT_ALLOW_NEGATIVE) {
+            link = 1;
+        }
+        self.cards[i].temp_link = u32::MAX;
+        link as u32
+    }
+
+    /// Upstream: `card::get_link_marker` (effects applied, rotated for defense position on the field).
+    pub(crate) fn card_get_link_marker(&mut self, card: CardId) -> u32 {
+        let i = card.0 as usize;
+        let on_field = u64::from(self.cards[i].location) & c::LOCATION_ONFIELD != 0;
+        if self.cards[i].position & c::POS_FACEDOWN as u32 != 0 && on_field {
+            return 0;
+        }
+        if let Some(v) = self.cards[i].assume.get(&10) {
+            return *v as u32;
+        }
+        if self.card_get_type(card) & c::TYPE_LINK as u32 == 0 {
+            return 0;
+        }
+        if self.cards[i].temp_link_marker != u32::MAX {
+            return self.cards[i].temp_link_marker;
+        }
+        let mut marker = self.cards[i].data.link_marker;
+        self.cards[i].temp_link_marker = marker;
+        let effects = self.card_filter_effects(card, &[(c::EFFECT_ADD_LINKMARKER, false), (c::EFFECT_REMOVE_LINKMARKER, false), (c::EFFECT_CHANGE_LINKMARKER, true)]);
+        for e in effects {
+            let code = u64::from(self.effects[e.0 as usize].code);
+            let v = self.effect_get_value(e, Some(card), &[]) as u32;
+            if code == c::EFFECT_ADD_LINKMARKER {
+                marker |= v;
+            } else if code == c::EFFECT_REMOVE_LINKMARKER {
+                marker &= !v;
+            } else {
+                marker = v;
+            }
+            self.cards[i].temp_link_marker = marker;
+        }
+        self.cards[i].temp_link_marker = u32::MAX;
+        if self.cards[i].position & c::POS_ATTACK as u32 == 0 && on_field {
+            marker = crate::card::Card::rotate_link_marker(marker);
+        }
+        marker
+    }
+
     pub(crate) fn card_get_rank(&mut self, card: CardId) -> u32 {
         self.level_or_rank(card, true)
     }

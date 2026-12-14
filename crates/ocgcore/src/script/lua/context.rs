@@ -604,6 +604,8 @@ pub(crate) trait DuelAccess {
     fn card_get_level(&mut self, card: crate::ids::CardId) -> u32;
     /// See `card_get_code`.
     fn card_get_rank(&mut self, card: crate::ids::CardId) -> u32;
+    fn card_get_link(&mut self, card: crate::ids::CardId) -> u32;
+    fn card_get_link_marker(&mut self, card: crate::ids::CardId) -> u32;
     /// See `card_get_code`.
     fn card_get_stat(&mut self, card: crate::ids::CardId, stat: Stat) -> i32;
     /// See `card_get_code`.

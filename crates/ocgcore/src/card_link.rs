@@ -133,9 +133,9 @@ impl<H: Host> Duel<H> {
         if ty & c::TYPE_LINK == 0 || k.location & ONFIELD == 0 || u64::from(k.status) & (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) != 0 {
             return 0;
         }
-        let s = k.sequence as i32;
-        let location = k.location;
-        let marker = k.link_marker();
+        let (s, location) = (k.sequence as i32, k.location);
+        let marker = self.card_get_link_marker(card);
+        let k = &self.cards[card.0 as usize];
         let emz = self.field.is_flag(c::DUEL_EMZONE);
         let m = |dir: u64| has(marker, dir);
         let mut zones: u32 = 0;

@@ -343,6 +343,14 @@ impl<H: Host> Duel<H> {
         vec![super::ProcParam::Card(target), super::ProcParam::Int(i64::from(min_tribute)), super::ProcParam::Int(i64::from(zone)), super::ProcParam::Int(i64::from(releasable)), super::ProcParam::Effect(pextra)]
     }
 
+    /// End of `SummonRule` step 0: a Summon started inside another one (`core.summon_depth != 0`) cannot be cancelled.
+    fn summon_depth_enter(&mut self) {
+        if self.core.summon_depth != 0 {
+            self.core.summon_cancelable = false;
+        }
+        self.core.summon_depth += 1;
+    }
+
     /// Upstream: `field::process(Processors::SummonRule&)`.
     pub(super) fn summon_rule(&mut self, player: Player, target: CardId, zone_arg: &mut u32, ignore_count: bool, proc_effect: &mut Option<EffectId>, min_arg: &mut u32, extra: &mut Option<EffectId>, max_allowed: &mut u32, step: u16) -> Flow {
         let p = usize::from(player.id());
@@ -375,6 +383,7 @@ impl<H: Host> Duel<H> {
                         return Flow::Done;
                     }
                     self.cards[target.0 as usize].material_cards.clear();
+                    self.summon_depth_enter();
                     return Flow::Next;
                 }
                 let (res, eset) = self.card_filter_summon_procedure(target, player, ignore_count, min_tribute, zone);
@@ -406,6 +415,7 @@ impl<H: Host> Duel<H> {
                     }
                 }
                 self.cards[target.0 as usize].material_cards.clear();
+                self.summon_depth_enter();
                 Flow::Next
             }
             1 => {
@@ -521,10 +531,12 @@ impl<H: Host> Duel<H> {
                     // nothing to pay or release
                 } else if proc_effect.is_some() {
                     if self.returns_i32() == 0 {
+                        self.core.summon_depth -= 1;
                         return Flow::Done;
                     }
                 } else {
                     if self.return_cards.canceled {
+                        self.core.summon_depth -= 1;
                         return Flow::Done;
                     }
                     self.core.tributes = self.return_cards.list.clone();
@@ -540,6 +552,10 @@ impl<H: Host> Duel<H> {
             }
             10 => {
                 // the Gemini summon: the monster stays where it is and gains the Gemini status
+                self.core.summon_depth -= 1;
+                if self.core.summon_depth != 0 {
+                    return Flow::Done;
+                }
                 self.card_enable_field_effect(target, false);
                 let seq = self.cards[target.0 as usize].sequence;
                 {
@@ -630,6 +646,10 @@ impl<H: Host> Duel<H> {
                 Flow::Next
             }
             8 => {
+                self.core.summon_depth -= 1;
+                if self.core.summon_depth != 0 {
+                    return Flow::Done;
+                }
                 self.break_effect(true);
                 if ignore_count {
                     return Flow::Next;

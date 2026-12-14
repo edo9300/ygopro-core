@@ -1657,6 +1657,14 @@ impl<H: Host> crate::script::lua::DuelAccess for Duel<H> {
         Duel::card_get_rank(self, card)
     }
 
+    fn card_get_link(&mut self, card: CardId) -> u32 {
+        Duel::card_get_link(self, card)
+    }
+
+    fn card_get_link_marker(&mut self, card: CardId) -> u32 {
+        Duel::card_get_link_marker(self, card)
+    }
+
     fn card_get_stat(&mut self, card: CardId, stat: crate::script::lua::Stat) -> i32 {
         use crate::script::lua::Stat;
         match stat {
@@ -4355,10 +4363,15 @@ impl<H: Host> Duel<H> {
     }
 
     /// `card::get_attribute` and `card::get_race` for a query: the live getters, as upstream calls them.
-    fn query_props(&mut self, id: CardId, flags: u32) -> (u32, u64, [u32; 2], u32) {
+    fn query_props(&mut self, id: CardId, flags: u32) -> (u32, u64, [u32; 2], u32, (u32, u32, u8)) {
         // `QUERY_ALIAS` reports `get_code()`, the name after the code effects (upstream evaluates it only when requested)
         let code = if flags & crate::types::constants::QUERY_ALIAS as u32 != 0 { self.card_get_code(id) } else { 0 };
-        (self.card_get_attribute(id) as u32, self.card_get_race(id), [self.card_get_scale(id, true), self.card_get_scale(id, false)], code)
+        let attribute = self.card_get_attribute(id) as u32;
+        let race = self.card_get_race(id);
+        let scales = [self.card_get_scale(id, true), self.card_get_scale(id, false)];
+        let link = if flags & crate::types::constants::QUERY_LINK as u32 != 0 { (self.card_get_link(id), self.card_get_link_marker(id), 0) } else { (0, 0, 0) };
+        let link = (link.0, link.1, u8::from(flags & crate::types::constants::QUERY_IS_HIDDEN as u32 != 0 && self.card_is_affected_by_effect(id, crate::types::constants::EFFECT_DARKNESS_HIDE as u32).is_some()));
+        (attribute, race, scales, code, link)
     }
 
     /// `card::get_type` for a query: the unconditional, plain-valued type effects (`Duel.Equip`'s
@@ -4516,7 +4529,7 @@ impl<H: Host> Duel<H> {
                     _ => pf.list(loc).map(|l| l.to_vec()).unwrap_or_default(),
                 }
             };
-            let props: std::collections::HashMap<CardId, (u32, u64, [u32; 2], u32)> = ids.iter().map(|&id| (id, self.query_props(id, flags))).collect();
+            let props: std::collections::HashMap<CardId, (u32, u64, [u32; 2], u32, (u32, u32, u8))> = ids.iter().map(|&id| (id, self.query_props(id, flags))).collect();
             let types: std::collections::HashMap<CardId, u32> = ids.iter().map(|&id| (id, self.query_type(id))).collect();
             let publics: std::collections::HashSet<CardId> = ids.iter().copied().filter(|&id| self.query_is_public_effect(id)).collect();
             let cannot: std::collections::HashSet<CardId> = ids.iter().copied().filter(|&id| flags & crate::card::QUERY_CANNOT_ATTACK != 0 && self.query_cannot_attack(id)).collect();
