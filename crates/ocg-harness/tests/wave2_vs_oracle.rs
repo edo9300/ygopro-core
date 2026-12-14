@@ -298,3 +298,23 @@ fn identical_copies_keep_the_idle_list_order() {
         None,
     );
 }
+
+#[test]
+fn copied_pendulum_activation_effect_on_a_monster_is_admitted() {
+    // Neo-Spacian Dark Panther copies the Pendulum Effect Monster the opponent controls: the copy carries the
+    // Pendulum Scale `EFFECT_TYPE_ACTIVATE` effect (speed 0 on a monster handler, range Hand), which the gate used to
+    // refuse for a monster that is not a Pendulum Monster ("an effect (type 0x1a, code 1002) uses features ...").
+    run_with(
+        &Scenario {
+            name: "panther copies a pendulum",
+            script: "-- keep scripts: 43237273, 20409757",
+            cards: &[card(0, 43237273, 0x04, 0, 0x1), card(1, 20409757, 0x04, 0, 0x1)],
+            responses: &[resp(5), ocg_harness::prompt::cards_response(&[0]), vec![0xfe], resp(7), vec![0xfe]],
+            expect: &[0x0b, 0x46],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
+}
