@@ -23,7 +23,7 @@ macro_rules! u32c {
 }
 u32c!(
     TYPE_MONSTER, TYPE_XYZ, TYPE_LINK, TYPE_FUSION, TYPE_PENDULUM, STATUS_NO_LEVEL,
-    POS_FACEUP, POS_FACEDOWN, POS_ATTACK, QUERY_CODE, QUERY_POSITION, QUERY_ALIAS, QUERY_TYPE, QUERY_LEVEL,
+    POS_FACEUP, QUERY_CODE, QUERY_POSITION, QUERY_ALIAS, QUERY_TYPE, QUERY_LEVEL,
     QUERY_RANK, QUERY_ATTRIBUTE, QUERY_RACE, QUERY_ATTACK, QUERY_DEFENSE, QUERY_BASE_ATTACK, QUERY_BASE_DEFENSE,
     QUERY_REASON, QUERY_REASON_CARD, QUERY_EQUIP_CARD, QUERY_TARGET_CARD, QUERY_OVERLAY_CARD, QUERY_COUNTERS,
     QUERY_OWNER, QUERY_STATUS, QUERY_IS_PUBLIC, QUERY_LSCALE, QUERY_RSCALE, QUERY_LINK, QUERY_IS_HIDDEN,
@@ -38,7 +38,6 @@ const QUERY_END: u32 = 0x8000_0000; // `c::QUERY_END` does not fit the macro's c
 #[allow(clippy::cast_possible_truncation)]
 const LOCATION_MZONE: u8 = c::LOCATION_MZONE as u8;
 #[allow(clippy::cast_possible_truncation)]
-const LOCATION_ONFIELD: u8 = c::LOCATION_ONFIELD as u8;
 
 /// The code whose script a card loads: its alias when that is within 10 of its own code
 /// (alternate prints share a script), otherwise its own code.
@@ -150,6 +149,9 @@ pub struct Card {
     pub(crate) temp_rank: u32,
     /// Upstream: `temp.lscale` / `temp.rscale`.
     pub(crate) temp_scale: [u32; 2],
+    /// Upstream: `card::temp.link` / `temp.link_marker` (re-entrancy guards of `get_link` / `get_link_marker`).
+    pub(crate) temp_link: u32,
+    pub(crate) temp_link_marker: u32,
     /// Upstream: `temp.base_attack`, `temp.attack`, `temp.base_defense`, `temp.defense`; -1 when
     /// unset (upstream's `UINT32_MAX`).
     pub(crate) temp_stats: [i32; 4],
@@ -230,7 +232,7 @@ impl Default for Previous {
 
 impl Card {
     pub(crate) fn new(data: CardData, owner: Player) -> Self {
-        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, pzone: false, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, attack_announce_count: 0, equiping_target: None, pre_equip_target: None, equiping_cards: Vec::new(), immune_effect: Vec::new(), unique_pos: [0; 2], unique_code: 0, unique_function: 0, unique_location: 0, unique_fieldid: 0, unique_effect: None, attacked_count: 0, attacked_cards: AttackerMap::default(), announced_cards: AttackerMap::default(), indestructable_effects: std::collections::BTreeMap::new(), direct_attackable: false, spsummon_code: 0, spsummon_counter: [0; 2], spsummon_counter_rst: [0; 2], attack_all_target: true, assume: std::collections::BTreeMap::new(), attack_controler: None, battled_cards: AttackerMap::default(), effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: 0, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), xyz_materials: Vec::new(), overlay_target: None, pre_overlay_target: None, ov_loc: None, material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, 0), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_scale: [u32::MAX; 2], temp_stats: [-1; 4], temp_position: u32::MAX, summon_type: 0, stat_reported: [STAT_UNSEEN; 2], release_param: 1, summon_location: 0, summon_pzone: false, summon_sequence: 0, spsummon_param: 0 }
+        Self { data, owner, controller: None, location: 0, sequence: 0, position: 0, pzone: false, reason: 0, status: 0, cover: 0, previous: Previous::default(), temp_sequence: 0, announce_count: 0, attack_announce_count: 0, equiping_target: None, pre_equip_target: None, equiping_cards: Vec::new(), immune_effect: Vec::new(), unique_pos: [0; 2], unique_code: 0, unique_function: 0, unique_location: 0, unique_fieldid: 0, unique_effect: None, attacked_count: 0, attacked_cards: AttackerMap::default(), announced_cards: AttackerMap::default(), indestructable_effects: std::collections::BTreeMap::new(), direct_attackable: false, spsummon_code: 0, spsummon_counter: [0; 2], spsummon_counter_rst: [0; 2], attack_all_target: true, assume: std::collections::BTreeMap::new(), attack_controler: None, battled_cards: AttackerMap::default(), effects: crate::effects::CardEffects::default(), fieldid: 0, fieldid_r: 0, turnid: 0, prev_state: PrevState::default(), turn_counter: 0, counters: std::collections::BTreeMap::new(), lua: crate::script::lua::ObjHandle::default(), summon_player: None, reason_player: 0, reason_effect: None, reason_card: None, relate_effect: std::collections::HashSet::new(), relations: std::collections::HashMap::new(), target_cards: Vec::new(), target_owner: Vec::new(), xyz_materials: Vec::new(), overlay_target: None, pre_overlay_target: None, ov_loc: None, material_cards: Vec::new(), sendto: crate::processor::SendToParam::default(), temp_reason: (0, None, 0), temp_code: u32::MAX, temp_type: u32::MAX, temp_attribute: u64::MAX, temp_race: u64::MAX, temp_level: u32::MAX, temp_rank: u32::MAX, temp_scale: [u32::MAX; 2], temp_link: u32::MAX, temp_link_marker: u32::MAX, temp_stats: [-1; 4], temp_position: u32::MAX, summon_type: 0, stat_reported: [STAT_UNSEEN; 2], release_param: 1, summon_location: 0, summon_pzone: false, summon_sequence: 0, spsummon_param: 0 }
     }
 
     /// The card's printed data.
@@ -294,32 +296,17 @@ impl Card {
         if self.is_in_mzone() { self.data.defense.max(0) } else { self.data.defense }
     }
 
-    /// Upstream: `card::get_link`.
-    pub(crate) fn link(&self) -> u32 {
-        if self.data.card_type & TYPE_LINK == 0 || self.status & STATUS_NO_LEVEL != 0 { 0 } else { self.data.level }
-    }
-
-    /// Upstream: `card::get_link_marker`, including the rotation for defense position on the field.
-    pub(crate) fn link_marker(&self) -> u32 {
-        let on_field = self.location & LOCATION_ONFIELD != 0;
-        if self.position & POS_FACEDOWN != 0 && on_field {
-            return 0;
-        }
-        if self.data.card_type & TYPE_LINK == 0 {
-            return 0;
-        }
-        let mut m = self.data.link_marker;
-        if self.position & POS_ATTACK == 0 && on_field {
-            let bit = |from: u32, to: u32| if m & from != 0 { to } else { 0 };
-            m = bit(LINK_MARKER_BOTTOM_LEFT, LINK_MARKER_BOTTOM_RIGHT)
-                | bit(LINK_MARKER_BOTTOM, LINK_MARKER_RIGHT)
-                | bit(LINK_MARKER_BOTTOM_RIGHT, LINK_MARKER_TOP_RIGHT)
-                | bit(LINK_MARKER_RIGHT, LINK_MARKER_TOP)
-                | bit(LINK_MARKER_TOP_RIGHT, LINK_MARKER_TOP_LEFT)
-                | bit(LINK_MARKER_TOP, LINK_MARKER_LEFT)
-                | bit(LINK_MARKER_TOP_LEFT, LINK_MARKER_BOTTOM_LEFT)
-                | bit(LINK_MARKER_LEFT, LINK_MARKER_BOTTOM);
-        }
+    /// Upstream: `card::rotate(link_marker)`: the markers of a card in defense position on the field.
+    pub(crate) fn rotate_link_marker(mut m: u32) -> u32 {
+        let bit = |from: u32, to: u32| if m & from != 0 { to } else { 0 };
+        m = bit(LINK_MARKER_BOTTOM_LEFT, LINK_MARKER_BOTTOM_RIGHT)
+            | bit(LINK_MARKER_BOTTOM, LINK_MARKER_RIGHT)
+            | bit(LINK_MARKER_BOTTOM_RIGHT, LINK_MARKER_TOP_RIGHT)
+            | bit(LINK_MARKER_RIGHT, LINK_MARKER_TOP)
+            | bit(LINK_MARKER_TOP_RIGHT, LINK_MARKER_TOP_LEFT)
+            | bit(LINK_MARKER_TOP, LINK_MARKER_LEFT)
+            | bit(LINK_MARKER_TOP_LEFT, LINK_MARKER_BOTTOM_LEFT)
+            | bit(LINK_MARKER_LEFT, LINK_MARKER_BOTTOM);
         m
     }
 
@@ -332,7 +319,7 @@ impl Card {
     ///
     /// Each requested field is `u16 size, u32 flag, value`; `IS_PUBLIC` and the terminating
     /// `QUERY_END` are always written.
-    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, equip_target: Option<&Card>, card_type: u32, props: (u32, u64, [u32; 2], u32), stats: Option<[i32; 6]>, cannot_attack: bool, targets: &[&Card], materials: &[u32], w: &mut Writer) {
+    pub(crate) fn write_infos(&self, flags: u32, related_to_chains: bool, reason_card: Option<&Card>, equip_target: Option<&Card>, card_type: u32, props: (u32, u64, [u32; 2], u32, (u32, u32)), stats: Option<[i32; 6]>, cannot_attack: bool, targets: &[&Card], materials: &[u32], w: &mut Writer) {
         let field32 = |w: &mut Writer, flag: u32, v: u32| {
             if flags & flag != 0 {
                 w.u16(8).u32(flag).u32(v);
@@ -403,7 +390,7 @@ impl Card {
         field32(w, QUERY_LSCALE, props.2[0]);
         field32(w, QUERY_RSCALE, props.2[1]);
         if flags & QUERY_LINK != 0 {
-            w.u16(12).u32(QUERY_LINK).u32(self.link()).u32(self.link_marker());
+            w.u16(12).u32(QUERY_LINK).u32(props.4 .0).u32(props.4 .1);
         }
         if flags & QUERY_CANNOT_ATTACK != 0 {
             w.u16(5).u32(QUERY_CANNOT_ATTACK).u8(u8::from(cannot_attack));
@@ -486,7 +473,6 @@ mod tests {
         assert_eq!(card(TYPE_MONSTER | TYPE_XYZ, 4).level(), 0);
         assert_eq!(card(TYPE_MONSTER | TYPE_XYZ, 4).rank(), 4);
         assert_eq!(card(TYPE_MONSTER | TYPE_LINK, 2).level(), 0);
-        assert_eq!(card(TYPE_MONSTER | TYPE_LINK, 2).link(), 2);
     }
 
     #[test]
@@ -508,7 +494,7 @@ mod tests {
     #[test]
     fn query_always_ends_with_public_and_end_markers() {
         let mut w = Writer::new();
-        card(TYPE_MONSTER, 4).write_infos(0, false, None, None, 0, (0, 0, [0, 0], 0), None, false, &[], &[], &mut w);
+        card(TYPE_MONSTER, 4).write_infos(0, false, None, None, 0, (0, 0, [0, 0], 0, (0, 0)), None, false, &[], &[], &mut w);
         // IS_PUBLIC (u16 5, u32 flag, u8) then QUERY_END (u16 4, u32 flag)
         assert_eq!(w.finish().len(), 7 + 6);
     }

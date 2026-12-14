@@ -628,7 +628,7 @@ impl<H: Host> Duel<H> {
             race: self.card_get_race(card),
             attack: self.card_get_attack(card),
             defense: self.card_get_defense(card),
-            link: self.cards[card.0 as usize].link(),
+            link: self.card_get_link(card),
             lscale: self.card_get_scale(card, true),
             rscale: self.card_get_scale(card, false),
             setcodes: {

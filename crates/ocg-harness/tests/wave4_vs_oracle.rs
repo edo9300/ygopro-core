@@ -181,3 +181,46 @@ fn cannot_place_counter_blocks_players_and_cards() {
         &[SPELL, card(0, 1, 0x04, 0, 0x1)],
     );
 }
+
+/// Link Spider: Link-1, marker below.
+const LINK_SPIDER: u32 = 98978921;
+
+#[test]
+fn link_rating_and_markers_follow_their_effects() {
+    // `card::get_link` (UPDATE_LINK single/aura, CHANGE_LINK, CHANGE_LINK_FINAL, floor of 1) and `card::get_link_marker`
+    // (ADD / REMOVE / CHANGE_LINKMARKER, rotated in defense position): the port printed the data values and ignored every effect.
+    run_spell(
+        "link effects",
+        "    local m = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):Filter(Card.IsCode, nil, 98978921):GetFirst()
+    local function reg(code, v, single_range)
+      local d = Effect.CreateEffect(m)
+      d:SetType(EFFECT_TYPE_SINGLE) d:SetCode(code) d:SetValue(v)
+      m:RegisterEffect(d)
+      return d
+    end
+    local function show(tag)
+      Debug.Message(tag, m:GetLink(), m:IsLink(1), m:IsLink(3, 4), m:IsLinkBelow(2), m:IsLinkAbove(3), m:GetLinkMarker(), m:IsLinkMarker(LINK_MARKER_TOP), m:IsLinkMarker(LINK_MARKER_BOTTOM), m:GetLinkedZone(), m:GetLinkedGroupCount())
+    end
+    show('base')
+    local u = reg(EFFECT_UPDATE_LINK, 2)
+    show('update')
+    local c = reg(EFFECT_CHANGE_LINK, 4)
+    show('change')
+    local f = reg(EFFECT_CHANGE_LINK_FINAL, -3)
+    show('final')
+    u:Reset() c:Reset() f:Reset()
+    local a = reg(EFFECT_ADD_LINKMARKER, LINK_MARKER_TOP+LINK_MARKER_LEFT)
+    show('add')
+    local r = reg(EFFECT_REMOVE_LINKMARKER, LINK_MARKER_BOTTOM)
+    show('remove')
+    Duel.ChangePosition(m, POS_FACEUP_DEFENSE)
+    show('defense')
+    local h = reg(EFFECT_CHANGE_LINKMARKER, LINK_MARKER_RIGHT)
+    show('change marker')
+    local au = Effect.CreateEffect(e:GetHandler())
+    au:SetType(EFFECT_TYPE_FIELD) au:SetCode(EFFECT_UPDATE_LINK) au:SetTargetRange(LOCATION_MZONE, 0) au:SetValue(1)
+    Duel.RegisterEffect(au, tp)
+    show('aura')",
+        &[SPELL, card(0, LINK_SPIDER, 0x04, 1, 0x1), card(0, 1, 0x04, 0, 0x1), card(0, 1, 0x04, 2, 0x1)],
+    );
+}

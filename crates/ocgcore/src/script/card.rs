@@ -140,8 +140,8 @@ getter!(get_original_level, |k| {
 getter!(get_original_rank, |k| if k.data().card_type & c::TYPE_XYZ as u32 == 0 { 0 } else { i64::from(k.data().level) });
 getter!(get_original_left_scale, |k| i64::from(k.data().left_scale));
 getter!(get_original_right_scale, |k| i64::from(k.data().right_scale));
-getter!(get_link, |k| i64::from(k.link()));
-getter!(get_link_marker, |k| i64::from(k.link_marker()));
+effect_getter!(get_link, card_get_link, false);
+effect_getter!(get_link_marker, card_get_link_marker, false);
 /// An attack/defense getter: the current value (effects applied), never negative.
 macro_rules! stat_getter {
     ($name:ident, $stat:expr) => {
@@ -791,7 +791,14 @@ fn is_level(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn is_rank(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     level_or_rank_is(cx, true)
 }
-prop_test!(is_link, |k| k.link());
+fn is_link(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = CardId::from_lua(cx, 1)?;
+    cx.check_count(2)?;
+    let v = duel_of(cx)?.card_get_link(id);
+    let found = find_value(cx, v)?;
+    cx.push_boolean(found);
+    Ok(Flow::Return)
+}
 prop_test!(is_original_code, |k| {
     let d = k.data();
     let dif = i64::from(d.code) - i64::from(d.alias);
@@ -940,8 +947,8 @@ level_bound!(is_level_below, card_get_level, |cur, v| cur <= v);
 level_bound!(is_level_above, card_get_level, |cur, v| cur >= v);
 level_bound!(is_rank_below, card_get_rank, |cur, v| cur <= v);
 level_bound!(is_rank_above, card_get_rank, |cur, v| cur >= v);
-test_with!(is_link_below, u32, |k, v| k.link() > 0 && k.link() <= v);
-test_with!(is_link_above, u32, |k, v| k.link() > 0 && k.link() >= v);
+level_bound!(is_link_below, card_get_link, |cur, v| cur <= v);
+level_bound!(is_link_above, card_get_link, |cur, v| cur >= v);
 test_with!(is_location, u16, |k, v| {
     let l = u64::from(k.location);
     if l == c::LOCATION_MZONE {
@@ -1847,7 +1854,7 @@ fn is_link_marker(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
     let dir = u32::from_lua(cx, 2)?;
-    let b = card_of(cx, id)?.link_marker() & dir != 0;
+    let b = duel_of(cx)?.card_get_link_marker(id) & dir != 0;
     cx.push_boolean(b);
     Ok(Flow::Return)
 }
