@@ -114,3 +114,58 @@ fn faceup_field_ruling_removes_the_opponents_faceup_field_spell_on_activation() 
         );
     }
 }
+
+#[test]
+fn six_step_battle_step_skips_empty_battle_start_and_confirm_windows() {
+    // DUEL_6_STEP_BATLLE_STEP (Goat format): the damage-step windows at the start of the damage step and before the damage
+    // calculation only open when triggers are pending; the window after the damage calculation (45) opens by itself.
+    for (name, flags) in [("six step", 0x100_0000 | 0x08), ("six step off", 0x100_0000)] {
+        run_full(
+            &Scenario {
+                name,
+                script: "function s.initial_effect(c) end",
+                cards: &[card(0, 1, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
+                responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+                expect: &[0x0b],
+                activations: None,
+                draws: (0, 0),
+            },
+            false,
+            None,
+            flags,
+        );
+    }
+}
+
+#[test]
+fn six_step_battle_step_opens_the_windows_when_a_trigger_is_pending() {
+    // a forced EVENT_BATTLE_START trigger is pending at the start of the damage step, so the windows that the 6-step ruling
+    // skips when nothing waits do open (`previous_point_event_had_any_trigger_to_resolve` gates the confirm window).
+    for (name, flags) in [("six step trigger", 0x100_0000 | 0x08), ("six step trigger off", 0x100_0000)] {
+        run_full(
+            &Scenario {
+                name,
+                script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_TRIGGER_F) e1:SetCode(EVENT_BATTLE_START)
+  e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e) Debug.Message('battle start trigger') end)
+  c:RegisterEffect(e1)
+  local e2 = Effect.CreateEffect(c)
+  e2:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_TRIGGER_F) e2:SetCode(EVENT_BATTLED)
+  e2:SetRange(LOCATION_MZONE)
+  e2:SetOperation(function(e) Debug.Message('battled trigger') end)
+  c:RegisterEffect(e2)
+end",
+                cards: &[card(0, 0, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
+                responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+                expect: &[0x0b],
+                activations: None,
+                draws: (0, 0),
+            },
+            false,
+            None,
+            flags,
+        );
+    }
+}

@@ -997,8 +997,8 @@ impl<H: Host> Duel<H> {
         let tp = self.infos.turn_player;
         let ti = usize::from(tp.id());
         assert!(
-            !self.field.is_flag(c::DUEL_6_STEP_BATLLE_STEP) && !self.field.is_flag(c::DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP),
-            "the six-step Battle Step and single-chain Damage Step are not ported"
+            !self.field.is_flag(c::DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP),
+            "the single-chain Damage Step is not ported"
         );
         match step {
             0 => {
@@ -1491,9 +1491,13 @@ impl<H: Host> Duel<H> {
                 self.raise_event(None, c::EVENT_BATTLE_START as u32, None, 0, 0, 0, 0);
                 self.process_single_event();
                 self.process_instant_event();
-                assert!(!self.field.is_flag(c::DUEL_6_STEP_BATLLE_STEP), "the 6-step battle step (DUEL_6_STEP_BATLLE_STEP) is not ported yet");
-                self.hint_event(40);
-                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                self.core.prev_point_event_had_trigger = false;
+                let pending = !self.core.new_fchain.is_empty() || !self.core.new_ochain.is_empty();
+                if !self.field.is_flag(c::DUEL_6_STEP_BATLLE_STEP) || pending {
+                    self.core.prev_point_event_had_trigger = pending;
+                    self.hint_event(40);
+                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                }
                 Flow::Next
             }
             21 => {
@@ -1527,9 +1531,11 @@ impl<H: Host> Duel<H> {
                 self.raise_event(None, c::EVENT_BATTLE_CONFIRM as u32, None, 0, 0, 0, 0);
                 self.process_single_event();
                 self.process_instant_event();
-                self.hint_event(41);
-                self.core.hint_timing[ti] = timing::DAMAGE_STEP;
-                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                if !self.field.is_flag(c::DUEL_6_STEP_BATLLE_STEP) || !self.core.prev_point_event_had_trigger || !self.core.new_fchain.is_empty() || !self.core.new_ochain.is_empty() {
+                    self.hint_event(41);
+                    self.core.hint_timing[ti] = timing::DAMAGE_STEP;
+                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                }
                 Flow::Next
             }
             23 => {
@@ -1691,6 +1697,16 @@ impl<H: Host> Duel<H> {
                 }
                 self.core.selfdes_disabled = false;
                 self.adjust_all();
+                if self.field.is_flag(c::DUEL_6_STEP_BATLLE_STEP) {
+                    // EVENT_BATTLE_END was here, but this timing does not exist in Master Rule 3+
+                    if self.core.effect_damage_step == 0 {
+                        self.hint_event(45);
+                        self.core.hint_timing[ti] = timing::DAMAGE_CAL;
+                        self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                    } else {
+                        self.break_effect(true);
+                    }
+                }
                 Flow::Next
             }
             31 => {
