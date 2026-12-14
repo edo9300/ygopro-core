@@ -1182,8 +1182,10 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let phase = u64::from(self.infos.phase);
-        if (!(1132..=1149).contains(&code) && phase == c::PHASE_DAMAGE && flags & eflag::DAMAGE_STEP == 0 && !self.get_cteffect(e, player, false))
-            || (!(1134..=1136).contains(&code) && phase == c::PHASE_DAMAGE_CAL && flags & eflag::DAMAGE_CAL == 0 && !self.get_cteffect(e, player, false))
+        // Counter Traps are exempt from the Damage Step restriction
+        if htype & c::TYPE_COUNTER == 0
+            && ((!(1132..=1149).contains(&code) && phase == c::PHASE_DAMAGE && flags & eflag::DAMAGE_STEP == 0 && !self.get_cteffect(e, player, false))
+                || (!(1134..=1136).contains(&code) && phase == c::PHASE_DAMAGE_CAL && flags & eflag::DAMAGE_CAL == 0 && !self.get_cteffect(e, player, false)))
         {
             return false;
         }
@@ -2592,6 +2594,21 @@ impl<H: Host> Duel<H> {
             }
             5 => {
                 self.core.chain_solving = false;
+                // continuous effects with `EFFECT_FLAG_DELAY` that were queued while the chain link was resolving run now
+                let tp = self.infos.turn_player.id();
+                if !self.core.delayed_continuous_tp.is_empty() {
+                    self.core.conti_player = tp;
+                    let ch = self.core.delayed_continuous_tp.remove(0);
+                    self.core.sub_solving_continuous.push(ch);
+                    self.proc.emplace(Unit::SolveContinuous { reason_effect: None, reason_player: 0 });
+                } else if !self.core.delayed_continuous_ntp.is_empty() {
+                    self.core.conti_player = 1 - tp;
+                    let ch = self.core.delayed_continuous_ntp.remove(0);
+                    self.core.sub_solving_continuous.push(ch);
+                    self.proc.emplace(Unit::SolveContinuous { reason_effect: None, reason_player: 0 });
+                } else {
+                    self.core.conti_player = PLAYER_NONE;
+                }
                 let player = cait.triggering_player;
                 self.raise_event(None, c::EVENT_CHAIN_SOLVED as u32, Some(e), 0, player, player, u32::from(cait.chain_count));
                 self.adjust_disable_check_list();

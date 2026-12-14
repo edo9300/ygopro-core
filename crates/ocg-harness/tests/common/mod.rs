@@ -256,6 +256,19 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
                     assert!(oq == rq, "{label}: team {team} location {loc:#x} query differs at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", oq.len(), rq.len(), &oq[at.saturating_sub(120)..oq.len().min(at + 24)], &rq[at.saturating_sub(120)..rq.len().min(at + 24)]);
                 }
             }
+            // a response `[0xfe]` passes every chain window (a `-1` answer, however many there are) and, at the first prompt
+            // that is not a chain window, is dropped: the next response answers that prompt
+            if next < s.responses.len() && s.responses[next] == [0xfe] {
+                let frames = ocgcore::wire::frames(&ob).unwrap();
+                let frame = frames.iter().rev().find(|f| ocg_harness::prompt::is_select(f[0])).expect("a prompt frame");
+                if matches!(ocg_harness::prompt::decode(frame), Ok(ocg_harness::prompt::Prompt::Chain { .. })) {
+                    let answer = resp(-1);
+                    oracle.set_response(&answer);
+                    rust.respond(&answer);
+                    continue;
+                }
+                next += 1;
+            }
             // a response `[0xfd, which]` answers a zone prompt with the first (`which == 0`), the last (`1`) or the first Extra
             // Monster Zone (`2`) free Monster Zone of the asking player (the mask is the oracle's), and a position prompt with the first allowed position
             // (an answer the oracle's prompt does not ask for is dropped: the scenario then has fewer prompts than answers)

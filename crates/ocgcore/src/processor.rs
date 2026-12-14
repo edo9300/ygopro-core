@@ -2849,6 +2849,9 @@ impl<H: Host> Duel<H> {
         if summoned_turn && (card.summon_player == card.controller || !self.field.is_flag(c::DUEL_CAN_REPOS_IF_NON_SUMPLAYER)) {
             return false;
         }
+        if card.announce_count > 0 {
+            return false;
+        }
         if !(card.location == MZONE && card.position & c::POS_FACEDOWN as u32 != 0) {
             return false;
         }
