@@ -545,6 +545,7 @@ impl<H: Host> Duel<H> {
                 {
                     let k = &mut self.cards[target.0 as usize];
                     k.summon_location = MZONE;
+                    k.summon_pzone = false;
                     k.summon_sequence = u32::from(seq);
                     k.summon_type |= 0x1000_0000; // SUMMON_TYPE_NORMAL
                     k.reason_effect = None;
@@ -592,6 +593,7 @@ impl<H: Host> Duel<H> {
                 {
                     let k = &mut self.cards[target.0 as usize];
                     k.summon_location = crate::field::HAND;
+                    k.summon_pzone = false;
                     k.summon_type = 0x1000_0000; // SUMMON_TYPE_NORMAL
                 }
                 if !tributes.is_empty() {
@@ -613,6 +615,7 @@ impl<H: Host> Duel<H> {
                 {
                     let k = &mut self.cards[target.0 as usize];
                     k.summon_location = crate::field::HAND;
+                    k.summon_pzone = false;
                     k.summon_type = (value & 0x0fff_ffff) | 0x1000_0000;
                     k.reason_effect = Some(pe);
                     k.reason_player = player.id();
@@ -947,6 +950,7 @@ impl<H: Host> Duel<H> {
                 {
                     let k = &mut self.cards[target.0 as usize];
                     k.summon_location = crate::field::HAND;
+                    k.summon_pzone = false;
                     k.summon_type = 0x1000_0000; // SUMMON_TYPE_NORMAL
                 }
                 if !tributes.is_empty() {
@@ -983,6 +987,7 @@ impl<H: Host> Duel<H> {
                     let k = &mut self.cards[target.0 as usize];
                     k.summon_type = (value & 0x0fff_ffff) | 0x1000_0000;
                     k.summon_location = crate::field::HAND;
+                    k.summon_pzone = false;
                     k.summon_player = Some(player);
                     k.reason_effect = Some(pe);
                     k.reason_player = player.id();

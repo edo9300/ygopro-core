@@ -2297,3 +2297,26 @@ Four causes, each with a scenario in `crates/ocg-harness/tests/div_vs_oracle.rs`
 - Harness: response marker `[0xfe]` in `tests/common/mod.rs` (pass chain windows until another prompt).
 - Not port bugs: `MSG_CARD_HINT` order after a deck shuffle / `shuffle_hand` (Chiron the Mage, Ext Ryzeal, Ghost Knight of Jackal, The Transmigration Prophecy reports): C walks `card::indexer`, an `unordered_map` keyed by pointer (see slice 62).
 - Still not ported (seen as gates by `ocg-diff`): `EFFECT_UNION_STATUS` (code 347), effect code 649, `EFFECT_CANNOT_DRAW`, a type 0x0 / code 0 shape and a type 0x4 / code 141 shape; `check_unique_onfield` in `is_can_be_flip_summoned`; `STATUS_FORBIDDEN`.
+
+## Wave 2 - remaining divergences from `ocg-diff` (branch `wave2`, tests in `crates/ocg-harness/tests/wave2_vs_oracle.rs`)
+
+Each fix has a differential scenario that fails without it (checked by stashing `crates/ocgcore`) and passes with it.
+
+- `card::filter_effect(.., sort = TRUE)` sorts the whole effect set by effect id, not per code: `get_level`/`get_rank`/`get_code`/type/attribute/scale read several codes into one set (`UPDATE_LEVEL`, `CHANGE_LEVEL`, `CHANGE_LEVEL_FINAL`), so a later UPDATE after a CHANGE counts. New `card_filter_effects(card, &[(code, sort)])` (E Stranger Big Bang / King's Knight, pool193).
+- Equip-type `EFFECT_SELF_DESTROY` (`EFFECT_TYPE_EQUIP`) passes the gate and runs the self-destroy adjustment on the equip card (Explossum).
+- `move_card` redirects a Pendulum Monster to the Extra Deck only when `is_capable_send_to_extra` allows it (Symphonic Warrior Rockks, pool196); otherwise it goes to the Graveyard.
+- `field::get_chain(0)` is the newest `continuous_chain` link while a continuous (replace) effect runs: `SetTargetCard`, `SelectTarget`, `GetFirstTarget`, `GetTargetCards` work inside `EFFECT_DESTROY_REPLACE` and friends; `SetTargetCard(group)` clears the container first (Muckraker From the Underworld, pool0/pool129).
+- `Card.RegisterEffect` honours the `temp_card` owner and drops a non-forced registration when the card is immune to the reason effect (`reseted_effects`) (Dragunity Draft, pool90).
+- `summon.pzone`: a Pendulum Special Summoned from the Pendulum Zone answers `IsSummonLocation(LOCATION_PZONE)` (Abyss Actor - Liberty Dramatist, pool139 seed 1200); `Debug.PreSummon` takes the 5th `pzone` argument.
+- `Card.AddCounter` returns false when the card is immune to the reason effect (`is_affect_by_effect(core.reason_effect)`) (Maiden in Love).
+- `field::check_event_c` (`Card.CheckActivateEffect`) runs the condition, cost and target of the checked effect with `core.reason_effect` as its `e` argument (upstream calls `peffect->is_activate_ready(core.reason_effect, ..)`); Traptrix Rafflesia no longer sees Traptrix Holeutea's Activate effect as activatable (`e:IsHasType(EFFECT_TYPE_ACTIVATE)` is false for the running ignition effect).
+- `Duel.RockPaperScissors()` repeat defaults to true (`lua_get<bool, true>`); Transmission Gear loops on a tie like C. Every other `lua_get<bool, true>` default in `libduel.cpp`/`libcard.cpp` was compared with its Rust native: all already default to true.
+
+- Gate: the Pendulum Scale `EFFECT_TYPE_ACTIVATE` effect (type 0x1a, code `EVENT_FREE_CHAIN`) is admitted on any monster handler, not only Pendulum Monsters: `Card.CopyEffect` of a Pendulum Monster puts the copy on a non-Pendulum one (Neo-Spacian Dark Panther; speed 0, range Hand, inert on the field).
+- `AttackDisable` (`Duel.NegateAttack`) returns false while `core.effect_damage_step != 0` (a Damage Step started by `Duel.CalculateDamage`).
+- Not changed: `save_lp_cost`/`restore_lp_cost` are empty in C; `core.summon_depth` (nested Normal Summon: `Summon` steps 0/8/10) is still unported and no game reached it; the PhaseEvent step 26 clearing (91852d7) has no discriminating differential scenario (seven designs reverted-fix tested, all identical in both cores).
+- Census `--each` over all 13,851 admitted cards (3 copies, MR5): no Lua error, one gate shape (Dark Panther, fixed), one `expect("attacking")` assert in `BattleCommand` step 9 (nested `Duel.ForceAttack` battle clears `core.attacker`; upstream dereferences null there, so there is nothing to match). The remaining `not ported yet` script errors are unreachable from admitted cards.
+
+Results (`ocg-diff --pool 200 --games 1 --raw`, the 13,851-card cache; "before" is the build at the start of the wave for seeds 300/600/900 and the build after the Pendulum/Muckraker fixes for seeds 1500/1800): seed 300 198 identical / 1 diverged / 1 selfcheck -> 200 / 0 / 0; seed 600 195/2/3 -> 196/0/4; seed 900 191/3/6 -> 198/0/2; seed 1200 -> 196/0/4; seed 1500 195/2/3 -> 197/0/3; seed 1800 197/1/2 -> 200/0/0; seed 2100 198/0/2. Pool 60 seed 1000: 60/60 identical; pool 100 seed 5000: 99 identical, 1 selfcheck. The remaining `selfcheck` games are C-vs-C disagreements (the `MSG_CARD_HINT` removal order of the pointer-keyed `card::indexer`), not port work.
+
+Not reproducible from the census ids (pool differs from the census run, 13,851 vs 14,114 admitted cards) and found fine in single-card probes plus the sweeps above: pool39 Junk Collector, pool72 Blooming of the Darkest Rose, pool139 Meklord, pool16 Jurrac Aeolo, pool136 Gagaku-P.U.N.K. Wa Gon.

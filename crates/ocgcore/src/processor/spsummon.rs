@@ -229,6 +229,7 @@ impl<H: Host> Duel<H> {
         k.temp_reason = (k.reason, k.reason_effect, k.reason_player);
         k.summon_type = sumtype;
         k.summon_location = k.location;
+        k.summon_pzone = k.pzone;
         k.summon_sequence = k.sequence;
         k.summon_player = Player::from_id(sumplayer);
         k.reason = c::REASON_SPSUMMON as u32;
@@ -744,6 +745,7 @@ impl<H: Host> Duel<H> {
                     let k = &mut self.cards[target.0 as usize];
                     k.summon_type = sumtype;
                     k.summon_location = k.location;
+        k.summon_pzone = k.pzone;
                     k.summon_sequence = k.sequence;
                 }
                 self.card_enable_field_effect(target, false);
@@ -955,6 +957,7 @@ impl<H: Host> Duel<H> {
                     let k = &mut self.cards[pcard.0 as usize];
                     k.summon_type = sumtype;
                     k.summon_location = k.location;
+        k.summon_pzone = k.pzone;
                     k.summon_sequence = k.sequence;
                 }
                 let mut positions = c::POS_FACEUP as u32;

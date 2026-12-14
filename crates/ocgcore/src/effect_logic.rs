@@ -555,6 +555,19 @@ impl<H: Host> Duel<H> {
         }
         out
     }
+
+    /// A run of `card::filter_effect(code, &eset, sort)` calls on one `effect_set`: a call with `sort` sorts the whole set
+    /// collected so far (`std::sort(effect_sort_id)`), not only the effects it added.
+    pub(crate) fn card_filter_effects(&mut self, card: CardId, calls: &[(u64, bool)]) -> Vec<EffectId> {
+        let mut out: Vec<EffectId> = Vec::new();
+        for &(code, sort) in calls {
+            out.extend(self.card_filter_effect(card, u32::try_from(code).unwrap(), false));
+            if sort {
+                out.sort_by_key(|e| self.effects[e.0 as usize].id);
+            }
+        }
+        out
+    }
 }
 
 impl<H: crate::api::Host> crate::api::Duel<H> {

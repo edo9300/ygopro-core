@@ -1094,7 +1094,23 @@ fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
     let effect = EffectId::from_lua(cx, 2)?;
-    let _forced = Option::<bool>::from_lua(cx, 3)?.unwrap_or(false);
+    let forced = Option::<bool>::from_lua(cx, 3)?.unwrap_or(false);
+    {
+        // an effect owned by the temp card is dropped; unless `forced`, a card that the reason effect does not affect
+        // (immune to it) does not get the effect either: it is freed with the reset effects
+        let duel = duel_of(cx)?;
+        if duel.temp_card().is_some() && duel.effect_owner_card(effect) == duel.temp_card() {
+            return Ok(Flow::Return);
+        }
+        if !forced {
+            if let Some(re) = duel.reason_effect_value() {
+                if duel.card_immune_to_effect(card, re) == Some(true) {
+                    duel.push_reseted_effect(effect);
+                    return Ok(Flow::Return);
+                }
+            }
+        }
+    }
     let duel = cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))?;
     let id = match duel.effect_mut(effect) {
         None => return Err(ScriptError::new("Attempting to access deleted object.")),
@@ -1516,6 +1532,13 @@ fn add_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (kind, count) = (u16::from_lua(cx, 2)?, u16::from_lua(cx, 3)?);
     let singly = cx.arg_count() >= 4 && !cx.is_nil(4) && bool::from_lua(cx, 4)?;
     let rp = duel_of(cx)?.reason_player();
+    // upstream: `self->is_affect_by_effect(core.reason_effect)` gates the whole call
+    if let Some(re) = duel_of(cx)?.reason_effect_value() {
+        if duel_of(cx)?.card_immune_to_effect(card, re) == Some(true) {
+            cx.push_boolean(false);
+            return Ok(Flow::Return);
+        }
+    }
     match duel_of(cx)?.card_add_counter(card, rp, kind, count, singly) {
         Some(b) => cx.push_boolean(b),
         None => return Err(ScriptError::new("EFFECT_CANNOT_PLACE_COUNTER effects are not ported yet")),

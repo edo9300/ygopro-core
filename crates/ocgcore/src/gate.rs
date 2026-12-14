@@ -325,11 +325,12 @@ impl<'a, H: Host> Gate<'a, H> {
             && d.handler.is_some()
     }
 
-    /// `EFFECT_SELF_DESTROY` on a card: read only by `adjust_self_destroy_set`.
+    /// `EFFECT_SELF_DESTROY` on a card: read only by `adjust_self_destroy_set` (`is_affected_by_effect`, which also reads the
+    /// `EFFECT_TYPE_EQUIP` effects of the cards equipped to the card: Explossum).
     fn self_destroy(&self) -> bool {
         let d = self.d;
         let kind = self.kind;
-        (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD) && [c::EFFECT_SELF_DESTROY, c::EFFECT_SELF_TOGRAVE].contains(&u64::from(d.code)) && d.handler.is_some()
+        (kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD || kind == c::EFFECT_TYPE_EQUIP) && [c::EFFECT_SELF_DESTROY, c::EFFECT_SELF_TOGRAVE].contains(&u64::from(d.code)) && d.handler.is_some()
     }
 
     /// `EFFECT_SPSUMMON_COST` on a card: read by the summon units and `check_spsummon_cost_condition`.
@@ -655,10 +656,11 @@ impl<'a, H: Host> Gate<'a, H> {
         if self.extra_release() || self.v3_equip() || self.grant() || self.cannot_disable_summon() || self.set_proc() || self.equip_misc() || self.single_misc() || self.to_grave_redirect_cb() || self.tribute_weight() || self.fusion_substitute() || self.extra_ritual_material() || self.monster_sset() || self.monster_sset_type() || self.leave_redirect() || self.custom_marker() || self.xyz_check() || self.public_effect() || self.material_marker() || self.disable_effect() || self.battle_damage_effect() || self.pre_monster() || self.disable_trapmonster() || self.timing_marker() || self.destroy_effect() || self.stat_effect() || self.card_aura() || self.summon_property() || self.fusion_material() || self.spsummon_cost() || self.flipsummon_cost() || self.spsummon_proc() || self.summon_proc() || self.monster_props() || self.battle_restriction() || self.self_destroy() || self.attack_disabled() || self.equip_type() || self.equip_limit() || self.unique_marker() || self.level_effect() || self.scale_effect() || self.flag_effect() || self.setcode_effect() || self.single_trigger() || self.chain_mark() || self.summon_limit() || self.control_effect() || self.counter_effect() {
             true
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
-            // A Normal Spell activated from the hand or from the Spell/Trap Zone. Its speed is 1, so
+            // A Normal Spell activated from the hand or from the Spell/Trap Zone, or the Pendulum Scale activation of a monster
+            // (any monster: `Card.CopyEffect` of a Pendulum Monster puts the copy on a non-Pendulum one; speed 0 there). Its speed is 1, so
             // `is_chainable` refuses it and the free-chain, phase and event windows never list it;
             // that is what lets those windows ignore the `activate` registry.
-            let ok_card = d.handler.is_some_and(|h| [c::TYPE_SPELL, c::TYPE_TRAP, c::TYPE_SPELL | c::TYPE_QUICKPLAY, c::TYPE_SPELL | c::TYPE_CONTINUOUS, c::TYPE_TRAP | c::TYPE_CONTINUOUS, c::TYPE_SPELL | c::TYPE_FIELD, c::TYPE_SPELL | c::TYPE_EQUIP, c::TYPE_SPELL | c::TYPE_RITUAL, c::TYPE_TRAP | c::TYPE_COUNTER].contains(&u64::from(self.duel.cards[h.0 as usize].data.card_type)) || u64::from(self.duel.cards[h.0 as usize].data.card_type) & (c::TYPE_PENDULUM | c::TYPE_MONSTER) == c::TYPE_PENDULUM | c::TYPE_MONSTER);
+            let ok_card = d.handler.is_some_and(|h| [c::TYPE_SPELL, c::TYPE_TRAP, c::TYPE_SPELL | c::TYPE_QUICKPLAY, c::TYPE_SPELL | c::TYPE_CONTINUOUS, c::TYPE_TRAP | c::TYPE_CONTINUOUS, c::TYPE_SPELL | c::TYPE_FIELD, c::TYPE_SPELL | c::TYPE_EQUIP, c::TYPE_SPELL | c::TYPE_RITUAL, c::TYPE_TRAP | c::TYPE_COUNTER].contains(&u64::from(self.duel.cards[h.0 as usize].data.card_type)) || u64::from(self.duel.cards[h.0 as usize].data.card_type) & c::TYPE_MONSTER != 0);
             ok_card && kind & !(c::EFFECT_TYPE_ACTIVATE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0 && d.flag[1] == 0
         } else if kind & c::EFFECT_TYPE_IGNITION != 0 {
             kind & !(c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD) == 0

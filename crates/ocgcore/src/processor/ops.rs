@@ -275,7 +275,10 @@ impl<H: Host> Duel<H> {
                 // a Pendulum leaving the field for the Graveyard goes face-up to the Extra Deck
                 let on_field = (card.location == MZONE && card.status as u64 & c::STATUS_SUMMON_DISABLED == 0)
                     || (card.location == SZONE && card.status as u64 & c::STATUS_ACTIVATE_DISABLED == 0);
-                if card.is_pendulum() && location == crate::field::GRAVE && on_field {
+                // (`card::is_capable_send_to_extra` with the card's own reason: an EFFECT_CANNOT_TO_DECK effect or a player
+                // restriction keeps it in the Graveyard)
+                let (reason, reason_effect) = (card.reason, card.reason_effect);
+                if card.is_pendulum() && location == crate::field::GRAVE && on_field && self.card_capable_send_to(super::restrict::Dest::Extra, id, player.id(), reason, reason_effect) {
                     location = crate::field::EXTRA;
                     self.cards[id.0 as usize].sendto.position = c::POS_FACEUP_DEFENSE as u32;
                 }
@@ -410,10 +413,11 @@ impl<H: Host> Duel<H> {
         match step {
             0 => {
                 let re = self.core.reason_effect;
-                let ok = self.core.attacker.is_some_and(|a| {
-                    let k = &self.cards[a.0 as usize];
-                    k.fieldid_r == self.core.pre_field[0] && k.location == MZONE
-                });
+                let ok = self.core.effect_damage_step == 0
+                    && self.core.attacker.is_some_and(|a| {
+                        let k = &self.cards[a.0 as usize];
+                        k.fieldid_r == self.core.pre_field[0] && k.location == MZONE
+                    });
                 let attacker = self.core.attacker;
                 let ok = ok
                     && attacker.is_some_and(|a| {

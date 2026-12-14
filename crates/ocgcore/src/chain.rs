@@ -800,14 +800,14 @@ impl<H: Host> Duel<H> {
     /// Upstream: `field::change_target_player`.
     pub(crate) fn change_target_player(&mut self, chaincount: u8, playerid: u8) {
         if let Some(i) = self.chain_index(u32::from(chaincount)) {
-            self.core.current_chain[i].target_player = playerid;
+            self.chain_at_mut(i).target_player = playerid;
         }
     }
 
     /// Upstream: `field::change_target_param`.
     pub(crate) fn change_target_param(&mut self, chaincount: u8, param: i32) {
         if let Some(i) = self.chain_index(u32::from(chaincount)) {
-            self.core.current_chain[i].target_param = param;
+            self.chain_at_mut(i).target_param = param;
         }
     }
 
@@ -838,7 +838,13 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `effect::is_activate_ready`: condition, cost (`chk = 0`) and target (`chk = 0`).
     pub(crate) fn effect_is_activate_ready(&mut self, e: EffectId, player: u8, evt: &TEvent, neglect_cond: bool, neglect_cost: bool, neglect_target: bool) -> bool {
-        let handler = self.effect_get_handler(e).expect("an activated effect has a handler");
+        self.effect_is_activate_ready_as(e, e, player, evt, neglect_cond, neglect_cost, neglect_target)
+    }
+
+    /// Upstream: `effect::is_activate_ready(reason_effect, ..)`: the condition, cost and target of `e` run with `as_effect`
+    /// as their `e` argument (its handler is the card of the symbolic-zone range check against the range of `e`). `check_event_c` passes `core.reason_effect`.
+    pub(crate) fn effect_is_activate_ready_as(&mut self, e: EffectId, as_effect: EffectId, player: u8, evt: &TEvent, neglect_cond: bool, neglect_cost: bool, neglect_target: bool) -> bool {
+        let handler = self.effect_get_handler(as_effect).expect("an activated effect has a handler");
         if !self.effect_in_symbolic_mzone_range(e, handler) {
             return false;
         }
@@ -846,13 +852,13 @@ impl<H: Host> Duel<H> {
             let d = &self.effects[e.0 as usize];
             (d.condition, d.cost, d.target, u64::from(d.kind))
         };
-        if !neglect_cond && condition != 0 && !self.check_event_function(condition, e, player, evt, None) {
+        if !neglect_cond && condition != 0 && !self.check_event_function(condition, as_effect, player, evt, None) {
             return false;
         }
-        if !neglect_cost && cost != 0 && kind & c::EFFECT_TYPE_CONTINUOUS == 0 && !self.check_event_function(cost, e, player, evt, Some(0)) {
+        if !neglect_cost && cost != 0 && kind & c::EFFECT_TYPE_CONTINUOUS == 0 && !self.check_event_function(cost, as_effect, player, evt, Some(0)) {
             return false;
         }
-        if !neglect_target && target != 0 && !self.check_event_function(target, e, player, evt, Some(0)) {
+        if !neglect_target && target != 0 && !self.check_event_function(target, as_effect, player, evt, Some(0)) {
             return false;
         }
         true
@@ -860,16 +866,18 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `field::check_event_c`. `copy_info` stores the matching event in the top chain link.
     pub(crate) fn check_event_c(&mut self, e: EffectId, player: u8, neglect_con: bool, neglect_cost: bool, copy_info: bool) -> Option<TEvent> {
+        // upstream passes `core.reason_effect` as the effect the functions see (not `peffect`)
+        let as_effect = self.core.reason_effect.unwrap_or(e);
         let code = self.effects[e.0 as usize].code;
         if u64::from(code) == c::EVENT_FREE_CHAIN {
             let nil = self.core.nil_event.clone();
-            let ready = self.effect_is_activate_ready(e, player, &nil, neglect_con, neglect_cost, false);
+            let ready = self.effect_is_activate_ready_as(e, as_effect, player, &nil, neglect_con, neglect_cost, false);
             // the caller tells a free-chain activation from an event one by the code
             return ready.then(|| TEvent { event_code: code, ..nil });
         }
         let candidates: Vec<TEvent> = self.events.point_event.iter().chain(self.events.instant_event.iter()).filter(|ev| ev.event_code == code).cloned().collect();
         for ev in candidates {
-            if self.effect_is_activate_ready(e, player, &ev, neglect_con, neglect_cost, false) {
+            if self.effect_is_activate_ready_as(e, as_effect, player, &ev, neglect_con, neglect_cost, false) {
                 if copy_info {
                     if let Some(last) = self.core.current_chain.last_mut() {
                         last.evt = ev.clone();
@@ -1167,26 +1175,36 @@ impl<H: Host> Duel<H> {
         true
     }
 
-    /// The bookkeeping of `Duel.SelectTarget` after the player chose: `get_chain(0)` gets the
+    /// The bookkeeping of `Duel.SelectTarget` / `Duel.SetTargetCard` after the player chose: `get_chain(0)` gets the
     /// targets, each card is related to the link, and `MSG_BECOME_TARGET` is sent for
-    /// `EFFECT_FLAG_CARD_TARGET` effects.
-    pub(crate) fn chain_add_targets(&mut self, cards: &[CardId], one_message: bool) -> Option<()> {
-        let idx = self.core.current_chain.len().checked_sub(1)?;
-        let group = match self.core.current_chain[idx].target_cards {
+    /// `EFFECT_FLAG_CARD_TARGET` effects. For a continuous effect (a replace effect: `get_chain(0)` is the newest link of
+    /// `continuous_chain`) the cards are only collected (`SetTargetCard` with a Group assigns the whole container) and the
+    /// target group is returned.
+    pub(crate) fn chain_add_targets(&mut self, cards: &[CardId], one_message: bool, group_arg: bool) -> Option<Option<GroupId>> {
+        let slot = self.chain_index(0)?;
+        let group = match self.chain_at(slot).target_cards {
             Some(g) => g,
             None => {
                 self.groups.push(crate::script::GroupData::new(Vec::new()));
                 let g = GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
                 self.groups[g.0 as usize].read_only = true;
-                self.core.current_chain[idx].target_cards = Some(g);
+                self.chain_at_mut(slot).target_cards = Some(g);
                 g
             }
         };
+        let (e, id) = (self.chain_at(slot).triggering_effect, self.chain_at(slot).chain_id);
+        if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS != 0 {
+            if one_message && group_arg {
+                self.groups[group.0 as usize].container.clear();
+            }
+            for &card in cards {
+                self.groups[group.0 as usize].insert(card);
+            }
+            return Some(Some(group));
+        }
         for &card in cards {
             self.groups[group.0 as usize].insert(card);
         }
-        let (e, id) = (self.core.current_chain[idx].triggering_effect, self.core.current_chain[idx].chain_id);
-        assert!(u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS == 0, "targets of continuous effects are not ported yet");
         let card_target = self.effects[e.0 as usize].flag[0] & eflag::CARD_TARGET != 0;
         let mut sorted = cards.to_vec();
         sorted.sort_unstable();
@@ -1213,7 +1231,7 @@ impl<H: Host> Duel<H> {
                 }
             }
         }
-        Some(())
+        Some(None)
     }
 
     /// Upstream: `effect::get_owner_player`.
