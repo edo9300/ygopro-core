@@ -48,3 +48,136 @@ end",
         None,
     );
 }
+
+// ---- natives no sweep game reached ----
+
+const SPELL: Card = card(0, 0, 0x02, 0, 0x8);
+
+fn spell_script(body: &str) -> &'static str {
+    Box::leak(
+        format!(
+            "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+{body}
+  end)
+  c:RegisterEffect(e1)
+end"
+        )
+        .into_boxed_str(),
+    )
+}
+
+fn run_spell(name: &str, body: &str, cards: &[Card]) {
+    run_with(&Scenario { name, script: spell_script(body), cards, responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)], expect: &[0x0b], activations: Some(1), draws: (0, 0) }, true, None);
+}
+
+#[test]
+fn immune_effect_single_and_aura() {
+    run_spell(
+        "immune effect",
+        "    Debug.Message('start')
+    local m = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local o = Duel.GetFieldGroup(tp, 0, LOCATION_MZONE):GetFirst()
+    local mine = e
+    local theirs = e:Clone() theirs:SetOwnerPlayer(1)
+    local ei = Effect.CreateEffect(m)
+    ei:SetType(EFFECT_TYPE_SINGLE)
+    ei:SetCode(EFFECT_IMMUNE_EFFECT)
+    ei:SetValue(function(e2, te) Debug.Message('immune value', te:GetOwnerPlayer(), e2:GetHandlerPlayer()) return te:GetOwnerPlayer() == 1 end)
+    m:RegisterEffect(ei)
+    Duel.Readjust()
+    Debug.Message('single', m:IsImmuneToEffect(mine), m:IsImmuneToEffect(theirs), m:IsCanBeDisabledByEffect(mine), m:IsCanBeDisabledByEffect(theirs, false))
+    local ea = Effect.CreateEffect(e:GetHandler())
+    ea:SetType(EFFECT_TYPE_FIELD) ea:SetCode(EFFECT_IMMUNE_EFFECT)
+    ea:SetTargetRange(0, LOCATION_MZONE)
+    ea:SetValue(function(e2, te) return true end)
+    Duel.RegisterEffect(ea, tp)
+    Duel.Readjust()
+    Debug.Message('aura', o:IsImmuneToEffect(mine), o:IsImmuneToEffect(theirs), o:IsCanBeDisabledByEffect(mine))
+    Debug.Message('destroy', Duel.Destroy(o, REASON_EFFECT), Duel.Destroy(m, REASON_EFFECT), o:IsLocation(LOCATION_MZONE), m:IsLocation(LOCATION_MZONE))
+    Debug.Message('again', m:IsImmuneToEffect(mine), m:IsImmuneToEffect(theirs), o:IsImmuneToEffect(mine))
+    Debug.Message('counter', o:AddCounter(0x1, 1), m:AddCounter(0x1, 1))
+    Debug.Message('release', Duel.Release(o, REASON_EFFECT), Duel.SendtoGrave(o, REASON_EFFECT))",
+        &[SPELL, card(0, 1, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
+    );
+}
+
+#[test]
+fn decrease_tribute_and_set_change_the_requirement() {
+    // a level 7 monster needs two Tributes; EFFECT_DECREASE_TRIBUTE (plain: the largest wins, count-limited: each one subtracts)
+    // and EFFECT_DECREASE_TRIBUTE_SET (the newest) lower what `GetTributeRequirement`, `IsSummonable` and `IsMSetable` see.
+    run_spell(
+        "decrease tribute",
+        "    local m = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(function(c) return c ~= e:GetHandler() end, nil):GetFirst()
+    local l = Effect.CreateEffect(m) l:SetType(EFFECT_TYPE_SINGLE) l:SetCode(EFFECT_CHANGE_LEVEL) l:SetValue(7) m:RegisterEffect(l)
+    local function reg(code, v, count)
+      local d = Effect.CreateEffect(m)
+      d:SetType(EFFECT_TYPE_SINGLE) d:SetCode(code) d:SetValue(v)
+      if count then d:SetProperty(EFFECT_FLAG_COUNT_LIMIT) d:SetCountLimit(count) end
+      m:RegisterEffect(d)
+    end
+    Debug.Message('base', m:GetLevel(), m:GetTributeRequirement())
+    reg(EFFECT_DECREASE_TRIBUTE, 0x10001)
+    Debug.Message('plain', m:GetTributeRequirement(), m:IsSummonable(true, nil), m:IsMSetable(true, nil))
+    reg(EFFECT_DECREASE_TRIBUTE, 0x20002, 1)
+    Debug.Message('counted', m:GetTributeRequirement(), m:IsSummonable(true, nil))
+    reg(EFFECT_DECREASE_TRIBUTE_SET, 0x10001)
+    Debug.Message('set one', m:GetTributeRequirement(), m:IsMSetable(true, nil))
+    reg(EFFECT_DECREASE_TRIBUTE_SET, 0x20002)
+    Debug.Message('set two', m:GetTributeRequirement(), m:IsMSetable(true, nil))
+    Debug.Message('done')",
+        &[SPELL, card(0, 1, 0x02, 1, 0x8), card(0, 1, 0x04, 0, 0x1), card(0, 1, 0x04, 1, 0x1)],
+    );
+}
+
+#[test]
+fn change_environment_names_the_field_spell() {
+    // `Duel.GetEnvironment` / `Duel.IsEnvironment`: with no Field Spell the newest EFFECT_CHANGE_ENVIRONMENT field effect
+    // (sorted by effect id) names the environment; the value is the code, the handler's player the owner.
+    run_spell(
+        "change environment",
+        "    local function env(tag) Debug.Message(tag, Duel.GetEnvironment()) Debug.Message(tag .. '?', Duel.IsEnvironment(1234), Duel.IsEnvironment(5678, 0), Duel.IsEnvironment(5678, 1), Duel.IsEnvironment(5678, PLAYER_ALL, LOCATION_FZONE), Duel.IsEnvironment(5678, PLAYER_ALL, LOCATION_MZONE)) end
+    env('none')
+    local a = Effect.CreateEffect(e:GetHandler())
+    a:SetType(EFFECT_TYPE_FIELD) a:SetCode(EFFECT_CHANGE_ENVIRONMENT) a:SetValue(1234)
+    Duel.RegisterEffect(a, tp)
+    env('one')
+    local b = Effect.CreateEffect(e:GetHandler())
+    b:SetType(EFFECT_TYPE_FIELD) b:SetCode(EFFECT_CHANGE_ENVIRONMENT) b:SetValue(5678)
+    Duel.RegisterEffect(b, 1 - tp)
+    env('two')
+    a:Reset()
+    env('reset')",
+        &[SPELL, card(0, 1, 0x04, 0, 0x1)],
+    );
+}
+
+#[test]
+fn cannot_place_counter_blocks_players_and_cards() {
+    // EFFECT_CANNOT_PLACE_COUNTER (player field effect, target function over the card, value = counter type):
+    // `Card.IsCanAddCounter`, `Card.AddCounter`, `Duel.IsCanAddCounter` with and without card.
+    run_spell(
+        "cannot place counter",
+        "    local m = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
+    local pe = Effect.CreateEffect(m)
+    pe:SetType(EFFECT_TYPE_SINGLE) pe:SetCode(EFFECT_COUNTER_PERMIT+0x1) pe:SetValue(LOCATION_MZONE)
+    m:RegisterEffect(pe)
+    Debug.Message('before', m:IsCanAddCounter(0x1, 1), Duel.IsPlayerCanAddCounter and 0 or 1, Duel.IsCanAddCounter(tp, 0x1, 1, m), Duel.IsCanAddCounter(tp))
+    local a = Effect.CreateEffect(e:GetHandler())
+    a:SetType(EFFECT_TYPE_FIELD) a:SetCode(EFFECT_CANNOT_PLACE_COUNTER) a:SetProperty(EFFECT_FLAG_PLAYER_TARGET)
+    a:SetTargetRange(1, 0)
+    a:SetTarget(function(e2, c, tp2, ct) Debug.Message('target', c:GetCode(), tp2, ct) return ct == 0x2 end)
+    Duel.RegisterEffect(a, tp)
+    Debug.Message('some', m:IsCanAddCounter(0x1, 1), m:IsCanAddCounter(0x2, 1), Duel.IsCanAddCounter(tp, 0x1, 1, m), Duel.IsCanAddCounter(tp, 0x2, 1, m), Duel.IsCanAddCounter(tp), Duel.IsCanAddCounter(1 - tp))
+    Debug.Message('add', m:AddCounter(0x1, 1), m:GetCounter(0x1), m:AddCounter(0x2, 1), m:GetCounter(0x2))
+    local b = Effect.CreateEffect(e:GetHandler())
+    b:SetType(EFFECT_TYPE_FIELD) b:SetCode(EFFECT_CANNOT_PLACE_COUNTER) b:SetProperty(EFFECT_FLAG_PLAYER_TARGET)
+    b:SetTargetRange(1, 0)
+    Duel.RegisterEffect(b, tp)
+    Debug.Message('all', m:IsCanAddCounter(0x1, 1), Duel.IsCanAddCounter(tp), m:AddCounter(0x1, 1), m:GetCounter(0x1))",
+        &[SPELL, card(0, 1, 0x04, 0, 0x1)],
+    );
+}
