@@ -184,3 +184,77 @@ end";
         activations: None, draws: (0, 0),
     }, true, None);
 }
+
+#[test]
+fn a_forced_attack_started_inside_an_attack_declaration() {
+    // The opponent answers the attack declaration with a quick effect that calls `Duel.ForceAttack` (Last Turn does):
+    // `ForcedBattle` runs at the end of the chain's `PointEvent` and clears `core.attacker` when it ends.
+    run_full(&Scenario {
+        name: "forced attack inside an attack",
+        script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_QUICK_O)
+  e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetRange(LOCATION_MZONE)
+  e1:SetOperation(function(e, tp)
+    Duel.ForceAttack(Duel.GetFieldCard(1 - tp, LOCATION_MZONE, 1), nil)
+  end)
+  c:RegisterEffect(e1)
+end",
+        cards: &[card(0, 0, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1), card(1, 1, 0x04, 1, 0x1)],
+        responses: &[vec![0xfe], resp(7), vec![0xfe], resp(6), vec![0xfe], resp(1), ocg_harness::prompt::cards_response(&[0]), resp(-1), resp(0), vec![0xfe]],
+        expect: &[0x0b],
+        activations: None, draws: (0, 1),
+    }, false, None, 0x100_0000);
+}
+
+#[test]
+fn negate_attack_from_a_chain_link_of_the_attack_declaration() {
+    // Raging Storm Dragon - Beaufort IX discards itself on `EVENT_ATTACK_ANNOUNCE` and calls `Duel.NegateAttack`: the attack is
+    // canceled while the chain of the declaration resolves, so Battle Command step 9 skips to step 11 (`arg.step = 10`), which
+    // sends MSG_ATTACK_DISABLED and ends the attack. (The port went through step 10 and its `adjust_all`.)
+    run_with(&Scenario {
+        name: "negate attack from a chain",
+        script: "-- keep scripts: 8836329",
+        cards: &[card(0, 8836329, 0x02, 0, 0x8), card(1, 1, 0x04, 0, 0x1)],
+        responses: &[vec![0xfe], resp(7), vec![0xfe], resp(6), vec![0xfe], resp(1), resp(-1), resp(0), vec![0xfe]],
+        expect: &[0x0b, 0x70],
+        activations: None, draws: (0, 1),
+    }, true, None);
+}
+
+#[test]
+fn a_chain_option_of_an_xyz_material_effect_is_listed_with_the_xyz_monster() {
+    // SELECT_CHAIN lists `effect::get_handler()` (the Xyz Monster for an EFFECT_TYPE_XMATERIAL effect, not the Overlay Unit
+    // that owns it): the card code and the card location written for the option are those of the Xyz Monster.
+    run_with(
+        &Scenario {
+            name: "xmaterial chain option",
+            script: "function s.initial_effect(c)
+  local e1 = Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_ACTIVATE) e1:SetCode(EVENT_FREE_CHAIN)
+  e1:SetOperation(function(e, tp)
+    local g = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
+    local xyz, m1
+    for tc in aux.Next(g) do
+      if tc:GetCode() == 11398059 then xyz = tc elseif not m1 then m1 = tc end
+    end
+    if not m1 then return end
+    local ex = Effect.CreateEffect(m1)
+    ex:SetType(EFFECT_TYPE_XMATERIAL+EFFECT_TYPE_QUICK_O) ex:SetCode(EVENT_CHAINING)
+    ex:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
+    m1:RegisterEffect(ex)
+    Duel.Overlay(xyz, m1)
+  end)
+  c:RegisterEffect(e1)
+end",
+            cards: &[SPELL_HAND, card(0, 0, 0x02, 1, 0x8), card(0, 11398059, 0x04, 0, 0x1), card(0, 1, 0x04, 1, 0x1)],
+            responses: &[resp(5), vec![0, 0x08, 0], vec![0xfe], resp(5), vec![0, 0x08, 0], resp(-1), resp(0), vec![0xfe]],
+            expect: &[0x0b, 0x5a],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
+}

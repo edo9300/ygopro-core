@@ -226,8 +226,8 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
             seen.insert(f[0]);
             if std::env::var_os("OCG_TRACE_FRAMES").is_some() {
                 eprintln!("{label}: frame {:#04x}", f[0]);
-                if f[0] == 0x0a {
-                    eprintln!("{label}: battle cmd bytes {f:02x?}");
+                if f[0] == 0x0a || std::env::var("OCG_TRACE_FRAMES").is_ok_and(|v| v == "2") {
+                    eprintln!("{label}: frame bytes {f:02x?}");
                 }
             }
             if f[0] == 0x0b && std::env::var_os("OCG_SHOW_LOGS").is_some() {

@@ -1341,7 +1341,7 @@ impl<H: Host> Duel<H> {
             9 => {
                 let attacker = self.core.attacker.expect("attacking");
                 if !self.filter_player_effect(tp.id(), c::EFFECT_SKIP_BP).is_empty() || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 || self.core.attack_rollback {
-                    return Flow::Jump(9);
+                    return Flow::Jump(10);
                 }
                 self.hint_event(24);
                 self.core.hint_timing = [timing::BATTLE_PHASE; 2];

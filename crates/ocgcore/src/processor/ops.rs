@@ -426,7 +426,9 @@ impl<H: Host> Duel<H> {
                     return Flow::Done;
                 }
                 let a = attacker.expect("checked");
-                let mut fx = crate::script::effect::EffectData::new(Some(a), self.core.reason_player);
+                // upstream's marker effect has no owner (`new_effect` leaves it null), so a disabled attacker keeps it: `is_available`
+                // only drops an effect whose owner is its handler
+                let mut fx = crate::script::effect::EffectData::new(None, self.core.reason_player);
                 fx.kind = c::EFFECT_TYPE_SINGLE as u16;
                 fx.code = c::EFFECT_ATTACK_DISABLED as u32;
                 self.effects.push(fx);
