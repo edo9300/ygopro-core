@@ -161,7 +161,7 @@ pub(crate) fn in_range(e: &EffectData, card: &Card, overlay_target: bool) -> boo
     card.is_location(u16::try_from(real).expect("range fits u16"))
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Upstream: `card::add_effect`. Returns the effect's id, or 0 when nothing was registered.
     ///
     /// # Errors
@@ -1069,7 +1069,7 @@ impl<H: Host> Duel<H> {
     }
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Whether the effect belongs in the field registry for this card's current place.
     /// Upstream: the condition shared by `apply_field_effect` and `cancel_field_effect`.
     fn registers_on_field(&self, effect_id: EffectId, card_id: CardId) -> bool {
@@ -1134,7 +1134,7 @@ impl<H: Host> Duel<H> {
     pub(crate) fn mark_unique_violation(&mut self, card_id: CardId) {
         let k = &self.cards[card_id.0 as usize];
         let (Some(con), loc) = (k.controller, u32::from(k.location)) else { return };
-        if crate::script::lua::DuelAccess::check_unique_onfield(self, card_id, con.id(), loc, None) {
+        if self.check_unique_onfield(card_id, con.id(), loc, None) {
             self.cards[card_id.0 as usize].unique_fieldid = u32::MAX;
         }
     }
@@ -1274,7 +1274,7 @@ impl<H: Host> Duel<H> {
     }
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Upstream: `effect::get_value(card*, extraargs)` (and the effect-less overloads when `card`
     /// is `None`). A plain value is returned as is; a function value is called with the effect, the card (if
     /// any), and `extra`, and its first result is returned (0 for none or a non-number).

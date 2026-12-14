@@ -1,0 +1,11 @@
+# WebAssembly (Emscripten) build settings; see scripts/build-wasm.sh.
+[env]
+CC_wasm32_unknown_emscripten = "emcc"
+AR_wasm32_unknown_emscripten = "emar"
+# Lua must use the same wasm-native setjmp/longjmp as the Rust side (-wasm-enable-sjlj, legacy EH)
+CFLAGS_wasm32_unknown_emscripten = "-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -mllvm -wasm-use-legacy-eh"
+
+[target.wasm32-unknown-emscripten]
+runner = "node"
+# the Nix rustc has no self-contained linker; let emcc link
+rustflags = ["-Zunstable-options", "-Clinker-features=-lld", "-Clink-self-contained=-linker", "-Clink-arg=-sALLOW_MEMORY_GROWTH=1", "-Clink-arg=-sSTACK_SIZE=8MB"]

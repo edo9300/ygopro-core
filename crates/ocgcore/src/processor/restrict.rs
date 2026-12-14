@@ -5,7 +5,7 @@
 //! `field::is_player_can_send_to_hand`, `field::is_player_can_send_to_deck`, `field::is_player_can_remove`; the cost
 //! variants are [`Duel::card_capable_cost_to`].
 
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::card::CardId;
 use crate::effects::CArg;
 use crate::ids::EffectId;
@@ -21,7 +21,7 @@ pub(crate) enum Dest {
     Remove,
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Upstream: `field::is_player_can_send_to_grave`, `field::is_player_can_send_to_hand`, `field::is_player_can_send_to_deck`
     /// and `field::is_player_can_remove`. Hand and Deck pass
     /// `(reason_effect, reason)` to the target function, Grave and Remove pass `(reason, reason_effect)`.

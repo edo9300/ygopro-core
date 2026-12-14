@@ -58,7 +58,7 @@ impl CardRow {
 /// Loaded databases and script directories.
 #[derive(Debug, Default, Clone)]
 pub struct Corpus {
-    cards: HashMap<u32, CardRow>,
+    cards: std::sync::Arc<HashMap<u32, CardRow>>,
     script_dirs: Vec<PathBuf>,
     card_scripts_hidden: bool,
     overrides: HashMap<String, Vec<u8>>,
@@ -99,7 +99,7 @@ impl Corpus {
                 cards.entry(row.code).or_insert(row);
             }
         }
-        Ok(Self { cards, script_dirs, card_scripts_hidden: false, overrides: HashMap::new() })
+        Ok(Self { cards: std::sync::Arc::new(cards), script_dirs, card_scripts_hidden: false, overrides: HashMap::new() })
     }
 
     /// Looks up a card.

@@ -217,7 +217,7 @@ end",
     assert!(oracle.load_script("utility.lua"));
     let cfg = |lp| PlayerConfig { life_points: lp, starting_draw: 0, draw_per_turn: 0 };
     let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(&corpus), log: log.clone() }).seed(seed).flags(flags).player(Player::One, cfg(8000)).player(Player::Two, cfg(s.lp1)).build().unwrap();
+    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(corpus.clone()), log: log.clone() }).seed(seed).flags(flags).player(Player::One, cfg(8000)).player(Player::Two, cfg(s.lp1)).build().unwrap();
     assert!(rust.load_script("constant.lua", &corpus.script("constant.lua").unwrap()));
     assert!(rust.load_script("utility.lua", &corpus.script("utility.lua").unwrap()));
     let mut all: Vec<(u8, u32, u32, u32, u32)> = s.cards.iter().map(|&(t, c, l, q, p)| (t, match c { 0 => spell, 2 => extra, _ => filler }, l, q, p)).collect();

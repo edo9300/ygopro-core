@@ -5,7 +5,8 @@ use ocgcore::api::{CardData, Host};
 use std::borrow::Cow;
 
 /// A [`Host`] backed by the harness corpus.
-pub struct CorpusHost<'a>(pub &'a Corpus);
+/// (A cheap clone of the corpus: the card table is shared.)
+pub struct CorpusHost(pub Corpus);
 
 impl From<&CardRow> for CardData {
     fn from(r: &CardRow) -> Self {
@@ -26,7 +27,7 @@ impl From<&CardRow> for CardData {
     }
 }
 
-impl Host for CorpusHost<'_> {
+impl Host for CorpusHost {
     fn card_data(&mut self, code: u32) -> Option<CardData> {
         self.0.card(code).map(CardData::from)
     }
@@ -36,14 +37,14 @@ impl Host for CorpusHost<'_> {
 }
 
 /// A [`CorpusHost`] that also records the log lines the core emits.
-pub struct RecordingHost<'a> {
+pub struct RecordingHost {
     /// The corpus host.
-    pub inner: CorpusHost<'a>,
+    pub inner: CorpusHost,
     /// Every log message, in order.
     pub log: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
 }
 
-impl Host for RecordingHost<'_> {
+impl Host for RecordingHost {
     fn card_data(&mut self, code: u32) -> Option<CardData> {
         self.inner.card_data(code)
     }

@@ -366,6 +366,9 @@ impl Cx<'_> {
             }
             ffi::lua_pushvalue(self.l, 1);
             if super::handle::pcall_traced(self.l, 1, 1) {
+                // [.., Debug, result] -> [.., result]
+                ffi::lua_rotate(self.l, -2, 1);
+                ffi::lua_settop(self.l, -2);
                 self.pushed += 1;
                 return Ok(true);
             }
@@ -987,6 +990,7 @@ mod tests {
     /// A failing allocation inside a native function aborts with a message instead of raising over the native's frame.
     #[test]
     #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(target_os = "emscripten", ignore = "spawns a child process: not available on WebAssembly")]
     fn allocation_failure_inside_a_native_aborts_cleanly() {
         if std::env::var_os("OCG_Z2_ABORT_CHILD").is_some() {
             let mut s = State::with_memory_limit(1 << 20);

@@ -7,7 +7,7 @@
 //! `SwapControl` and `ControlAdjust`.
 
 use super::{Flow, Unit};
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::chain::PLAYER_NONE;
 use crate::field::{MZONE, ONFIELD};
 use crate::ids::{CardId, EffectId};
@@ -15,7 +15,7 @@ use crate::script::effect::EffectData;
 use crate::types::constants as c;
 use crate::types::Player;
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Upstream: `card::refresh_control_status` (without `EFFECT_REMOVE_BRAINWASHING`): the owner, or the value of
     /// the newest `EFFECT_SET_CONTROL`.
     pub(crate) fn card_refresh_control_status(&mut self, card: CardId) -> (u8, Option<EffectId>) {

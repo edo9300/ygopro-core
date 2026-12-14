@@ -264,7 +264,7 @@ impl Cx<'_> {
         // the stack, which is copied and popped.
         let result = unsafe {
             let _balanced = super::balance::Balanced::new(self.l, "Cx::load_chunk");
-            let ok = ffi::luaL_loadbufferx(self.l, source.as_ptr().cast(), source.len(), cname.as_ptr(), std::ptr::null()) == ffi::LUA_OK
+            let ok = super::loader::load_buffer(self.l, source, name, &cname) == ffi::LUA_OK
                 && ffi::lua_pcallk(self.l, 0, 0, 0, 0, None) == ffi::LUA_OK;
             if ok {
                 Ok(())

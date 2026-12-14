@@ -178,7 +178,7 @@ pub(crate) struct EventQueues {
     pub(crate) sub_solving_event: Vec<TEvent>,
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     // ---- effect state helpers ----
 
     /// Upstream: `effect::set_activate_location`.

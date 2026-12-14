@@ -85,7 +85,7 @@ fn check_deck(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, flags:
     let mut oracle = duel.unwrap();
     assert!(oracle.load_script("constant.lua") && oracle.load_script("utility.lua"));
     let cfg = PlayerConfig { life_points: 8000, starting_draw: start, draw_per_turn: per_turn };
-    let mut rust = Duel::builder(CorpusHost(corpus)).seed(duel_seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    let mut rust = Duel::builder(CorpusHost(corpus.clone())).seed(duel_seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
     for team in 0..2u8 {
         for _ in 0..deck {
             // set tests bias the deck toward Spells/Traps, which are rare among script-free cards
@@ -364,7 +364,7 @@ fn typed_advance_carries_the_oracle_messages() {
         let mut oracle = oracle.unwrap();
         assert!(oracle.load_script("constant.lua") && oracle.load_script("utility.lua"));
         let cfg = PlayerConfig { life_points: 8000, starting_draw: 5, draw_per_turn: 1 };
-        let mut rust = Duel::builder(CorpusHost(&corpus)).seed(duel_seed).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+        let mut rust = Duel::builder(CorpusHost(corpus.clone())).seed(duel_seed).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
         for team in 0..2u8 {
             for i in 0..40usize {
                 let code = codes[(i * 7 + usize::from(team) * 3 + seed as usize) % codes.len()];

@@ -67,12 +67,12 @@ fn placements(corpus: &Corpus, n: usize, seed: [u64; 4]) -> Vec<Placement> {
     out
 }
 
-fn build_both<'a>(lib: &'a OracleLib, corpus: &'a Corpus, flags: u64, ps: &[Placement]) -> (OracleDuel<'a>, Duel<CorpusHost<'a>>) {
+fn build_both<'a>(lib: &'a OracleLib, corpus: &'a Corpus, flags: u64, ps: &[Placement]) -> (OracleDuel<'a>, Duel) {
     let (status, duel) = lib.create_duel(corpus, [1, 2, 3, 4], flags);
     assert_eq!(status, 0);
     let mut oracle = duel.unwrap();
     assert!(oracle.load_script("constant.lua") && oracle.load_script("utility.lua"));
-    let mut rust = Duel::builder(CorpusHost(corpus)).seed([1, 2, 3, 4]).flags(flags).build().unwrap();
+    let mut rust = Duel::builder(CorpusHost(corpus.clone())).seed([1, 2, 3, 4]).flags(flags).build().unwrap();
     for p in ps {
         oracle.new_card(p.team, p.code, p.controller, p.location, p.sequence, p.position);
         rust.new_card(NewCard {
@@ -99,7 +99,7 @@ fn same(label: &str, oracle: &[u8], rust: &[u8]) {
     panic!("{label}: differ at byte {at} (oracle len {}, rust len {})\n  oracle ...{:?}\n  rust   ...{:?}", oracle.len(), rust.len(), window(oracle), window(rust));
 }
 
-fn compare(oracle: &mut OracleDuel<'_>, rust: &mut Duel<CorpusHost<'_>>, label: &str) -> usize {
+fn compare(oracle: &mut OracleDuel<'_>, rust: &mut Duel, label: &str) -> usize {
     let mut compared = 0;
     same(&format!("{label}: field query"), &oracle.query_field(), &rust.query_field());
     for team in 0..2u8 {

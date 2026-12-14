@@ -6,7 +6,7 @@
 //! `OperationReplace` steps 10 and up) is not ported: the battle code asserts that no such effect exists.
 
 use super::{timing, Flow, Unit};
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::card::CardId;
 use crate::chain::PLAYER_NONE;
 use crate::effects::CArg;
@@ -16,7 +16,7 @@ use crate::types::Player;
 
 const COUNT_LIMIT: u32 = 0x0004;
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Upstream: `effect::is_self_destroy_related`.
     fn effect_is_self_destroy_related(&self, e: EffectId) -> bool {
         [c::EFFECT_UNIQUE_CHECK, c::EFFECT_SELF_DESTROY, c::EFFECT_SELF_TOGRAVE].contains(&u64::from(self.effects[e.0 as usize].code))

@@ -5,7 +5,7 @@ use crate::lua_fn;
 use crate::script::lua::{Cx, DuelHandle, Flow, FromLua, ObjKind, ObjRef, ScriptError, State};
 use crate::script::GroupData;
 
-fn duel<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut dyn crate::script::lua::DuelAccess, ScriptError> {
+fn duel<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut crate::api::Duel, ScriptError> {
     cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))
 }
 

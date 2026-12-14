@@ -5,7 +5,7 @@
 //! upstream's layout: bits 0-7 the controller's monster zones, 8-15 their spell/trap zones and
 //! 16-31 the same for the opponent.
 
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::field::{MZONE, ONFIELD, SZONE};
 use crate::ids::CardId;
 use crate::types::constants as c;
@@ -19,7 +19,7 @@ pub(crate) fn swap_halves(zone: u32) -> u32 {
     ((zone & 0xffff) << 16) | (zone >> 16)
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     fn controller_index(&self, card: CardId) -> usize {
         self.cards[card.0 as usize].controller.map_or(0, |p| usize::from(p.id()))
     }

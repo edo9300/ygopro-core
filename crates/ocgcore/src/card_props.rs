@@ -36,7 +36,7 @@ fn second_code(code: u32) -> u32 {
     }
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     fn last_plain_add_code(&mut self, card: CardId) -> Option<EffectId> {
         let effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), true);
         effects.into_iter().rev().find(|&e| self.effects[e.0 as usize].operation == 0)

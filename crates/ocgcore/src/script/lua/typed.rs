@@ -38,6 +38,10 @@ macro_rules! int_impls {
             fn from_lua(cx: &Cx<'_>, idx: i32) -> Result<Self, ScriptError> {
                 cx.int::<$t>(idx)
             }
+
+            fn from_lua_optional(cx: &Cx<'_>, idx: i32) -> Result<Option<Self>, ScriptError> {
+                Ok(cx.int_opt::<$t>(idx))
+            }
         }
         impl IntoLua for $t {
             fn push(self, cx: &mut Cx<'_>) {
@@ -52,11 +56,19 @@ impl FromLua for u64 {
     fn from_lua(cx: &Cx<'_>, idx: i32) -> Result<Self, ScriptError> {
         cx.int::<u64>(idx)
     }
+
+    fn from_lua_optional(cx: &Cx<'_>, idx: i32) -> Result<Option<Self>, ScriptError> {
+        Ok(cx.int_opt::<u64>(idx))
+    }
 }
 
 impl FromLua for bool {
     fn from_lua(cx: &Cx<'_>, idx: i32) -> Result<Self, ScriptError> {
         cx.boolean(idx)
+    }
+
+    fn from_lua_optional(cx: &Cx<'_>, idx: i32) -> Result<Option<Self>, ScriptError> {
+        Ok(cx.boolean_opt(idx))
     }
 }
 

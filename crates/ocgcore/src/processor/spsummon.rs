@@ -10,7 +10,7 @@
 //! counters and summon materials.
 
 use super::{timing, Flow, Unit};
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::chain::PLAYER_NONE;
 use crate::effects::CArg;
 use crate::field::MZONE;
@@ -24,7 +24,7 @@ fn t(code: u64) -> u32 {
     u32::try_from(code).expect("an effect code fits u32")
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// A read-only group of `cards`.
     fn new_readonly_group(&mut self, cards: Vec<CardId>) -> GroupId {
         self.new_event_group(cards)
@@ -557,7 +557,7 @@ const SUMMON_TYPE_SYNCHRO: i32 = 0x4600_0000;
 const SUMMON_TYPE_XYZ: i32 = 0x4900_0000;
 const SUMMON_TYPE_LINK: i32 = 0x4c00_0000;
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Upstream: `effect::is_spsummonable` (`card::is_spsummonable`): the procedure's condition.
     pub(crate) fn card_is_spsummonable(&mut self, card: CardId, proc_effect: EffectId) -> bool {
         let (oreason, op) = (self.core.reason_effect, self.core.reason_player);
@@ -588,7 +588,7 @@ impl<H: Host> Duel<H> {
             if !self.effect_is_available(e) || !self.effect_check_count_limit(e, player) {
                 continue;
             }
-            let unique_ok = topos & c::POS_FACEDOWN as u32 != 0 || !crate::script::lua::DuelAccess::check_unique_onfield(self, card, toplayer, c::LOCATION_MZONE as u32, None);
+            let unique_ok = topos & c::POS_FACEDOWN as u32 != 0 || !self.check_unique_onfield(card, toplayer, c::LOCATION_MZONE as u32, None);
             if !(self.card_is_spsummonable(card, e) && unique_ok) {
                 continue;
             }
@@ -915,7 +915,7 @@ impl<H: Host> Duel<H> {
                     let k = &self.cards[pcard.0 as usize];
                     let bad = u64::from(k.data.card_type) & c::TYPE_MONSTER == 0
                         || u64::from(k.location) == c::LOCATION_MZONE
-                        || crate::script::lua::DuelAccess::check_unique_onfield(self, pcard, sumplayer, c::LOCATION_MZONE as u32, None)
+                        || self.check_unique_onfield(pcard, sumplayer, c::LOCATION_MZONE as u32, None)
                         || self.card_is_affected_by_effect(pcard, t(c::EFFECT_CANNOT_SPECIAL_SUMMON)).is_some();
                     if bad {
                         self.groups[g.0 as usize].container.retain(|&x| x != pcard);

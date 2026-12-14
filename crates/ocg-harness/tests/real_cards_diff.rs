@@ -62,7 +62,7 @@ pub fn run_card(lib: &OracleLib, base: &Corpus, code: u32, seed: u64, max_respon
     let mut oracle = duel.unwrap();
     let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let cfg = PlayerConfig { life_points: 8000, starting_draw: 0, draw_per_turn: 1 };
-    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(&corpus), log: log.clone() }).seed(duel_seed).flags(duel_flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(corpus.clone()), log: log.clone() }).seed(duel_seed).flags(duel_flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
     for name in ["constant.lua", "utility.lua"] {
         if !(oracle.load_script(name) && rust.load_script(name, &corpus.script(name).unwrap())) {
             return Err("startup scripts failed".into());

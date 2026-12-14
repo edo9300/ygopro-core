@@ -4,7 +4,7 @@
 //! One method of [`Gate`] per shape, so a new shape is an addition here and not an edit of a 280-line boolean.
 //! The verdict is a pure function of the fields in `processor::GateSig` and the handler's card type: a new input needs a `GateSig` word.
 
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::chain::eflag;
 use crate::ids::EffectId;
 use crate::script::effect::EffectData;
@@ -156,14 +156,14 @@ const REPLACE_COST_CODES: [u64; 2] = [c::EFFECT_OVERLAY_REMOVE_REPLACE, c::EFFEC
 const AURA_CODES: [u64; 91] = [c::EFFECT_BECOME_LINKED_ZONE, c::EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE, c::EFFECT_DARKNESS_HIDE, c::EFFECT_SPSUMMON_COUNT_LIMIT, c::EFFECT_CHAIN_MATERIAL, c::EFFECT_CANNOT_TRIGGER, c::EFFECT_ADD_SETCODE, c::EFFECT_CANNOT_MSET, c::EFFECT_CANNOT_DRAW, c::EFFECT_TO_HAND_REDIRECT, c::EFFECT_TO_DECK_REDIRECT, c::EFFECT_TO_GRAVE_REDIRECT, c::EFFECT_REMOVE_REDIRECT, c::EFFECT_MAX_MZONE, c::EFFECT_MAX_SZONE, c::EFFECT_DRAW_COUNT, c::EFFECT_LPCOST_CHANGE, c::EFFECT_DECREASE_TRIBUTE, c::EFFECT_REVERSE_DECK, c::EFFECT_LEFT_SPSUMMON_COUNT, c::EFFECT_SKIP_TURN, c::EFFECT_DISABLE_TRAPMONSTER, c::EFFECT_CHANGE_ENVIRONMENT, c::EFFECT_DIRECT_ATTACK, c::EFFECT_CANNOT_DIRECT_ATTACK, c::EFFECT_PIERCE, c::EFFECT_DISABLE_FIELD, c::EFFECT_USE_EXTRA_MZONE, c::EFFECT_USE_EXTRA_SZONE, c::EFFECT_CANNOT_LOSE_LP, c::EFFECT_REVERSE_DAMAGE, c::EFFECT_REFLECT_DAMAGE, c::EFFECT_CHANGE_DAMAGE, c::EFFECT_REVERSE_RECOVER, c::EFFECT_ACTIVATE_COST, c::EFFECT_EXTRA_SUMMON_COUNT, c::EFFECT_CANNOT_SUMMON, c::EFFECT_IMMUNE_EFFECT, c::EFFECT_DISABLE, c::EFFECT_CANNOT_DISABLE, c::EFFECT_FORBIDDEN, c::EFFECT_AVOID_BATTLE_DAMAGE, c::EFFECT_REFLECT_BATTLE_DAMAGE, c::EFFECT_ALSO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_DAMAGE, c::EFFECT_NO_BATTLE_DAMAGE, c::EFFECT_CHANGE_BATTLE_STAT, c::EFFECT_CANNOT_SSET, c::EFFECT_CANNOT_INACTIVATE, c::EFFECT_CANNOT_DISEFFECT, c::EFFECT_CANNOT_CHANGE_POSITION, c::EFFECT_CANNOT_FLIP_SUMMON, c::EFFECT_CANNOT_BE_EFFECT_TARGET, c::EFFECT_CANNOT_SELECT_EFFECT_TARGET, c::EFFECT_CANNOT_SPECIAL_SUMMON, c::EFFECT_CANNOT_TO_HAND, c::EFFECT_CANNOT_TO_GRAVE, c::EFFECT_CANNOT_TO_DECK, c::EFFECT_CANNOT_REMOVE, c::EFFECT_CANNOT_RELEASE, c::EFFECT_UNRELEASABLE_SUM, c::EFFECT_UNRELEASABLE_NONSUM, c::EFFECT_UNRELEASABLE_EFFECT, c::EFFECT_TRIBUTE_LIMIT, c::EFFECT_INDESTRUCTABLE, c::EFFECT_INDESTRUCTABLE_BATTLE, c::EFFECT_INDESTRUCTABLE_EFFECT, c::EFFECT_INDESTRUCTABLE_COUNT, c::EFFECT_DESTROY_SUBSTITUTE, c::EFFECT_CANNOT_ACTIVATE, c::EFFECT_HAND_LIMIT, c::EFFECT_CANNOT_ATTACK, c::EFFECT_PATRICIAN_OF_DARKNESS, c::EFFECT_ATTACK_COST, c::EFFECT_SKIP_M1, c::EFFECT_SKIP_M2, c::EFFECT_CANNOT_BP, c::EFFECT_CANNOT_EP, c::EFFECT_BP_FIRST_TURN, c::EFFECT_CANNOT_ATTACK_ANNOUNCE, c::EFFECT_CANNOT_M2, c::EFFECT_SELF_ATTACK, c::EFFECT_SKIP_DP, c::EFFECT_SKIP_SP, c::EFFECT_SKIP_BP, c::EFFECT_SKIP_EP, c::EFFECT_EXTRA_FUSION_MATERIAL, c::EFFECT_FORCE_SPSUMMON_POSITION, c::EFFECT_MUST_USE_MZONE, c::EFFECT_CANNOT_SELECT_BATTLE_TARGET, c::EFFECT_CANNOT_BE_BATTLE_TARGET];
 
 /// One effect, as the gate sees it (`kind` is normalised: the transient Activate bit and the Xyz-material bit are removed).
-struct Gate<'a, H: Host> {
-    duel: &'a Duel<H>,
+struct Gate<'a> {
+    duel: &'a Duel,
     d: &'a EffectData,
     kind: u64,
 }
 
-impl<'a, H: Host> Gate<'a, H> {
-    fn new(duel: &'a Duel<H>, d: &'a EffectData) -> Self {
+impl<'a> Gate<'a> {
+    fn new(duel: &'a Duel, d: &'a EffectData) -> Self {
         let mut kind = u64::from(d.kind);
         // A Continuous Trap's own quick or trigger effect carries a transient `EFFECT_TYPE_ACTIVATE` bit while it is the
         // chain link (AddChain step 5 sets it, chain-solved step 10 clears it): judge the shape without it.
@@ -721,7 +721,7 @@ impl<'a, H: Host> Gate<'a, H> {
     }
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Whether the effect, as registered, only uses features the processor models. The processor
     /// refuses to run otherwise instead of silently diverging from the C++ core.
     pub(crate) fn effect_is_supported(&self, e: EffectId) -> bool {

@@ -23,7 +23,7 @@ pub(crate) const LOCATION_REASON_SUMMON: u32 = 0x10;
 pub(crate) const LOCATION_REASON_SPSUMMON: u32 = 0x11;
 pub(crate) const LOCATION_REASON_SET: u32 = 0x12;
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Upstream: `effect::is_target_player`.
     pub(crate) fn effect_is_target_player(&self, e: EffectId, player: u8) -> bool {
         let d = &self.effects[e.0 as usize];

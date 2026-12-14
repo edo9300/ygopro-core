@@ -26,9 +26,9 @@ fn env_num(name: &str, default: usize) -> usize {
 }
 
 /// Adapter so the Rust core can be driven through the harness `Core` trait.
-struct RustCore<'a>(Duel<RecordingHost<'a>>, std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+struct RustCore(Duel, std::rc::Rc<std::cell::RefCell<Vec<String>>>);
 
-impl Core for RustCore<'_> {
+impl Core for RustCore {
     fn process(&mut self) -> OStatus {
         match self.0.process() {
             RStatus::End => OStatus::End,
@@ -234,7 +234,7 @@ fn effect_heavy_duels_rust_vs_oracle() {
         let cfg = PlayerConfig { life_points: 8000, starting_draw: 5, draw_per_turn: 1 };
         let build_rust = |seed: u64| {
             let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-            let mut d = Duel::builder(RecordingHost { inner: CorpusHost(&corpus), log: log.clone() }).seed([seed, 2, 3, 4]).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+            let mut d = Duel::builder(RecordingHost { inner: CorpusHost(corpus.clone()), log: log.clone() }).seed([seed, 2, 3, 4]).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
             for n in ["constant.lua", "utility.lua"] {
                 assert!(d.load_script(n, &corpus.script(n).unwrap()));
             }

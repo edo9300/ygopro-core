@@ -1,0 +1,22 @@
+[package]
+name = "ocgcore-wasm"
+description = "The Rust ocgcore behind the C `OCG_*` API, linked as an Emscripten module for a JS host (browser)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# This crate is the FFI boundary: it is all `unsafe` by nature, so it opts out of the workspace's `deny`.
+[lints.rust]
+unsafe_code = "allow"
+missing_docs = "warn"
+
+[dependencies]
+ocgcore = { path = "../ocgcore" }
+
+[lib]
+name = "ocgcore_wasm"
+
+[[bin]]
+# Emscripten turns this binary into `ocgcore-wasm.js` + `ocgcore-wasm.wasm` (see build.rs for the exports).
+name = "ocgcore-wasm"
+path = "src/main.rs"

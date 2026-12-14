@@ -96,6 +96,12 @@ impl Cx<'_> {
         self.number(idx).map(T::from_lua_int).ok_or_else(|| self.param_error(idx, "Int"))
     }
 
+    /// Optional integer argument that has no default: `None` for a missing or non-number value. Builds no error text.
+    #[must_use]
+    pub fn int_opt<T: FromLuaInt>(&self, idx: i32) -> Option<T> {
+        self.number(idx).map(T::from_lua_int)
+    }
+
     /// Optional integer argument: a missing or non-number value gives `default`.
     /// Upstream: `lua_get<T>(L, idx, def)`.
     #[must_use]
@@ -118,7 +124,17 @@ impl Cx<'_> {
     /// Optional boolean argument: absent gives `default`.
     #[must_use]
     pub fn boolean_or(&self, idx: i32, default: bool) -> bool {
-        self.boolean(idx).unwrap_or(default)
+        self.boolean_opt(idx).unwrap_or(default)
+    }
+
+    /// Optional boolean argument: `None` when absent. Builds no error text.
+    #[must_use]
+    pub fn boolean_opt(&self, idx: i32) -> Option<bool> {
+        if self.raw_type(idx) == ffi::LUA_TNONE {
+            return None;
+        }
+        // SAFETY: valid state.
+        Some(unsafe { ffi::lua_toboolean(self.l, idx) } != 0)
     }
 }
 

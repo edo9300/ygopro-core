@@ -272,7 +272,7 @@ fn typed_messages_round_trip_over_oracle_output() {
 }
 
 /// Both cores at the prompt after the scripted responses, with the same cards and scripts.
-fn with_duels(script: &str, cards: &[Card], responses: &[Vec<u8>], f: impl FnOnce(&mut OracleDuel<'_>, &mut Duel<RecordingHost<'_>>)) {
+fn with_duels(script: &str, cards: &[Card], responses: &[Vec<u8>], f: impl FnOnce(&mut OracleDuel<'_>, &mut Duel)) {
     let Some((lib, cs, cdb)) = setup() else { return };
     let lib = oracle_lib(&lib);
     let base = base_corpus(&cs, &cdb);
@@ -287,7 +287,7 @@ fn with_duels(script: &str, cards: &[Card], responses: &[Vec<u8>], f: impl FnOnc
     assert!(oracle.load_script("constant.lua"));
     let cfg = PlayerConfig { life_points: 8000, starting_draw: 0, draw_per_turn: 0 };
     let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(&corpus), log }).seed(seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(corpus.clone()), log }).seed(seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
     assert!(rust.load_script("constant.lua", &corpus.script("constant.lua").unwrap()));
     let code_of = |c: u32| match c { 0 => card, 1 => filler, real => real };
     let mut all: Vec<(u8, u32, u32, u32, u32)> = cards.iter().map(|c| (c.team, code_of(c.code), c.location, c.sequence, c.position)).collect();
@@ -328,7 +328,7 @@ fn with_duels(script: &str, cards: &[Card], responses: &[Vec<u8>], f: impl FnOnc
 const ALL_FLAGS: u32 = 0x03ff_ffff;
 
 /// Every query entry point, for one location argument (including the overlay bit and the aliases).
-fn compare_location(oracle: &mut OracleDuel<'_>, rust: &mut Duel<RecordingHost<'_>>, team: u8, loc: u32) {
+fn compare_location(oracle: &mut OracleDuel<'_>, rust: &mut Duel, team: u8, loc: u32) {
     let label = format!("team {team} location {loc:#x}");
     assert_eq!(oracle.query_count(team, loc), rust.query_count(team, loc), "{label}: count");
     for flags in [ALL_FLAGS, 0x1, 0x10000, 0x30000, 0x2] {

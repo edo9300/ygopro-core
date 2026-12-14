@@ -26,7 +26,7 @@ mod trigger;
 
 use std::collections::VecDeque;
 
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::card::CardId;
 use crate::field::{HAND, MZONE};
 use crate::types::constants as c;
@@ -639,7 +639,7 @@ pub(crate) fn emit(out: &mut Vec<u8>, build: impl FnOnce(&mut Writer)) {
 /// per-`process` comparison over every effect is a handful of integer compares.
 pub(crate) type GateSig = [u64; 5];
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Queues the startup sequence. Upstream: `OCG_StartDuel`.
     pub fn start(&mut self) {
         self.started = true;
@@ -1757,7 +1757,7 @@ impl<H: Host> Duel<H> {
                     let mzone: Vec<CardId> = self.field.players[usize::from(tp.id())].mzone.iter().flatten().copied().collect();
                     let mut must_attack = false;
                     for id in mzone {
-                        if crate::script::lua::DuelAccess::card_is_capable_attack(self, id) && self.card_is_affected_by_effect(id, c::EFFECT_MUST_ATTACK as u32).is_some() {
+                        if self.card_is_capable_attack(id) && self.card_is_affected_by_effect(id, c::EFFECT_MUST_ATTACK as u32).is_some() {
                             must_attack = true;
                             break;
                         }
@@ -2827,7 +2827,7 @@ impl<H: Host> Duel<H> {
             if self.card_is_affected_by_effect(id, c::EFFECT_GEMINI_SUMMONABLE as u32).is_none() || self.card_is_affected_by_effect(id, c::EFFECT_GEMINI_STATUS as u32).is_some() {
                 return false;
             }
-            return crate::script::lua::DuelAccess::player_can_summon_card(self, 0x1200_0000, player.id(), id, player.id(), false)
+            return self.player_can_summon_card(0x1200_0000, player.id(), id, player.id(), false)
                 && self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_SUMMON as u32).is_none();
         }
         if self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_SUMMON as u32).is_some() {
@@ -2881,10 +2881,10 @@ impl<H: Host> Duel<H> {
             return false;
         }
         let Some(controller) = card.controller else { return true };
-        if crate::script::lua::DuelAccess::check_unique_onfield(self, id, controller.id(), c::LOCATION_MZONE as u32, None) {
+        if self.check_unique_onfield(id, controller.id(), c::LOCATION_MZONE as u32, None) {
             return false;
         }
-        if !crate::script::lua::DuelAccess::player_can_flip_summon_card(self, controller.id(), id)
+        if !self.player_can_flip_summon_card(controller.id(), id)
             || self.cards[id.0 as usize].status as u64 & c::STATUS_FORBIDDEN != 0
             || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_FLIP_SUMMON as u32).is_some()
             || self.card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POSITION as u32).is_some()
@@ -2921,7 +2921,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `card::is_setable_szone(playerid, FALSE)`.
     fn is_setable_szone(&mut self, id: CardId, player: Player) -> bool {
-        crate::script::lua::DuelAccess::card_setable_szone(self, id, player.id(), false).unwrap_or(false)
+        self.card_setable_szone(id, player.id(), false).unwrap_or(false)
     }
 }
 

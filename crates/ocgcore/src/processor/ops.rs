@@ -17,7 +17,7 @@ pub(super) struct Useable {
     pub(super) flag: u32,
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     pub(super) fn set_returns_byte(&mut self, index: usize, value: u8) {
         if self.returns.len() <= index {
             self.returns.resize(index + 1, 0);
@@ -457,7 +457,7 @@ impl<H: Host> Duel<H> {
                 let attacker = self.core.attacker;
                 let ok = ok
                     && attacker.is_some_and(|a| {
-                        crate::script::lua::DuelAccess::card_is_capable_attack(self, a)
+                        self.card_is_capable_attack(a)
                             && self.card_is_affected_by(a, re)
                             && self.card_is_affected_by_effect(a, c::EFFECT_UNSTOPPABLE_ATTACK as u32).is_none()
                     });
@@ -1674,7 +1674,7 @@ impl<H: Host> Duel<H> {
                 if ret == 1
                     && (count <= 0
                         || self.cards[target.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0
-                        || (positions & c::POS_FACEDOWN as u32 == 0 && crate::script::lua::DuelAccess::check_unique_onfield(self, target, player.id(), u32::from(location), None)))
+                        || (positions & c::POS_FACEDOWN as u32 == 0 && self.check_unique_onfield(target, player.id(), u32::from(location), None)))
                 {
                     // cannot return: the card goes to the Graveyard and the move reports failure
                     let (re, rp) = (self.core.reason_effect, Player::from_id(self.core.reason_player));

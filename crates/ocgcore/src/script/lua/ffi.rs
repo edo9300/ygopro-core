@@ -39,6 +39,9 @@ pub unsafe fn extraspace(l: *mut lua_State) -> *mut *mut c_void {
 
 pub type lua_CFunction = unsafe extern "C-unwind" fn(*mut lua_State) -> c_int;
 
+/// `lua_Writer`: receives the pieces of a dumped chunk.
+pub type LuaWriter = unsafe extern "C-unwind" fn(*mut lua_State, *const c_void, usize, *mut c_void) -> c_int;
+
 pub type lua_KFunction = unsafe extern "C-unwind" fn(*mut lua_State, c_int, isize) -> c_int;
 
 extern "C-unwind" {
@@ -56,6 +59,7 @@ extern "C-unwind" {
     fn raw_lua_close(l: *mut lua_State);
     #[link_name = "luaL_loadbufferx"]
     fn raw_luaL_loadbufferx(l: *mut lua_State, buf: *const c_char, sz: usize, name: *const c_char, mode: *const c_char) -> c_int;
+    pub fn lua_dump(l: *mut lua_State, writer: LuaWriter, data: *mut c_void, strip: c_int) -> c_int;
     #[link_name = "lua_pcallk"]
     fn raw_lua_pcallk(l: *mut lua_State, nargs: c_int, nresults: c_int, msgh: c_int, ctx: isize, k: Option<lua_KFunction>) -> c_int;
     pub fn lua_tolstring(l: *mut lua_State, idx: c_int, len: *mut usize) -> *const c_char;

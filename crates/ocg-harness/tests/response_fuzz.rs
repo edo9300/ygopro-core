@@ -31,7 +31,7 @@ fn fuzz_one(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, response
     let mut oracle = duel.unwrap();
     assert!(oracle.load_script("constant.lua") && oracle.load_script("utility.lua"));
     let cfg = PlayerConfig { life_points: 8000, starting_draw: 5, draw_per_turn: 2 };
-    let mut rust = Duel::builder(CorpusHost(corpus)).seed(duel_seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    let mut rust = Duel::builder(CorpusHost(corpus.clone())).seed(duel_seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
     for team in 0..2u8 {
         for _ in 0..40 {
             let code = codes[rng.next_in_range(0, i32::try_from(codes.len()).unwrap() - 1) as usize];

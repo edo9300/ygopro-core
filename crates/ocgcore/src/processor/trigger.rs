@@ -9,13 +9,13 @@
 //! look at them, instead of silently skipping them.
 
 use super::{timing, Flow, Frame, Unit};
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::chain::{eflag, Chain, TEvent, CHAIN_HAND_TRIGGER, PLAYER_NONE};
 use crate::ids::{CardId, EffectId};
 use crate::types::constants as c;
 use crate::types::Player;
 
-impl<H: Host> Duel<H> {
+impl Duel {
     fn controller_id(&self, card: CardId) -> u8 {
         self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id())
     }

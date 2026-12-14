@@ -2,7 +2,7 @@
 //! Only the plain-data fields and the functions that touch just them are ported so far.
 
 use crate::ids::{CardId, EffectId};
-use crate::script::lua::{Cx, DuelAccess, DuelHandle, Flow, FromLua, ObjHandle, ObjKind, ScriptError, State};
+use crate::script::lua::{Cx, DuelHandle, Flow, FromLua, ObjHandle, ObjKind, ScriptError, State};
 use crate::types::constants as c;
 
 /// `EFFECT_FLAG_ABSOLUTE_TARGET` (`effect_constants.h`).
@@ -135,7 +135,7 @@ impl EffectData {
     }
 }
 
-fn duel<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut dyn DuelAccess, ScriptError> {
+fn duel<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut crate::api::Duel, ScriptError> {
     cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))
 }
 
@@ -682,7 +682,7 @@ fn get_owner_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn get_handler_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
     effect(cx, id)?;
-    let v = duel(cx)?.effect_handler_player(id);
+    let v = duel(cx)?.script_effect_handler_player(id);
     cx.push_integer(i64::from(v));
     Ok(Flow::Return)
 }

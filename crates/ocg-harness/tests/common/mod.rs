@@ -134,7 +134,7 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
     }
     let cfg = PlayerConfig { life_points: 8000, starting_draw: s.draws.0, draw_per_turn: s.draws.1 };
     let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(&corpus), log: log.clone() }).seed(seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(corpus.clone()), log: log.clone() }).seed(seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
     assert!(rust.load_script("constant.lua", &corpus.script("constant.lua").unwrap()));
     if utility {
         assert!(rust.load_script("utility.lua", &corpus.script("utility.lua").unwrap()), "{:?}", log.borrow());

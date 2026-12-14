@@ -85,7 +85,7 @@ impl EffectContainer {
     }
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     fn eflag(&self, e: EffectId, f: u32) -> bool {
         self.effects[e.0 as usize].flag[0] & f != 0
     }
@@ -570,7 +570,7 @@ impl<H: Host> Duel<H> {
     }
 }
 
-impl<H: crate::api::Host> crate::api::Duel<H> {
+impl crate::api::Duel {
     /// The cards a location query selects for `player` (then the opponent with `location2`).
     /// Upstream: `field::filter_field_card`. The pendulum zone is not tracked, so
     /// `LOCATION_PZONE` selects nothing.
@@ -634,7 +634,7 @@ impl<H: crate::api::Host> crate::api::Duel<H> {
     }
 }
 
-impl<H: crate::api::Host> crate::api::Duel<H> {
+impl crate::api::Duel {
     /// The cards `Duel.GetMatchingGroup` and friends test, in upstream's iteration order and with
     /// its per-zone status filters. Upstream: the traversal of `field::filter_matching_card`.
     pub(crate) fn matching_candidates(&self, player: u8, location1: u16, location2: u16) -> Vec<crate::ids::CardId> {
@@ -734,7 +734,7 @@ impl<H: crate::api::Host> crate::api::Duel<H> {
 /// The disable / forbidden / immune bookkeeping. Upstream: `card::refresh_disable_status`,
 /// `card::filter_immune_effect`, `card::filter_disable_related_cards`, `effect::is_immuned`,
 /// `field::{update,add_to,adjust}_disable_check_list`.
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Upstream: `effect::is_disable_related`.
     pub(crate) fn effect_is_disable_related(&self, e: EffectId) -> bool {
         matches!(u64::from(self.effects[e.0 as usize].code), c::EFFECT_IMMUNE_EFFECT | c::EFFECT_DISABLE | c::EFFECT_CANNOT_DISABLE | c::EFFECT_FORBIDDEN)

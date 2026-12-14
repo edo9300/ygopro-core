@@ -5,7 +5,7 @@
 //! Step flags are not ported.
 
 use super::{timing, Flow, Frame, Unit};
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::card::CardId;
 use crate::ids::EffectId;
 use crate::field::{GRAVE, MZONE};
@@ -13,7 +13,7 @@ use crate::types::constants as c;
 use crate::types::Player;
 use crate::wire::Writer;
 
-impl<H: Host> Duel<H> {
+impl Duel {
     fn hint_event(&mut self, code: u64) {
         for p in 0..2u8 {
             emit!(self, |w| {
@@ -510,7 +510,7 @@ impl<H: Host> Duel<H> {
         }
         let in_damage = self.infos.phase == c::PHASE_DAMAGE as u32 || self.infos.phase == c::PHASE_DAMAGE_CAL as u32;
         if !in_damage {
-            let capable = crate::script::lua::DuelAccess::card_is_capable_attack(self, attacker);
+            let capable = self.card_is_capable_attack(attacker);
             let k = &self.cards[attacker.0 as usize];
             if !capable || k.controller != k.attack_controler || k.fieldid_r != self.core.pre_field[0] {
                 self.cards[attacker.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
@@ -678,7 +678,7 @@ impl<H: Host> Duel<H> {
 
     /// Upstream: `card::is_capable_attack_announce`.
     pub(crate) fn card_is_capable_attack_announce(&mut self, card: CardId) -> bool {
-        if !crate::script::lua::DuelAccess::card_is_capable_attack(self, card) {
+        if !self.card_is_capable_attack(card) {
             return false;
         }
         if self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_ATTACK_ANNOUNCE as u32).is_some() && self.card_is_affected_by_effect(card, c::EFFECT_UNSTOPPABLE_ATTACK as u32).is_none() {
@@ -756,7 +756,7 @@ impl<H: Host> Duel<H> {
     /// Upstream: `Duel.ChangeAttackTarget`.
     pub(crate) fn change_attack_target(&mut self, target: Option<CardId>, ignore: bool) -> bool {
         let Some(attacker) = self.core.attacker else { return false };
-        if !crate::script::lua::DuelAccess::card_is_capable_attack(self, attacker) || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 {
+        if !self.card_is_capable_attack(attacker) || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 {
             return false;
         }
         let (_, cv) = self.get_attack_target(attacker, self.core.chain_attack, true);

@@ -27,6 +27,7 @@ pub mod effect_logic;
 pub mod effects;
 pub mod ids;
 pub mod message;
+pub mod protocol;
 mod processor;
 mod zones;
 pub use processor::Status;

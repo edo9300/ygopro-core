@@ -29,7 +29,7 @@ fn run_card(code: u32, verbose: bool) -> String {
     let corpus = load().with_card_scripts_hidden().with_script(&format!("c{code}.lua"), &String::from_utf8_lossy(&text));
     let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let cfg = PlayerConfig { life_points: 8000, starting_draw: 0, draw_per_turn: 0 };
-    let mut d = Duel::builder(RecordingHost { inner: CorpusHost(&corpus), log: log.clone() }).seed([7, 2, 3, 4]).flags(0x100_0000).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    let mut d = Duel::builder(RecordingHost { inner: CorpusHost(corpus.clone()), log: log.clone() }).seed([7, 2, 3, 4]).flags(0x100_0000).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
     if !(d.load_script("constant.lua", &corpus.script("constant.lua").unwrap()) && d.load_script("utility.lua", &corpus.script("utility.lua").unwrap())) {
         return "startup scripts failed".to_owned();
     }

@@ -4,7 +4,7 @@
 //! no effects), `field::send_to`, `field::parse_response_cards`.
 
 use super::{emit, timing, Flow, Unit};
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::card::CardId;
 use crate::field::{DECK, GRAVE, HAND, MZONE};
 use crate::types::constants as c;
@@ -28,7 +28,7 @@ pub(crate) struct ReturnCards {
     pub(crate) canceled: bool,
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// `MSG_DECK_TOP`: the top card of a deck is revealed (`count` cards were taken above it).
     pub(crate) fn emit_deck_top(&mut self, player: u8, count: u32, top: CardId) {
         let (code, position) = (self.cards[top.0 as usize].data.code, self.cards[top.0 as usize].position);
@@ -1455,7 +1455,7 @@ impl<H: Host> Duel<H> {
     }
 }
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Upstream: `card::leave_field_redirect(reason)`: the location (with the deck sequence in the high half) an
     /// `EFFECT_LEAVE_FIELD_REDIRECT` effect sends the card to, or 0.
     pub(crate) fn card_leave_field_redirect(&mut self, card: CardId, reason: u32) -> u64 {

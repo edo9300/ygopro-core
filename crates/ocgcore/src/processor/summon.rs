@@ -5,7 +5,7 @@
 //! those steps panic with `unimplemented!`.
 
 use super::{timing, Flow, Unit};
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::card::CardId;
 use crate::effects::CArg;
 use crate::ids::EffectId;
@@ -13,7 +13,7 @@ use crate::field::MZONE;
 use crate::types::constants as c;
 use crate::types::Player;
 
-impl<H: Host> Duel<H> {
+impl Duel {
     /// Upstream: `field::break_effect(clear_sent)`: clears the timing hints and the sent cards,
     /// and files the instant events as used. The queued optional triggers (`MSG_MISSED_EFFECT`)
     /// and the win conditions are not handled here yet (the `Adjust` unit decides wins).
@@ -135,10 +135,10 @@ impl<H: Host> Duel<H> {
         let d = &self.effects[peffect.0 as usize];
         let toplayer = if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0 && d.o_range != 0 { 1 - p } else { p };
         let value = self.effect_get_value(peffect, Some(card), &[]) as u32;
-        if !crate::script::lua::DuelAccess::player_can_summon_card(self, value, p, card, toplayer, false) {
+        if !self.player_can_summon_card(value, p, card, toplayer, false) {
             return false;
         }
-        if crate::script::lua::DuelAccess::check_unique_onfield(self, card, toplayer, c::LOCATION_MZONE as u32, None) {
+        if self.check_unique_onfield(card, toplayer, c::LOCATION_MZONE as u32, None) {
             return false;
         }
         if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit(p) {
@@ -180,14 +180,14 @@ impl<H: Host> Duel<H> {
         }
         let p = player.id();
         // the ordinary Summon
-        if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0, p, card, p, false) {
+        if !self.player_can_summon_card(0, p, card, p, false) {
             return (0, procs);
         }
-        if crate::script::lua::DuelAccess::check_unique_onfield(self, card, p, c::LOCATION_MZONE as u32, None) {
+        if self.check_unique_onfield(card, p, c::LOCATION_MZONE as u32, None) {
             return (0, procs);
         }
         let (mut min, mut max) = self.tribute_count(card);
-        if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, p, card, p, false) {
+        if !self.player_can_summon_card(0x0100_0000, p, card, p, false) {
             max = 0;
         }
         min = min.max(min_tribute);
@@ -234,7 +234,7 @@ impl<H: Host> Duel<H> {
         let d = &self.effects[peffect.0 as usize];
         let toplayer = if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0 && d.o_range != 0 { 1 - p } else { p };
         let value = self.effect_get_value(peffect, Some(card), &[]) as u32;
-        if !crate::script::lua::DuelAccess::player_can_summon_card(self, value, p, card, toplayer, true) {
+        if !self.player_can_summon_card(value, p, card, toplayer, true) {
             return false;
         }
         if !ignore_count && !self.core.extra_summon[usize::from(p)] && self.core.summon_count[usize::from(p)] >= self.summon_count_limit(p) {
@@ -275,11 +275,11 @@ impl<H: Host> Duel<H> {
         }
         let p = player.id();
         // the ordinary Set
-        if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0, p, card, p, true) {
+        if !self.player_can_summon_card(0, p, card, p, true) {
             return (0, procs);
         }
         let (mut min, mut max) = self.set_tribute_count(card);
-        if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, p, card, p, true) {
+        if !self.player_can_summon_card(0x0100_0000, p, card, p, true) {
             max = 0;
         }
         min = min.max(min_tribute);
@@ -361,7 +361,7 @@ impl<H: Host> Duel<H> {
                 if !self.is_summonable_card(target) {
                     return Flow::Done;
                 }
-                if crate::script::lua::DuelAccess::check_unique_onfield(self, target, player.id(), c::LOCATION_MZONE as u32, None) {
+                if self.check_unique_onfield(target, player.id(), c::LOCATION_MZONE as u32, None) {
                     return Flow::Done;
                 }
                 if self.card_is_affected_by_effect(target, c::EFFECT_CANNOT_SUMMON as u32).is_some() {
@@ -379,7 +379,7 @@ impl<H: Host> Duel<H> {
                     if self.card_is_affected_by_effect(target, c::EFFECT_GEMINI_SUMMONABLE as u32).is_none() || self.card_is_affected_by_effect(target, c::EFFECT_GEMINI_STATUS as u32).is_some() {
                         return Flow::Done;
                     }
-                    if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x1200_0000, player.id(), target, player.id(), false) {
+                    if !self.player_can_summon_card(0x1200_0000, player.id(), target, player.id(), false) {
                         return Flow::Done;
                     }
                     self.cards[target.0 as usize].material_cards.clear();
@@ -451,7 +451,7 @@ impl<H: Host> Duel<H> {
                             }
                         } else {
                             let (mut min, mut max) = self.tribute_count(target);
-                            if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, player.id(), target, player.id(), false) {
+                            if !self.player_can_summon_card(0x0100_0000, player.id(), target, player.id(), false) {
                                 max = 0;
                             }
                             min = min.max(min_tribute);
@@ -498,7 +498,7 @@ impl<H: Host> Duel<H> {
                 }
                 self.core.tributes.clear();
                 let (mut min, mut max) = self.tribute_count(target);
-                if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, player.id(), target, player.id(), false) {
+                if !self.player_can_summon_card(0x0100_0000, player.id(), target, player.id(), false) {
                     max = 0;
                 }
                 min = min.max(min_tribute);
@@ -567,7 +567,7 @@ impl<H: Host> Duel<H> {
                     k.reason_effect = None;
                     k.reason_player = player.id();
                 }
-                crate::script::lua::DuelAccess::card_enable_gemini_state(self, target);
+                self.card_enable_gemini_state(target);
                 Flow::Next
             }
             11 => {
@@ -616,7 +616,7 @@ impl<H: Host> Duel<H> {
                     for &t in &tributes {
                         self.cards[t.0 as usize].reason_card = Some(target);
                     }
-                    crate::script::lua::DuelAccess::card_set_material(self, target, tributes.clone());
+                    self.card_set_material(target, tributes.clone());
                     self.release(tributes, None, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, Some(player));
                     self.cards[target.0 as usize].summon_type |= 0x0100_0000; // SUMMON_TYPE_ADVANCE
                     self.adjust_all();
@@ -883,7 +883,7 @@ impl<H: Host> Duel<H> {
                             }
                         } else {
                             let (mut min, mut max) = self.set_tribute_count(target);
-                            if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, player.id(), target, player.id(), true) {
+                            if !self.player_can_summon_card(0x0100_0000, player.id(), target, player.id(), true) {
                                 max = 0;
                             }
                             min = min.max(min_tribute);
@@ -931,7 +931,7 @@ impl<H: Host> Duel<H> {
                 self.core.tributes.clear();
                 let (mut min, mut max) = self.set_tribute_count(target);
                 min = min.max(min_tribute);
-                if !crate::script::lua::DuelAccess::player_can_summon_card(self, 0x0100_0000, player.id(), target, player.id(), true) {
+                if !self.player_can_summon_card(0x0100_0000, player.id(), target, player.id(), true) {
                     max = 0;
                 }
                 if max == 0 {
@@ -976,7 +976,7 @@ impl<H: Host> Duel<H> {
                     for &t in &tributes {
                         self.cards[t.0 as usize].reason_card = Some(target);
                     }
-                    crate::script::lua::DuelAccess::card_set_material(self, target, tributes.clone());
+                    self.card_set_material(target, tributes.clone());
                     self.release(tributes, None, (c::REASON_SUMMON | c::REASON_MATERIAL) as u32, Some(player));
                     self.cards[target.0 as usize].summon_type |= 0x0100_0000; // SUMMON_TYPE_ADVANCE
                     self.adjust_all();

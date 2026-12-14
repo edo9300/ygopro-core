@@ -3,7 +3,71 @@
 //! Upstream: `interpreter::load_script`, `interpreter::load_card_script`.
 
 use super::{ffi, State};
-use std::ffi::{CStr, CString};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ffi::{c_int, c_void, CStr, CString};
+use std::rc::Rc;
+
+/// Upper bound on the compiled chunks kept per thread (bytes of bytecode). Past it, chunks are compiled every time.
+const CHUNK_CACHE_LIMIT: usize = 96 << 20;
+
+#[derive(Default)]
+struct ChunkCache {
+    chunks: HashMap<(String, u64, usize), Rc<[u8]>>,
+    bytes: usize,
+}
+
+thread_local! {
+    /// Compiled chunks by (name, source hash, source length). The base scripts (`utility.lua`, `proc_*.lua`, ...: about
+    /// 500 kB) and the card scripts are parsed once per thread instead of once per duel; later loads run the stored
+    /// bytecode, which is the same function (debug info and chunk name included).
+    static CHUNKS: RefCell<ChunkCache> = RefCell::new(ChunkCache::default());
+}
+
+/// FNV-1a: a cache key for the source text, not a security boundary (a collision needs equal name and length too).
+fn source_hash(source: &[u8]) -> u64 {
+    source.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// `lua_Writer` collecting the dumped chunk into a `Vec<u8>`.
+unsafe extern "C-unwind" fn collect(_l: *mut ffi::lua_State, p: *const c_void, sz: usize, ud: *mut c_void) -> c_int {
+    // SAFETY: `ud` is the `Vec` passed to `lua_dump`; `p` has `sz` readable bytes.
+    unsafe { (*ud.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(p.cast::<u8>(), sz)) };
+    0
+}
+
+/// `luaL_loadbufferx` for text chunks, through the per-thread compiled-chunk cache: the function is left on the stack (or
+/// the error message, with the status the parser gave). The first load of a (name, source) pair parses and stores the
+/// bytecode; later ones load that, which is the same function (debug info and chunk name included).
+///
+/// # Safety
+/// Valid state with room for one stack slot.
+pub(super) unsafe fn load_buffer(l: *mut ffi::lua_State, source: &[u8], name: &str, cname: &CStr) -> c_int {
+    let key = (name.to_owned(), source_hash(source), source.len());
+    let cached = CHUNKS.with(|c| c.borrow().chunks.get(&key).cloned());
+    if let Some(code) = cached {
+        let st = ffi::luaL_loadbufferx(l, code.as_ptr().cast(), code.len(), cname.as_ptr(), c"b".as_ptr());
+        if st == ffi::LUA_OK {
+            return st;
+        }
+        ffi::lua_settop(l, -2); // unreachable in practice: fall back to the source below
+    }
+    let st = ffi::luaL_loadbufferx(l, source.as_ptr().cast(), source.len(), cname.as_ptr(), std::ptr::null());
+    if st != ffi::LUA_OK {
+        return st;
+    }
+    let mut code: Vec<u8> = Vec::new();
+    if ffi::lua_dump(l, collect, std::ptr::addr_of_mut!(code).cast(), 0) == 0 {
+        CHUNKS.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.bytes + code.len() <= CHUNK_CACHE_LIMIT {
+                c.bytes += code.len();
+                c.chunks.insert(key, code.into());
+            }
+        });
+    }
+    st
+}
 
 impl State {
     pub(super) fn top_string(&mut self) -> String {
@@ -29,10 +93,7 @@ impl State {
         depth.set(depth.get() + 1);
         // SAFETY: valid state; buffers outlive the calls; errors are caught by the protected call.
         let _balanced = unsafe { super::balance::Balanced::new(self.l, "State::load_script") };
-        let ok = unsafe {
-            ffi::luaL_loadbufferx(self.l, source.as_ptr().cast(), source.len(), cname.as_ptr(), std::ptr::null()) == ffi::LUA_OK
-                && ffi::lua_pcallk(self.l, 0, 0, 0, 0, None) == ffi::LUA_OK
-        };
+        let ok = unsafe { load_buffer(self.l, source, name, &cname) == ffi::LUA_OK && ffi::lua_pcallk(self.l, 0, 0, 0, 0, None) == ffi::LUA_OK };
         if !ok {
             let msg = self.top_string();
             log(&msg);

@@ -22,7 +22,6 @@ pub use typed::{FromLua, IntoLua, Variadic};
 pub use call::Param;
 pub use handle::{CoroutineStep, LuaRef};
 pub use context::{AttackInfo, CardDataPatch, ChainInfo, DuelHandle, SendTo, Stat};
-pub(crate) use context::DuelAccess;
 pub use native::{Cx, Flow, NativeFn, ScriptError};
 
 use std::ffi::{c_int, CStr, CString};
@@ -165,7 +164,7 @@ impl State {
         // protected call, and a load error leaves the message on the stack for `pop_error`.
         unsafe {
             let _balanced = balance::Balanced::new(self.l, "State::exec");
-            let st = ffi::luaL_loadbufferx(self.l, source.as_ptr().cast(), source.len(), cname.as_ptr(), std::ptr::null());
+            let st = loader::load_buffer(self.l, source, name, &cname);
             if st != ffi::LUA_OK {
                 return Err(self.pop_error(st));
             }

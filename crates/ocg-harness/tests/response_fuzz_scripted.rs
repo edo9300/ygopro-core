@@ -38,7 +38,7 @@ fn setup() -> Option<(OracleLib, Corpus)> {
 
 /// Every query path at the current state: the field summary, each location's count and card list
 /// (all `QUERY_*` flags and a reduced set), and every single card by sequence.
-fn compare_queries(oracle: &mut ocg_harness::oracle::Duel<'_>, rust: &mut Duel<RecordingHost<'_>>, seed: u64, call: usize) {
+fn compare_queries(oracle: &mut ocg_harness::oracle::Duel<'_>, rust: &mut Duel, seed: u64, call: usize) {
     assert_eq!(oracle.query_field(), rust.query_field(), "seed {seed} call {call}: query_field");
     for team in 0..2u8 {
         for loc in [0x01u32, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x100, 0x200] {
@@ -71,7 +71,7 @@ fn run_one(lib: &OracleLib, corpus: &Corpus, seed: u64, max_responses: usize) ->
     let mut oracle = duel.unwrap();
     let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let cfg = PlayerConfig { life_points: 8000, starting_draw: 0, draw_per_turn: 1 };
-    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(corpus), log: log.clone() }).seed(duel_seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(corpus.clone()), log: log.clone() }).seed(duel_seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
     for name in ["constant.lua", "utility.lua"] {
         assert!(oracle.load_script(name) && rust.load_script(name, &corpus.script(name).unwrap()), "startup script {name}");
     }

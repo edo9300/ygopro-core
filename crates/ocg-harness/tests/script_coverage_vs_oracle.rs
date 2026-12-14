@@ -26,12 +26,12 @@ fn setup() -> Option<(OracleLib, Corpus)> {
 }
 
 /// A corpus host that also records the log.
-struct Recording<'a> {
-    inner: CorpusHost<'a>,
+struct Recording {
+    inner: CorpusHost,
     log: Rc<RefCell<Vec<String>>>,
 }
 
-impl Host for Recording<'_> {
+impl Host for Recording {
     fn card_data(&mut self, code: u32) -> Option<ocgcore::api::CardData> {
         self.inner.card_data(code)
     }
@@ -90,7 +90,7 @@ fn compare(probes: &[(&str, &str)]) {
         assert!(oracle.load_script("constant.lua"), "{:?}", oracle.logs());
         let cfg = PlayerConfig { life_points: 8000, starting_draw: 5, draw_per_turn: 1 };
         let log = Rc::new(RefCell::new(Vec::new()));
-        let mut rust = Duel::builder(Recording { inner: CorpusHost(&corpus), log: log.clone() })
+        let mut rust = Duel::builder(Recording { inner: CorpusHost(corpus.clone()), log: log.clone() })
             .seed([1, 2, 3, 4])
             .player(Player::One, cfg)
             .player(Player::Two, cfg)

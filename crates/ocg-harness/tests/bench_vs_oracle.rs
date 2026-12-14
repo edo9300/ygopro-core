@@ -41,7 +41,7 @@ fn rust_core_throughput_against_the_oracle() {
     let cfg = PlayerConfig { life_points: 8000, starting_draw: 5, draw_per_turn: 1 };
     let t = Instant::now();
     for seed in 0..n {
-        let mut d = Duel::builder(CorpusHost(&corpus)).seed([seed, 2, 3, 4]).flags(0x100_0000).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+        let mut d = Duel::builder(CorpusHost(corpus.clone())).seed([seed, 2, 3, 4]).flags(0x100_0000).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
         for team in 0..2u8 {
             for i in 0..40 {
                 d.new_card(NewCard { team: Player::from_id(team).unwrap(), duelist: 0, controller: Player::from_id(team).unwrap(), code: deck(i + usize::from(team) * 40 + seed as usize), location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE }).unwrap();
