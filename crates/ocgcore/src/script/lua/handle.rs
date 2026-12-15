@@ -22,7 +22,9 @@ impl State {
     /// A reference for core-initiated calls. See [`LuaRef`].
     #[must_use]
     pub fn handle(&self) -> LuaRef {
-        LuaRef { data: self.data.clone() }
+        LuaRef {
+            data: self.data.clone(),
+        }
     }
 }
 
@@ -34,7 +36,11 @@ impl LuaRef {
     /// The running thread. A reference that outlived its state finds none (the owner clears it when it closes the
     /// state), so using it panics instead of touching freed memory.
     fn l(&self) -> *mut ffi::lua_State {
-        self.data().current.get().expect("the Lua state this reference belongs to is closed or has no running thread").as_ptr()
+        self.data()
+            .current
+            .get()
+            .expect("the Lua state this reference belongs to is closed or has no running thread")
+            .as_ptr()
     }
 
     /// A non-owning [`State`] over the running thread: lets the core use the loader and object registration from inside a
@@ -44,7 +50,12 @@ impl LuaRef {
     /// it must not be kept.
     #[must_use]
     pub(crate) fn state_view(&self) -> State {
-        State { l: self.l(), data: self.data.clone(), owner: false, alloc: None }
+        State {
+            l: self.l(),
+            data: self.data.clone(),
+            owner: false,
+            alloc: None,
+        }
     }
 
     /// Releases a registry reference to a function. Upstream: `interpreter::release_function_handle`.
@@ -113,7 +124,10 @@ impl LuaRef {
         }
         let cell = &self.data().context;
         let guard = Restore(cell, cell.get());
-        cell.set(Some(Lent::new(std::ptr::from_mut(ctx).cast(), TypeId::of::<T>())));
+        cell.set(Some(Lent::new(
+            std::ptr::from_mut(ctx).cast(),
+            TypeId::of::<T>(),
+        )));
         let r = f();
         drop(guard);
         r
@@ -134,7 +148,13 @@ impl LuaRef {
     ///
     /// # Safety
     /// `l` must be this reference's current thread with `params.len() + 4` free slots.
-    unsafe fn push_call(&self, l: *mut ffi::lua_State, function: i32, params: &[Param<'_>], log: &mut dyn FnMut(&str)) -> bool {
+    unsafe fn push_call(
+        &self,
+        l: *mut ffi::lua_State,
+        function: i32,
+        params: &[Param<'_>],
+        log: &mut dyn FnMut(&str),
+    ) -> bool {
         let top = ffi::lua_gettop(l);
         ffi::lua_rawgeti(l, ffi::LUA_REGISTRYINDEX, i64::from(function));
         if ffi::lua_type(l, -1) != ffi::LUA_TFUNCTION {
@@ -153,9 +173,21 @@ impl LuaRef {
         true
     }
 
-    fn room(&self, l: *mut ffi::lua_State, params: &[Param<'_>], log: &mut dyn FnMut(&str)) -> bool {
+    fn room(
+        &self,
+        l: *mut ffi::lua_State,
+        params: &[Param<'_>],
+        log: &mut dyn FnMut(&str),
+    ) -> bool {
         // SAFETY: valid thread; `lua_checkstack` reports failure instead of raising.
-        let ok = unsafe { ffi::lua_checkstack(l, i32::try_from(params.len()).unwrap_or(i32::MAX).saturating_add(4)) } != 0;
+        let ok = unsafe {
+            ffi::lua_checkstack(
+                l,
+                i32::try_from(params.len())
+                    .unwrap_or(i32::MAX)
+                    .saturating_add(4),
+            )
+        } != 0;
         if !ok {
             log("stack overflow");
         }
@@ -166,7 +198,12 @@ impl LuaRef {
     /// floats rounded, anything else 0). Upstream: `interpreter::get_function_value` (the vector overload) over
     /// `interpreter::call_function`; every failure message goes to `log` like `interpreter::ret_fail` (the Lua
     /// stack trace it prints first is not reproduced).
-    pub fn call_value_function(&self, function: i32, params: &[Param<'_>], log: &mut dyn FnMut(&str)) -> Option<Vec<i64>> {
+    pub fn call_value_function(
+        &self,
+        function: i32,
+        params: &[Param<'_>],
+        log: &mut dyn FnMut(&str),
+    ) -> Option<Vec<i64>> {
         if function == 0 {
             log("\"CallFunction\": attempt to call a null function.");
             return None;
@@ -197,9 +234,13 @@ impl LuaRef {
             for idx in top + 1..=ffi::lua_gettop(l) {
                 out.push(match ffi::lua_type(l, idx) {
                     ffi::LUA_TBOOLEAN => i64::from(ffi::lua_toboolean(l, idx) != 0),
-                    ffi::LUA_TNUMBER if ffi::lua_isinteger(l, idx) != 0 => ffi::lua_tointegerx(l, idx, std::ptr::null_mut()),
+                    ffi::LUA_TNUMBER if ffi::lua_isinteger(l, idx) != 0 => {
+                        ffi::lua_tointegerx(l, idx, std::ptr::null_mut())
+                    }
                     #[allow(clippy::cast_possible_truncation)]
-                    ffi::LUA_TNUMBER => ffi::lua_tonumberx(l, idx, std::ptr::null_mut()).round() as i64,
+                    ffi::LUA_TNUMBER => {
+                        ffi::lua_tonumberx(l, idx, std::ptr::null_mut()).round() as i64
+                    }
                     _ => 0,
                 });
             }
@@ -211,7 +252,13 @@ impl LuaRef {
     /// Calls `c<code>.<name>(params)` when the class `c<code>` is already loaded (`None` when it
     /// is not); a missing function is logged and counts as a failed call.
     /// Upstream: `interpreter::call_code_function`.
-    pub fn call_code_function(&self, code: u32, name: &str, params: &[Param<'_>], log: &mut dyn FnMut(&str)) -> Option<bool> {
+    pub fn call_code_function(
+        &self,
+        code: u32,
+        name: &str,
+        params: &[Param<'_>],
+        log: &mut dyn FnMut(&str),
+    ) -> Option<bool> {
         let l = self.l();
         let class = std::ffi::CString::new(format!("c{code}")).ok()?;
         let field = std::ffi::CString::new(name).ok()?;
@@ -247,7 +294,12 @@ impl LuaRef {
 
     /// Calls the registry function and returns the truthiness of its first result; errors are
     /// logged and count as false. Upstream: `interpreter::check_condition(function, n)`.
-    pub fn call_condition(&self, function: i32, params: &[Param<'_>], log: &mut dyn FnMut(&str)) -> bool {
+    pub fn call_condition(
+        &self,
+        function: i32,
+        params: &[Param<'_>],
+        log: &mut dyn FnMut(&str),
+    ) -> bool {
         if function == 0 {
             return true;
         }
@@ -304,7 +356,13 @@ impl LuaRef {
     /// calls resume it. Errors (and a recursive start at `step == 0`) are logged.
     ///
     /// Upstream: `interpreter::call_coroutine`.
-    pub fn call_coroutine(&self, function: i32, params: &[Param<'_>], step: u16, log: &mut dyn FnMut(&str)) -> CoroutineStep {
+    pub fn call_coroutine(
+        &self,
+        function: i32,
+        params: &[Param<'_>],
+        step: u16,
+        log: &mut dyn FnMut(&str),
+    ) -> CoroutineStep {
         let data = self.data();
         let l = self.l();
         let existing = data.coroutines.borrow().get(&function).copied();
@@ -332,8 +390,11 @@ impl LuaRef {
                         return CoroutineStep::Error;
                     }
                     data.call_depth.set(data.call_depth.get() + 1);
-                    let thread = std::ptr::NonNull::new(thread).expect("lua_newthread returns a thread");
-                    data.coroutines.borrow_mut().insert(function, (thread, anchor));
+                    let thread =
+                        std::ptr::NonNull::new(thread).expect("lua_newthread returns a thread");
+                    data.coroutines
+                        .borrow_mut()
+                        .insert(function, (thread, anchor));
                     (thread, anchor)
                 }
                 Some((thread, anchor)) => {
@@ -351,7 +412,12 @@ impl LuaRef {
             let weak = data.weak_table;
             let fresh = existing.is_none();
             let nargs = if fresh {
-                ffi::lua_checkstack(t, i32::try_from(params.len()).unwrap_or(i32::MAX).saturating_add(4));
+                ffi::lua_checkstack(
+                    t,
+                    i32::try_from(params.len())
+                        .unwrap_or(i32::MAX)
+                        .saturating_add(4),
+                );
                 for p in params {
                     match *p {
                         Param::Int(v) => ffi::lua_pushinteger(t, v),

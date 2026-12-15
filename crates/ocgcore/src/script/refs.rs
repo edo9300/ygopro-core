@@ -10,7 +10,9 @@ fn is_deleted(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 
 fn duel<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut crate::api::Duel, ScriptError> {
-    cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))
+    cx.context::<DuelHandle>()
+        .map(DuelHandle::duel)
+        .ok_or_else(|| ScriptError::new("no duel"))
 }
 
 fn from_lua_ref(cx: &mut Cx<'_>, kind: ObjKind, what: &str) -> Result<Flow, ScriptError> {
@@ -19,7 +21,9 @@ fn from_lua_ref(cx: &mut Cx<'_>, kind: ObjKind, what: &str) -> Result<Flow, Scri
     let top = cx.arg_count() + 1;
     match cx.object(top) {
         Some(ObjRef::Live(k, _)) if k == kind => Ok(Flow::Return),
-        _ => Err(ScriptError::new(&format!("Parameter 1 should be a lua reference to {what}."))),
+        _ => Err(ScriptError::new(&format!(
+            "Parameter 1 should be a lua reference to {what}."
+        ))),
     }
 }
 
@@ -52,8 +56,20 @@ fn effect_from_lua_ref(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 
 /// The three shared functions of `Card`.
-pub(super) const CARD: [(&str, crate::script::lua::NativeFn); 3] = [("IsDeleted", is_deleted), ("GetLuaRef", card_get_lua_ref), ("FromLuaRef", card_from_lua_ref)];
+pub(super) const CARD: [(&str, crate::script::lua::NativeFn); 3] = [
+    ("IsDeleted", is_deleted),
+    ("GetLuaRef", card_get_lua_ref),
+    ("FromLuaRef", card_from_lua_ref),
+];
 /// The three shared functions of `Group`.
-pub(super) const GROUP: [(&str, crate::script::lua::NativeFn); 3] = [("IsDeleted", is_deleted), ("GetLuaRef", group_get_lua_ref), ("FromLuaRef", group_from_lua_ref)];
+pub(super) const GROUP: [(&str, crate::script::lua::NativeFn); 3] = [
+    ("IsDeleted", is_deleted),
+    ("GetLuaRef", group_get_lua_ref),
+    ("FromLuaRef", group_from_lua_ref),
+];
 /// The three shared functions of `Effect`.
-pub(super) const EFFECT: [(&str, crate::script::lua::NativeFn); 3] = [("IsDeleted", is_deleted), ("GetLuaRef", effect_get_lua_ref), ("FromLuaRef", effect_from_lua_ref)];
+pub(super) const EFFECT: [(&str, crate::script::lua::NativeFn); 3] = [
+    ("IsDeleted", is_deleted),
+    ("GetLuaRef", effect_get_lua_ref),
+    ("FromLuaRef", effect_from_lua_ref),
+];

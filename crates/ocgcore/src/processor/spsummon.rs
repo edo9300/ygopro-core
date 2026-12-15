@@ -31,13 +31,41 @@ impl Duel {
     }
 
     /// Upstream: `field::is_player_can_spsummon`.
-    pub(crate) fn is_player_can_spsummon(&mut self, reason_effect: Option<EffectId>, sumtype: u32, sumpos: u32, playerid: u8, toplayer: u8, card: CardId) -> bool {
-        self.is_player_can_spsummon_proc(reason_effect, sumtype, sumpos, playerid, toplayer, card, None)
+    pub(crate) fn is_player_can_spsummon(
+        &mut self,
+        reason_effect: Option<EffectId>,
+        sumtype: u32,
+        sumpos: u32,
+        playerid: u8,
+        toplayer: u8,
+        card: CardId,
+    ) -> bool {
+        self.is_player_can_spsummon_proc(
+            reason_effect,
+            sumtype,
+            sumpos,
+            playerid,
+            toplayer,
+            card,
+            None,
+        )
     }
 
     /// Upstream: `field::is_player_can_spsummon` with the summon procedure's effect (`proc_effect`).
-    pub(crate) fn is_player_can_spsummon_proc(&mut self, reason_effect: Option<EffectId>, sumtype: u32, mut sumpos: u32, playerid: u8, toplayer: u8, card: CardId, proc_effect: Option<EffectId>) -> bool {
-        if self.card_is_affected_by_effect(card, t(c::EFFECT_CANNOT_SPECIAL_SUMMON)).is_some() {
+    pub(crate) fn is_player_can_spsummon_proc(
+        &mut self,
+        reason_effect: Option<EffectId>,
+        sumtype: u32,
+        mut sumpos: u32,
+        playerid: u8,
+        toplayer: u8,
+        card: CardId,
+        proc_effect: Option<EffectId>,
+    ) -> bool {
+        if self
+            .card_is_affected_by_effect(card, t(c::EFFECT_CANNOT_SPECIAL_SUMMON))
+            .is_some()
+        {
             return false;
         }
         let k = &self.cards[card.0 as usize];
@@ -58,7 +86,11 @@ impl Duel {
         if !self.check_spsummon_cost_condition(card, playerid, sumtype) {
             return false;
         }
-        if sumpos & c::POS_FACEDOWN as u32 != 0 && !self.filter_player_effect(playerid, c::EFFECT_DEVINE_LIGHT).is_empty() {
+        if sumpos & c::POS_FACEDOWN as u32 != 0
+            && !self
+                .filter_player_effect(playerid, c::EFFECT_DEVINE_LIGHT)
+                .is_empty()
+        {
             sumpos = (sumpos & c::POS_FACEUP as u32) | ((sumpos & c::POS_FACEDOWN as u32) >> 1);
         }
         for eff in self.filter_player_effect(playerid, c::EFFECT_CANNOT_SPECIAL_SUMMON) {
@@ -66,7 +98,16 @@ impl Duel {
             if target == 0 {
                 return false;
             }
-            let args = [CArg::Effect(Some(eff)), CArg::Card(card), CArg::Int(i64::from(playerid)), CArg::Int(i64::from(sumtype)), CArg::Int(i64::from(sumpos)), CArg::Int(i64::from(toplayer)), CArg::Effect(reason_effect), CArg::Effect(proc_effect)];
+            let args = [
+                CArg::Effect(Some(eff)),
+                CArg::Card(card),
+                CArg::Int(i64::from(playerid)),
+                CArg::Int(i64::from(sumtype)),
+                CArg::Int(i64::from(sumpos)),
+                CArg::Int(i64::from(toplayer)),
+                CArg::Effect(reason_effect),
+                CArg::Effect(proc_effect),
+            ];
             if self.check_condition_args(target, &args) {
                 return false;
             }
@@ -74,7 +115,15 @@ impl Duel {
         for eff in self.filter_player_effect(playerid, c::EFFECT_FORCE_SPSUMMON_POSITION) {
             let target = self.effects[eff.0 as usize].target;
             if target != 0 {
-                let args = [CArg::Effect(Some(eff)), CArg::Card(card), CArg::Int(i64::from(playerid)), CArg::Int(i64::from(sumtype)), CArg::Int(i64::from(sumpos)), CArg::Int(i64::from(toplayer)), CArg::Effect(reason_effect)];
+                let args = [
+                    CArg::Effect(Some(eff)),
+                    CArg::Card(card),
+                    CArg::Int(i64::from(playerid)),
+                    CArg::Int(i64::from(sumtype)),
+                    CArg::Int(i64::from(sumpos)),
+                    CArg::Int(i64::from(toplayer)),
+                    CArg::Effect(reason_effect),
+                ];
                 if !self.check_condition_args(target, &args) {
                     continue;
                 }
@@ -100,7 +149,8 @@ impl Duel {
                     self.core.spsummon_state_count_rst[p] += 1;
                 }
             } else if chain {
-                self.core.activity[p][super::ACT_SPSUMMON] -= u32::from(self.core.spsummon_state_count_rst[p]);
+                self.core.activity[p][super::ACT_SPSUMMON] -=
+                    u32::from(self.core.spsummon_state_count_rst[p]);
                 self.core.spsummon_state_count_rst[p] = 0;
             } else {
                 self.core.activity[p][super::ACT_SPSUMMON] -= 1;
@@ -109,19 +159,26 @@ impl Duel {
             self.core.activity[p][super::ACT_SPSUMMON] += 1;
         }
         for peffect in self.field.effects.spsummon_count_eff.clone() {
-            let Some(pcard) = self.effect_get_handler(peffect) else { continue };
+            let Some(pcard) = self.effect_get_handler(peffect) else {
+                continue;
+            };
             if oath_old && !add {
                 let k = &mut self.cards[pcard.0 as usize];
-                k.spsummon_counter[p] = k.spsummon_counter[p].wrapping_sub(k.spsummon_counter_rst[p]);
+                k.spsummon_counter[p] =
+                    k.spsummon_counter[p].wrapping_sub(k.spsummon_counter_rst[p]);
                 k.spsummon_counter_rst[p] = 0;
                 continue;
             }
             if !self.effect_is_available(peffect) {
                 continue;
             }
-            let controller = self.cards[pcard.0 as usize].controller.map_or(PLAYER_NONE, |pl| pl.id());
+            let controller = self.cards[pcard.0 as usize]
+                .controller
+                .map_or(PLAYER_NONE, |pl| pl.id());
             let d = &self.effects[peffect.0 as usize];
-            if (playerid == controller && d.s_range != 0) || (playerid != controller && d.o_range != 0) {
+            if (playerid == controller && d.s_range != 0)
+                || (playerid != controller && d.o_range != 0)
+            {
                 let k = &mut self.cards[pcard.0 as usize];
                 k.spsummon_counter[p] = k.spsummon_counter[p].wrapping_add(1);
                 if oath_old && chain {
@@ -135,9 +192,15 @@ impl Duel {
     /// `ct` more Special Summons of `playerid`.
     pub(crate) fn check_spsummon_counter(&mut self, playerid: u8, ct: u8) -> bool {
         for peffect in self.field.effects.spsummon_count_eff.clone() {
-            let Some(pcard) = self.effect_get_handler(peffect) else { continue };
+            let Some(pcard) = self.effect_get_handler(peffect) else {
+                continue;
+            };
             let val = self.effects[peffect.0 as usize].value as u16;
-            if self.effect_is_available(peffect) && u32::from(self.cards[pcard.0 as usize].spsummon_counter[usize::from(playerid)]) + u32::from(ct) > u32::from(val) {
+            if self.effect_is_available(peffect)
+                && u32::from(self.cards[pcard.0 as usize].spsummon_counter[usize::from(playerid)])
+                    + u32::from(ct)
+                    > u32::from(val)
+            {
                 return false;
             }
         }
@@ -147,21 +210,46 @@ impl Duel {
     /// Upstream: `field::check_spsummon_once`.
     pub(crate) fn check_spsummon_once(&self, card: CardId, player: u8) -> bool {
         let code = self.cards[card.0 as usize].spsummon_code;
-        code == 0 || self.core.spsummon_once_map[usize::from(player)].get(&code).is_none_or(|&n| n == 0)
+        code == 0
+            || self.core.spsummon_once_map[usize::from(player)]
+                .get(&code)
+                .is_none_or(|&n| n == 0)
     }
 
     /// The `spsummon_once_map` increments shared by the old-negate and the normal count points of `SpSummon`.
     fn count_spsummon_once(&mut self, cards: &[CardId]) {
-        let Some(sp) = cards.first().and_then(|&x| self.cards[x.0 as usize].summon_player) else { return };
-        let codes: std::collections::BTreeSet<u32> = cards.iter().map(|&x| self.cards[x.0 as usize].spsummon_code).filter(|&n| n != 0).collect();
+        let Some(sp) = cards
+            .first()
+            .and_then(|&x| self.cards[x.0 as usize].summon_player)
+        else {
+            return;
+        };
+        let codes: std::collections::BTreeSet<u32> = cards
+            .iter()
+            .map(|&x| self.cards[x.0 as usize].spsummon_code)
+            .filter(|&n| n != 0)
+            .collect();
         for code in codes {
-            *self.core.spsummon_once_map[usize::from(sp.id())].entry(code).or_insert(0) += 1;
+            *self.core.spsummon_once_map[usize::from(sp.id())]
+                .entry(code)
+                .or_insert(0) += 1;
         }
     }
 
     /// Upstream: `card::is_can_be_special_summoned`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn card_can_be_special_summoned(&mut self, card: CardId, reason_effect: EffectId, sumtype: u32, mut sumpos: u32, sumplayer: u8, toplayer: u8, nocheck: bool, nolimit: bool, zone: u32) -> bool {
+    pub(crate) fn card_can_be_special_summoned(
+        &mut self,
+        card: CardId,
+        reason_effect: EffectId,
+        sumtype: u32,
+        mut sumpos: u32,
+        sumplayer: u8,
+        toplayer: u8,
+        nocheck: bool,
+        nolimit: bool,
+        zone: u32,
+    ) -> bool {
         if self.effect_get_handler(reason_effect) == Some(card) {
             self.effects[reason_effect.0 as usize].status |= c::EFFECT_STATUS_SUMMON_SELF as u16;
         }
@@ -169,13 +257,23 @@ impl Duel {
         if u64::from(k.location) == c::LOCATION_MZONE {
             return false;
         }
-        if !nolimit && self.card_is_affected_by_effect(card, t(c::EFFECT_REVIVE_LIMIT)).is_some() && self.cards[card.0 as usize].status & c::STATUS_PROC_COMPLETE as u32 == 0 {
+        if !nolimit
+            && self
+                .card_is_affected_by_effect(card, t(c::EFFECT_REVIVE_LIMIT))
+                .is_some()
+            && self.cards[card.0 as usize].status & c::STATUS_PROC_COMPLETE as u32 == 0
+        {
             let k = &self.cards[card.0 as usize];
             let (loc, ty) = (u64::from(k.location), u64::from(k.data.card_type));
-            if loc & (c::LOCATION_GRAVE | c::LOCATION_REMOVED | c::LOCATION_SZONE) != 0 || (!nocheck && loc & (c::LOCATION_DECK | c::LOCATION_HAND) != 0) {
+            if loc & (c::LOCATION_GRAVE | c::LOCATION_REMOVED | c::LOCATION_SZONE) != 0
+                || (!nocheck && loc & (c::LOCATION_DECK | c::LOCATION_HAND) != 0)
+            {
                 return false;
             }
-            if ty & c::TYPE_PENDULUM != 0 && loc == c::LOCATION_EXTRA && u64::from(k.position) & c::POS_FACEUP != 0 {
+            if ty & c::TYPE_PENDULUM != 0
+                && loc == c::LOCATION_EXTRA
+                && u64::from(k.position) & c::POS_FACEUP != 0
+            {
                 return false;
             }
             if loc == c::LOCATION_OVERLAY {
@@ -184,22 +282,53 @@ impl Duel {
         }
         let k = &self.cards[card.0 as usize];
         let ty = u64::from(k.data.card_type);
-        let faceup_extra_pendulum = ty & c::TYPE_PENDULUM != 0 && u64::from(k.location) == c::LOCATION_EXTRA && u64::from(k.position) & c::POS_FACEUP != 0;
+        let faceup_extra_pendulum = ty & c::TYPE_PENDULUM != 0
+            && u64::from(k.location) == c::LOCATION_EXTRA
+            && u64::from(k.position) & c::POS_FACEUP != 0;
         let st = u64::from(sumtype);
         if faceup_extra_pendulum && (st == 0x4300_0000 || st == 0x4600_0000 || st == 0x4900_0000) {
             return false;
         }
-        if sumpos & c::POS_FACEDOWN as u32 != 0 && !self.filter_player_effect(sumplayer.min(1), c::EFFECT_DEVINE_LIGHT).is_empty() {
+        if sumpos & c::POS_FACEDOWN as u32 != 0
+            && !self
+                .filter_player_effect(sumplayer.min(1), c::EFFECT_DEVINE_LIGHT)
+                .is_empty()
+        {
             sumpos = (sumpos & c::POS_FACEUP as u32) | ((sumpos & c::POS_FACEDOWN as u32) >> 1);
         }
         let sumtype = sumtype | SUMMON_TYPE_SPECIAL;
-        if sumplayer <= 1 && !self.is_player_can_spsummon(Some(reason_effect), sumtype, sumpos, sumplayer, toplayer, card) {
+        if sumplayer <= 1
+            && !self.is_player_can_spsummon(
+                Some(reason_effect),
+                sumtype,
+                sumpos,
+                sumplayer,
+                toplayer,
+                card,
+            )
+        {
             return false;
         }
-        if self.card_is_affected_by_effect(card, t(c::EFFECT_CANNOT_SPECIAL_SUMMON)).is_some() || self.cards[card.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0 {
+        if self
+            .card_is_affected_by_effect(card, t(c::EFFECT_CANNOT_SPECIAL_SUMMON))
+            .is_some()
+            || self.cards[card.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0
+        {
             return false;
         }
-        if zone != 0xff && self.useable_count_card(Some(card), toplayer, MZONE, sumplayer, crate::zones::LOCATION_REASON_TOFIELD, zone).0 <= 0 {
+        if zone != 0xff
+            && self
+                .useable_count_card(
+                    Some(card),
+                    toplayer,
+                    MZONE,
+                    sumplayer,
+                    crate::zones::LOCATION_REASON_TOFIELD,
+                    zone,
+                )
+                .0
+                <= 0
+        {
             return false;
         }
         if !self.check_spsummon_cost_condition(card, sumplayer, sumtype) {
@@ -210,7 +339,13 @@ impl Duel {
                 return false;
             }
             for e in self.card_filter_effect(card, t(c::EFFECT_SPSUMMON_CONDITION), false) {
-                let args = [CArg::Effect(Some(reason_effect)), CArg::Int(i64::from(sumplayer)), CArg::Int(i64::from(sumtype)), CArg::Int(i64::from(sumpos)), CArg::Int(i64::from(toplayer))];
+                let args = [
+                    CArg::Effect(Some(reason_effect)),
+                    CArg::Int(i64::from(sumplayer)),
+                    CArg::Int(i64::from(sumtype)),
+                    CArg::Int(i64::from(sumpos)),
+                    CArg::Int(i64::from(toplayer)),
+                ];
                 if !self.effect_check_value_condition(e, &args) {
                     return false;
                 }
@@ -222,7 +357,17 @@ impl Duel {
     /// Records the special-summon parameters on `target` (the common part of `special_summon` and
     /// `special_summon_step`).
     #[allow(clippy::too_many_arguments)]
-    fn prepare_special_summon(&mut self, target: CardId, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, forced: &[EffectId]) {
+    fn prepare_special_summon(
+        &mut self,
+        target: CardId,
+        sumtype: u32,
+        sumplayer: u8,
+        playerid: u8,
+        nocheck: bool,
+        nolimit: bool,
+        positions: u32,
+        forced: &[EffectId],
+    ) {
         let (reason_effect, reason_player) = (self.core.reason_effect, self.core.reason_player);
         let sumtype = (sumtype & 0x0f00_ffff) | SUMMON_TYPE_SPECIAL;
         let k = &mut self.cards[target.0 as usize];
@@ -239,53 +384,107 @@ impl Duel {
         for &eff in forced {
             let tgt = self.effects[eff.0 as usize].target;
             if tgt != 0 {
-                let args = [CArg::Effect(Some(eff)), CArg::Card(target), CArg::Int(i64::from(reason_player)), CArg::Int(i64::from(sumtype)), CArg::Int(i64::from(pos)), CArg::Int(i64::from(playerid)), CArg::Effect(reason_effect)];
+                let args = [
+                    CArg::Effect(Some(eff)),
+                    CArg::Card(target),
+                    CArg::Int(i64::from(reason_player)),
+                    CArg::Int(i64::from(sumtype)),
+                    CArg::Int(i64::from(pos)),
+                    CArg::Int(i64::from(playerid)),
+                    CArg::Effect(reason_effect),
+                ];
                 if !self.check_condition_args(tgt, &args) {
                     continue;
                 }
             }
             pos &= self.effect_get_value(eff, None, &[]) as u32;
         }
-        self.cards[target.0 as usize].spsummon_param = (u32::from(playerid) << 24) | (u32::from(nocheck) << 16) | (u32::from(nolimit) << 8) | pos;
+        self.cards[target.0 as usize].spsummon_param = (u32::from(playerid) << 24)
+            | (u32::from(nocheck) << 16)
+            | (u32::from(nolimit) << 8)
+            | pos;
     }
 
     /// Upstream: `field::special_summon`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn special_summon(&mut self, targets: Vec<CardId>, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32) {
+    pub(crate) fn special_summon(
+        &mut self,
+        targets: Vec<CardId>,
+        sumtype: u32,
+        sumplayer: u8,
+        playerid: u8,
+        nocheck: bool,
+        nolimit: bool,
+        positions: u32,
+        zone: u32,
+    ) {
         if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
             self.unsupported("the old special summon counting is not ported yet");
             return;
         }
         let mut positions = positions;
-        if positions & c::POS_FACEDOWN as u32 != 0 && !self.filter_player_effect(sumplayer, c::EFFECT_DEVINE_LIGHT).is_empty() {
-            positions = (positions & c::POS_FACEUP as u32) | ((positions & c::POS_FACEDOWN as u32) >> 1);
+        if positions & c::POS_FACEDOWN as u32 != 0
+            && !self
+                .filter_player_effect(sumplayer, c::EFFECT_DEVINE_LIGHT)
+                .is_empty()
+        {
+            positions =
+                (positions & c::POS_FACEUP as u32) | ((positions & c::POS_FACEDOWN as u32) >> 1);
         }
         let forced = self.filter_player_effect(sumplayer, c::EFFECT_FORCE_SPSUMMON_POSITION);
         let mut sorted = targets;
         sorted.sort_unstable();
         sorted.dedup();
         for &target in &sorted {
-            self.prepare_special_summon(target, sumtype, sumplayer, playerid, nocheck, nolimit, positions, &forced);
+            self.prepare_special_summon(
+                target, sumtype, sumplayer, playerid, nocheck, nolimit, positions, &forced,
+            );
         }
         let group = self.new_readonly_group(sorted);
         let (reason_effect, reason_player) = (self.core.reason_effect, self.core.reason_player);
-        self.proc.emplace(Unit::SpSummon { reason_effect, reason_player, targets: group, zone });
+        self.proc.emplace(Unit::SpSummon {
+            reason_effect,
+            reason_player,
+            targets: group,
+            zone,
+        });
     }
 
     /// Upstream: `field::special_summon_step`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn special_summon_step(&mut self, target: CardId, sumtype: u32, sumplayer: u8, playerid: u8, nocheck: bool, nolimit: bool, positions: u32, zone: u32) {
+    pub(crate) fn special_summon_step(
+        &mut self,
+        target: CardId,
+        sumtype: u32,
+        sumplayer: u8,
+        playerid: u8,
+        nocheck: bool,
+        nolimit: bool,
+        positions: u32,
+        zone: u32,
+    ) {
         if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
             self.unsupported("the old special summon counting is not ported yet");
             return;
         }
         let mut positions = positions;
-        if positions & c::POS_FACEDOWN as u32 != 0 && !self.filter_player_effect(sumplayer, c::EFFECT_DEVINE_LIGHT).is_empty() {
-            positions = (positions & c::POS_FACEUP as u32) | ((positions & c::POS_FACEDOWN as u32) >> 1);
+        if positions & c::POS_FACEDOWN as u32 != 0
+            && !self
+                .filter_player_effect(sumplayer, c::EFFECT_DEVINE_LIGHT)
+                .is_empty()
+        {
+            positions =
+                (positions & c::POS_FACEUP as u32) | ((positions & c::POS_FACEDOWN as u32) >> 1);
         }
         let forced = self.filter_player_effect(sumplayer, c::EFFECT_FORCE_SPSUMMON_POSITION);
-        self.prepare_special_summon(target, sumtype, sumplayer, playerid, nocheck, nolimit, positions, &forced);
-        self.proc.emplace(Unit::SpSummonStep { targets: None, target, zone });
+        self.prepare_special_summon(
+            target, sumtype, sumplayer, playerid, nocheck, nolimit, positions, &forced,
+        );
+        self.proc.emplace(Unit::SpSummonStep {
+            targets: None,
+            target,
+            zone,
+        });
     }
 
     /// Upstream: `field::special_summon_complete`.
@@ -293,19 +492,43 @@ impl Duel {
         let cards = std::mem::take(&mut self.core.special_summoning);
         let group = self.new_readonly_group(cards);
         let (reason_effect, reason_player) = (self.core.reason_effect, self.core.reason_player);
-        self.proc.emplace_at(Unit::SpSummon { reason_effect, reason_player, targets: group, zone: 0 }, 1);
+        self.proc.emplace_at(
+            Unit::SpSummon {
+                reason_effect,
+                reason_player,
+                targets: group,
+                zone: 0,
+            },
+            1,
+        );
     }
 
     /// Upstream: `field::process(Processors::SpSummonStep&)`.
-    pub(super) fn sp_summon_step(&mut self, targets: Option<GroupId>, target: CardId, zone: u32, step: u16) -> Flow {
+    pub(super) fn sp_summon_step(
+        &mut self,
+        targets: Option<GroupId>,
+        target: CardId,
+        zone: u32,
+        step: u16,
+    ) -> Flow {
         let param = self.cards[target.0 as usize].spsummon_param;
-        let (playerid, nocheck, positions) = (((param >> 24) & 0xf) as u8, (param >> 16) & 0xff != 0, param & 0xff);
-        let sumplayer = self.cards[target.0 as usize].summon_player.expect("a summoned card has a summon player");
+        let (playerid, nocheck, positions) = (
+            ((param >> 24) & 0xf) as u8,
+            (param >> 16) & 0xff != 0,
+            param & 0xff,
+        );
+        let sumplayer = self.cards[target.0 as usize]
+            .summon_player
+            .expect("a summoned card has a summon player");
         match step {
             0 => {
                 let sumtype = self.cards[target.0 as usize].summon_type & 0xff00_ffff;
                 let loc = u64::from(self.cards[target.0 as usize].location);
-                if self.card_is_affected_by_effect(target, t(c::EFFECT_REVIVE_LIMIT)).is_some() && self.cards[target.0 as usize].status & c::STATUS_PROC_COMPLETE as u32 == 0 {
+                if self
+                    .card_is_affected_by_effect(target, t(c::EFFECT_REVIVE_LIMIT))
+                    .is_some()
+                    && self.cards[target.0 as usize].status & c::STATUS_PROC_COMPLETE as u32 == 0
+                {
                     let nolimit = (param >> 8) & 0xff != 0;
                     if (!nolimit && loc & 0x38 != 0) || (!nocheck && !nolimit && loc & 0x3 != 0) {
                         return Flow::Jump(4);
@@ -313,26 +536,63 @@ impl Duel {
                 }
                 let reason_effect = self.core.reason_effect;
                 let k = &self.cards[target.0 as usize];
-                let (on_field, not_monster) = (u64::from(k.location) == c::LOCATION_MZONE, u64::from(k.data.card_type) & c::TYPE_MONSTER == 0);
-                if on_field || !self.is_player_can_spsummon(reason_effect, sumtype, positions, sumplayer.id(), playerid, target) || (!nocheck && not_monster) {
+                let (on_field, not_monster) = (
+                    u64::from(k.location) == c::LOCATION_MZONE,
+                    u64::from(k.data.card_type) & c::TYPE_MONSTER == 0,
+                );
+                if on_field
+                    || !self.is_player_can_spsummon(
+                        reason_effect,
+                        sumtype,
+                        positions,
+                        sumplayer.id(),
+                        playerid,
+                        target,
+                    )
+                    || (!nocheck && not_monster)
+                {
                     return Flow::Jump(4);
                 }
-                if self.useable_count_card(Some(target), playerid, MZONE, sumplayer.id(), crate::zones::LOCATION_REASON_TOFIELD, zone).0 <= 0 {
+                if self
+                    .useable_count_card(
+                        Some(target),
+                        playerid,
+                        MZONE,
+                        sumplayer.id(),
+                        crate::zones::LOCATION_REASON_TOFIELD,
+                        zone,
+                    )
+                    .0
+                    <= 0
+                {
                     if u64::from(self.cards[target.0 as usize].location) != c::LOCATION_GRAVE {
                         self.core.ss_tograve_set.push(target);
                     }
                     return Flow::Jump(4);
                 }
                 if !nocheck {
-                    let (summon_type, reason) = (self.cards[target.0 as usize].summon_type & 0xff00_ffff, self.core.reason_effect);
-                    for e in self.card_filter_effect(target, t(c::EFFECT_SPSUMMON_CONDITION), false) {
-                        let args = [CArg::Effect(reason), CArg::Int(i64::from(sumplayer.id())), CArg::Int(i64::from(summon_type)), CArg::Int(i64::from(positions)), CArg::Int(i64::from(playerid))];
+                    let (summon_type, reason) = (
+                        self.cards[target.0 as usize].summon_type & 0xff00_ffff,
+                        self.core.reason_effect,
+                    );
+                    for e in self.card_filter_effect(target, t(c::EFFECT_SPSUMMON_CONDITION), false)
+                    {
+                        let args = [
+                            CArg::Effect(reason),
+                            CArg::Int(i64::from(sumplayer.id())),
+                            CArg::Int(i64::from(summon_type)),
+                            CArg::Int(i64::from(positions)),
+                            CArg::Int(i64::from(playerid)),
+                        ];
                         if !self.effect_check_value_condition(e, &args) {
                             return Flow::Jump(4);
                         }
                     }
                 }
-                let sp = self.cards[target.0 as usize].summon_player.expect("a summoned card has a summon player").id();
+                let sp = self.cards[target.0 as usize]
+                    .summon_player
+                    .expect("a summoned card has a summon player")
+                    .id();
                 self.run_spsummon_cost_operations(target, sp);
                 Flow::Next
             }
@@ -345,16 +605,28 @@ impl Duel {
                 }
                 self.card_enable_field_effect(target, false);
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
-                    let sp = self.cards[target.0 as usize].summon_player.expect("a summoned card has a summon player").id();
+                    let sp = self.cards[target.0 as usize]
+                        .summon_player
+                        .expect("a summoned card has a summon player")
+                        .id();
                     self.check_card_counter(target, 3, sp);
                 }
                 let mut zone = zone;
-                let target_player = Player::from_id(playerid).expect("a summon target player is 0 or 1");
+                let target_player =
+                    Player::from_id(playerid).expect("a summon target player is 0 or 1");
                 let extra = zone & 0xff == 0;
                 if let Some(group) = targets.filter(|_| self.field.is_flag(c::DUEL_EMZONE)) {
                     let sp = sumplayer.id();
-                    let (mut ct1, flag1) = self.tofield_count(Some(target), playerid, MZONE, sp, crate::zones::LOCATION_REASON_TOFIELD, zone);
-                    let (mut ct2, flag2) = self.spsummonable_count_fromex(target, playerid, sp, zone);
+                    let (mut ct1, flag1) = self.tofield_count(
+                        Some(target),
+                        playerid,
+                        MZONE,
+                        sp,
+                        crate::zones::LOCATION_REASON_TOFIELD,
+                        zone,
+                    );
+                    let (mut ct2, flag2) =
+                        self.spsummonable_count_fromex(target, playerid, sp, zone);
                     for pcard in self.groups[group.0 as usize].container.clone() {
                         if u64::from(self.cards[pcard.0 as usize].location) == c::LOCATION_MZONE {
                             continue;
@@ -376,12 +648,23 @@ impl Duel {
                         zone &= flag1;
                     }
                 }
-                self.move_to_field_spsummon(target, sumplayer, target_player, positions, zone, false);
+                self.move_to_field_spsummon(
+                    target,
+                    sumplayer,
+                    target_player,
+                    positions,
+                    zone,
+                    false,
+                );
                 Flow::Next
             }
             2 => {
                 let k = &self.cards[target.0 as usize];
-                let code = if u64::from(k.position) & c::POS_FACEDOWN == 0 { k.data.code } else { 0 };
+                let code = if u64::from(k.position) & c::POS_FACEDOWN == 0 {
+                    k.data.code
+                } else {
+                    0
+                };
                 emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONING as u8).u32(code);
                     k.write_info_location_summon(w);
@@ -410,13 +693,23 @@ impl Duel {
     }
 
     /// `card::check_cost_condition(EFFECT_SPSUMMON_COST, player, sumtype)`: the effect's cost function is its condition.
-    pub(crate) fn check_spsummon_cost_condition(&mut self, card: CardId, player: u8, sumtype: u32) -> bool {
+    pub(crate) fn check_spsummon_cost_condition(
+        &mut self,
+        card: CardId,
+        player: u8,
+        sumtype: u32,
+    ) -> bool {
         let code = t(c::EFFECT_SPSUMMON_COST);
         let mut eset = self.filter_player_effect(player, u64::from(code));
         eset.extend(self.card_filter_effect(card, code, false));
         for e in eset {
             let f = self.effects[e.0 as usize].cost;
-            let args = [CArg::Effect(Some(e)), CArg::Card(card), CArg::Int(i64::from(player)), CArg::Int(i64::from(sumtype))];
+            let args = [
+                CArg::Effect(Some(e)),
+                CArg::Card(card),
+                CArg::Int(i64::from(player)),
+                CArg::Int(i64::from(sumtype)),
+            ];
             if !self.check_condition_args(f, &args) {
                 return false;
             }
@@ -427,34 +720,55 @@ impl Duel {
     /// The `arg.spsummon_cost_effects` bookkeeping of the summon units: the card's `EFFECT_SPSUMMON_COST` effects are
     /// remembered (here on the core, overwritten per card as upstream's per-unit list is) and their operations run.
     fn run_spsummon_cost_operations(&mut self, card: CardId, player: u8) {
-        self.core.spsummon_cost_effects = self.card_filter_effect(card, t(c::EFFECT_SPSUMMON_COST), false);
+        self.core.spsummon_cost_effects =
+            self.card_filter_effect(card, t(c::EFFECT_SPSUMMON_COST), false);
         for e in self.core.spsummon_cost_effects.clone() {
             if self.effects[e.0 as usize].operation != 0 {
-                self.events.sub_solving_event.push(crate::chain::TEvent::default());
-                self.proc.emplace(Unit::ExecuteOperation { effect: e, player });
+                self.events
+                    .sub_solving_event
+                    .push(crate::chain::TEvent::default());
+                self.proc
+                    .emplace(Unit::ExecuteOperation { effect: e, player });
             }
         }
     }
 
     /// Upstream: `field::process(Processors::SpSummon&)`.
-    pub(super) fn sp_summon(&mut self, reason_effect: Option<EffectId>, reason_player: u8, targets: GroupId, zone: u32, step: u16) -> Flow {
+    pub(super) fn sp_summon(
+        &mut self,
+        reason_effect: Option<EffectId>,
+        reason_player: u8,
+        targets: GroupId,
+        zone: u32,
+        step: u16,
+    ) -> Flow {
         let tp = self.infos.turn_player;
         match step {
             0 => {
                 let cards = self.groups[targets.0 as usize].container.clone();
-                let (mut cvs, mut cvo): (Vec<CardId>, Vec<CardId>) = cards.into_iter().partition(|&x| self.cards[x.0 as usize].summon_player == Some(tp));
+                let (mut cvs, mut cvo): (Vec<CardId>, Vec<CardId>) = cards
+                    .into_iter()
+                    .partition(|&x| self.cards[x.0 as usize].summon_player == Some(tp));
                 if !cvs.is_empty() {
                     cvs.sort_by(|&a, &b| self.card_operation_less(a, b));
                     self.core.hint_timing[usize::from(tp.id())] |= timing::SPSUMMON;
                     for pcard in cvs {
-                        self.proc.emplace(Unit::SpSummonStep { targets: Some(targets), target: pcard, zone });
+                        self.proc.emplace(Unit::SpSummonStep {
+                            targets: Some(targets),
+                            target: pcard,
+                            zone,
+                        });
                     }
                 }
                 if !cvo.is_empty() {
                     cvo.sort_by(|&a, &b| self.card_operation_less(a, b));
                     self.core.hint_timing[usize::from(tp.opponent().id())] |= timing::SPSUMMON;
                     for pcard in cvo {
-                        self.proc.emplace(Unit::SpSummonStep { targets: Some(targets), target: pcard, zone });
+                        self.proc.emplace(Unit::SpSummonStep {
+                            targets: Some(targets),
+                            target: pcard,
+                            zone,
+                        });
                     }
                 }
                 Flow::Next
@@ -512,17 +826,37 @@ impl Duel {
                 }
                 for &x in &cards {
                     if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
-                        let sp = self.cards[x.0 as usize].summon_player.expect("a summoned card has a summon player").id();
+                        let sp = self.cards[x.0 as usize]
+                            .summon_player
+                            .expect("a summoned card has a summon player")
+                            .id();
                         self.check_card_counter(x, 3, sp);
                     }
                     let k = &self.cards[x.0 as usize];
-                    let (facedown, rp, re, sp) = (u64::from(k.position) & c::POS_FACEDOWN != 0, k.reason_player, k.reason_effect, k.summon_player);
+                    let (facedown, rp, re, sp) = (
+                        u64::from(k.position) & c::POS_FACEDOWN != 0,
+                        k.reason_player,
+                        k.reason_effect,
+                        k.summon_player,
+                    );
                     if !facedown {
-                        self.raise_single_event(x, None, c::EVENT_SPSUMMON_SUCCESS as u32, re, 0, rp, sp.map_or(PLAYER_NONE, Player::id), 0);
+                        self.raise_single_event(
+                            x,
+                            None,
+                            c::EVENT_SPSUMMON_SUCCESS as u32,
+                            re,
+                            0,
+                            rp,
+                            sp.map_or(PLAYER_NONE, Player::id),
+                            0,
+                        );
                     }
                     let summontype = self.cards[x.0 as usize].summon_type & 0xff00_0000;
                     let mats = self.cards[x.0 as usize].material_cards.clone();
-                    if summontype != 0 && !mats.is_empty() && self.cards[x.0 as usize].status & c::STATUS_FUTURE_FUSION as u32 == 0 {
+                    if summontype != 0
+                        && !mats.is_empty()
+                        && self.cards[x.0 as usize].status & c::STATUS_FUTURE_FUSION as u32 == 0
+                    {
                         let matreason = match u64::from(summontype) {
                             0x4300_0000 => c::REASON_FUSION as u32,
                             0x4500_0000 => c::REASON_RITUAL as u32,
@@ -530,12 +864,33 @@ impl Duel {
                             0x4c00_0000 => c::REASON_LINK as u32,
                             _ => 0,
                         };
-                        let (re, rp, sp) = (self.cards[x.0 as usize].reason_effect, self.cards[x.0 as usize].reason_player, self.cards[x.0 as usize].summon_player);
+                        let (re, rp, sp) = (
+                            self.cards[x.0 as usize].reason_effect,
+                            self.cards[x.0 as usize].reason_player,
+                            self.cards[x.0 as usize].summon_player,
+                        );
                         let sp = sp.map_or(PLAYER_NONE, Player::id);
                         for &m in &mats {
-                            self.raise_single_event(m, Some(cards.clone()), c::EVENT_BE_MATERIAL as u32, re, matreason, rp, sp, 0);
+                            self.raise_single_event(
+                                m,
+                                Some(cards.clone()),
+                                c::EVENT_BE_MATERIAL as u32,
+                                re,
+                                matreason,
+                                rp,
+                                sp,
+                                0,
+                            );
                         }
-                        self.raise_event_cards(Some(mats), c::EVENT_BE_MATERIAL as u32, reason_effect, matreason, reason_player, sp, 0);
+                        self.raise_event_cards(
+                            Some(mats),
+                            c::EVENT_BE_MATERIAL as u32,
+                            reason_effect,
+                            matreason,
+                            reason_player,
+                            sp,
+                            0,
+                        );
                     }
                     self.cards[x.0 as usize].status &= !(c::STATUS_FUTURE_FUSION as u32);
                 }
@@ -545,7 +900,15 @@ impl Duel {
             }
             4 => {
                 let cards = self.groups[targets.0 as usize].container.clone();
-                self.raise_event_cards(Some(cards), c::EVENT_SPSUMMON_SUCCESS as u32, reason_effect, 0, reason_player, PLAYER_NONE, 0);
+                self.raise_event_cards(
+                    Some(cards),
+                    c::EVENT_SPSUMMON_SUCCESS as u32,
+                    reason_effect,
+                    0,
+                    reason_player,
+                    PLAYER_NONE,
+                    0,
+                );
                 self.process_instant_event();
                 Flow::Next
             }
@@ -568,9 +931,16 @@ impl Duel {
     pub(crate) fn card_is_spsummonable(&mut self, card: CardId, proc_effect: EffectId) -> bool {
         let (oreason, op) = (self.core.reason_effect, self.core.reason_player);
         self.core.reason_effect = Some(proc_effect);
-        self.core.reason_player = self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, Player::id);
+        self.core.reason_player = self.cards[card.0 as usize]
+            .controller
+            .map_or(PLAYER_NONE, Player::id);
         let condition = self.effects[proc_effect.0 as usize].condition;
-        let mut args = vec![CArg::Effect(Some(proc_effect)), CArg::Card(card), CArg::Group(self.core.must_use_mats), CArg::Group(self.core.only_use_mats)];
+        let mut args = vec![
+            CArg::Effect(Some(proc_effect)),
+            CArg::Card(card),
+            CArg::Group(self.core.must_use_mats),
+            CArg::Group(self.core.only_use_mats),
+        ];
         if self.core.forced_summon_minc != 0 {
             args.push(CArg::Int(i64::from(self.core.forced_summon_minc)));
             args.push(CArg::Int(i64::from(self.core.forced_summon_maxc)));
@@ -582,19 +952,32 @@ impl Duel {
     }
 
     /// Upstream: `card::filter_spsummon_procedure` (the `EFFECT_SPSUMMON_PROC_G` form is refused by the support gate).
-    pub(crate) fn card_filter_spsummon_procedure(&mut self, card: CardId, player: u8, summon_type: u32) -> Vec<EffectId> {
+    pub(crate) fn card_filter_spsummon_procedure(
+        &mut self,
+        card: CardId,
+        player: u8,
+        summon_type: u32,
+    ) -> Vec<EffectId> {
         let mut out = Vec::new();
-        for e in self.cards[card.0 as usize].effects.field.range(t(c::EFFECT_SPSUMMON_PROC)) {
+        for e in self.cards[card.0 as usize]
+            .effects
+            .field
+            .range(t(c::EFFECT_SPSUMMON_PROC))
+        {
             let d = &self.effects[e.0 as usize];
             let (topos, toplayer) = if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0 {
-                (u32::from(d.s_range), if d.o_range == 0 { player } else { 1 - player })
+                (
+                    u32::from(d.s_range),
+                    if d.o_range == 0 { player } else { 1 - player },
+                )
             } else {
                 (c::POS_FACEUP as u32, player)
             };
             if !self.effect_is_available(e) || !self.effect_check_count_limit(e, player) {
                 continue;
             }
-            let unique_ok = topos & c::POS_FACEDOWN as u32 != 0 || !self.check_unique_onfield(card, toplayer, c::LOCATION_MZONE as u32, None);
+            let unique_ok = topos & c::POS_FACEDOWN as u32 != 0
+                || !self.check_unique_onfield(card, toplayer, c::LOCATION_MZONE as u32, None);
             if !(self.card_is_spsummonable(card, e) && unique_ok) {
                 continue;
             }
@@ -603,13 +986,34 @@ impl Duel {
             let sumtype = retval.first().map_or(0, |&v| v as u32);
             let zone = retval.get(1).map_or(0xff, |&v| v as u32);
             let ignore_zone = retval.get(2).is_some_and(|&v| v != 0);
-            if zone != 0xff && !ignore_zone && self.useable_count_card(Some(card), toplayer, MZONE, player, crate::zones::LOCATION_REASON_TOFIELD, zone).0 <= 0 {
+            if zone != 0xff
+                && !ignore_zone
+                && self
+                    .useable_count_card(
+                        Some(card),
+                        toplayer,
+                        MZONE,
+                        player,
+                        crate::zones::LOCATION_REASON_TOFIELD,
+                        zone,
+                    )
+                    .0
+                    <= 0
+            {
                 continue;
             }
             if summon_type != 0 && summon_type != sumtype {
                 continue;
             }
-            if !self.is_player_can_spsummon_proc(Some(sumeffect), sumtype, topos, player, toplayer, card, Some(e)) {
+            if !self.is_player_can_spsummon_proc(
+                Some(sumeffect),
+                sumtype,
+                topos,
+                player,
+                toplayer,
+                card,
+                Some(e),
+            ) {
                 continue;
             }
             out.push(e);
@@ -618,17 +1022,28 @@ impl Duel {
     }
 
     /// Upstream: `card::is_special_summonable`.
-    pub(crate) fn card_is_special_summonable(&mut self, card: CardId, player: u8, summon_type: u32) -> bool {
+    pub(crate) fn card_is_special_summonable(
+        &mut self,
+        card: CardId,
+        player: u8,
+        summon_type: u32,
+    ) -> bool {
         if u64::from(self.cards[card.0 as usize].data.card_type) & c::TYPE_MONSTER == 0 {
             return false;
         }
-        if self.card_is_affected_by_effect(card, t(c::EFFECT_CANNOT_SPECIAL_SUMMON)).is_some() || self.cards[card.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0 {
+        if self
+            .card_is_affected_by_effect(card, t(c::EFFECT_CANNOT_SPECIAL_SUMMON))
+            .is_some()
+            || self.cards[card.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0
+        {
             return false;
         }
         if !self.check_spsummon_cost_condition(card, player, summon_type) {
             return false;
         }
-        !self.card_filter_spsummon_procedure(card, player, summon_type).is_empty()
+        !self
+            .card_filter_spsummon_procedure(card, player, summon_type)
+            .is_empty()
     }
 
     /// The cards of the turn player the idle command lists as special summonable by procedure.
@@ -637,8 +1052,12 @@ impl Duel {
         // `filter_field_effect` sorts the set by effect id (the order the effects were registered), not by the order they entered the field
         let procs = self.filter_field_effect(c::EFFECT_SPSUMMON_PROC);
         for peff in procs {
-            let Some(card) = self.effect_get_handler(peff) else { continue };
-            let controller = self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, Player::id);
+            let Some(card) = self.effect_get_handler(peff) else {
+                continue;
+            };
+            let controller = self.cards[card.0 as usize]
+                .controller
+                .map_or(PLAYER_NONE, Player::id);
             if !self.effect_check_count_limit(peff, controller) {
                 continue;
             }
@@ -648,12 +1067,18 @@ impl Duel {
         }
         let group_procs: Vec<EffectId> = self.filter_field_effect(c::EFFECT_SPSUMMON_PROC_G);
         for peff in group_procs {
-            let Some(card) = self.effect_get_handler(peff) else { continue };
+            let Some(card) = self.effect_get_handler(peff) else {
+                continue;
+            };
             if !self.effect_check_count_limit(peff, tp) {
                 continue;
             }
-            let controller = self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, Player::id);
-            if controller != tp && self.effects[peff.0 as usize].flag[0] & crate::chain::eflag::BOTH_SIDE == 0 {
+            let controller = self.cards[card.0 as usize]
+                .controller
+                .map_or(PLAYER_NONE, Player::id);
+            if controller != tp
+                && self.effects[peff.0 as usize].flag[0] & crate::chain::eflag::BOTH_SIDE == 0
+            {
                 continue;
             }
             let (oreason, op) = (self.core.reason_effect, self.core.reason_player);
@@ -671,19 +1096,42 @@ impl Duel {
 
     /// Upstream: `field::process(Processors::SpSummonRule&)`, without the `EFFECT_SPSUMMON_PROC_G` steps.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn sp_summon_rule(&mut self, sumplayer: u8, target: CardId, summon_type: u32, proc_effect: &mut Option<EffectId>, is_mid_chain: bool, group: &mut Option<GroupId>, it: &mut usize, step: u16) -> Flow {
+    pub(super) fn sp_summon_rule(
+        &mut self,
+        sumplayer: u8,
+        target: CardId,
+        summon_type: u32,
+        proc_effect: &mut Option<EffectId>,
+        is_mid_chain: bool,
+        group: &mut Option<GroupId>,
+        it: &mut usize,
+        step: u16,
+    ) -> Flow {
         let sp = Player::from_id(sumplayer).expect("a summoning player is 0 or 1");
         match step {
             0 => {
-                let saved = (self.core.must_use_mats, self.core.only_use_mats, self.core.forced_summon_minc, self.core.forced_summon_maxc);
+                let saved = (
+                    self.core.must_use_mats,
+                    self.core.only_use_mats,
+                    self.core.forced_summon_minc,
+                    self.core.forced_summon_maxc,
+                );
                 let eset = self.card_filter_spsummon_procedure(target, sumplayer, summon_type);
                 let mut eset = eset;
                 eset.extend(self.card_filter_spsummon_procedure_g(target, sumplayer));
-                (self.core.must_use_mats, self.core.only_use_mats, self.core.forced_summon_minc, self.core.forced_summon_maxc) = saved;
+                (
+                    self.core.must_use_mats,
+                    self.core.only_use_mats,
+                    self.core.forced_summon_minc,
+                    self.core.forced_summon_maxc,
+                ) = saved;
                 if eset.is_empty() {
                     return Flow::Done;
                 }
-                self.core.select_options = eset.iter().map(|&e| self.effects[e.0 as usize].description).collect();
+                self.core.select_options = eset
+                    .iter()
+                    .map(|&e| self.effects[e.0 as usize].description)
+                    .collect();
                 self.core.select_effects = eset;
                 if self.core.select_options.len() == 1 {
                     self.set_returns_i32(0);
@@ -694,7 +1142,11 @@ impl Duel {
             }
             1 => {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
-                let peffect = *self.core.select_effects.get(choice).expect("the selected option names a procedure");
+                let peffect = *self
+                    .core
+                    .select_effects
+                    .get(choice)
+                    .expect("the selected option names a procedure");
                 *proc_effect = Some(peffect);
                 if u64::from(self.effects[peffect.0 as usize].code) == c::EFFECT_SPSUMMON_PROC_G {
                     return Flow::Jump(19);
@@ -702,8 +1154,13 @@ impl Duel {
                 self.set_returns_i32(1);
                 if self.effects[peffect.0 as usize].target != 0 {
                     self.core.proc_params = self.forced_material_params(target);
-                    self.events.sub_solving_event.push(crate::chain::TEvent::default());
-                    self.proc.emplace(Unit::ExecuteTarget { effect: peffect, player: sumplayer });
+                    self.events
+                        .sub_solving_event
+                        .push(crate::chain::TEvent::default());
+                    self.proc.emplace(Unit::ExecuteTarget {
+                        effect: peffect,
+                        player: sumplayer,
+                    });
                 }
                 Flow::Next
             }
@@ -721,8 +1178,13 @@ impl Duel {
                     self.core.proc_params = self.forced_material_params(target);
                     self.core.forced_summon_minc = 0;
                     self.core.forced_summon_maxc = 0;
-                    self.events.sub_solving_event.push(crate::chain::TEvent::default());
-                    self.proc.emplace(Unit::ExecuteOperation { effect: proc, player: sumplayer });
+                    self.events
+                        .sub_solving_event
+                        .push(crate::chain::TEvent::default());
+                    self.proc.emplace(Unit::ExecuteOperation {
+                        effect: proc,
+                        player: sumplayer,
+                    });
                 }
                 self.effect_dec_count(proc, sumplayer);
                 Flow::Next
@@ -735,33 +1197,53 @@ impl Duel {
                 let (mut targetplayer, mut positions) = (sumplayer, c::POS_FACEUP as u32);
                 if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0 {
                     positions = u32::from(d.s_range);
-                    targetplayer = if d.o_range == 0 { sumplayer } else { 1 - sumplayer };
+                    targetplayer = if d.o_range == 0 {
+                        sumplayer
+                    } else {
+                        1 - sumplayer
+                    };
                 }
                 if positions == 0 {
                     positions = c::POS_FACEUP_ATTACK as u32;
                 }
                 let retval = self.effect_get_values(proc, Some(target), &[]);
-                let sumtype = (retval.first().map_or(0, |&v| v as u32) & 0x0f00_ffff) | SUMMON_TYPE_SPECIAL;
+                let sumtype =
+                    (retval.first().map_or(0, |&v| v as u32) & 0x0f00_ffff) | SUMMON_TYPE_SPECIAL;
                 let zone = retval.get(1).map_or(0xff, |&v| v as u32);
                 {
                     let k = &mut self.cards[target.0 as usize];
                     k.summon_type = sumtype;
                     k.summon_location = k.location;
-        k.summon_pzone = k.pzone;
+                    k.summon_pzone = k.pzone;
                     k.summon_sequence = k.sequence;
                 }
                 self.card_enable_field_effect(target, false);
                 for eff in self.filter_player_effect(sumplayer, c::EFFECT_FORCE_SPSUMMON_POSITION) {
                     let ftarget = self.effects[eff.0 as usize].target;
                     if ftarget != 0 {
-                        let args = [CArg::Effect(Some(eff)), CArg::Card(target), CArg::Int(i64::from(sumplayer)), CArg::Int(i64::from(sumtype)), CArg::Int(i64::from(positions)), CArg::Int(i64::from(targetplayer)), CArg::Effect(Some(proc))];
+                        let args = [
+                            CArg::Effect(Some(eff)),
+                            CArg::Card(target),
+                            CArg::Int(i64::from(sumplayer)),
+                            CArg::Int(i64::from(sumtype)),
+                            CArg::Int(i64::from(positions)),
+                            CArg::Int(i64::from(targetplayer)),
+                            CArg::Effect(Some(proc)),
+                        ];
                         if !self.check_condition_args(ftarget, &args) {
                             continue;
                         }
                     }
                     positions &= self.effect_get_value(eff, None, &[]) as u32;
                 }
-                self.move_to_field_spsummon(target, sp, Player::from_id(targetplayer).expect("a target player is 0 or 1"), positions, zone, true);
+                self.move_to_field_spsummon(
+                    target,
+                    sp,
+                    Player::from_id(targetplayer).expect("a target player is 0 or 1"),
+                    positions,
+                    zone,
+                    true,
+                );
                 {
                     let k = &mut self.cards[target.0 as usize];
                     k.reason = c::REASON_SPSUMMON as u32;
@@ -773,7 +1255,9 @@ impl Duel {
                     self.set_spsummon_counter(sumplayer, true, false);
                     self.check_card_counter(target, 3, sumplayer);
                 }
-                if self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE) && self.cards[target.0 as usize].spsummon_code != 0 {
+                if self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE)
+                    && self.cards[target.0 as usize].spsummon_code != 0
+                {
                     self.count_spsummon_once(&[target]);
                 }
                 self.break_effect(true);
@@ -791,12 +1275,18 @@ impl Duel {
                         self.shuffle_deck(p);
                     }
                 }
-                let controller = self.cards[target.0 as usize].controller.map_or(sumplayer, Player::id);
+                let controller = self.cards[target.0 as usize]
+                    .controller
+                    .map_or(sumplayer, Player::id);
                 self.set_control(target, controller, 0, 0);
                 self.core.phase_action = true;
                 self.cards[target.0 as usize].reason_effect = Some(proc);
                 let k = &self.cards[target.0 as usize];
-                let code = if u64::from(k.position) & c::POS_FACEDOWN == 0 { k.data.code } else { 0 };
+                let code = if u64::from(k.position) & c::POS_FACEDOWN == 0 {
+                    k.data.code
+                } else {
+                    0
+                };
                 emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONING as u8).u32(code);
                     k.write_info_location_summon(w);
@@ -808,15 +1298,36 @@ impl Duel {
                 let matreason = self.procedure_material_reason(proc);
                 let mats = self.cards[target.0 as usize].material_cards.clone();
                 for &m in &mats {
-                    self.raise_single_event(m, None, c::EVENT_BE_PRE_MATERIAL as u32, Some(proc), matreason, sumplayer, sumplayer, 0);
+                    self.raise_single_event(
+                        m,
+                        None,
+                        c::EVENT_BE_PRE_MATERIAL as u32,
+                        Some(proc),
+                        matreason,
+                        sumplayer,
+                        sumplayer,
+                        0,
+                    );
                 }
-                self.raise_event_cards(Some(mats), c::EVENT_BE_PRE_MATERIAL as u32, Some(proc), matreason, sumplayer, sumplayer, 0);
+                self.raise_event_cards(
+                    Some(mats),
+                    c::EVENT_BE_PRE_MATERIAL as u32,
+                    Some(proc),
+                    matreason,
+                    sumplayer,
+                    sumplayer,
+                    0,
+                );
                 self.process_single_event();
                 self.process_instant_event();
                 Flow::Next
             }
             7 => {
-                if self.core.current_chain.is_empty() && self.card_is_affected_by_effect(target, t(c::EFFECT_CANNOT_DISABLE_SPSUMMON)).is_none() {
+                if self.core.current_chain.is_empty()
+                    && self
+                        .card_is_affected_by_effect(target, t(c::EFFECT_CANNOT_DISABLE_SPSUMMON))
+                        .is_none()
+                {
                     Flow::Jump(9)
                 } else {
                     Flow::Jump(14)
@@ -827,9 +1338,21 @@ impl Duel {
                 let k = &mut self.cards[target.0 as usize];
                 k.status |= c::STATUS_SUMMONING as u32;
                 k.status &= !(c::STATUS_SUMMON_DISABLED as u32);
-                self.raise_event(Some(target), c::EVENT_SPSUMMON as u32, Some(proc), 0, sumplayer, sumplayer, 0);
+                self.raise_event(
+                    Some(target),
+                    c::EVENT_SPSUMMON as u32,
+                    Some(proc),
+                    0,
+                    sumplayer,
+                    sumplayer,
+                    0,
+                );
                 self.process_instant_event();
-                self.proc.emplace(Unit::PointEvent { skip_trigger: true, skip_freechain: true, skip_new: true });
+                self.proc.emplace(Unit::PointEvent {
+                    skip_trigger: true,
+                    skip_freechain: true,
+                    skip_new: true,
+                });
                 Flow::Next
             }
             11 => {
@@ -849,7 +1372,11 @@ impl Duel {
                     self.send_to_grave(vec![target], c::REASON_RULE as u32, Some(sp), Some(sp));
                 }
                 self.adjust_instant();
-                self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                self.proc.emplace(Unit::PointEvent {
+                    skip_trigger: false,
+                    skip_freechain: false,
+                    skip_new: false,
+                });
                 Flow::Done
             }
             15 => {
@@ -876,9 +1403,26 @@ impl Duel {
                 let matreason = self.procedure_material_reason(proc);
                 let mats = self.cards[target.0 as usize].material_cards.clone();
                 for &m in &mats {
-                    self.raise_single_event(m, None, c::EVENT_BE_MATERIAL as u32, Some(proc), matreason, sumplayer, sumplayer, 0);
+                    self.raise_single_event(
+                        m,
+                        None,
+                        c::EVENT_BE_MATERIAL as u32,
+                        Some(proc),
+                        matreason,
+                        sumplayer,
+                        sumplayer,
+                        0,
+                    );
                 }
-                self.raise_event_cards(Some(mats), c::EVENT_BE_MATERIAL as u32, Some(proc), matreason, sumplayer, sumplayer, 0);
+                self.raise_event_cards(
+                    Some(mats),
+                    c::EVENT_BE_MATERIAL as u32,
+                    Some(proc),
+                    matreason,
+                    sumplayer,
+                    sumplayer,
+                    0,
+                );
                 self.process_single_event();
                 self.process_instant_event();
                 Flow::Next
@@ -889,17 +1433,40 @@ impl Duel {
                     self.set_spsummon_counter(sumplayer, true, false);
                     self.check_card_counter(target, 3, sumplayer);
                 }
-                if !self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE) && self.cards[target.0 as usize].spsummon_code != 0 {
+                if !self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE)
+                    && self.cards[target.0 as usize].spsummon_code != 0
+                {
                     self.count_spsummon_once(&[target]);
                 }
-                self.raise_single_event(target, None, c::EVENT_SPSUMMON_SUCCESS as u32, Some(proc), 0, sumplayer, sumplayer, 0);
+                self.raise_single_event(
+                    target,
+                    None,
+                    c::EVENT_SPSUMMON_SUCCESS as u32,
+                    Some(proc),
+                    0,
+                    sumplayer,
+                    sumplayer,
+                    0,
+                );
                 self.process_single_event();
-                self.raise_event(Some(target), c::EVENT_SPSUMMON_SUCCESS as u32, Some(proc), 0, sumplayer, sumplayer, 0);
+                self.raise_event(
+                    Some(target),
+                    c::EVENT_SPSUMMON_SUCCESS as u32,
+                    Some(proc),
+                    0,
+                    sumplayer,
+                    sumplayer,
+                    0,
+                );
                 self.process_instant_event();
                 if self.core.current_chain.is_empty() {
                     self.adjust_all();
                     self.core.hint_timing[usize::from(sumplayer)] |= timing::SPSUMMON;
-                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                    self.proc.emplace(Unit::PointEvent {
+                        skip_trigger: false,
+                        skip_freechain: false,
+                        skip_new: false,
+                    });
                 }
                 Flow::Done
             }
@@ -908,9 +1475,18 @@ impl Duel {
                 let g = self.new_proc_group();
                 *group = Some(g);
                 if self.effects[proc.0 as usize].operation != 0 {
-                    self.events.sub_solving_event.push(crate::chain::TEvent::default());
-                    self.core.proc_params = vec![super::ProcParam::Card(target), super::ProcParam::Group(Some(g)), super::ProcParam::Bool(is_mid_chain)];
-                    self.proc.emplace(Unit::ExecuteOperation { effect: proc, player: sumplayer });
+                    self.events
+                        .sub_solving_event
+                        .push(crate::chain::TEvent::default());
+                    self.core.proc_params = vec![
+                        super::ProcParam::Card(target),
+                        super::ProcParam::Group(Some(g)),
+                        super::ProcParam::Bool(is_mid_chain),
+                    ];
+                    self.proc.emplace(Unit::ExecuteOperation {
+                        effect: proc,
+                        player: sumplayer,
+                    });
                 }
                 self.effect_dec_count(proc, sumplayer);
                 Flow::Next
@@ -921,8 +1497,15 @@ impl Duel {
                     let k = &self.cards[pcard.0 as usize];
                     let bad = u64::from(k.data.card_type) & c::TYPE_MONSTER == 0
                         || u64::from(k.location) == c::LOCATION_MZONE
-                        || self.check_unique_onfield(pcard, sumplayer, c::LOCATION_MZONE as u32, None)
-                        || self.card_is_affected_by_effect(pcard, t(c::EFFECT_CANNOT_SPECIAL_SUMMON)).is_some();
+                        || self.check_unique_onfield(
+                            pcard,
+                            sumplayer,
+                            c::LOCATION_MZONE as u32,
+                            None,
+                        )
+                        || self
+                            .card_is_affected_by_effect(pcard, t(c::EFFECT_CANNOT_SPECIAL_SUMMON))
+                            .is_some();
                     if bad {
                         self.groups[g.0 as usize].container.retain(|&x| x != pcard);
                         continue;
@@ -953,19 +1536,28 @@ impl Duel {
                     k.reason_player = sp.id();
                     k.summon_player = Some(sp);
                 }
-                let sumtype = (self.effect_get_value(proc, Some(pcard), &[]) as u32 & 0xff00_ffff) | SUMMON_TYPE_SPECIAL;
+                let sumtype = (self.effect_get_value(proc, Some(pcard), &[]) as u32 & 0xff00_ffff)
+                    | SUMMON_TYPE_SPECIAL;
                 {
                     let k = &mut self.cards[pcard.0 as usize];
                     k.summon_type = sumtype;
                     k.summon_location = k.location;
-        k.summon_pzone = k.pzone;
+                    k.summon_pzone = k.pzone;
                     k.summon_sequence = k.sequence;
                 }
                 let mut positions = c::POS_FACEUP as u32;
                 for eff in self.filter_player_effect(sumplayer, c::EFFECT_FORCE_SPSUMMON_POSITION) {
                     let ftarget = self.effects[eff.0 as usize].target;
                     if ftarget != 0 {
-                        let args = [CArg::Effect(Some(eff)), CArg::Card(pcard), CArg::Int(i64::from(sumplayer)), CArg::Int(i64::from(sumtype)), CArg::Int(i64::from(positions)), CArg::Int(i64::from(sumplayer)), CArg::Effect(Some(proc))];
+                        let args = [
+                            CArg::Effect(Some(eff)),
+                            CArg::Card(pcard),
+                            CArg::Int(i64::from(sumplayer)),
+                            CArg::Int(i64::from(sumtype)),
+                            CArg::Int(i64::from(positions)),
+                            CArg::Int(i64::from(sumplayer)),
+                            CArg::Effect(Some(proc)),
+                        ];
                         if !self.check_condition_args(ftarget, &args) {
                             continue;
                         }
@@ -976,8 +1568,16 @@ impl Duel {
                     self.check_card_counter(pcard, 3, sumplayer);
                 }
                 let mut zone = 0xffu32;
-                let (mut ct1, flag1) = self.tofield_count(Some(pcard), sumplayer, MZONE, sumplayer, crate::zones::LOCATION_REASON_TOFIELD, zone);
-                let (mut ct2, flag2) = self.spsummonable_count_fromex(pcard, sumplayer, sumplayer, zone);
+                let (mut ct1, flag1) = self.tofield_count(
+                    Some(pcard),
+                    sumplayer,
+                    MZONE,
+                    sumplayer,
+                    crate::zones::LOCATION_REASON_TOFIELD,
+                    zone,
+                );
+                let (mut ct2, flag2) =
+                    self.spsummonable_count_fromex(pcard, sumplayer, sumplayer, zone);
                 for &x in &container[*it..] {
                     if u64::from(self.cards[x.0 as usize].location) != c::LOCATION_EXTRA {
                         ct1 -= 1;
@@ -1000,12 +1600,18 @@ impl Duel {
                 let pcard = self.groups[g.0 as usize].container[*it];
                 *it += 1;
                 let k = &self.cards[pcard.0 as usize];
-                let code = if u64::from(k.position) & c::POS_FACEDOWN == 0 { k.data.code } else { 0 };
+                let code = if u64::from(k.position) & c::POS_FACEDOWN == 0 {
+                    k.data.code
+                } else {
+                    0
+                };
                 emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONING as u8).u32(code);
                     k.write_info_location_summon(w);
                 });
-                let controller = self.cards[pcard.0 as usize].controller.map_or(sumplayer, Player::id);
+                let controller = self.cards[pcard.0 as usize]
+                    .controller
+                    .map_or(sumplayer, Player::id);
                 self.set_control(pcard, controller, 0, 0);
                 self.cards[pcard.0 as usize].status |= c::STATUS_SPSUMMON_STEP as u32;
                 if *it != self.groups[g.0 as usize].container.len() {
@@ -1029,14 +1635,29 @@ impl Duel {
                         let k = &mut self.cards[pcard.0 as usize];
                         k.status |= c::STATUS_SUMMONING as u32;
                         k.status &= !(c::STATUS_SPSUMMON_STEP as u32);
-                        if self.card_is_affected_by_effect(pcard, t(c::EFFECT_CANNOT_DISABLE_SPSUMMON)).is_none() {
+                        if self
+                            .card_is_affected_by_effect(pcard, t(c::EFFECT_CANNOT_DISABLE_SPSUMMON))
+                            .is_none()
+                        {
                             cset.push(pcard);
                         }
                     }
                     if !cset.is_empty() {
-                        self.raise_event_cards(Some(cset), c::EVENT_SPSUMMON as u32, Some(proc), 0, sumplayer, sumplayer, 0);
+                        self.raise_event_cards(
+                            Some(cset),
+                            c::EVENT_SPSUMMON as u32,
+                            Some(proc),
+                            0,
+                            sumplayer,
+                            sumplayer,
+                            0,
+                        );
                         self.process_instant_event();
-                        self.proc.emplace(Unit::PointEvent { skip_trigger: true, skip_freechain: true, skip_new: true });
+                        self.proc.emplace(Unit::PointEvent {
+                            skip_trigger: true,
+                            skip_freechain: true,
+                            skip_new: true,
+                        });
                     }
                     Flow::Next
                 } else {
@@ -1070,7 +1691,11 @@ impl Duel {
                     for e in self.core.spsummon_cost_effects.clone() {
                         self.remove_oath_effect(e);
                     }
-                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                    self.proc.emplace(Unit::PointEvent {
+                        skip_trigger: false,
+                        skip_freechain: false,
+                        skip_new: false,
+                    });
                     return Flow::Done;
                 }
                 Flow::Next
@@ -1112,15 +1737,36 @@ impl Duel {
                 for &pcard in &container {
                     let k = &self.cards[pcard.0 as usize];
                     let (re, rp, sp2) = (k.reason_effect, k.reason_player, k.summon_player);
-                    self.raise_single_event(pcard, None, c::EVENT_SPSUMMON_SUCCESS as u32, re, 0, rp, sp2.map_or(PLAYER_NONE, Player::id), 0);
+                    self.raise_single_event(
+                        pcard,
+                        None,
+                        c::EVENT_SPSUMMON_SUCCESS as u32,
+                        re,
+                        0,
+                        rp,
+                        sp2.map_or(PLAYER_NONE, Player::id),
+                        0,
+                    );
                 }
                 self.process_single_event();
-                self.raise_event_cards(Some(container), c::EVENT_SPSUMMON_SUCCESS as u32, Some(proc), 0, sumplayer, sumplayer, 0);
+                self.raise_event_cards(
+                    Some(container),
+                    c::EVENT_SPSUMMON_SUCCESS as u32,
+                    Some(proc),
+                    0,
+                    sumplayer,
+                    sumplayer,
+                    0,
+                );
                 self.process_instant_event();
                 if self.core.current_chain.is_empty() {
                     self.adjust_all();
                     self.core.hint_timing[usize::from(sumplayer)] |= timing::SPSUMMON;
-                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                    self.proc.emplace(Unit::PointEvent {
+                        skip_trigger: false,
+                        skip_freechain: false,
+                        skip_new: false,
+                    });
                 }
                 Flow::Done
             }
@@ -1130,11 +1776,17 @@ impl Duel {
 
     /// `++core.spsummon_once_map[player][code]` once per distinct `spsummon_code` among the cards.
     fn count_spsummon_once_codes(&mut self, player: u8, cards: &[CardId]) {
-        let mut codes: Vec<u32> = cards.iter().map(|&x| self.cards[x.0 as usize].spsummon_code).filter(|&k| k != 0).collect();
+        let mut codes: Vec<u32> = cards
+            .iter()
+            .map(|&x| self.cards[x.0 as usize].spsummon_code)
+            .filter(|&k| k != 0)
+            .collect();
         codes.sort_unstable();
         codes.dedup();
         for code in codes {
-            *self.core.spsummon_once_map[usize::from(player)].entry(code).or_insert(0) += 1;
+            *self.core.spsummon_once_map[usize::from(player)]
+                .entry(code)
+                .or_insert(0) += 1;
         }
     }
 
@@ -1142,20 +1794,34 @@ impl Duel {
     fn new_proc_group(&mut self) -> GroupId {
         self.groups.push(crate::script::GroupData::new(Vec::new()));
         let id = GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
-        let handle = self.lua_mut().register_object(crate::script::lua::ObjKind::Group, id.0, false);
+        let handle =
+            self.lua_mut()
+                .register_object(crate::script::lua::ObjKind::Group, id.0, false);
         self.groups[id.0 as usize].lua = handle;
         id
     }
 
     /// Upstream: `card::filter_spsummon_procedure_g`.
-    pub(crate) fn card_filter_spsummon_procedure_g(&mut self, card: CardId, player: u8) -> Vec<EffectId> {
+    pub(crate) fn card_filter_spsummon_procedure_g(
+        &mut self,
+        card: CardId,
+        player: u8,
+    ) -> Vec<EffectId> {
         let mut out = Vec::new();
-        for e in self.cards[card.0 as usize].effects.field.range(t(c::EFFECT_SPSUMMON_PROC_G)) {
+        for e in self.cards[card.0 as usize]
+            .effects
+            .field
+            .range(t(c::EFFECT_SPSUMMON_PROC_G))
+        {
             if !self.effect_is_available(e) || !self.effect_check_count_limit(e, player) {
                 continue;
             }
-            let controller = self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, Player::id);
-            if controller != player && self.effects[e.0 as usize].flag[0] & crate::chain::eflag::BOTH_SIDE == 0 {
+            let controller = self.cards[card.0 as usize]
+                .controller
+                .map_or(PLAYER_NONE, Player::id);
+            if controller != player
+                && self.effects[e.0 as usize].flag[0] & crate::chain::eflag::BOTH_SIDE == 0
+            {
                 continue;
             }
             let (oreason, op) = (self.core.reason_effect, self.core.reason_player);
@@ -1173,23 +1839,40 @@ impl Duel {
 
     /// The `EFFECT_SPSUMMON_PROC_G` effects of `summon_type` whose condition holds for `sumplayer`; with
     /// `first_only` the search stops at the first one (`Duel.IsPlayerCanProcedureSummonGroup`).
-    pub(crate) fn procedure_group_candidates(&mut self, sumplayer: u8, summon_type: u32, first_only: bool) -> Vec<EffectId> {
+    pub(crate) fn procedure_group_candidates(
+        &mut self,
+        sumplayer: u8,
+        summon_type: u32,
+        first_only: bool,
+    ) -> Vec<EffectId> {
         let mut found = Vec::new();
         let procs: Vec<EffectId> = self.filter_field_effect(c::EFFECT_SPSUMMON_PROC_G);
         for peff in procs {
             if self.effect_get_value(peff, None, &[]) as u32 != summon_type {
                 continue;
             }
-            let Some(pcard) = self.effect_get_handler(peff) else { continue };
-            let controller = self.cards[pcard.0 as usize].controller.map_or(PLAYER_NONE, Player::id);
-            if controller != sumplayer && self.effects[peff.0 as usize].flag[0] & crate::chain::eflag::BOTH_SIDE == 0 {
+            let Some(pcard) = self.effect_get_handler(peff) else {
+                continue;
+            };
+            let controller = self.cards[pcard.0 as usize]
+                .controller
+                .map_or(PLAYER_NONE, Player::id);
+            if controller != sumplayer
+                && self.effects[peff.0 as usize].flag[0] & crate::chain::eflag::BOTH_SIDE == 0
+            {
                 continue;
             }
             let (oreason, op) = (self.core.reason_effect, self.core.reason_player);
             self.core.reason_effect = Some(peff);
             self.core.reason_player = controller;
             let condition = self.effects[peff.0 as usize].condition;
-            let args = [CArg::Effect(Some(peff)), CArg::Card(pcard), CArg::Bool(true), CArg::Effect(oreason), CArg::Int(i64::from(sumplayer))];
+            let args = [
+                CArg::Effect(Some(peff)),
+                CArg::Card(pcard),
+                CArg::Bool(true),
+                CArg::Effect(oreason),
+                CArg::Int(i64::from(sumplayer)),
+            ];
             let ok = self.check_condition_args(condition, &args);
             self.core.reason_effect = oreason;
             self.core.reason_player = op;
@@ -1204,11 +1887,19 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::SpSummonRuleGroup&)`.
-    pub(super) fn sp_summon_rule_group(&mut self, sumplayer: u8, summon_type: u32, step: u16) -> Flow {
+    pub(super) fn sp_summon_rule_group(
+        &mut self,
+        sumplayer: u8,
+        summon_type: u32,
+        step: u16,
+    ) -> Flow {
         match step {
             0 => {
                 let found = self.procedure_group_candidates(sumplayer, summon_type, false);
-                self.core.select_options = found.iter().map(|&e| self.effects[e.0 as usize].description).collect();
+                self.core.select_options = found
+                    .iter()
+                    .map(|&e| self.effects[e.0 as usize].description)
+                    .collect();
                 self.core.select_effects = found;
                 if self.core.select_options.is_empty() {
                     return Flow::Done;
@@ -1216,15 +1907,34 @@ impl Duel {
                 if self.core.select_options.len() == 1 {
                     self.set_returns_i32(0);
                 } else {
-                    self.proc.emplace(Unit::SelectOption { player: Player::from_id(sumplayer).expect("a summoning player is 0 or 1") });
+                    self.proc.emplace(Unit::SelectOption {
+                        player: Player::from_id(sumplayer).expect("a summoning player is 0 or 1"),
+                    });
                 }
                 Flow::Next
             }
             1 => {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
-                let peffect = *self.core.select_effects.get(choice).expect("the selected option names a procedure");
-                let handler = self.effect_get_handler(peffect).expect("a procedure has a handler");
-                self.proc.emplace_at(Unit::SpSummonRule { sumplayer, target: handler, summon_type, proc_effect: Some(peffect), is_mid_chain: true, group: None, it: 0 }, 20);
+                let peffect = *self
+                    .core
+                    .select_effects
+                    .get(choice)
+                    .expect("the selected option names a procedure");
+                let handler = self
+                    .effect_get_handler(peffect)
+                    .expect("a procedure has a handler");
+                self.proc.emplace_at(
+                    Unit::SpSummonRule {
+                        sumplayer,
+                        target: handler,
+                        summon_type,
+                        proc_effect: Some(peffect),
+                        is_mid_chain: true,
+                        group: None,
+                        it: 0,
+                    },
+                    20,
+                );
                 Flow::Done
             }
             _ => Flow::Done,
@@ -1233,10 +1943,18 @@ impl Duel {
 
     /// The parameters after the event ones for a procedure's target/operation: `(card, must_use_mats, only_use_mats[, minc, maxc])`.
     fn forced_material_params(&self, target: CardId) -> Vec<super::ProcParam> {
-        let mut v = vec![super::ProcParam::Card(target), super::ProcParam::Group(self.core.must_use_mats), super::ProcParam::Group(self.core.only_use_mats)];
+        let mut v = vec![
+            super::ProcParam::Card(target),
+            super::ProcParam::Group(self.core.must_use_mats),
+            super::ProcParam::Group(self.core.only_use_mats),
+        ];
         if self.core.forced_summon_minc != 0 {
-            v.push(super::ProcParam::Int(i64::from(self.core.forced_summon_minc)));
-            v.push(super::ProcParam::Int(i64::from(self.core.forced_summon_maxc)));
+            v.push(super::ProcParam::Int(i64::from(
+                self.core.forced_summon_minc,
+            )));
+            v.push(super::ProcParam::Int(i64::from(
+                self.core.forced_summon_maxc,
+            )));
         }
         v
     }

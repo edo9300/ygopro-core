@@ -18,8 +18,9 @@ use crate::types::constants as c;
 use crate::types::Player;
 use crate::wire::{Reader, Truncated, Writer};
 pub use layouts::{
-    Attackable, BattleSide, CardLoc, CardPlace, CardSlot8, ChainChoice, CmdChain, CodePos, CounterCard, List8, Loc, ReloadBody,
-    ReloadChain, ReloadPlayer, SetMoves, SortEntry, SumCard, TagLists, Text, TributeCard, Wire, ZoneSlot,
+    Attackable, BattleSide, CardLoc, CardPlace, CardSlot8, ChainChoice, CmdChain, CodePos,
+    CounterCard, List8, Loc, ReloadBody, ReloadChain, ReloadPlayer, SetMoves, SortEntry, SumCard,
+    TagLists, Text, TributeCard, Wire, ZoneSlot,
 };
 
 /// Why a payload could not be decoded.
@@ -278,7 +279,13 @@ messages! {
 const fn truncation_is_error(mid: u8) -> bool {
     matches!(
         mid as u64,
-        c::MSG_WIN | c::MSG_NEW_TURN | c::MSG_NEW_PHASE | c::MSG_DAMAGE | c::MSG_RECOVER | c::MSG_LPUPDATE | c::MSG_PAY_LPCOST
+        c::MSG_WIN
+            | c::MSG_NEW_TURN
+            | c::MSG_NEW_PHASE
+            | c::MSG_DAMAGE
+            | c::MSG_RECOVER
+            | c::MSG_LPUPDATE
+            | c::MSG_PAY_LPCOST
     )
 }
 
@@ -296,7 +303,10 @@ impl Message {
         match Self::decode_typed(mid, &mut r) {
             Ok(Some(m)) if r.is_empty() => Ok(m),
             Err(DecodeError::Truncated) if truncation_is_error(mid) => Err(DecodeError::Truncated),
-            Ok(_) | Err(_) => Ok(Self::Raw { id: mid, payload: body.to_vec() }),
+            Ok(_) | Err(_) => Ok(Self::Raw {
+                id: mid,
+                payload: body.to_vec(),
+            }),
         }
     }
 
@@ -357,7 +367,10 @@ mod tests {
             if let Some(first) = payload.first_mut() {
                 // bias the id toward the typed messages so every branch is reached
                 if next() % 4 != 0 {
-                    *first = u8::try_from(Message::TYPED_IDS[(next() as usize) % Message::TYPED_IDS.len()]).unwrap();
+                    *first = u8::try_from(
+                        Message::TYPED_IDS[(next() as usize) % Message::TYPED_IDS.len()],
+                    )
+                    .unwrap();
                 }
             }
             if let Ok(m) = Message::decode(&payload) {
@@ -368,21 +381,90 @@ mod tests {
 
     #[test]
     fn typed_messages_round_trip() {
-        let loc = Loc { controller: 1, location: 4, sequence: 2, position: 8 };
+        let loc = Loc {
+            controller: 1,
+            location: 4,
+            sequence: 2,
+            position: 8,
+        };
         let msgs = [
             Message::Retry,
-            Message::Win { player: 1, reason: 4 },
-            Message::NewTurn { player: Player::Two },
+            Message::Win {
+                player: 1,
+                reason: 4,
+            },
+            Message::NewTurn {
+                player: Player::Two,
+            },
             Message::NewPhase { phase: 0x80 },
-            Message::Damage { player: Player::One, amount: 1500 },
-            Message::LpUpdate { player: Player::Two, lp: 8000 },
-            Message::Move { code: 7, from: loc.clone(), to: Loc { location: 16, ..loc.clone() }, reason: 0x40 },
-            Message::SelectCard { player: 0, cancelable: 1, min: 1, max: 2, cards: vec![CardLoc { code: 5, loc: loc.clone() }] },
-            Message::SelectOption { player: 1, options: List8(vec![1, 2, 3]) },
-            Message::ShowHint { text: Text(b"hi".to_vec()) },
-            Message::ShuffleSetCard { location: 8, moves: SetMoves { from: vec![loc.clone()], to: vec![loc.clone()] } },
-            Message::TagSwap { player: 0, lists: TagLists { main: 3, extra_p: 0, top: 0, hand: vec![CodePos { code: 1, position: 2 }], extra: vec![] } },
-            Message::Battle { attacker: BattleSide { loc: loc.clone(), attack: 1, defense: 2, destroyed: 1 }, target: BattleSide { loc, attack: 0, defense: 0, destroyed: 0 } },
+            Message::Damage {
+                player: Player::One,
+                amount: 1500,
+            },
+            Message::LpUpdate {
+                player: Player::Two,
+                lp: 8000,
+            },
+            Message::Move {
+                code: 7,
+                from: loc.clone(),
+                to: Loc {
+                    location: 16,
+                    ..loc.clone()
+                },
+                reason: 0x40,
+            },
+            Message::SelectCard {
+                player: 0,
+                cancelable: 1,
+                min: 1,
+                max: 2,
+                cards: vec![CardLoc {
+                    code: 5,
+                    loc: loc.clone(),
+                }],
+            },
+            Message::SelectOption {
+                player: 1,
+                options: List8(vec![1, 2, 3]),
+            },
+            Message::ShowHint {
+                text: Text(b"hi".to_vec()),
+            },
+            Message::ShuffleSetCard {
+                location: 8,
+                moves: SetMoves {
+                    from: vec![loc.clone()],
+                    to: vec![loc.clone()],
+                },
+            },
+            Message::TagSwap {
+                player: 0,
+                lists: TagLists {
+                    main: 3,
+                    extra_p: 0,
+                    top: 0,
+                    hand: vec![CodePos {
+                        code: 1,
+                        position: 2,
+                    }],
+                    extra: vec![],
+                },
+            },
+            Message::Battle {
+                attacker: BattleSide {
+                    loc: loc.clone(),
+                    attack: 1,
+                    defense: 2,
+                    destroyed: 1,
+                },
+                target: BattleSide {
+                    loc,
+                    attack: 0,
+                    defense: 0,
+                    destroyed: 0,
+                },
+            },
         ];
         for m in msgs {
             assert!(m.is_typed());
@@ -417,7 +499,10 @@ mod tests {
 
     #[test]
     fn truncated_typed_message_is_an_error() {
-        assert_eq!(Message::decode(&[id(c::MSG_NEW_PHASE), 1]), Err(DecodeError::Truncated));
+        assert_eq!(
+            Message::decode(&[id(c::MSG_NEW_PHASE), 1]),
+            Err(DecodeError::Truncated)
+        );
         assert_eq!(Message::decode(&[]), Err(DecodeError::Empty));
     }
 }

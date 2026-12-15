@@ -136,11 +136,15 @@ impl EffectData {
 }
 
 fn duel<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut crate::api::Duel, ScriptError> {
-    cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))
+    cx.context::<DuelHandle>()
+        .map(DuelHandle::duel)
+        .ok_or_else(|| ScriptError::new("no duel"))
 }
 
 fn effect<'a>(cx: &'a mut Cx<'_>, id: EffectId) -> Result<&'a mut EffectData, ScriptError> {
-    duel(cx)?.effect_mut(id).ok_or_else(|| ScriptError::new("Attempting to access deleted object."))
+    duel(cx)?
+        .effect_mut(id)
+        .ok_or_else(|| ScriptError::new("Attempting to access deleted object."))
 }
 
 /// `Effect.CreateEffect(card)`.
@@ -222,9 +226,14 @@ fn clone_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// Upstream: `effect::clone`. The `majestic` variant only differs in sharing the label object, which a fresh reference
 /// is indistinguishable from.
-pub(super) fn clone_effect_object(cx: &mut Cx<'_>, id: EffectId) -> Result<(EffectId, crate::script::lua::ObjHandle), ScriptError> {
+pub(super) fn clone_effect_object(
+    cx: &mut Cx<'_>,
+    id: EffectId,
+) -> Result<(EffectId, crate::script::lua::ObjHandle), ScriptError> {
     let src = effect(cx, id)?.clone();
-    let owner = src.owner.ok_or_else(|| ScriptError::new("Effect has no owner."))?;
+    let owner = src
+        .owner
+        .ok_or_else(|| ScriptError::new("Effect has no owner."))?;
     let new_id = duel(cx)?.new_effect(owner);
     let handle = cx.register_object(ObjKind::Effect, new_id.0, false);
     let condition = cx.clone_ref(src.condition);
@@ -232,9 +241,23 @@ pub(super) fn clone_effect_object(cx: &mut Cx<'_>, id: EffectId) -> Result<(Effe
     let target = cx.clone_ref(src.target);
     let operation = cx.clone_ref(src.operation);
     let label_object = cx.clone_ref(src.label_object);
-    let value = if src.flag[0] & FLAG_FUNC_VALUE != 0 { cx.clone_ref(src.value) } else { src.value };
+    let value = if src.flag[0] & FLAG_FUNC_VALUE != 0 {
+        cx.clone_ref(src.value)
+    } else {
+        src.value
+    };
     let e = effect(cx, new_id)?;
-    *e = EffectData { handler: None, lua: handle.clone(), condition, cost, target, operation, label_object, value, ..src };
+    *e = EffectData {
+        handler: None,
+        lua: handle.clone(),
+        condition,
+        cost,
+        target,
+        operation,
+        label_object,
+        value,
+        ..src
+    };
     Ok((new_id, handle))
 }
 
@@ -252,7 +275,11 @@ fn set_count_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (code, hopt) = if cx.is_table(3) {
         // A missing code element reads as 0 here, where upstream would raise a type error.
         let code = cx.table_integer(3, 1).unwrap_or(0) as u32;
-        let hopt = if code != 0 { cx.table_integer(3, 2).unwrap_or(0) as u8 } else { 0 };
+        let hopt = if code != 0 {
+            cx.table_integer(3, 2).unwrap_or(0) as u8
+        } else {
+            0
+        };
         (code, hopt)
     } else {
         (<Option<u32>>::from_lua(cx, 3)?.unwrap_or(0), 0)
@@ -262,10 +289,14 @@ fn set_count_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         flag |= SINGLE;
     }
     if flag & (DUEL | CHAIN) == (DUEL | CHAIN) {
-        return Err(ScriptError::new("Cannot use EFFECT_COUNT_CODE_DUEL together with EFFECT_COUNT_CODE_CHAIN"));
+        return Err(ScriptError::new(
+            "Cannot use EFFECT_COUNT_CODE_DUEL together with EFFECT_COUNT_CODE_CHAIN",
+        ));
     }
     if flag & DUEL != 0 && code == 0 {
-        return Err(ScriptError::new("EFFECT_COUNT_CODE_DUEL must have an associated code"));
+        return Err(ScriptError::new(
+            "EFFECT_COUNT_CODE_DUEL must have an associated code",
+        ));
     }
     let e = effect(cx, id)?;
     e.flag[0] |= 0x0004;
@@ -299,7 +330,13 @@ fn set_reset(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn get_count_limit(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
     let e = effect(cx, id)?;
-    let v = [i64::from(e.count_limit), i64::from(e.count_limit_max), i64::from(e.count_code), i64::from(e.count_flag), i64::from(e.count_hopt_index)];
+    let v = [
+        i64::from(e.count_limit),
+        i64::from(e.count_limit_max),
+        i64::from(e.count_code),
+        i64::from(e.count_flag),
+        i64::from(e.count_hopt_index),
+    ];
     for x in v {
         cx.push_integer(x);
     }
@@ -387,7 +424,11 @@ fn set_target_range(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn set_absolute_range(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
     cx.check_count(4)?;
-    let (player, s, o) = (u8::from_lua(cx, 2)?, u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
+    let (player, s, o) = (
+        u8::from_lua(cx, 2)?,
+        u16::from_lua(cx, 3)?,
+        u16::from_lua(cx, 4)?,
+    );
     let e = effect(cx, id)?;
     (e.s_range, e.o_range) = if player == 0 { (s, o) } else { (o, s) };
     e.flag[0] |= FLAG_ABSOLUTE_TARGET;
@@ -405,7 +446,12 @@ fn set_type(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     } else {
         v &= !t(c::EFFECT_TYPE_ACTIONS);
     }
-    if v & t(c::EFFECT_TYPE_ACTIVATE | c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F) != 0 {
+    if v & t(c::EFFECT_TYPE_ACTIVATE
+        | c::EFFECT_TYPE_IGNITION
+        | c::EFFECT_TYPE_QUICK_O
+        | c::EFFECT_TYPE_QUICK_F)
+        != 0
+    {
         v |= t(c::EFFECT_TYPE_FIELD);
     }
     let e = effect(cx, id)?;
@@ -586,7 +632,9 @@ fn set_label_object(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     if cx.object(2).is_none() && !cx.is_table(2) {
-        return Err(ScriptError::new("Parameter 2 should be \"Card\" or \"Effect\" or \"Group\" or \"table\"."));
+        return Err(ScriptError::new(
+            "Parameter 2 should be \"Card\" or \"Effect\" or \"Group\" or \"table\".",
+        ));
     }
     let r = cx.value_ref(2).unwrap_or(0);
     effect(cx, id)?.label_object = r;
@@ -664,7 +712,12 @@ fn get_handler(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// The controller of a card as a player number (PLAYER_NONE when unplaced).
 fn controller_of(cx: &mut Cx<'_>, card: Option<crate::ids::CardId>) -> Result<i64, ScriptError> {
-    let c = card.and_then(|c| duel(cx).ok().and_then(|d| d.card(c)).and_then(|c| c.controller));
+    let c = card.and_then(|c| {
+        duel(cx)
+            .ok()
+            .and_then(|d| d.card(c))
+            .and_then(|c| c.controller)
+    });
     Ok(c.map_or(2, |p| i64::from(p.id())))
 }
 
@@ -673,7 +726,11 @@ fn get_owner_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = EffectId::from_lua(cx, 1)?;
     let e = effect(cx, id)?;
     let (eo, owner) = (e.effect_owner, e.owner);
-    let v = if eo == 2 { controller_of(cx, owner)? } else { i64::from(eo) };
+    let v = if eo == 2 {
+        controller_of(cx, owner)?
+    } else {
+        i64::from(eo)
+    };
     cx.push_integer(v);
     Ok(Flow::Return)
 }
@@ -693,10 +750,18 @@ fn is_activatable(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
     let player = u8::from_lua(cx, 2)?;
     let flag = |cx: &mut Cx<'_>, i: i32| -> Result<bool, ScriptError> {
-        if cx.arg_count() >= i && !cx.is_nil(i) { bool::from_lua(cx, i) } else { Ok(false) }
+        if cx.arg_count() >= i && !cx.is_nil(i) {
+            bool::from_lua(cx, i)
+        } else {
+            Ok(false)
+        }
     };
     let (loc, target) = (flag(cx, 3)?, flag(cx, 4)?);
-    let ok = cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))?.effect_activatable_lua(id, player, loc, target);
+    let ok = cx
+        .context::<DuelHandle>()
+        .map(DuelHandle::duel)
+        .ok_or_else(|| ScriptError::new("no duel"))?
+        .effect_activatable_lua(id, player, loc, target);
     cx.push_boolean(ok);
     Ok(Flow::Return)
 }

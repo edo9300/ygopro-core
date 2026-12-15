@@ -1,16 +1,20 @@
 //! The `Duel` script library. Upstream: `libduel.cpp`. Only the functions ported so far.
 
-use crate::script::lua::{Cx, LoadStatus, FromLua, DuelHandle, Flow, ScriptError, State};
+use crate::script::lua::{Cx, DuelHandle, Flow, FromLua, LoadStatus, ScriptError, State};
 
 fn duel<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut crate::api::Duel, ScriptError> {
-    cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))
+    cx.context::<DuelHandle>()
+        .map(DuelHandle::duel)
+        .ok_or_else(|| ScriptError::new("no duel"))
 }
 
 /// `Duel.GetLP(player)`: nothing for a player other than 0 or 1.
 fn get_lp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
     let p = i8::from_lua(cx, 1)?;
-    let lp = u8::try_from(p).ok().and_then(|p| duel(cx).ok().and_then(|d| d.life_points(p)));
+    let lp = u8::try_from(p)
+        .ok()
+        .and_then(|p| duel(cx).ok().and_then(|d| d.life_points(p)));
     if let Some(lp) = lp {
         cx.push_integer(i64::from(lp));
     }
@@ -19,7 +23,10 @@ fn get_lp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// The four chain-index natives: `Duel.NegateActivation`, `Duel.NegateEffect`, `Duel.IsChainNegatable`,
 /// `Duel.IsChainDisablable`. The argument is a chain count (out of range means the last link).
-fn chain_native(cx: &mut Cx<'_>, op: fn(&mut crate::api::Duel, u8) -> bool) -> Result<Flow, ScriptError> {
+fn chain_native(
+    cx: &mut Cx<'_>,
+    op: fn(&mut crate::api::Duel, u8) -> bool,
+) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
     let n = u8::from_lua(cx, 1)?;
     let ok = op(duel(cx)?, n);
@@ -64,7 +71,9 @@ fn get_reason_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn is_battle_phase(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     use crate::types::constants as c;
     let (_, _, phase) = duel(cx)?.turn_state();
-    cx.push_boolean(u64::from(phase) >= c::PHASE_BATTLE_START && u64::from(phase) <= c::PHASE_BATTLE);
+    cx.push_boolean(
+        u64::from(phase) >= c::PHASE_BATTLE_START && u64::from(phase) <= c::PHASE_BATTLE,
+    );
     Ok(Flow::Return)
 }
 
@@ -149,7 +158,10 @@ fn get_battle_monster(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let mut player = u8::from_lua(cx, 1)?;
     let (attacker, defender) = duel(cx)?.battle_cards();
     for _ in 0..2 {
-        let pick = [attacker, defender].into_iter().flatten().find(|&c| duel(cx).is_ok_and(|d| d.card_controller(c) == player));
+        let pick = [attacker, defender]
+            .into_iter()
+            .flatten()
+            .find(|&c| duel(cx).is_ok_and(|d| d.card_controller(c) == player));
         push_card_or_nil(cx, pick)?;
         player = 1u8.wrapping_sub(player);
     }
@@ -245,7 +257,9 @@ fn negate_related_chain(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
     let card = crate::ids::CardId::from_lua(cx, 1)?;
     let reset = u32::from_lua(cx, 2)?;
-    duel(cx)?.script_negate_related_chain(card, reset).map_err(|m| ScriptError::new(&m))?;
+    duel(cx)?
+        .script_negate_related_chain(card, reset)
+        .map_err(|m| ScriptError::new(&m))?;
     Ok(Flow::Return)
 }
 
@@ -280,9 +294,13 @@ fn discard_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let has_filter = !cx.is_nil(2);
     let (ex_card, ex_group, extra) = if cx.arg_count() >= 6 {
         let (c, g) = match cx.object(6) {
-            Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+            Some(ObjRef::Deleted) => {
+                return Err(ScriptError::new("Attempting to access deleted object."))
+            }
             Some(ObjRef::Live(ObjKind::Card, id)) => (Some(crate::ids::CardId(id)), Vec::new()),
-            Some(ObjRef::Live(ObjKind::Group, id)) => (None, duel(cx)?.group_cards(crate::ids::GroupId(id))),
+            Some(ObjRef::Live(ObjKind::Group, id)) => {
+                (None, duel(cx)?.group_cards(crate::ids::GroupId(id)))
+            }
             _ if cx.is_nil(6) => (None, Vec::new()),
             _ => return Err(cx.param_error_for(6, "Card")),
         };
@@ -294,7 +312,11 @@ fn discard_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (min, max) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
     let reason = u32::from_lua(cx, 5)?;
     let mut found = Vec::new();
-    for c in duel(cx)?.script_matching_candidates(player, crate::types::constants::LOCATION_HAND as u16, 0) {
+    for c in duel(cx)?.script_matching_candidates(
+        player,
+        crate::types::constants::LOCATION_HAND as u16,
+        0,
+    ) {
         if Some(c) == ex_card || ex_group.contains(&c) {
             continue;
         }
@@ -333,7 +355,11 @@ fn sset(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if toplayer > 1 {
         toplayer = player;
     }
-    let confirm = if cx.arg_count() >= 4 && !cx.is_nil(4) { bool::from_lua(cx, 4)? } else { true };
+    let confirm = if cx.arg_count() >= 4 && !cx.is_nil(4) {
+        bool::from_lua(cx, 4)?
+    } else {
+        true
+    };
     let cards = card_or_group(cx, 2)?;
     if cards.is_empty() {
         let n = duel(cx)?.script_returns_i32();
@@ -467,7 +493,10 @@ fn register_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if count == 0 {
         count = 1;
     }
-    let (rp, sot) = (u32::try_from(c::RESET_PHASE).unwrap(), u32::try_from(c::RESET_SELF_TURN | c::RESET_OPPO_TURN).unwrap());
+    let (rp, sot) = (
+        u32::try_from(c::RESET_PHASE).unwrap(),
+        u32::try_from(c::RESET_SELF_TURN | c::RESET_OPPO_TURN).unwrap(),
+    );
     if reset & rp != 0 && reset & sot == 0 {
         reset |= sot;
     }
@@ -482,7 +511,9 @@ fn register_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = duel(cx)?.new_effect(temp);
     let handle = cx.register_object(ObjKind::Effect, id.0, false);
     let d = duel(cx)?;
-    let e = d.effect_mut(id).ok_or_else(|| ScriptError::new("Attempting to access deleted object."))?;
+    let e = d
+        .effect_mut(id)
+        .ok_or_else(|| ScriptError::new("Attempting to access deleted object."))?;
     e.lua = handle.clone();
     e.effect_owner = player;
     e.kind = u16::try_from(c::EFFECT_TYPE_FIELD).unwrap();
@@ -494,7 +525,8 @@ fn register_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     e.o_range = 0;
     e.reset_count = count;
     e.label = vec![label];
-    d.register_global_effect(id, player).map_err(ScriptError::new)?;
+    d.register_global_effect(id, player)
+        .map_err(ScriptError::new)?;
     cx.push_object(&handle);
     Ok(Flow::Return)
 }
@@ -535,7 +567,9 @@ fn skip_phase(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = duel(cx)?.new_effect(temp);
     let handle = cx.register_object(ObjKind::Effect, id.0, false);
     let d = duel(cx)?;
-    let e = d.effect_mut(id).ok_or_else(|| ScriptError::new("Attempting to access deleted object."))?;
+    let e = d
+        .effect_mut(id)
+        .ok_or_else(|| ScriptError::new("Attempting to access deleted object."))?;
     e.lua = handle;
     e.effect_owner = player;
     e.kind = u16::try_from(c::EFFECT_TYPE_FIELD).unwrap();
@@ -547,7 +581,8 @@ fn skip_phase(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     e.o_range = 0;
     e.reset_count = count;
     e.value = value;
-    d.register_global_effect(id, player).map_err(ScriptError::new)?;
+    d.register_global_effect(id, player)
+        .map_err(ScriptError::new)?;
     Ok(Flow::Return)
 }
 
@@ -613,7 +648,16 @@ fn get_flag_effect_label(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         cx.push_nil();
         return Ok(Flow::Return);
     }
-    let labels: Vec<i64> = effects.into_iter().map(|e| duel(cx).ok().and_then(|d| d.effect_mut(e)).and_then(|d| d.label.first().copied()).unwrap_or(0)).collect();
+    let labels: Vec<i64> = effects
+        .into_iter()
+        .map(|e| {
+            duel(cx)
+                .ok()
+                .and_then(|d| d.effect_mut(e))
+                .and_then(|d| d.label.first().copied())
+                .unwrap_or(0)
+        })
+        .collect();
     for &l in &labels {
         cx.push_integer(l);
     }
@@ -633,7 +677,9 @@ fn get_activity_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         Ok(())
     })?;
     for k in kinds {
-        let n = duel(cx)?.activity_count(p, k).ok_or_else(|| ScriptError::new("Passed invalid ACTIVITY flag."))?;
+        let n = duel(cx)?
+            .activity_count(p, k)
+            .ok_or_else(|| ScriptError::new("Passed invalid ACTIVITY flag."))?;
         cx.push_integer(i64::from(n));
     }
     Ok(Flow::Return)
@@ -652,7 +698,11 @@ fn get_starting_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 
 fn optional_card_arg(cx: &mut Cx<'_>) -> Result<Option<crate::ids::CardId>, ScriptError> {
-    if cx.arg_count() > 0 { Ok(Some(crate::ids::CardId::from_lua(cx, 1)?)) } else { Ok(None) }
+    if cx.arg_count() > 0 {
+        Ok(Some(crate::ids::CardId::from_lua(cx, 1)?))
+    } else {
+        Ok(None)
+    }
 }
 
 /// `Duel.CheckSummonedCount([card])`.
@@ -666,7 +716,9 @@ fn check_summoned_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Duel.IncreaseSummonedCount([card])`.
 fn increase_summoned_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = optional_card_arg(cx)?;
-    duel(cx)?.increase_summoned_count(card).map_err(|m| ScriptError::new(&m))?;
+    duel(cx)?
+        .increase_summoned_count(card)
+        .map_err(|m| ScriptError::new(&m))?;
     Ok(Flow::Return)
 }
 
@@ -690,7 +742,11 @@ fn player_can_summon_native(cx: &mut Cx<'_>, set: bool) -> Result<Flow, ScriptEr
         return Ok(Flow::Return);
     }
     let ok = if cx.arg_count() == 1 {
-        let code = if set { crate::types::constants::EFFECT_CANNOT_MSET } else { crate::types::constants::EFFECT_CANNOT_SUMMON };
+        let code = if set {
+            crate::types::constants::EFFECT_CANNOT_MSET
+        } else {
+            crate::types::constants::EFFECT_CANNOT_SUMMON
+        };
         duel(cx)?.player_can_action(player, code)
     } else {
         cx.check_count(3)?;
@@ -786,14 +842,18 @@ fn linked_cards_arg(cx: &mut Cx<'_>) -> Result<Option<Vec<crate::ids::CardId>>, 
 
 /// `Duel.GetLinkedGroup(player, location1, location2)`.
 fn get_linked_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let Some(cards) = linked_cards_arg(cx)? else { return Ok(Flow::Return) };
+    let Some(cards) = linked_cards_arg(cx)? else {
+        return Ok(Flow::Return);
+    };
     push_new_group(cx, cards)?;
     Ok(Flow::Return)
 }
 
 /// `Duel.GetLinkedGroupCount(player, location1, location2)`.
 fn get_linked_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let Some(cards) = linked_cards_arg(cx)? else { return Ok(Flow::Return) };
+    let Some(cards) = linked_cards_arg(cx)? else {
+        return Ok(Flow::Return);
+    };
     cx.push_integer(cards.len() as i64);
     Ok(Flow::Return)
 }
@@ -820,24 +880,33 @@ fn get_free_linked_zone(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 
 /// `Duel.GetReleaseGroup` / `GetReleaseGroupCount`: `field::get_release_list(player, ..., hand, 0, 0, nullptr, nullptr, oppo, reason)`.
-fn release_list_native(cx: &mut Cx<'_>) -> Result<Option<crate::processor::SummonReleaseList>, ScriptError> {
+fn release_list_native(
+    cx: &mut Cx<'_>,
+) -> Result<Option<crate::processor::SummonReleaseList>, ScriptError> {
     cx.check_count(1)?;
     let player = u8::from_lua(cx, 1)?;
     if player > 1 {
         return Ok(None);
     }
     let flag = |cx: &mut Cx<'_>, i: i32| -> Result<bool, ScriptError> {
-        if cx.arg_count() >= i && !cx.is_nil(i) { bool::from_lua(cx, i) } else { Ok(false) }
+        if cx.arg_count() >= i && !cx.is_nil(i) {
+            bool::from_lua(cx, i)
+        } else {
+            Ok(false)
+        }
     };
     let (hand, oppo) = (flag(cx, 2)?, flag(cx, 3)?);
-    let reason = Option::<u32>::from_lua(cx, 4)?.unwrap_or(crate::types::constants::REASON_COST as u32);
+    let reason =
+        Option::<u32>::from_lua(cx, 4)?.unwrap_or(crate::types::constants::REASON_COST as u32);
     let cands = duel(cx)?.release_candidates(player, hand, oppo, false, &[], reason);
     Ok(Some(duel(cx)?.release_lists_from(&cands, reason)))
 }
 
 /// `Duel.GetReleaseGroup(player[, hand, oppo, reason])`.
 fn get_release_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let Some(l) = release_list_native(cx)? else { return Ok(Flow::Return) };
+    let Some(l) = release_list_native(cx)? else {
+        return Ok(Flow::Return);
+    };
     let mut cards = l.release;
     cards.extend(l.ex_list);
     cards.extend(l.oneof);
@@ -849,7 +918,9 @@ fn get_release_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Duel.GetReleaseGroupCount(player[, hand, oppo, reason])`: the count of `get_release_list` (a one-of card counts once).
 fn get_release_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let Some(l) = release_list_native(cx)? else { return Ok(Flow::Return) };
+    let Some(l) = release_list_native(cx)? else {
+        return Ok(Flow::Return);
+    };
     cx.push_integer(i64::from(l.rcount));
     Ok(Flow::Return)
 }
@@ -883,7 +954,10 @@ fn get_tribute_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-fn optional_group_cards(cx: &mut Cx<'_>, idx: i32) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
+fn optional_group_cards(
+    cx: &mut Cx<'_>,
+    idx: i32,
+) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
     if cx.arg_count() >= idx && !cx.is_nil(idx) {
         let g = crate::ids::GroupId::from_lua(cx, idx)?;
         Ok(Some(duel(cx)?.group_cards(g)))
@@ -926,7 +1000,12 @@ fn select_tribute(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let zone = Option::<u32>::from_lua(cx, 7)?.unwrap_or(0x1f);
     let cancelable = opt_bool(cx, 8)?;
     let (release, ex_list, oneof, rcount) = duel(cx)?.summon_release_lists_lua(target, mg, ex);
-    let lists = crate::processor::SummonReleaseList { release, ex_list, oneof, rcount };
+    let lists = crate::processor::SummonReleaseList {
+        release,
+        ex_list,
+        oneof,
+        rcount,
+    };
     duel(cx)?.start_select_tribute(player, cancelable, min, max, toplayer, zone, target, lists);
     Ok(Flow::YieldThen(select_matching_card_done))
 }
@@ -1035,16 +1114,30 @@ fn majestic_copy(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         Some(r) => (r, Option::<u16>::from_lua(cx, 4)?.unwrap_or(1)),
         None => {
             use crate::types::constants as k;
-            ((k::RESET_EVENT + 0x1fe_0000 + k::RESET_PHASE + k::PHASE_END + k::RESET_SELF_TURN + k::RESET_OPPO_TURN) as u32, 1)
+            (
+                (k::RESET_EVENT
+                    + 0x1fe_0000
+                    + k::RESET_PHASE
+                    + k::PHASE_END
+                    + k::RESET_SELF_TURN
+                    + k::RESET_OPPO_TURN) as u32,
+                1,
+            )
         }
     };
-    let (rp, sot) = (crate::types::constants::RESET_PHASE as u32, (crate::types::constants::RESET_SELF_TURN | crate::types::constants::RESET_OPPO_TURN) as u32);
+    let (rp, sot) = (
+        crate::types::constants::RESET_PHASE as u32,
+        (crate::types::constants::RESET_SELF_TURN | crate::types::constants::RESET_OPPO_TURN)
+            as u32,
+    );
     if reset & rp != 0 && reset & sot == 0 {
         reset |= sot;
     }
     for e in duel(cx)?.majestic_source_effects(source) {
         let (clone, _handle) = super::effect::clone_effect_object(cx, e)?;
-        duel(cx)?.majestic_register(target, clone, reset, count).map_err(ScriptError::new)?;
+        duel(cx)?
+            .majestic_register(target, clone, reset, count)
+            .map_err(ScriptError::new)?;
     }
     Ok(Flow::Return)
 }
@@ -1106,7 +1199,9 @@ fn get_player_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 
 /// The parameters shared by `Duel.SpecialSummon` and `Duel.SpecialSummonStep`.
-fn special_summon_params(cx: &mut Cx<'_>) -> Result<Option<(u32, u8, u8, bool, bool, u32, u32)>, ScriptError> {
+fn special_summon_params(
+    cx: &mut Cx<'_>,
+) -> Result<Option<(u32, u8, u8, bool, bool, u32, u32)>, ScriptError> {
     cx.check_count(7)?;
     let sumtype = u32::from_lua(cx, 2)?;
     let sumplayer = u8::from_lua(cx, 3)?;
@@ -1118,17 +1213,29 @@ fn special_summon_params(cx: &mut Cx<'_>) -> Result<Option<(u32, u8, u8, bool, b
     let nolimit = bool::from_lua(cx, 6)?;
     let positions = u8::from_lua(cx, 7)?;
     let zone = <Option<u32>>::from_lua(cx, 8)?.unwrap_or(0xff);
-    Ok(Some((sumtype, sumplayer, playerid, nocheck, nolimit, u32::from(positions), zone)))
+    Ok(Some((
+        sumtype,
+        sumplayer,
+        playerid,
+        nocheck,
+        nolimit,
+        u32::from(positions),
+        zone,
+    )))
 }
 
 /// `Duel.SpecialSummon(cards, sumtype, sumplayer, player, nocheck, nolimit, positions[, zone])`.
 fn special_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
-    let Some((sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone)) = special_summon_params(cx)? else {
+    let Some((sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone)) =
+        special_summon_params(cx)?
+    else {
         return Ok(Flow::Return);
     };
     let cards = card_or_group(cx, 1)?;
-    duel(cx)?.script_special_summon(cards, sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone);
+    duel(cx)?.script_special_summon(
+        cards, sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone,
+    );
     Ok(Flow::YieldThen(draw_done))
 }
 
@@ -1143,10 +1250,14 @@ fn special_summon_step_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn special_summon_step(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
     let card = crate::ids::CardId::from_lua(cx, 1)?;
-    let Some((sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone)) = special_summon_params(cx)? else {
+    let Some((sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone)) =
+        special_summon_params(cx)?
+    else {
         return Ok(Flow::Return);
     };
-    duel(cx)?.script_special_summon_step(card, sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone);
+    duel(cx)?.script_special_summon_step(
+        card, sumtype, sumplayer, playerid, nocheck, nolimit, positions, zone,
+    );
     Ok(Flow::YieldThen(special_summon_step_done))
 }
 
@@ -1181,7 +1292,9 @@ fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if duel(cx)?.effect_mut(effect).is_none() {
         return Err(ScriptError::new("Attempting to access deleted object."));
     }
-    duel(cx)?.register_global_effect(effect, player).map_err(ScriptError::new)?;
+    duel(cx)?
+        .register_global_effect(effect, player)
+        .map_err(ScriptError::new)?;
     Ok(Flow::Return)
 }
 
@@ -1215,7 +1328,11 @@ fn is_player_can_discard_deck_impl(cx: &mut Cx<'_>, as_cost: bool) -> Result<Flo
     }
     match duel(cx)?.player_can_discard_deck(player, count, as_cost) {
         Some(b) => cx.push_boolean(b),
-        None => return Err(ScriptError::new("Graveyard redirect effects are not ported yet")),
+        None => {
+            return Err(ScriptError::new(
+                "Graveyard redirect effects are not ported yet",
+            ))
+        }
     }
     Ok(Flow::Return)
 }
@@ -1226,7 +1343,9 @@ fn overlay(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
     let target = crate::ids::CardId::from_lua(cx, 1)?;
     if duel(cx)?.card_overlay_target(target).is_some() {
-        return Err(ScriptError::new("Attempt to overlay materials to a card that is an overlay material."));
+        return Err(ScriptError::new(
+            "Attempt to overlay materials to a card that is an overlay material.",
+        ));
     }
     let materials = card_or_group(cx, 2)?;
     let to_grave = opt_bool(cx, 3)?;
@@ -1251,12 +1370,22 @@ fn overlay_params(cx: &mut Cx<'_>) -> Result<Option<OverlayParams>, ScriptError>
 }
 
 fn overlay_args(cx: &mut Cx<'_>) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
-    let Some((player, own, oppo, group)) = overlay_params(cx)? else { return Ok(None) };
+    let Some((player, own, oppo, group)) = overlay_params(cx)? else {
+        return Ok(None);
+    };
     Ok(Some(duel(cx)?.overlay_cards(player, own, oppo, group)))
 }
 
 /// Whether `player` can remove `count` overlay materials (`field::is_player_can_remove_overlay_card`).
-fn can_remove_overlay(cx: &mut Cx<'_>, player: u8, own: bool, oppo: bool, group: Option<Vec<crate::ids::CardId>>, count: u16, reason: u32) -> Result<bool, ScriptError> {
+fn can_remove_overlay(
+    cx: &mut Cx<'_>,
+    player: u8,
+    own: bool,
+    oppo: bool,
+    group: Option<Vec<crate::ids::CardId>>,
+    count: u16,
+    reason: u32,
+) -> Result<bool, ScriptError> {
     let d = duel(cx)?;
     if d.get_overlay_count(player, own, oppo, group) >= usize::from(count) {
         return Ok(true);
@@ -1320,7 +1449,11 @@ fn equip(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Duel.EquipComplete()`.
 fn equip_complete(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    Ok(if duel(cx)?.equip_complete() { Flow::Yield } else { Flow::Return })
+    Ok(if duel(cx)?.equip_complete() {
+        Flow::Yield
+    } else {
+        Flow::Return
+    })
 }
 
 /// `Duel.NegateAttack()`.
@@ -1343,7 +1476,9 @@ fn get_battled_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Duel.GetOverlayCount(player, self, oppo[, group])`.
 fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let Some((player, own, oppo, group)) = overlay_params(cx)? else { return Ok(Flow::Return) };
+    let Some((player, own, oppo, group)) = overlay_params(cx)? else {
+        return Ok(Flow::Return);
+    };
     let count = duel(cx)?.get_overlay_count(player, own, oppo, group);
     cx.push_integer(count as i64);
     Ok(Flow::Return)
@@ -1351,7 +1486,9 @@ fn get_overlay_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Duel.GetOverlayGroup(player, self, oppo[, group])`.
 fn get_overlay_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let Some(cards) = overlay_args(cx)? else { return Ok(Flow::Return) };
+    let Some(cards) = overlay_args(cx)? else {
+        return Ok(Flow::Return);
+    };
     push_new_group(cx, cards)?;
     Ok(Flow::Return)
 }
@@ -1370,7 +1507,9 @@ fn move_to_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let positions = u8::from_lua(cx, 5)?;
     let enable = bool::from_lua(cx, 6)?;
     let zone = <Option<u32>>::from_lua(cx, 7)?.unwrap_or(0xff);
-    duel(cx)?.move_to_field_lua(card, move_player, player, dest, positions, enable, zone).map_err(ScriptError::new)?;
+    duel(cx)?
+        .move_to_field_lua(card, move_player, player, dest, positions, enable, zone)
+        .map_err(ScriptError::new)?;
     Ok(Flow::YieldThen(move_to_field_done))
 }
 
@@ -1416,7 +1555,9 @@ fn move_sequence(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = crate::ids::CardId::from_lua(cx, 1)?;
     let seq = u8::from_lua(cx, 2)?;
     let loc = <Option<u16>>::from_lua(cx, 3)?;
-    let r = duel(cx)?.move_sequence(card, seq, loc).map_err(ScriptError::new)?;
+    let r = duel(cx)?
+        .move_sequence(card, seq, loc)
+        .map_err(ScriptError::new)?;
     cx.push_boolean(r);
     Ok(Flow::Return)
 }
@@ -1467,7 +1608,9 @@ fn raise_event(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let ep = u8::from_lua(cx, 6)?;
     let ev = u32::from_lua(cx, 7)?;
     let cards = match cx.object(1) {
-        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Deleted) => {
+            return Err(ScriptError::new("Attempting to access deleted object."))
+        }
         Some(ObjRef::Live(ObjKind::Card, id)) => vec![crate::ids::CardId(id)],
         Some(ObjRef::Live(ObjKind::Group, id)) => duel(cx)?.group_cards(crate::ids::GroupId(id)),
         _ => return Err(cx.param_error_for(1, "Card\" or \"Group")),
@@ -1615,7 +1758,11 @@ fn player_can_do(cx: &mut Cx<'_>, code: u64, name: &str) -> Result<Flow, ScriptE
     };
     match duel(cx)?.player_can_do(player, code, card) {
         Some(b) => cx.push_boolean(b),
-        None => return Err(ScriptError::new(format!("{name} effects with a target function are not ported yet"))),
+        None => {
+            return Err(ScriptError::new(format!(
+                "{name} effects with a target function are not ported yet"
+            )))
+        }
     }
     Ok(Flow::Return)
 }
@@ -1631,7 +1778,8 @@ fn player_can_send(cx: &mut Cx<'_>, code: u64, name: &str, kind: u8) -> Result<F
         return Ok(Flow::Return);
     }
     let card = crate::ids::CardId::from_lua(cx, 2)?;
-    let reason = <Option<u32>>::from_lua(cx, 3)?.unwrap_or(crate::types::constants::REASON_EFFECT as u32);
+    let reason =
+        <Option<u32>>::from_lua(cx, 3)?.unwrap_or(crate::types::constants::REASON_EFFECT as u32);
     let effect = <Option<crate::ids::EffectId>>::from_lua(cx, 4)?;
     let b = duel(cx)?.player_can_send_to_lua(kind, player, card, reason, effect);
     cx.push_boolean(b);
@@ -1640,7 +1788,11 @@ fn player_can_send(cx: &mut Cx<'_>, code: u64, name: &str, kind: u8) -> Result<F
 
 fn is_player_can_release(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if cx.arg_count() <= 1 {
-        return player_can_do(cx, crate::types::constants::EFFECT_CANNOT_RELEASE, "EFFECT_CANNOT_RELEASE");
+        return player_can_do(
+            cx,
+            crate::types::constants::EFFECT_CANNOT_RELEASE,
+            "EFFECT_CANNOT_RELEASE",
+        );
     }
     let player = u8::from_lua(cx, 1)?;
     if player > 1 {
@@ -1648,7 +1800,8 @@ fn is_player_can_release(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     let card = crate::ids::CardId::from_lua(cx, 2)?;
-    let reason = <Option<u32>>::from_lua(cx, 3)?.unwrap_or(crate::types::constants::REASON_COST as u32);
+    let reason =
+        <Option<u32>>::from_lua(cx, 3)?.unwrap_or(crate::types::constants::REASON_COST as u32);
     let effect = <Option<crate::ids::EffectId>>::from_lua(cx, 4)?;
     let b = duel(cx)?.player_can_release_lua(player, card, reason, effect);
     cx.push_boolean(b);
@@ -1656,23 +1809,47 @@ fn is_player_can_release(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 
 fn is_player_can_remove(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    player_can_send(cx, crate::types::constants::EFFECT_CANNOT_REMOVE, "EFFECT_CANNOT_REMOVE", 3)
+    player_can_send(
+        cx,
+        crate::types::constants::EFFECT_CANNOT_REMOVE,
+        "EFFECT_CANNOT_REMOVE",
+        3,
+    )
 }
 
 fn is_player_can_sendto_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    player_can_send(cx, crate::types::constants::EFFECT_CANNOT_TO_HAND, "EFFECT_CANNOT_TO_HAND", 1)
+    player_can_send(
+        cx,
+        crate::types::constants::EFFECT_CANNOT_TO_HAND,
+        "EFFECT_CANNOT_TO_HAND",
+        1,
+    )
 }
 
 fn is_player_can_sendto_grave(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    player_can_send(cx, crate::types::constants::EFFECT_CANNOT_TO_GRAVE, "EFFECT_CANNOT_TO_GRAVE", 0)
+    player_can_send(
+        cx,
+        crate::types::constants::EFFECT_CANNOT_TO_GRAVE,
+        "EFFECT_CANNOT_TO_GRAVE",
+        0,
+    )
 }
 
 fn is_player_can_sendto_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    player_can_send(cx, crate::types::constants::EFFECT_CANNOT_TO_DECK, "EFFECT_CANNOT_TO_DECK", 2)
+    player_can_send(
+        cx,
+        crate::types::constants::EFFECT_CANNOT_TO_DECK,
+        "EFFECT_CANNOT_TO_DECK",
+        2,
+    )
 }
 
 fn can_player_set_spell_trap(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    player_can_do(cx, crate::types::constants::EFFECT_CANNOT_SSET, "EFFECT_CANNOT_SSET")
+    player_can_do(
+        cx,
+        crate::types::constants::EFFECT_CANNOT_SSET,
+        "EFFECT_CANNOT_SSET",
+    )
 }
 
 /// `Duel.AnnounceRace(player, count, available)`.
@@ -1758,7 +1935,9 @@ fn release_exceptions(cx: &mut Cx<'_>, idx: i32) -> Result<Vec<crate::ids::CardI
     match cx.object(idx) {
         Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
         Some(ObjRef::Live(ObjKind::Card, id)) => Ok(vec![crate::ids::CardId(id)]),
-        Some(ObjRef::Live(ObjKind::Group, id)) => Ok(duel(cx)?.group_cards(crate::ids::GroupId(id))),
+        Some(ObjRef::Live(ObjKind::Group, id)) => {
+            Ok(duel(cx)?.group_cards(crate::ids::GroupId(id)))
+        }
         _ => Ok(Vec::new()),
     }
 }
@@ -1772,17 +1951,30 @@ fn optional_card(cx: &mut Cx<'_>, idx: i32) -> Option<crate::ids::CardId> {
 }
 
 fn opt_bool(cx: &mut Cx<'_>, idx: i32) -> Result<bool, ScriptError> {
-    if cx.arg_count() >= idx && !cx.is_nil(idx) { bool::from_lua(cx, idx) } else { Ok(false) }
+    if cx.arg_count() >= idx && !cx.is_nil(idx) {
+        bool::from_lua(cx, idx)
+    } else {
+        Ok(false)
+    }
 }
 
 /// The matching release candidates of `Duel.CheckReleaseGroup`/`SelectReleaseGroup` (`field::get_release_list`'s lists).
-fn release_matches(cx: &mut Cx<'_>, player: u8, use_hand: bool, use_oppo: bool, exclude: &[crate::ids::CardId], extra_from: i32, extra: i32) -> Result<crate::processor::SummonReleaseList, ScriptError> {
+fn release_matches(
+    cx: &mut Cx<'_>,
+    player: u8,
+    use_hand: bool,
+    use_oppo: bool,
+    exclude: &[crate::ids::CardId],
+    extra_from: i32,
+    extra: i32,
+) -> Result<crate::processor::SummonReleaseList, ScriptError> {
     if !cx.is_nil(2) && !cx.is_function(2) {
         return Err(cx.param_error_for(2, "Function"));
     }
     let has_filter = !cx.is_nil(2);
     let reason = crate::types::constants::REASON_EFFECT as u32;
-    let cands = duel(cx)?.release_candidates(player, use_hand, use_oppo, has_filter, exclude, reason);
+    let cands =
+        duel(cx)?.release_candidates(player, use_hand, use_oppo, has_filter, exclude, reason);
     let mut found = Vec::new();
     for (c, extra_release) in cands {
         if has_filter {
@@ -1811,7 +2003,8 @@ fn check_release_group_impl(cx: &mut Cx<'_>, mut use_hand: bool) -> Result<Flow,
     }
     let min = u16::from_lua(cx, 3)?;
     let mut last = 4;
-    let (mut check_field, mut to_check, mut toplayer, mut zone, mut use_oppo) = (false, None, player, 0xffu32, false);
+    let (mut check_field, mut to_check, mut toplayer, mut zone, mut use_oppo) =
+        (false, None, player, 0xffu32, false);
     if cx.is_boolean(4) {
         use_hand = bool::from_lua(cx, 4)?;
         check_field = opt_bool(cx, 6)?;
@@ -1824,7 +2017,8 @@ fn check_release_group_impl(cx: &mut Cx<'_>, mut use_hand: bool) -> Result<Flow,
     let exclude = release_exceptions(cx, last)?;
     let extra = (cx.arg_count() - last).max(0);
     let lists = release_matches(cx, player, use_hand, use_oppo, &exclude, last + 1, extra)?;
-    let result = duel(cx)?.check_release_list_lua(player, min, lists, check_field, to_check, toplayer, zone);
+    let result =
+        duel(cx)?.check_release_list_lua(player, min, lists, check_field, to_check, toplayer, zone);
     duel(cx)?.set_must_select_cards(Vec::new());
     cx.push_boolean(result);
     Ok(Flow::Return)
@@ -1847,7 +2041,8 @@ fn select_release_group_impl(cx: &mut Cx<'_>, mut use_hand: bool) -> Result<Flow
         return Ok(Flow::Return);
     }
     let mut last = 5;
-    let (mut cancelable, mut check_field, mut to_check, mut toplayer, mut zone, mut use_oppo) = (false, false, None, player, 0xffu32, false);
+    let (mut cancelable, mut check_field, mut to_check, mut toplayer, mut zone, mut use_oppo) =
+        (false, false, None, player, 0xffu32, false);
     if cx.is_boolean(5) {
         use_hand = bool::from_lua(cx, 5)?;
         cancelable = opt_bool(cx, 6)?;
@@ -1862,7 +2057,17 @@ fn select_release_group_impl(cx: &mut Cx<'_>, mut use_hand: bool) -> Result<Flow
     let extra = (cx.arg_count() - last).max(0);
     let (min, max) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
     let lists = release_matches(cx, player, use_hand, use_oppo, &exclude, last + 1, extra)?;
-    duel(cx)?.start_select_release(player, cancelable, min, max, lists, check_field, to_check, toplayer, zone);
+    duel(cx)?.start_select_release(
+        player,
+        cancelable,
+        min,
+        max,
+        lists,
+        check_field,
+        to_check,
+        toplayer,
+        zone,
+    );
     Ok(Flow::YieldThen(select_release_group_done))
 }
 
@@ -1900,7 +2105,11 @@ fn announce_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
             Ok(())
         })?;
     } else {
-        let ttype = if top == 2 { u64::from(u32::from_lua(cx, 2)?) } else { c::TYPE_MONSTER | c::TYPE_SPELL | c::TYPE_TRAP };
+        let ttype = if top == 2 {
+            u64::from(u32::from_lua(cx, 2)?)
+        } else {
+            c::TYPE_MONSTER | c::TYPE_SPELL | c::TYPE_TRAP
+        };
         options.push(ttype);
         options.push(c::OPCODE_ISTYPE);
     }
@@ -1911,8 +2120,27 @@ fn announce_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
             has_opcodes = true;
         }
         match op {
-            c::OPCODE_ADD | c::OPCODE_SUB | c::OPCODE_MUL | c::OPCODE_DIV | c::OPCODE_AND | c::OPCODE_OR | c::OPCODE_BAND | c::OPCODE_BOR | c::OPCODE_BXOR | c::OPCODE_LSHIFT | c::OPCODE_RSHIFT => size -= 1,
-            c::OPCODE_NEG | c::OPCODE_NOT | c::OPCODE_BNOT | c::OPCODE_ISCODE | c::OPCODE_ISSETCARD | c::OPCODE_ISTYPE | c::OPCODE_ISRACE | c::OPCODE_ISATTRIBUTE | c::OPCODE_ALLOW_ALIASES | c::OPCODE_ALLOW_TOKENS => {}
+            c::OPCODE_ADD
+            | c::OPCODE_SUB
+            | c::OPCODE_MUL
+            | c::OPCODE_DIV
+            | c::OPCODE_AND
+            | c::OPCODE_OR
+            | c::OPCODE_BAND
+            | c::OPCODE_BOR
+            | c::OPCODE_BXOR
+            | c::OPCODE_LSHIFT
+            | c::OPCODE_RSHIFT => size -= 1,
+            c::OPCODE_NEG
+            | c::OPCODE_NOT
+            | c::OPCODE_BNOT
+            | c::OPCODE_ISCODE
+            | c::OPCODE_ISSETCARD
+            | c::OPCODE_ISTYPE
+            | c::OPCODE_ISRACE
+            | c::OPCODE_ISATTRIBUTE
+            | c::OPCODE_ALLOW_ALIASES
+            | c::OPCODE_ALLOW_TOKENS => {}
             _ => size += 1,
         }
         if size <= 0 {
@@ -1939,7 +2167,11 @@ fn announce_card_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Duel.RockPaperScissors(repeat)`: 0 when the first player wins, 1 for the second, 2 for a tie.
 fn rock_paper_scissors(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     // upstream `lua_get<bool, true>`: the argument defaults to true (a tie repeats the game)
-    let repeat = if cx.arg_count() >= 1 && !cx.is_nil(1) { bool::from_lua(cx, 1)? } else { true };
+    let repeat = if cx.arg_count() >= 1 && !cx.is_nil(1) {
+        bool::from_lua(cx, 1)?
+    } else {
+        true
+    };
     duel(cx)?.start_rock_paper_scissors(repeat);
     Ok(Flow::YieldThen(rps_done))
 }
@@ -1992,7 +2224,10 @@ fn announce_number_range(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         }
         Ok(())
     })?;
-    let options: Vec<u64> = (min..=max).filter(|v| !excluded.contains(v)).map(u64::from).collect();
+    let options: Vec<u64> = (min..=max)
+        .filter(|v| !excluded.contains(v))
+        .map(u64::from)
+        .collect();
     if options.is_empty() {
         return Ok(Flow::Return);
     }
@@ -2032,7 +2267,11 @@ fn announce_coin(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 fn announce_coin_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let player = u8::from_lua(cx, 1)?;
-    let hint = if cx.is_boolean(2) { bool::from_lua(cx, 2)? } else { true };
+    let hint = if cx.is_boolean(2) {
+        bool::from_lua(cx, 2)?
+    } else {
+        true
+    };
     let (ret, chosen) = duel(cx)?.select_option_chosen();
     if hint {
         if let Some(opt) = chosen {
@@ -2065,7 +2304,9 @@ fn move_to_field_done_pos(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn get_chain_event(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
     let count = u8::from_lua(cx, 1)?;
-    let Some(ev) = duel(cx)?.chain_event(u32::from(count)) else { return Ok(Flow::Return) };
+    let Some(ev) = duel(cx)?.chain_event(u32::from(count)) else {
+        return Ok(Flow::Return);
+    };
     match ev.event_cards {
         Some(g) => {
             let h = duel(cx)?.group_handle(g);
@@ -2100,7 +2341,9 @@ fn check_chain_uniqueness(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn get_operation_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
     let ct = u32::from_lua(cx, 1)?;
-    let Some(n) = duel(cx)?.chain_operation_count(ct) else { return Ok(Flow::Return) };
+    let Some(n) = duel(cx)?.chain_operation_count(ct) else {
+        return Ok(Flow::Return);
+    };
     cx.push_integer(n as i64);
     Ok(Flow::Return)
 }
@@ -2129,7 +2372,9 @@ fn check_timing(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Duel.GetEnvironment()`.
 fn get_environment(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let Some((code, player)) = duel(cx)?.environment() else {
-        return Err(ScriptError::new("EFFECT_CHANGE_ENVIRONMENT effects are not ported yet"));
+        return Err(ScriptError::new(
+            "EFFECT_CHANGE_ENVIRONMENT effects are not ported yet",
+        ));
     };
     cx.push_integer(i64::from(code));
     cx.push_integer(i64::from(player));
@@ -2141,13 +2386,20 @@ fn is_environment(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
     let code = u32::from_lua(cx, 1)?;
     let player = <Option<u8>>::from_lua(cx, 2)?.unwrap_or(3);
-    let loc = <Option<u16>>::from_lua(cx, 3)?.unwrap_or((crate::types::constants::LOCATION_FZONE | crate::types::constants::LOCATION_ONFIELD) as u16);
+    let loc = <Option<u16>>::from_lua(cx, 3)?.unwrap_or(
+        (crate::types::constants::LOCATION_FZONE | crate::types::constants::LOCATION_ONFIELD)
+            as u16,
+    );
     if player > 1 && player != 3 {
         return Ok(Flow::Return);
     }
     match duel(cx)?.is_environment(code, player, loc) {
         Some(b) => cx.push_boolean(b),
-        None => return Err(ScriptError::new("EFFECT_CHANGE_ENVIRONMENT effects are not ported yet")),
+        None => {
+            return Err(ScriptError::new(
+                "EFFECT_CHANGE_ENVIRONMENT effects are not ported yet",
+            ))
+        }
     }
     Ok(Flow::Return)
 }
@@ -2239,7 +2491,11 @@ fn is_main_phase(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Duel.GetFieldGroup(player, location1, location2)`.
 fn get_field_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
-    let (p, l1, l2) = (u8::from_lua(cx, 1)?, u16::from_lua(cx, 2)?, u16::from_lua(cx, 3)?);
+    let (p, l1, l2) = (
+        u8::from_lua(cx, 1)?,
+        u16::from_lua(cx, 2)?,
+        u16::from_lua(cx, 3)?,
+    );
     let cards = duel(cx)?.field_cards(p, l1, l2);
     let id = duel(cx)?.new_group(cards);
     let handle = cx.register_object(crate::script::lua::ObjKind::Group, id.0, true);
@@ -2251,7 +2507,11 @@ fn get_field_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Duel.GetFieldGroupCount(player, location1, location2)`.
 fn get_field_group_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
-    let (p, l1, l2) = (u8::from_lua(cx, 1)?, u16::from_lua(cx, 2)?, u16::from_lua(cx, 3)?);
+    let (p, l1, l2) = (
+        u8::from_lua(cx, 1)?,
+        u16::from_lua(cx, 2)?,
+        u16::from_lua(cx, 3)?,
+    );
     let n = duel(cx)?.field_cards(p, l1, l2).len();
     cx.push_integer(i64::try_from(n).unwrap_or(i64::MAX));
     Ok(Flow::Return)
@@ -2280,10 +2540,14 @@ fn load_script(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     }
     let name = cx.display_string(1).unwrap_or_default();
     if name.is_empty() {
-        return Err(ScriptError::new("Parameter 1 should be a non empty \"String\"."));
+        return Err(ScriptError::new(
+            "Parameter 1 should be a non empty \"String\".",
+        ));
     }
     if name.contains(['/', '\\']) {
-        return Err(ScriptError::new("Passed script name containing a path separator"));
+        return Err(ScriptError::new(
+            "Passed script name containing a path separator",
+        ));
     }
     let check_cache = <Option<bool>>::from_lua(cx, 2)?.unwrap_or(true);
     if check_cache {
@@ -2291,10 +2555,19 @@ fn load_script(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
             None => {
                 cx.set_script_status(&name, LoadStatus::Loading);
                 let ok = read_script(cx, &name)?;
-                cx.set_script_status(&name, if ok { LoadStatus::Succeeded } else { LoadStatus::Failed });
+                cx.set_script_status(
+                    &name,
+                    if ok {
+                        LoadStatus::Succeeded
+                    } else {
+                        LoadStatus::Failed
+                    },
+                );
                 cx.push_boolean(ok);
             }
-            Some(LoadStatus::Loading) => return Err(ScriptError::new("Recursive script loading detected.")),
+            Some(LoadStatus::Loading) => {
+                return Err(ScriptError::new("Recursive script loading detected."))
+            }
             Some(status) => cx.push_boolean(status == LoadStatus::Succeeded),
         }
         return Ok(Flow::Return);
@@ -2318,11 +2591,17 @@ fn push_new_group(cx: &mut Cx<'_>, cards: Vec<crate::ids::CardId>) -> Result<(),
 /// `Duel.GetFieldCard(player, location, sequence)`.
 fn get_field_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
-    let (p, l, s) = (u8::from_lua(cx, 1)?, u16::from_lua(cx, 2)?, u32::from_lua(cx, 3)?);
+    let (p, l, s) = (
+        u8::from_lua(cx, 1)?,
+        u16::from_lua(cx, 2)?,
+        u32::from_lua(cx, 3)?,
+    );
     if p > 1 {
         return Ok(Flow::Return);
     }
-    let Some(c) = duel(cx)?.script_field_card_at(p, l, s) else { return Ok(Flow::Return) };
+    let Some(c) = duel(cx)?.script_field_card_at(p, l, s) else {
+        return Ok(Flow::Return);
+    };
     let h = duel(cx)?.card_handle(c);
     cx.push_object(&h);
     Ok(Flow::Return)
@@ -2389,9 +2668,13 @@ fn get_mzone_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     let exclude: Option<Vec<crate::ids::CardId>> = match cx.object(2) {
-        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Deleted) => {
+            return Err(ScriptError::new("Attempting to access deleted object."))
+        }
         Some(ObjRef::Live(ObjKind::Card, id)) => Some(vec![crate::ids::CardId(id)]),
-        Some(ObjRef::Live(ObjKind::Group, id)) => Some(duel(cx)?.group_cards(crate::ids::GroupId(id))),
+        Some(ObjRef::Live(ObjKind::Group, id)) => {
+            Some(duel(cx)?.group_cards(crate::ids::GroupId(id)))
+        }
         _ if cx.is_nil(2) || cx.arg_count() < 2 => None,
         _ => return Err(cx.param_error_for(2, "Card")),
     };
@@ -2427,9 +2710,13 @@ fn get_location_count_fromex(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let default_player = duel(cx)?.reason_player();
     let uplayer: u8 = cx.int_or(2, default_player);
     let exclude: Option<Vec<crate::ids::CardId>> = match cx.object(3) {
-        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Deleted) => {
+            return Err(ScriptError::new("Attempting to access deleted object."))
+        }
         Some(ObjRef::Live(ObjKind::Card, id)) => Some(vec![crate::ids::CardId(id)]),
-        Some(ObjRef::Live(ObjKind::Group, id)) => Some(duel(cx)?.group_cards(crate::ids::GroupId(id))),
+        Some(ObjRef::Live(ObjKind::Group, id)) => {
+            Some(duel(cx)?.group_cards(crate::ids::GroupId(id)))
+        }
         _ if cx.is_nil(3) || cx.arg_count() < 3 => None,
         _ => return Err(cx.param_error_for(3, "Card")),
     };
@@ -2437,7 +2724,9 @@ fn get_location_count_fromex(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         (ensure_temp_card(cx)?, Some(None))
     } else {
         match cx.object(4) {
-            Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+            Some(ObjRef::Deleted) => {
+                return Err(ScriptError::new("Attempting to access deleted object."))
+            }
             Some(ObjRef::Live(ObjKind::Card, id)) => (crate::ids::CardId(id), None),
             _ => {
                 let t: u32 = u32::from_lua(cx, 4)?;
@@ -2446,7 +2735,8 @@ fn get_location_count_fromex(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         }
     };
     let zone: u32 = cx.int_or(5, 0xff);
-    let (n, list) = duel(cx)?.location_count_fromex(p, uplayer, exclude.as_deref(), card, temp, zone);
+    let (n, list) =
+        duel(cx)?.location_count_fromex(p, uplayer, exclude.as_deref(), card, temp, zone);
     cx.push_integer(i64::from(n));
     cx.push_integer(i64::from(list));
     Ok(Flow::Return)
@@ -2505,18 +2795,27 @@ fn special_summon_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 
 /// The cards of a card-or-group argument at `idx` (nil or anything else: none).
-pub(super) fn optional_cards(cx: &mut Cx<'_>, idx: i32) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
+pub(super) fn optional_cards(
+    cx: &mut Cx<'_>,
+    idx: i32,
+) -> Result<Option<Vec<crate::ids::CardId>>, ScriptError> {
     use crate::script::lua::{ObjKind, ObjRef};
     match cx.object(idx) {
         Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
         Some(ObjRef::Live(ObjKind::Card, id)) => Ok(Some(vec![crate::ids::CardId(id)])),
-        Some(ObjRef::Live(ObjKind::Group, id)) => Ok(Some(duel(cx)?.group_cards(crate::ids::GroupId(id)))),
+        Some(ObjRef::Live(ObjKind::Group, id)) => {
+            Ok(Some(duel(cx)?.group_cards(crate::ids::GroupId(id))))
+        }
         _ => Ok(None),
     }
 }
 
 /// `spsummon_rule`: `Duel.SynchroSummon(player, card[, must, materials, minc, maxc])` and its siblings.
-fn procedure_summon_native(cx: &mut Cx<'_>, summon_type: u32, offset: i32) -> Result<Flow, ScriptError> {
+fn procedure_summon_native(
+    cx: &mut Cx<'_>,
+    summon_type: u32,
+    offset: i32,
+) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
     cx.check_count(2)?;
     if duel(cx)?.in_effect_damage_step() {
@@ -2556,7 +2855,10 @@ fn procedure_summon_group_native(cx: &mut Cx<'_>, summon_type: u32) -> Result<Fl
 }
 
 /// A card or group argument as a group (a card becomes a one-card group), or `None` for nil/none.
-pub(super) fn optional_group_id(cx: &mut Cx<'_>, idx: i32) -> Result<Option<crate::ids::GroupId>, ScriptError> {
+pub(super) fn optional_group_id(
+    cx: &mut Cx<'_>,
+    idx: i32,
+) -> Result<Option<crate::ids::GroupId>, ScriptError> {
     use crate::script::lua::{ObjKind, ObjRef};
     match cx.object(idx) {
         Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
@@ -2620,7 +2922,9 @@ fn get_ritual_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     }
     let check_level = Option::<bool>::from_lua(cx, 2)?.unwrap_or(true);
     let Some(cards) = duel(cx)?.ritual_material_cards(p, check_level) else {
-        return Err(ScriptError::new("release and removal restriction effects are not ported yet"));
+        return Err(ScriptError::new(
+            "release and removal restriction effects are not ported yet",
+        ));
     };
     let id = duel(cx)?.new_group(cards);
     let handle = cx.register_object(crate::script::lua::ObjKind::Group, id.0, true);
@@ -2655,15 +2959,21 @@ fn get_chain_material(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if p > 1 {
         return Ok(Flow::Return);
     }
-    let effects = duel(cx)?.player_effects_with_code(p, crate::types::constants::EFFECT_CHAIN_MATERIAL as u32);
-    let Some(&first) = effects.first() else { return Ok(Flow::Return) };
+    let effects = duel(cx)?
+        .player_effects_with_code(p, crate::types::constants::EFFECT_CHAIN_MATERIAL as u32);
+    let Some(&first) = effects.first() else {
+        return Ok(Flow::Return);
+    };
     let handle = super::card::effect_object(cx, first)?;
     cx.push_object(&handle);
     Ok(Flow::Return)
 }
 
 /// `is_player_can_procedure_summon_group`.
-fn can_procedure_summon_group_native(cx: &mut Cx<'_>, summon_type: u32) -> Result<Flow, ScriptError> {
+fn can_procedure_summon_group_native(
+    cx: &mut Cx<'_>,
+    summon_type: u32,
+) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
     let p = u8::from_lua(cx, 1)?;
     let ok = duel(cx)?.is_player_can_procedure_summon_group(p, summon_type);
@@ -2761,7 +3071,10 @@ fn get_card_from_card_id(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 
 /// `Duel.GetCard<Attr>FromCode(code)`: one printed attribute of a card by code, nothing for an unknown code.
-fn card_attr_from_code(cx: &mut Cx<'_>, pick: fn(&crate::api::CardData) -> i64) -> Result<Flow, ScriptError> {
+fn card_attr_from_code(
+    cx: &mut Cx<'_>,
+    pick: fn(&crate::api::CardData) -> i64,
+) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
     let code = u32::from_lua(cx, 1)?;
     let data = duel(cx)?.card_data_of_code(code);
@@ -2825,7 +3138,8 @@ fn is_can_add_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     if cx.arg_count() == 1 {
-        let b = duel(cx)?.player_can_action(p, crate::types::constants::EFFECT_CANNOT_PLACE_COUNTER);
+        let b =
+            duel(cx)?.player_can_action(p, crate::types::constants::EFFECT_CANNOT_PLACE_COUNTER);
         cx.push_boolean(b);
         return Ok(Flow::Return);
     }
@@ -2835,7 +3149,11 @@ fn is_can_add_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = crate::ids::CardId::from_lua(cx, 4)?;
     match duel(cx)?.player_can_place_counter(p, kind, count, card) {
         Some(b) => cx.push_boolean(b),
-        None => return Err(ScriptError::new("EFFECT_CANNOT_PLACE_COUNTER effects are not ported yet")),
+        None => {
+            return Err(ScriptError::new(
+                "EFFECT_CANNOT_PLACE_COUNTER effects are not ported yet",
+            ))
+        }
     }
     Ok(Flow::Return)
 }
@@ -2857,7 +3175,9 @@ fn counter_args(cx: &mut Cx<'_>) -> Result<Option<(u8, bool, bool, u16, u16, u32
 
 /// `Duel.IsCanRemoveCounter(player, own, opponent, type, count, reason)`.
 fn is_can_remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let Some((p, own, opponent, kind, count, reason)) = counter_args(cx)? else { return Ok(Flow::Return) };
+    let Some((p, own, opponent, kind, count, reason)) = counter_args(cx)? else {
+        return Ok(Flow::Return);
+    };
     let can = duel(cx)?.player_can_remove_counter(p, own, opponent, kind, count, reason);
     cx.push_boolean(can);
     Ok(Flow::Return)
@@ -2866,7 +3186,9 @@ fn is_can_remove_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Duel.RemoveCounter(player, own, opponent, type, count, reason)`.
 fn remove_field_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
-    let Some((p, own, opponent, kind, count, reason)) = counter_args(cx)? else { return Ok(Flow::Return) };
+    let Some((p, own, opponent, kind, count, reason)) = counter_args(cx)? else {
+        return Ok(Flow::Return);
+    };
     duel(cx)?.start_remove_field_counter(p, own, opponent, kind, count, reason);
     Ok(Flow::YieldThen(yes_no_done_returns))
 }
@@ -2896,7 +3218,11 @@ fn select_disable_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let count = u8::from_lua(cx, 2)?;
     let (l1, l2) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
     let all_field = cx.arg_count() >= 6 && !cx.is_nil(6) && bool::from_lua(cx, 6)?;
-    let filter = if cx.arg_count() >= 5 && !cx.is_nil(5) { Some(u32::from_lua(cx, 5)?) } else { None };
+    let filter = if cx.arg_count() >= 5 && !cx.is_nil(5) {
+        Some(u32::from_lua(cx, 5)?)
+    } else {
+        None
+    };
     if !duel(cx)?.start_select_disable_field(p, count, l1, l2, filter, all_field) {
         return Ok(Flow::Return);
     }
@@ -2913,7 +3239,11 @@ fn select_field_zone(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     }
     let count = u8::from_lua(cx, 2)?;
     let (l1, l2) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
-    let filter = if cx.arg_count() >= 5 && !cx.is_nil(5) { Some(u32::from_lua(cx, 5)?) } else { None };
+    let filter = if cx.arg_count() >= 5 && !cx.is_nil(5) {
+        Some(u32::from_lua(cx, 5)?)
+    } else {
+        None
+    };
     if !duel(cx)?.start_select_field_zone(p, count, l1, l2, filter) {
         return Ok(Flow::Return);
     }
@@ -2956,7 +3286,12 @@ enum MatchMode {
 /// `IsExistingMatchingCard`. `exception` is the argument index of the exception card or group; the
 /// filter is argument 1 (nil means every card matches) and extra arguments follow the exception.
 /// Upstream: `field::filter_matching_card`.
-fn matching_query(cx: &mut Cx<'_>, mode: &MatchMode, exception: i32, is_target: bool) -> Result<Flow, ScriptError> {
+fn matching_query(
+    cx: &mut Cx<'_>,
+    mode: &MatchMode,
+    exception: i32,
+    is_target: bool,
+) -> Result<Flow, ScriptError> {
     use crate::script::lua::{ObjKind, ObjRef};
     let has_filter = !cx.is_nil(1);
     if has_filter && !cx.is_function(1) {
@@ -2966,16 +3301,24 @@ fn matching_query(cx: &mut Cx<'_>, mode: &MatchMode, exception: i32, is_target: 
         (None, Vec::new())
     } else {
         match cx.object(exception) {
-            Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+            Some(ObjRef::Deleted) => {
+                return Err(ScriptError::new("Attempting to access deleted object."))
+            }
             Some(ObjRef::Live(ObjKind::Card, id)) => (Some(crate::ids::CardId(id)), Vec::new()),
-            Some(ObjRef::Live(ObjKind::Group, id)) => (None, duel(cx)?.group_cards(crate::ids::GroupId(id))),
+            Some(ObjRef::Live(ObjKind::Group, id)) => {
+                (None, duel(cx)?.group_cards(crate::ids::GroupId(id)))
+            }
             // `lua_get<card*>` then `lua_get<group*>` without `forced`: another type means no exception
             _ => (None, Vec::new()),
         }
     };
     let player = u8::from_lua(cx, 2)?;
     let (l1, l2) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
-    let fcount = if let MatchMode::Exists = mode { u32::from_lua(cx, 5)? } else { 0 };
+    let fcount = if let MatchMode::Exists = mode {
+        u32::from_lua(cx, 5)?
+    } else {
+        0
+    };
     let extra = (cx.arg_count() - exception).max(0);
     let candidates = duel(cx)?.script_matching_candidates(player, l1, l2);
     let mut found = Vec::new();
@@ -3064,7 +3407,10 @@ fn is_existing_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// The arguments and candidates shared by `Duel.SelectMatchingCard` and `Duel.SelectTarget`:
 /// `(player, cancelable, min, max, cards)`, or `None` for a player other than 0 or 1.
 #[allow(clippy::type_complexity)]
-fn select_candidates(cx: &mut Cx<'_>, is_target: bool) -> Result<Option<(u8, bool, u16, u16, Vec<crate::ids::CardId>)>, ScriptError> {
+fn select_candidates(
+    cx: &mut Cx<'_>,
+    is_target: bool,
+) -> Result<Option<(u8, bool, u16, u16, Vec<crate::ids::CardId>)>, ScriptError> {
     use crate::script::lua::{ObjKind, ObjRef};
     cx.check_action_permission()?;
     cx.check_count(8)?;
@@ -3080,9 +3426,13 @@ fn select_candidates(cx: &mut Cx<'_>, is_target: bool) -> Result<Option<(u8, boo
         lastarg = 9;
     }
     let (ex_card, ex_group) = match cx.object(lastarg) {
-        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Deleted) => {
+            return Err(ScriptError::new("Attempting to access deleted object."))
+        }
         Some(ObjRef::Live(ObjKind::Card, id)) => (Some(crate::ids::CardId(id)), Vec::new()),
-        Some(ObjRef::Live(ObjKind::Group, id)) => (None, duel(cx)?.group_cards(crate::ids::GroupId(id))),
+        Some(ObjRef::Live(ObjKind::Group, id)) => {
+            (None, duel(cx)?.group_cards(crate::ids::GroupId(id)))
+        }
         _ if cx.is_nil(lastarg) || cx.arg_count() < lastarg => (None, Vec::new()),
         _ => return Err(cx.param_error_for(lastarg, "Card")),
     };
@@ -3130,7 +3480,9 @@ fn cancelable_arg(cx: &Cx<'_>) -> bool {
 
 /// `Duel.SelectMatchingCard(player, f, self, location1, location2, min, max[, cancelable], exception, ...)`.
 fn select_matching_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let Some((player, cancelable, min, max, cards)) = select_candidates(cx, false)? else { return Ok(Flow::Return) };
+    let Some((player, cancelable, min, max, cards)) = select_candidates(cx, false)? else {
+        return Ok(Flow::Return);
+    };
     duel(cx)?.start_select_cards(player, cancelable, min, max, cards);
     Ok(Flow::YieldThen(select_matching_card_done))
 }
@@ -3148,7 +3500,9 @@ fn select_matching_card_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Duel.SelectTarget(player, f, self, location1, location2, min, max[, cancelable], exception, ...)`.
 fn select_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let Some((player, cancelable, min, max, cards)) = select_candidates(cx, true)? else { return Ok(Flow::Return) };
+    let Some((player, cancelable, min, max, cards)) = select_candidates(cx, true)? else {
+        return Ok(Flow::Return);
+    };
     duel(cx)?.start_select_cards(player, cancelable, min, max, cards);
     Ok(Flow::YieldThen(select_target_done))
 }
@@ -3174,7 +3528,9 @@ fn select_target_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Duel.GetFirstTarget()`: every target card of the current link.
 fn get_first_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let Some(cards) = duel(cx)?.chain_target_cards() else { return Ok(Flow::Return) };
+    let Some(cards) = duel(cx)?.chain_target_cards() else {
+        return Ok(Flow::Return);
+    };
     for c in cards {
         let h = duel(cx)?.card_handle(c);
         cx.push_object(&h);
@@ -3188,9 +3544,13 @@ fn set_target_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
     cx.check_count(1)?;
     let (cards, group) = match cx.object(1) {
-        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Deleted) => {
+            return Err(ScriptError::new("Attempting to access deleted object."))
+        }
         Some(ObjRef::Live(ObjKind::Card, id)) => (vec![crate::ids::CardId(id)], false),
-        Some(ObjRef::Live(ObjKind::Group, id)) => (duel(cx)?.group_cards(crate::ids::GroupId(id)), true),
+        Some(ObjRef::Live(ObjKind::Group, id)) => {
+            (duel(cx)?.group_cards(crate::ids::GroupId(id)), true)
+        }
         _ => return Err(cx.param_error_for(1, "Card")),
     };
     duel(cx)?.add_chain_targets(&cards, true, group);
@@ -3240,7 +3600,11 @@ fn get_chain_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
             }
             ChainInfo::Bool(b) => cx.push_boolean(b),
             ChainInfo::Setcodes(codes) => {
-                let pairs: Vec<(i64, i64)> = codes.into_iter().enumerate().map(|(i, code)| (i64::try_from(i + 1).unwrap_or(0), i64::from(code))).collect();
+                let pairs: Vec<(i64, i64)> = codes
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, code)| (i64::try_from(i + 1).unwrap_or(0), i64::from(code)))
+                    .collect();
                 cx.push_integer_map(&pairs);
             }
             ChainInfo::Effect(None) | ChainInfo::Group(None) => cx.push_nil(),
@@ -3260,7 +3624,9 @@ fn card_or_group(cx: &mut Cx<'_>, idx: i32) -> Result<Vec<crate::ids::CardId>, S
     match cx.object(idx) {
         Some(ObjRef::Deleted) => Err(ScriptError::new("Attempting to access deleted object.")),
         Some(ObjRef::Live(ObjKind::Card, id)) => Ok(vec![crate::ids::CardId(id)]),
-        Some(ObjRef::Live(ObjKind::Group, id)) => Ok(duel(cx)?.group_cards(crate::ids::GroupId(id))),
+        Some(ObjRef::Live(ObjKind::Group, id)) => {
+            Ok(duel(cx)?.group_cards(crate::ids::GroupId(id)))
+        }
         _ => Err(cx.param_error_for(idx, "Card\" or \"Group")),
     }
 }
@@ -3316,7 +3682,11 @@ fn select_option(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 fn select_option_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let player = u8::from_lua(cx, 1)?;
-    let hint = if cx.is_boolean(2) { bool::from_lua(cx, 2)? } else { true };
+    let hint = if cx.is_boolean(2) {
+        bool::from_lua(cx, 2)?
+    } else {
+        true
+    };
     let (ret, chosen) = duel(cx)?.select_option_chosen();
     if hint {
         if let Some(opt) = chosen {
@@ -3378,7 +3748,15 @@ fn sendto_hand(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let reason = u32::from_lua(cx, 3)?;
     let reason_player = Option::<u8>::from_lua(cx, 4)?;
     let cards = card_or_group(cx, 1)?;
-    duel(cx)?.send_to(cards, crate::field::HAND, reason, player, 0, crate::types::constants::POS_FACEUP as u32, reason_player);
+    duel(cx)?.send_to(
+        cards,
+        crate::field::HAND,
+        reason,
+        player,
+        0,
+        crate::types::constants::POS_FACEUP as u32,
+        reason_player,
+    );
     Ok(Flow::YieldThen(draw_done))
 }
 
@@ -3394,7 +3772,15 @@ fn sendto_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let reason = u32::from_lua(cx, 4)?;
     let reason_player = Option::<u8>::from_lua(cx, 5)?;
     let cards = card_or_group(cx, 1)?;
-    duel(cx)?.send_to(cards, crate::field::DECK, reason, player, sequence.cast_unsigned(), crate::types::constants::POS_FACEUP as u32, reason_player);
+    duel(cx)?.send_to(
+        cards,
+        crate::field::DECK,
+        reason,
+        player,
+        sequence.cast_unsigned(),
+        crate::types::constants::POS_FACEUP as u32,
+        reason_player,
+    );
     Ok(Flow::YieldThen(draw_done))
 }
 
@@ -3409,7 +3795,15 @@ fn sendto_extra_p(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let reason = u32::from_lua(cx, 3)?;
     let reason_player = Option::<u8>::from_lua(cx, 4)?;
     let cards = card_or_group(cx, 1)?;
-    duel(cx)?.send_to(cards, crate::field::EXTRA, reason, player, 0, crate::types::constants::POS_FACEUP as u32, reason_player);
+    duel(cx)?.send_to(
+        cards,
+        crate::field::EXTRA,
+        reason,
+        player,
+        0,
+        crate::types::constants::POS_FACEUP as u32,
+        reason_player,
+    );
     Ok(Flow::YieldThen(draw_done))
 }
 
@@ -3422,7 +3816,15 @@ fn remove(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let player = Option::<u8>::from_lua(cx, 4)?.unwrap_or(2);
     let reason_player = Option::<u8>::from_lua(cx, 5)?;
     let cards = card_or_group(cx, 1)?;
-    duel(cx)?.send_to(cards, crate::field::REMOVED, reason, player, 0, u32::from(position), reason_player);
+    duel(cx)?.send_to(
+        cards,
+        crate::field::REMOVED,
+        reason,
+        player,
+        0,
+        u32::from(position),
+        reason_player,
+    );
     Ok(Flow::YieldThen(draw_done))
 }
 
@@ -3431,7 +3833,8 @@ fn destroy(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
     cx.check_count(2)?;
     let reason = u32::from_lua(cx, 2)?;
-    let dest = Option::<u16>::from_lua(cx, 3)?.unwrap_or(crate::types::constants::LOCATION_GRAVE as u16);
+    let dest =
+        Option::<u16>::from_lua(cx, 3)?.unwrap_or(crate::types::constants::LOCATION_GRAVE as u16);
     let reason_player = Option::<u8>::from_lua(cx, 4)?;
     let cards = card_or_group(cx, 1)?;
     duel(cx)?.destroy(cards, reason, dest, reason_player);
@@ -3496,10 +3899,16 @@ fn disable_selfdes_check(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Duel.GetRandomNumber(max)` or `Duel.GetRandomNumber(min, max)`.
 fn get_random_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
-    let (lo, hi) = if cx.arg_count() > 1 { (u32::from_lua(cx, 1)?, u32::from_lua(cx, 2)?) } else { (0, u32::from_lua(cx, 1)?) };
+    let (lo, hi) = if cx.arg_count() > 1 {
+        (u32::from_lua(cx, 1)?, u32::from_lua(cx, 2)?)
+    } else {
+        (0, u32::from_lua(cx, 1)?)
+    };
     let (lo, hi) = (lo as i32, hi as i32);
     if lo > hi {
-        return Err(ScriptError::new("Parameter 1 should not be greater than parameter 2."));
+        return Err(ScriptError::new(
+            "Parameter 1 should not be greater than parameter 2.",
+        ));
     }
     let v = duel(cx)?.random_in_range(lo, hi);
     cx.push_integer(i64::from(v));
@@ -3509,7 +3918,11 @@ fn get_random_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Duel.CheckLocation(player, location, sequence)`.
 fn check_location(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(3)?;
-    let (player, location, sequence) = (u8::from_lua(cx, 1)?, u16::from_lua(cx, 2)?, u32::from_lua(cx, 3)?);
+    let (player, location, sequence) = (
+        u8::from_lua(cx, 1)?,
+        u16::from_lua(cx, 2)?,
+        u32::from_lua(cx, 3)?,
+    );
     if player > 1 {
         return Ok(Flow::Return);
     }
@@ -3549,14 +3962,23 @@ fn sendto(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let location = u16::from_lua(cx, 2)?;
     let reason = u32::from_lua(cx, 3)?;
     let pos = Option::<u8>::from_lua(cx, 4)?.unwrap_or(crate::types::constants::POS_FACEUP as u8);
-    let player = Option::<u8>::from_lua(cx, 5)?.unwrap_or(crate::types::constants::PLAYER_NONE as u8);
+    let player =
+        Option::<u8>::from_lua(cx, 5)?.unwrap_or(crate::types::constants::PLAYER_NONE as u8);
     if u64::from(player) > crate::types::constants::PLAYER_NONE {
         return Ok(Flow::Return);
     }
     let sequence = Option::<u32>::from_lua(cx, 6)?.unwrap_or(0);
     let reason_player = Option::<u8>::from_lua(cx, 7)?;
     let cards = card_or_group(cx, 1)?;
-    duel(cx)?.send_to_any(cards, location as u8, reason, player, sequence, u32::from(pos), reason_player);
+    duel(cx)?.send_to_any(
+        cards,
+        location as u8,
+        reason,
+        player,
+        sequence,
+        u32::from(pos),
+        reason_player,
+    );
     Ok(Flow::YieldThen(draw_done))
 }
 
@@ -3573,7 +3995,11 @@ fn remove_cards(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn discard_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
     cx.check_count(3)?;
-    let (player, count, reason) = (u8::from_lua(cx, 1)?, u16::from_lua(cx, 2)?, u32::from_lua(cx, 3)?);
+    let (player, count, reason) = (
+        u8::from_lua(cx, 1)?,
+        u16::from_lua(cx, 2)?,
+        u32::from_lua(cx, 3)?,
+    );
     if player > 1 {
         return Err(ScriptError::new("Parameter 1 should be a player."));
     }
@@ -3663,7 +4089,11 @@ fn return_to_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Duel.ChangeAttackTarget(target[, ignore])`.
 fn change_attack_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
-    let target = if cx.is_nil(1) { None } else { Some(crate::ids::CardId::from_lua(cx, 1)?) };
+    let target = if cx.is_nil(1) {
+        None
+    } else {
+        Some(crate::ids::CardId::from_lua(cx, 1)?)
+    };
     let ignore = Option::<bool>::from_lua(cx, 2)?.unwrap_or(false);
     let done = duel(cx)?.script_change_attack_target(target, ignore);
     cx.push_boolean(done);
@@ -3676,7 +4106,9 @@ fn change_attacker(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = crate::ids::CardId::from_lua(cx, 1)?;
     let ignore = Option::<bool>::from_lua(cx, 2)?.unwrap_or(false);
     if duel(cx)?.battle_cards().0.is_none() {
-        return Err(ScriptError::new("Duel.ChangeAttacker needs a battle in progress"));
+        return Err(ScriptError::new(
+            "Duel.ChangeAttacker needs a battle in progress",
+        ));
     }
     duel(cx)?.script_change_attacker(card, ignore);
     Ok(Flow::Return)
@@ -3685,7 +4117,11 @@ fn change_attacker(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Duel.ChainAttack([target])`.
 fn chain_attack(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let set = cx.arg_count() > 0;
-    let target = if set { Some(crate::ids::CardId::from_lua(cx, 1)?) } else { None };
+    let target = if set {
+        Some(crate::ids::CardId::from_lua(cx, 1)?)
+    } else {
+        None
+    };
     duel(cx)?.script_start_chain_attack(target, set);
     Ok(Flow::Return)
 }
@@ -3716,7 +4152,9 @@ fn swap_control(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let second_ok = match cx.object(2) {
         Some(ObjRef::Live(ObjKind::Card, _)) => first_is_card,
         Some(ObjRef::Live(ObjKind::Group, _)) => !first_is_card,
-        Some(ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(ObjRef::Deleted) => {
+            return Err(ScriptError::new("Attempting to access deleted object."))
+        }
         _ => false,
     };
     if !second_ok {
@@ -3744,7 +4182,11 @@ fn hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Duel.GetCurrentChain([real])`.
 fn get_current_chain(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let real = if cx.arg_count() >= 1 && !cx.is_nil(1) { bool::from_lua(cx, 1)? } else { false };
+    let real = if cx.arg_count() >= 1 && !cx.is_nil(1) {
+        bool::from_lua(cx, 1)?
+    } else {
+        false
+    };
     let n = duel(cx)?.current_chain_count(real);
     cx.push_integer(i64::from(n));
     Ok(Flow::Return)
@@ -3766,13 +4208,19 @@ fn set_operation_info_impl(cx: &mut Cx<'_>, possible: bool) -> Result<Flow, Scri
     cx.check_count(6)?;
     let ct = u32::from_lua(cx, 1)?;
     let cate = u64::from_lua(cx, 2)?;
-    let (count, player, param) = (u8::from_lua(cx, 4)?, u8::from_lua(cx, 5)?, i32::from_lua(cx, 6)?);
+    let (count, player, param) = (
+        u8::from_lua(cx, 4)?,
+        u8::from_lua(cx, 5)?,
+        i32::from_lua(cx, 6)?,
+    );
     if !duel(cx)?.chain_exists(ct) {
         return Ok(Flow::Return);
     }
     let cards = match cx.object(3) {
         Some(ObjRef::Live(ObjKind::Card, id)) => Some(vec![crate::ids::CardId(id)]),
-        Some(ObjRef::Live(ObjKind::Group, id)) => Some(duel(cx)?.group_cards(crate::ids::GroupId(id))),
+        Some(ObjRef::Live(ObjKind::Group, id)) => {
+            Some(duel(cx)?.group_cards(crate::ids::GroupId(id)))
+        }
         _ => None,
     };
     let group = match cards {
@@ -3896,7 +4344,10 @@ pub fn register(state: &mut State) {
             ("GetPlayerEffect", get_player_effect),
             ("Damage", damage),
             ("PayLPCost", pay_lp_cost),
-            ("IsPlayerCanSpecialSummonMonster", is_player_can_special_summon_monster),
+            (
+                "IsPlayerCanSpecialSummonMonster",
+                is_player_can_special_summon_monster,
+            ),
             ("CreateToken", create_token),
             ("SSet", sset),
             ("GetMZoneCount", get_mzone_count),
@@ -3934,7 +4385,10 @@ pub fn register(state: &mut State) {
             ("SetFusionMaterial", set_fusion_material),
             ("GetChainMaterial", get_chain_material),
             ("IsPlayerCanPendulumSummon", is_player_can_pendulum_summon),
-            ("IsPlayerCanProcedureSummonGroup", is_player_can_procedure_summon_group),
+            (
+                "IsPlayerCanProcedureSummonGroup",
+                is_player_can_procedure_summon_group,
+            ),
             ("ProcedureSummonGroup", procedure_summon_group),
             ("MSet", mset),
             ("GetUsableMZoneCount", get_usable_mzone_count),
@@ -3975,8 +4429,14 @@ pub fn register(state: &mut State) {
             ("CanPlayerSetMonster", can_player_set_monster),
             ("IsPlayerCanFlipSummon", is_player_can_flip_summon),
             ("IsPlayerCanSpecialSummon", is_player_can_special_summon),
-            ("IsPlayerCanSpecialSummonCount", is_player_can_special_summon_count),
-            ("IsPlayerCanAdditionalSummon", is_player_can_additional_summon),
+            (
+                "IsPlayerCanSpecialSummonCount",
+                is_player_can_special_summon_count,
+            ),
+            (
+                "IsPlayerCanAdditionalSummon",
+                is_player_can_additional_summon,
+            ),
             ("Win", win),
             ("GetStartingHand", get_starting_hand),
             ("CheckSummonedCount", check_summoned_count),
@@ -4047,7 +4507,10 @@ pub fn register(state: &mut State) {
             ("GetDiceResult", get_dice_result),
             ("SortDeckbottom", sort_deckbottom),
             ("IsPlayerCanDiscardDeck", is_player_can_discard_deck),
-            ("IsPlayerCanDiscardDeckAsCost", is_player_can_discard_deck_as_cost),
+            (
+                "IsPlayerCanDiscardDeckAsCost",
+                is_player_can_discard_deck_as_cost,
+            ),
             ("RegisterEffect", register_effect),
             ("GetReasonEffect", get_reason_effect),
             ("GetDuelType", get_duel_type),

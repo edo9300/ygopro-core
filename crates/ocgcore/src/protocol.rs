@@ -287,7 +287,11 @@ impl Request {
     #[must_use]
     pub fn from_message(m: &Message) -> Option<Self> {
         let (player, shape) = shape_of(m)?;
-        Some(Self { player, shape, message: m.clone() })
+        Some(Self {
+            player,
+            shape,
+            message: m.clone(),
+        })
     }
 
     /// Checks `response` against this request and returns the bytes the processor parses.
@@ -303,37 +307,195 @@ impl Request {
 fn shape_of(m: &Message) -> Option<(u8, Shape)> {
     use Message as M;
     Some(match m {
-        M::SelectIdleCmd { player, summonable, spsummonable, repositionable, msetable, ssetable, activatable, to_bp, to_ep, shuffle } => (
+        M::SelectIdleCmd {
+            player,
+            summonable,
+            spsummonable,
+            repositionable,
+            msetable,
+            ssetable,
+            activatable,
+            to_bp,
+            to_ep,
+            shuffle,
+        } => (
             *player,
             Shape::Idle {
-                counts: [summonable.len(), spsummonable.len(), repositionable.len(), msetable.len(), ssetable.len(), activatable.len()],
+                counts: [
+                    summonable.len(),
+                    spsummonable.len(),
+                    repositionable.len(),
+                    msetable.len(),
+                    ssetable.len(),
+                    activatable.len(),
+                ],
                 to_battle: *to_bp != 0,
                 to_end: *to_ep != 0,
                 shuffle: *shuffle != 0,
             },
         ),
-        M::SelectBattleCmd { player, activatable, attackable, to_m2, to_ep } => (*player, Shape::Battle { activate: activatable.len(), attack: attackable.len(), to_main2: *to_m2 != 0, to_end: *to_ep != 0 }),
-        M::SelectChain { player, forced, chains, .. } => (*player, Shape::Chain { options: chains.len(), forced: *forced != 0 }),
+        M::SelectBattleCmd {
+            player,
+            activatable,
+            attackable,
+            to_m2,
+            to_ep,
+        } => (
+            *player,
+            Shape::Battle {
+                activate: activatable.len(),
+                attack: attackable.len(),
+                to_main2: *to_m2 != 0,
+                to_end: *to_ep != 0,
+            },
+        ),
+        M::SelectChain {
+            player,
+            forced,
+            chains,
+            ..
+        } => (
+            *player,
+            Shape::Chain {
+                options: chains.len(),
+                forced: *forced != 0,
+            },
+        ),
         M::SelectYesNo { player, .. } | M::SelectEffectYn { player, .. } => (*player, Shape::YesNo),
         M::SelectOption { player, options } => (*player, Shape::Choice { n: options.0.len() }),
-        M::SelectCard { player, cancelable, min, max, cards } => (*player, Shape::Cards { n: cards.len(), min: *min, max: *max, cancelable: *cancelable != 0, worth: Vec::new() }),
-        M::SelectTribute { player, cancelable, min, max, cards } => {
-            (*player, Shape::Cards { n: cards.len(), min: *min, max: *max, cancelable: *cancelable != 0, worth: cards.iter().map(|c| u32::from(c.release_param)).collect() })
-        }
-        M::SelectUnselectCard { player, finishable, cancelable, cards, unselect, .. } => {
-            (*player, Shape::Unselect { selectable: cards.len(), selected: unselect.len(), finishable: *finishable != 0, cancelable: *cancelable != 0 })
-        }
-        M::SelectSum { player, exact, target, min, max, must, cards } => {
+        M::SelectCard {
+            player,
+            cancelable,
+            min,
+            max,
+            cards,
+        } => (
+            *player,
+            Shape::Cards {
+                n: cards.len(),
+                min: *min,
+                max: *max,
+                cancelable: *cancelable != 0,
+                worth: Vec::new(),
+            },
+        ),
+        M::SelectTribute {
+            player,
+            cancelable,
+            min,
+            max,
+            cards,
+        } => (
+            *player,
+            Shape::Cards {
+                n: cards.len(),
+                min: *min,
+                max: *max,
+                cancelable: *cancelable != 0,
+                worth: cards.iter().map(|c| u32::from(c.release_param)).collect(),
+            },
+        ),
+        M::SelectUnselectCard {
+            player,
+            finishable,
+            cancelable,
+            cards,
+            unselect,
+            ..
+        } => (
+            *player,
+            Shape::Unselect {
+                selectable: cards.len(),
+                selected: unselect.len(),
+                finishable: *finishable != 0,
+                cancelable: *cancelable != 0,
+            },
+        ),
+        M::SelectSum {
+            player,
+            exact,
+            target,
+            min,
+            max,
+            must,
+            cards,
+        } => {
             // the message carries `exact = (max == 0)` and `max = max(max, min)`
             let max = if *exact != 0 { 0 } else { *max as i32 };
-            (*player, Shape::Sum { target: *target as i32, min: *min as i32, max, must: must.iter().map(|c| c.param).collect(), params: cards.iter().map(|c| c.param).collect() })
+            (
+                *player,
+                Shape::Sum {
+                    target: *target as i32,
+                    min: *min as i32,
+                    max,
+                    must: must.iter().map(|c| c.param).collect(),
+                    params: cards.iter().map(|c| c.param).collect(),
+                },
+            )
         }
-        M::SelectPlace { player, count, flag } | M::SelectDisfield { player, count, flag } => (*player, Shape::Zones { count: usize::from(*count), available: free_zones(*player, *flag) }),
-        M::SelectPosition { player, positions, .. } => (*player, Shape::Position { positions: u32::from(*positions) }),
-        M::SelectCounter { player, count, cards, .. } => (*player, Shape::Counters { holders: cards.iter().map(|c| c.counters).collect(), total: u32::from(*count) }),
-        M::SortCard { player, cards } | M::SortChain { player, cards } => (*player, Shape::Order { n: cards.len() }),
-        M::AnnounceRace { player, count, available } => (*player, Shape::Mask { count: u32::from(*count), available: *available, narrow: false }),
-        M::AnnounceAttrib { player, count, available } => (*player, Shape::Mask { count: u32::from(*count), available: u64::from(*available), narrow: true }),
+        M::SelectPlace {
+            player,
+            count,
+            flag,
+        }
+        | M::SelectDisfield {
+            player,
+            count,
+            flag,
+        } => (
+            *player,
+            Shape::Zones {
+                count: usize::from(*count),
+                available: free_zones(*player, *flag),
+            },
+        ),
+        M::SelectPosition {
+            player, positions, ..
+        } => (
+            *player,
+            Shape::Position {
+                positions: u32::from(*positions),
+            },
+        ),
+        M::SelectCounter {
+            player,
+            count,
+            cards,
+            ..
+        } => (
+            *player,
+            Shape::Counters {
+                holders: cards.iter().map(|c| c.counters).collect(),
+                total: u32::from(*count),
+            },
+        ),
+        M::SortCard { player, cards } | M::SortChain { player, cards } => {
+            (*player, Shape::Order { n: cards.len() })
+        }
+        M::AnnounceRace {
+            player,
+            count,
+            available,
+        } => (
+            *player,
+            Shape::Mask {
+                count: u32::from(*count),
+                available: *available,
+                narrow: false,
+            },
+        ),
+        M::AnnounceAttrib {
+            player,
+            count,
+            available,
+        } => (
+            *player,
+            Shape::Mask {
+                count: u32::from(*count),
+                available: u64::from(*available),
+                narrow: true,
+            },
+        ),
         M::AnnounceCard { player, .. } => (*player, Shape::Code),
         M::AnnounceNumber { player, options } => (*player, Shape::Choice { n: options.0.len() }),
         M::RockPaperScissors { player } => (*player, Shape::Hand),
@@ -348,12 +510,18 @@ fn free_zones(player: u8, flag: u32) -> Vec<ZoneChoice> {
     for (shift, controller) in [(0u32, player), (16, 1 - player.min(1))] {
         for seq in 0..7u8 {
             if flag & (1 << (u32::from(seq) + shift)) == 0 {
-                v.push(ZoneChoice { controller, zone: ZoneKind::Monster(seq) });
+                v.push(ZoneChoice {
+                    controller,
+                    zone: ZoneKind::Monster(seq),
+                });
             }
         }
         for seq in 0..8u8 {
             if flag & (1 << (u32::from(seq) + 8 + shift)) == 0 {
-                v.push(ZoneChoice { controller, zone: ZoneKind::Spell(seq) });
+                v.push(ZoneChoice {
+                    controller,
+                    zone: ZoneKind::Spell(seq),
+                });
             }
         }
     }
@@ -363,35 +531,111 @@ fn free_zones(player: u8, flag: u32) -> Vec<ZoneChoice> {
 fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse> {
     let i32le = |v: i32| v.to_le_bytes().to_vec();
     let command = |cmd: u32, index: usize| -> Result<Vec<u8>, InvalidResponse> {
-        let index = u32::try_from(index).ok().filter(|i| *i <= 0xffff).ok_or_else(|| InvalidResponse::Illegal("index out of range".into()))?;
+        let index = u32::try_from(index)
+            .ok()
+            .filter(|i| *i <= 0xffff)
+            .ok_or_else(|| InvalidResponse::Illegal("index out of range".into()))?;
         Ok(((index << 16) | cmd).to_le_bytes().to_vec())
     };
-    let in_list = |index: usize, len: usize, what: &str| if index < len { Ok(()) } else { illegal(format!("{what} index {index} is out of range (0..{len})")) };
-    let wrong = || Err(InvalidResponse::WrongKind { response: response.kind() });
+    let in_list = |index: usize, len: usize, what: &str| {
+        if index < len {
+            Ok(())
+        } else {
+            illegal(format!("{what} index {index} is out of range (0..{len})"))
+        }
+    };
+    let wrong = || {
+        Err(InvalidResponse::WrongKind {
+            response: response.kind(),
+        })
+    };
     match (shape, response) {
-        (Shape::Idle { counts, .. }, Response::Summon(i)) => in_list(*i, counts[0], "summon").and_then(|()| command(0, *i)),
-        (Shape::Idle { counts, .. }, Response::SpecialSummon(i)) => in_list(*i, counts[1], "special summon").and_then(|()| command(1, *i)),
-        (Shape::Idle { counts, .. }, Response::Reposition(i)) => in_list(*i, counts[2], "reposition").and_then(|()| command(2, *i)),
-        (Shape::Idle { counts, .. }, Response::MonsterSet(i)) => in_list(*i, counts[3], "monster set").and_then(|()| command(3, *i)),
-        (Shape::Idle { counts, .. }, Response::SpellSet(i)) => in_list(*i, counts[4], "spell set").and_then(|()| command(4, *i)),
-        (Shape::Idle { counts, .. }, Response::Activate(i)) => in_list(*i, counts[5], "activation").and_then(|()| command(5, *i)),
-        (Shape::Idle { to_battle, .. }, Response::ToBattle) => if *to_battle { command(6, 0) } else { illegal("the Battle Phase cannot be entered") },
-        (Shape::Idle { to_end, .. }, Response::ToEnd) => if *to_end { command(7, 0) } else { illegal("the turn cannot be ended") },
-        (Shape::Idle { shuffle, .. }, Response::Shuffle) => if *shuffle { command(8, 0) } else { illegal("the hand cannot be shuffled") },
-        (Shape::Battle { activate, .. }, Response::Activate(i)) => in_list(*i, *activate, "activation").and_then(|()| command(0, *i)),
-        (Shape::Battle { attack, .. }, Response::Attack(i)) => in_list(*i, *attack, "attacker").and_then(|()| command(1, *i)),
-        (Shape::Battle { to_main2, .. }, Response::ToMain2) => if *to_main2 { command(2, 0) } else { illegal("Main Phase 2 cannot be entered") },
-        (Shape::Battle { to_end, .. }, Response::ToEnd) => if *to_end { command(3, 0) } else { illegal("the turn cannot be ended") },
-        (Shape::Chain { options, .. }, Response::Index(i)) => in_list(*i, *options, "chain option").map(|()| i32le(*i as i32)),
-        (Shape::Chain { forced, .. }, Response::Pass) => if *forced { illegal("this chain window is forced") } else { Ok(i32le(-1)) },
+        (Shape::Idle { counts, .. }, Response::Summon(i)) => {
+            in_list(*i, counts[0], "summon").and_then(|()| command(0, *i))
+        }
+        (Shape::Idle { counts, .. }, Response::SpecialSummon(i)) => {
+            in_list(*i, counts[1], "special summon").and_then(|()| command(1, *i))
+        }
+        (Shape::Idle { counts, .. }, Response::Reposition(i)) => {
+            in_list(*i, counts[2], "reposition").and_then(|()| command(2, *i))
+        }
+        (Shape::Idle { counts, .. }, Response::MonsterSet(i)) => {
+            in_list(*i, counts[3], "monster set").and_then(|()| command(3, *i))
+        }
+        (Shape::Idle { counts, .. }, Response::SpellSet(i)) => {
+            in_list(*i, counts[4], "spell set").and_then(|()| command(4, *i))
+        }
+        (Shape::Idle { counts, .. }, Response::Activate(i)) => {
+            in_list(*i, counts[5], "activation").and_then(|()| command(5, *i))
+        }
+        (Shape::Idle { to_battle, .. }, Response::ToBattle) => {
+            if *to_battle {
+                command(6, 0)
+            } else {
+                illegal("the Battle Phase cannot be entered")
+            }
+        }
+        (Shape::Idle { to_end, .. }, Response::ToEnd) => {
+            if *to_end {
+                command(7, 0)
+            } else {
+                illegal("the turn cannot be ended")
+            }
+        }
+        (Shape::Idle { shuffle, .. }, Response::Shuffle) => {
+            if *shuffle {
+                command(8, 0)
+            } else {
+                illegal("the hand cannot be shuffled")
+            }
+        }
+        (Shape::Battle { activate, .. }, Response::Activate(i)) => {
+            in_list(*i, *activate, "activation").and_then(|()| command(0, *i))
+        }
+        (Shape::Battle { attack, .. }, Response::Attack(i)) => {
+            in_list(*i, *attack, "attacker").and_then(|()| command(1, *i))
+        }
+        (Shape::Battle { to_main2, .. }, Response::ToMain2) => {
+            if *to_main2 {
+                command(2, 0)
+            } else {
+                illegal("Main Phase 2 cannot be entered")
+            }
+        }
+        (Shape::Battle { to_end, .. }, Response::ToEnd) => {
+            if *to_end {
+                command(3, 0)
+            } else {
+                illegal("the turn cannot be ended")
+            }
+        }
+        (Shape::Chain { options, .. }, Response::Index(i)) => {
+            in_list(*i, *options, "chain option").map(|()| i32le(*i as i32))
+        }
+        (Shape::Chain { forced, .. }, Response::Pass) => {
+            if *forced {
+                illegal("this chain window is forced")
+            } else {
+                Ok(i32le(-1))
+            }
+        }
         (Shape::YesNo, Response::Bool(b)) => Ok(i32le(i32::from(*b))),
-        (Shape::Choice { n }, Response::Index(i)) => in_list(*i, *n, "choice").map(|()| i32le(*i as i32)),
-        (Shape::Cards { n, min, max, worth, .. }, Response::Cards(sel)) => {
+        (Shape::Choice { n }, Response::Index(i)) => {
+            in_list(*i, *n, "choice").map(|()| i32le(*i as i32))
+        }
+        (
+            Shape::Cards {
+                n, min, max, worth, ..
+            },
+            Response::Cards(sel),
+        ) => {
             distinct(sel, *n, "card")?;
             if worth.is_empty() {
                 let count = sel.len() as u64;
                 if count < u64::from(*min) || count > u64::from(*max) {
-                    return illegal(format!("{count} cards selected, between {min} and {max} required"));
+                    return illegal(format!(
+                        "{count} cards selected, between {min} and {max} required"
+                    ));
                 }
             } else {
                 let value: u32 = sel.iter().map(|&i| worth[i]).sum();
@@ -401,22 +645,66 @@ fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse
             }
             Ok(card_indices(sel))
         }
-        (Shape::Sum { target, min, max, must, params }, Response::Cards(sel)) => {
+        (
+            Shape::Sum {
+                target,
+                min,
+                max,
+                must,
+                params,
+            },
+            Response::Cards(sel),
+        ) => {
             distinct(sel, params.len(), "card")?;
-            let all: Vec<u32> = must.iter().copied().chain(sel.iter().map(|&i| params[i])).collect();
+            let all: Vec<u32> = must
+                .iter()
+                .copied()
+                .chain(sel.iter().map(|&i| params[i]))
+                .collect();
             if !crate::processor::sum_selection_ok(&all, sel.len(), *target, *min, *max) {
                 return illegal(format!("the selected cards do not make {target}"));
             }
             Ok(card_indices(sel))
         }
-        (Shape::Cards { cancelable, min, .. }, Response::Cancel) => if *cancelable || *min == 0 { Ok(i32le(-1)) } else { illegal("this selection cannot be canceled") },
-        (Shape::Unselect { selectable, selected, .. }, Response::Pick(i)) => {
+        (
+            Shape::Cards {
+                cancelable, min, ..
+            },
+            Response::Cancel,
+        ) => {
+            if *cancelable || *min == 0 {
+                Ok(i32le(-1))
+            } else {
+                illegal("this selection cannot be canceled")
+            }
+        }
+        (
+            Shape::Unselect {
+                selectable,
+                selected,
+                ..
+            },
+            Response::Pick(i),
+        ) => {
             in_list(*i, selectable + selected, "card")?;
             let mut v = i32le(1);
             v.extend_from_slice(&i32le(*i as i32));
             Ok(v)
         }
-        (Shape::Unselect { finishable, cancelable, .. }, Response::Finish) => if *finishable || *cancelable { Ok(i32le(-1)) } else { illegal("the selection cannot be finished yet") },
+        (
+            Shape::Unselect {
+                finishable,
+                cancelable,
+                ..
+            },
+            Response::Finish,
+        ) => {
+            if *finishable || *cancelable {
+                Ok(i32le(-1))
+            } else {
+                illegal("the selection cannot be finished yet")
+            }
+        }
         (Shape::Zones { count, available }, Response::Zones(zones)) => {
             if zones.len() != *count {
                 return illegal(format!("{} zones chosen, {count} required", zones.len()));
@@ -435,11 +723,19 @@ fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse
             Ok(bytes)
         }
         (Shape::Position { positions }, Response::Position(p)) => {
-            if p.count_ones() == 1 && positions & p != 0 { Ok(p.to_le_bytes().to_vec()) } else { illegal(format!("position {p:#x} is not allowed")) }
+            if p.count_ones() == 1 && positions & p != 0 {
+                Ok(p.to_le_bytes().to_vec())
+            } else {
+                illegal(format!("position {p:#x} is not allowed"))
+            }
         }
         (Shape::Counters { holders, total }, Response::Counters(per)) => {
             if per.len() != holders.len() {
-                return illegal(format!("{} counts for {} holders", per.len(), holders.len()));
+                return illegal(format!(
+                    "{} counts for {} holders",
+                    per.len(),
+                    holders.len()
+                ));
             }
             if per.iter().zip(holders).any(|(n, h)| n > h) {
                 return illegal("more counters than a holder has");
@@ -458,14 +754,28 @@ fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse
             Ok(order.iter().map(|&i| i as u8).collect())
         }
         (Shape::Order { .. }, Response::KeepOrder) => Ok(vec![0xff]),
-        (Shape::Mask { count, available, narrow }, Response::Mask(m)) => {
+        (
+            Shape::Mask {
+                count,
+                available,
+                narrow,
+            },
+            Response::Mask(m),
+        ) => {
             if m & !available != 0 {
                 return illegal("a declared value is not available");
             }
             if m.count_ones() != *count {
-                return illegal(format!("{} values declared, {count} required", m.count_ones()));
+                return illegal(format!(
+                    "{} values declared, {count} required",
+                    m.count_ones()
+                ));
             }
-            Ok(if *narrow { (*m as u32).to_le_bytes().to_vec() } else { m.to_le_bytes().to_vec() })
+            Ok(if *narrow {
+                (*m as u32).to_le_bytes().to_vec()
+            } else {
+                m.to_le_bytes().to_vec()
+            })
         }
         (Shape::Code, Response::Code(code)) => Ok(code.to_le_bytes().to_vec()),
         (Shape::Hand, Response::Hand(h)) => Ok(i32le(*h as i32)),
@@ -576,7 +886,11 @@ impl Duel {
     /// # Errors
     /// [`InvalidResponse`] if there is no pending request or the answer does not fit it (the request stays pending).
     pub fn answer(&mut self, response: &Response) -> Result<(), InvalidResponse> {
-        let bytes = self.pending_request.as_ref().ok_or(InvalidResponse::NoRequest)?.encode(response)?;
+        let bytes = self
+            .pending_request
+            .as_ref()
+            .ok_or(InvalidResponse::NoRequest)?
+            .encode(response)?;
         self.pending_request = None;
         self.respond(&bytes);
         Ok(())
@@ -589,30 +903,71 @@ mod tests {
 
     #[test]
     fn idle_commands_encode_like_the_processor_parses_them() {
-        let s = Shape::Idle { counts: [3, 0, 0, 0, 0, 0], to_battle: true, to_end: false, shuffle: false };
-        assert_eq!(encode(&s, &Response::Summon(2)).unwrap(), (2u32 << 16).to_le_bytes());
+        let s = Shape::Idle {
+            counts: [3, 0, 0, 0, 0, 0],
+            to_battle: true,
+            to_end: false,
+            shuffle: false,
+        };
+        assert_eq!(
+            encode(&s, &Response::Summon(2)).unwrap(),
+            (2u32 << 16).to_le_bytes()
+        );
         assert_eq!(encode(&s, &Response::ToBattle).unwrap(), 6u32.to_le_bytes());
         assert!(encode(&s, &Response::Summon(3)).is_err(), "out of range");
         assert!(encode(&s, &Response::ToEnd).is_err(), "not offered");
-        assert!(matches!(encode(&s, &Response::Bool(true)), Err(InvalidResponse::WrongKind { .. })));
+        assert!(matches!(
+            encode(&s, &Response::Bool(true)),
+            Err(InvalidResponse::WrongKind { .. })
+        ));
     }
 
     #[test]
     fn card_selection_is_validated_and_encoded_with_one_byte_indices() {
-        let s = Shape::Cards { n: 4, min: 1, max: 2, cancelable: false, worth: vec![] };
-        assert_eq!(encode(&s, &Response::Cards(vec![0, 3])).unwrap(), [2, 0, 0, 0, 2, 0, 0, 0, 0, 3]);
+        let s = Shape::Cards {
+            n: 4,
+            min: 1,
+            max: 2,
+            cancelable: false,
+            worth: vec![],
+        };
+        assert_eq!(
+            encode(&s, &Response::Cards(vec![0, 3])).unwrap(),
+            [2, 0, 0, 0, 2, 0, 0, 0, 0, 3]
+        );
         assert!(encode(&s, &Response::Cards(vec![])).is_err(), "below min");
-        assert!(encode(&s, &Response::Cards(vec![0, 1, 2])).is_err(), "above max");
-        assert!(encode(&s, &Response::Cards(vec![1, 1])).is_err(), "duplicate");
-        assert!(encode(&s, &Response::Cards(vec![4])).is_err(), "out of range");
+        assert!(
+            encode(&s, &Response::Cards(vec![0, 1, 2])).is_err(),
+            "above max"
+        );
+        assert!(
+            encode(&s, &Response::Cards(vec![1, 1])).is_err(),
+            "duplicate"
+        );
+        assert!(
+            encode(&s, &Response::Cards(vec![4])).is_err(),
+            "out of range"
+        );
         assert!(encode(&s, &Response::Cancel).is_err(), "not cancelable");
     }
 
     #[test]
     fn tributes_are_counted_by_worth() {
-        let s = Shape::Cards { n: 3, min: 2, max: 2, cancelable: false, worth: vec![1, 2, 1] };
-        assert!(encode(&s, &Response::Cards(vec![1])).is_ok(), "one double tribute");
-        assert!(encode(&s, &Response::Cards(vec![0])).is_err(), "worth too little");
+        let s = Shape::Cards {
+            n: 3,
+            min: 2,
+            max: 2,
+            cancelable: false,
+            worth: vec![1, 2, 1],
+        };
+        assert!(
+            encode(&s, &Response::Cards(vec![1])).is_ok(),
+            "one double tribute"
+        );
+        assert!(
+            encode(&s, &Response::Cards(vec![0])).is_err(),
+            "worth too little"
+        );
     }
 
     #[test]
@@ -620,33 +975,78 @@ mod tests {
         // player 1 asks; own Monster Zones 0 and 1 and all own Spell Zones taken, the opponent's all taken but Monster Zone 3
         let flag = 0b11 | (0xff << 8) | (!(1u32 << (16 + 3)) & 0xffff_0000);
         let zones = free_zones(1, flag);
-        assert!(zones.contains(&ZoneChoice { controller: 1, zone: ZoneKind::Monster(2) }));
-        assert!(!zones.contains(&ZoneChoice { controller: 1, zone: ZoneKind::Monster(0) }));
-        assert!(zones.contains(&ZoneChoice { controller: 0, zone: ZoneKind::Monster(3) }));
-        let s = Shape::Zones { count: 1, available: zones };
-        let z = ZoneChoice { controller: 0, zone: ZoneKind::Monster(3) };
+        assert!(zones.contains(&ZoneChoice {
+            controller: 1,
+            zone: ZoneKind::Monster(2)
+        }));
+        assert!(!zones.contains(&ZoneChoice {
+            controller: 1,
+            zone: ZoneKind::Monster(0)
+        }));
+        assert!(zones.contains(&ZoneChoice {
+            controller: 0,
+            zone: ZoneKind::Monster(3)
+        }));
+        let s = Shape::Zones {
+            count: 1,
+            available: zones,
+        };
+        let z = ZoneChoice {
+            controller: 0,
+            zone: ZoneKind::Monster(3),
+        };
         assert_eq!(encode(&s, &Response::Zones(vec![z])).unwrap(), [0, 4, 3]);
-        assert!(encode(&s, &Response::Zones(vec![ZoneChoice { controller: 1, zone: ZoneKind::Monster(0) }])).is_err());
+        assert!(encode(
+            &s,
+            &Response::Zones(vec![ZoneChoice {
+                controller: 1,
+                zone: ZoneKind::Monster(0)
+            }])
+        )
+        .is_err());
     }
 
     #[test]
     fn declarations_and_counters_are_checked() {
-        let s = Shape::Mask { count: 1, available: 0b101, narrow: true };
-        assert_eq!(encode(&s, &Response::Mask(0b100)).unwrap(), 4u32.to_le_bytes());
+        let s = Shape::Mask {
+            count: 1,
+            available: 0b101,
+            narrow: true,
+        };
+        assert_eq!(
+            encode(&s, &Response::Mask(0b100)).unwrap(),
+            4u32.to_le_bytes()
+        );
         assert!(encode(&s, &Response::Mask(0b010)).is_err());
         assert!(encode(&s, &Response::Mask(0b101)).is_err());
-        let s = Shape::Counters { holders: vec![2, 5], total: 3 };
-        assert_eq!(encode(&s, &Response::Counters(vec![1, 2])).unwrap(), [1, 0, 2, 0]);
-        assert!(encode(&s, &Response::Counters(vec![3, 0])).is_err(), "more than the holder has");
-        assert!(encode(&s, &Response::Counters(vec![1, 1])).is_err(), "wrong total");
+        let s = Shape::Counters {
+            holders: vec![2, 5],
+            total: 3,
+        };
+        assert_eq!(
+            encode(&s, &Response::Counters(vec![1, 2])).unwrap(),
+            [1, 0, 2, 0]
+        );
+        assert!(
+            encode(&s, &Response::Counters(vec![3, 0])).is_err(),
+            "more than the holder has"
+        );
+        assert!(
+            encode(&s, &Response::Counters(vec![1, 1])).is_err(),
+            "wrong total"
+        );
     }
 
     #[test]
     fn answering_without_a_request_is_an_error_not_a_panic() {
         struct NoHost;
         impl crate::api::Host for NoHost {
-            fn card_data(&mut self, _: u32) -> Option<crate::api::CardData> { None }
-            fn load_script(&mut self, _: &str) -> Option<std::borrow::Cow<'_, [u8]>> { None }
+            fn card_data(&mut self, _: u32) -> Option<crate::api::CardData> {
+                None
+            }
+            fn load_script(&mut self, _: &str) -> Option<std::borrow::Cow<'_, [u8]>> {
+                None
+            }
         }
         let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).build().unwrap();
         assert_eq!(d.answer(&Response::Pass), Err(InvalidResponse::NoRequest));

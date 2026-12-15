@@ -5,7 +5,6 @@ use crate::api::{Duel, Host};
 use crate::ids::{CardId, EffectId};
 use crate::types::constants as c;
 
-
 /// The `(scard, sumtype, playerid)` summon context some property getters take.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SummonCtx {
@@ -19,7 +18,11 @@ pub(crate) struct SummonCtx {
 
 impl SummonCtx {
     /// No summon context: what the getters' default arguments give.
-    pub(crate) const NONE: Self = Self { scard: None, sumtype: 0, player: 2 };
+    pub(crate) const NONE: Self = Self {
+        scard: None,
+        sumtype: 0,
+        player: 2,
+    };
 }
 const FLAG_SINGLE_RANGE: u32 = 0x0002_0000;
 const FLAG_DELAY: u32 = 0x0001_0000;
@@ -38,8 +41,12 @@ fn second_code(code: u32) -> u32 {
 
 impl Duel {
     fn last_plain_add_code(&mut self, card: CardId) -> Option<EffectId> {
-        let effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), true);
-        effects.into_iter().rev().find(|&e| self.effects[e.0 as usize].operation == 0)
+        let effects =
+            self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), true);
+        effects
+            .into_iter()
+            .rev()
+            .find(|&e| self.effects[e.0 as usize].operation == 0)
     }
 
     /// Upstream: `card::get_code`: the current card name.
@@ -54,7 +61,8 @@ impl Duel {
         let base = self.cards[i].data.code;
         let mut code = base;
         self.cards[i].temp_code = base;
-        let changes = self.card_filter_effect(card, u32::try_from(c::EFFECT_CHANGE_CODE).unwrap(), true);
+        let changes =
+            self.card_filter_effect(card, u32::try_from(c::EFFECT_CHANGE_CODE).unwrap(), true);
         if let Some(&last) = changes.last() {
             code = u32::try_from(self.effect_get_value(last, Some(card), &[])).unwrap_or(0);
         }
@@ -82,7 +90,11 @@ impl Duel {
             return 0;
         };
         let other = u32::try_from(self.effect_get_value(add, Some(card), &[])).unwrap_or(0);
-        if code != other { other } else { 0 }
+        if code != other {
+            other
+        } else {
+            0
+        }
     }
 
     /// Upstream: the `previous.*` recording of `SendTo` (case 2), for a card that is on the field.
@@ -103,12 +115,31 @@ impl Duel {
                 prev.defense = self.card_get_defense(card);
             } else {
                 let old = &self.cards[i].prev_state;
-                (prev.level, prev.rank, prev.attribute, prev.race, prev.attack, prev.defense) = (old.level, old.rank, old.attribute, old.race, old.attack, old.defense);
+                (
+                    prev.level,
+                    prev.rank,
+                    prev.attribute,
+                    prev.race,
+                    prev.attack,
+                    prev.defense,
+                ) = (
+                    old.level,
+                    old.rank,
+                    old.attribute,
+                    old.race,
+                    old.attack,
+                    old.defense,
+                );
             }
         } else {
-            let adds = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), true);
+            let adds =
+                self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_CODE).unwrap(), true);
             let d = &self.cards[i].data;
-            prev.code = if d.alias != 0 && adds.is_empty() { d.alias } else { d.code };
+            prev.code = if d.alias != 0 && adds.is_empty() {
+                d.alias
+            } else {
+                d.code
+            };
             prev.card_type = d.card_type;
             prev.level = d.level;
             prev.rank = d.level;
@@ -117,11 +148,14 @@ impl Duel {
             prev.attack = d.attack;
             prev.defense = d.defense;
             if let Some(&last) = adds.last() {
-                prev.code2 = u32::try_from(self.effect_get_value(last, Some(card), &[])).unwrap_or(0);
+                prev.code2 =
+                    u32::try_from(self.effect_get_value(last, Some(card), &[])).unwrap_or(0);
             }
         }
-        for e in self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_SETCODE).unwrap(), true) {
-            prev.setcodes.push(self.effect_get_value(e, Some(card), &[]) as u16);
+        for e in self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_SETCODE).unwrap(), true)
+        {
+            prev.setcodes
+                .push(self.effect_get_value(e, Some(card), &[]) as u16);
         }
         prev.setcodes.sort_unstable();
         prev.setcodes.dedup();
@@ -133,7 +167,10 @@ impl Duel {
         let i = card.0 as usize;
         let prev = self.cards[i].prev_state.clone();
         let mut set: Vec<u16> = if prev.code != self.cards[i].data.code {
-            self.host_mut().card_data(prev.code).map(|d| d.setcodes).unwrap_or_default()
+            self.host_mut()
+                .card_data(prev.code)
+                .map(|d| d.setcodes)
+                .unwrap_or_default()
         } else {
             self.cards[i].data.setcodes.clone()
         };
@@ -150,11 +187,15 @@ impl Duel {
     pub(crate) fn card_get_set_card(&mut self, card: CardId) -> Vec<u16> {
         let code = self.card_get_code(card);
         let mut set: Vec<u16> = if code != self.cards[card.0 as usize].data.code {
-            self.host_mut().card_data(code).map(|d| d.setcodes).unwrap_or_default()
+            self.host_mut()
+                .card_data(code)
+                .map(|d| d.setcodes)
+                .unwrap_or_default()
         } else {
             self.cards[card.0 as usize].data.setcodes.clone()
         };
-        for e in self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_SETCODE).unwrap(), true) {
+        for e in self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_SETCODE).unwrap(), true)
+        {
             if self.effects[e.0 as usize].operation != 0 {
                 continue;
             }
@@ -175,7 +216,14 @@ impl Duel {
 
     /// Upstream: `card::get_summon_code`: the codes the card has for the summon context.
     pub(crate) fn card_get_summon_codes(&mut self, card: CardId, ctx: SummonCtx) -> Vec<u32> {
-        let effects = self.card_filter_effects(card, &[(c::EFFECT_ADD_CODE, false), (c::EFFECT_REMOVE_CODE, false), (c::EFFECT_CHANGE_CODE, true)]);
+        let effects = self.card_filter_effects(
+            card,
+            &[
+                (c::EFFECT_ADD_CODE, false),
+                (c::EFFECT_REMOVE_CODE, false),
+                (c::EFFECT_CHANGE_CODE, true),
+            ],
+        );
         let mut codes = std::collections::BTreeSet::new();
         let mut changed = false;
         for e in effects {
@@ -186,7 +234,8 @@ impl Duel {
             if operation == 0 || !self.summon_condition(operation, ctx) {
                 continue;
             }
-            let value = u32::try_from(self.effect_get_value(e, Some(card), &[]) & 0xffff_ffff).unwrap_or(0);
+            let value =
+                u32::try_from(self.effect_get_value(e, Some(card), &[]) & 0xffff_ffff).unwrap_or(0);
             if code == c::EFFECT_ADD_CODE {
                 codes.insert(value);
             } else if code == c::EFFECT_REMOVE_CODE {
@@ -210,8 +259,19 @@ impl Duel {
     /// The code set of `Card.IsSummonCode` (upstream: `LUA_FUNCTION(IsSummonCode)`): the current names, then every conditional
     /// `EFFECT_ADD_CODE` inserts, `EFFECT_REMOVE_CODE` removes and `EFFECT_CHANGE_CODE` replaces (unlike `get_summon_code`, the
     /// current names are in the set before the effects run).
-    pub(crate) fn card_is_summon_code_set(&mut self, card: CardId, ctx: SummonCtx) -> std::collections::BTreeSet<u32> {
-        let effects = self.card_filter_effects(card, &[(c::EFFECT_ADD_CODE, false), (c::EFFECT_REMOVE_CODE, false), (c::EFFECT_CHANGE_CODE, true)]);
+    pub(crate) fn card_is_summon_code_set(
+        &mut self,
+        card: CardId,
+        ctx: SummonCtx,
+    ) -> std::collections::BTreeSet<u32> {
+        let effects = self.card_filter_effects(
+            card,
+            &[
+                (c::EFFECT_ADD_CODE, false),
+                (c::EFFECT_REMOVE_CODE, false),
+                (c::EFFECT_CHANGE_CODE, true),
+            ],
+        );
         let mut codes = std::collections::BTreeSet::new();
         codes.insert(self.card_get_code(card));
         let another = self.card_get_another_code(card);
@@ -226,7 +286,8 @@ impl Duel {
             if operation == 0 || !self.summon_condition(operation, ctx) {
                 continue;
             }
-            let value = u32::try_from(self.effect_get_value(e, Some(card), &[]) & 0xffff_ffff).unwrap_or(0);
+            let value =
+                u32::try_from(self.effect_get_value(e, Some(card), &[]) & 0xffff_ffff).unwrap_or(0);
             if code == c::EFFECT_ADD_CODE {
                 codes.insert(value);
             } else if code == c::EFFECT_REMOVE_CODE {
@@ -241,7 +302,14 @@ impl Duel {
 
     /// Upstream: `card::get_summon_set_card`.
     pub(crate) fn card_get_summon_set_card(&mut self, card: CardId, ctx: SummonCtx) -> Vec<u16> {
-        let effects = self.card_filter_effects(card, &[(c::EFFECT_ADD_CODE, false), (c::EFFECT_REMOVE_CODE, false), (c::EFFECT_CHANGE_CODE, true)]);
+        let effects = self.card_filter_effects(
+            card,
+            &[
+                (c::EFFECT_ADD_CODE, false),
+                (c::EFFECT_REMOVE_CODE, false),
+                (c::EFFECT_CHANGE_CODE, true),
+            ],
+        );
         let mut codes = std::collections::BTreeSet::new();
         let mut changed = false;
         for e in effects {
@@ -252,7 +320,8 @@ impl Duel {
             if operation == 0 || !self.summon_condition(operation, ctx) {
                 continue;
             }
-            let value = u32::try_from(self.effect_get_value(e, Some(card), &[]) & 0xffff_ffff).unwrap_or(0);
+            let value =
+                u32::try_from(self.effect_get_value(e, Some(card), &[]) & 0xffff_ffff).unwrap_or(0);
             if code == c::EFFECT_ADD_CODE {
                 codes.insert(value);
             } else if code == c::EFFECT_REMOVE_CODE {
@@ -269,8 +338,13 @@ impl Duel {
                 sets.extend(d.setcodes);
             }
         }
-        let mut effects = self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_SETCODE).unwrap(), false);
-        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_CHANGE_SETCODE).unwrap(), true));
+        let mut effects =
+            self.card_filter_effect(card, u32::try_from(c::EFFECT_ADD_SETCODE).unwrap(), false);
+        effects.extend(self.card_filter_effect(
+            card,
+            u32::try_from(c::EFFECT_CHANGE_SETCODE).unwrap(),
+            true,
+        ));
         for e in effects {
             let (code, operation) = {
                 let d = &self.effects[e.0 as usize];
@@ -317,10 +391,21 @@ impl Duel {
             return c_.temp_type;
         }
         let mut kind = c_.data.card_type;
-        let mut alt = if ctx.sumtype != 0 && c_.location == crate::field::SZONE { kind } else { 0 };
+        let mut alt = if ctx.sumtype != 0 && c_.location == crate::field::SZONE {
+            kind
+        } else {
+            0
+        };
         let mut changed = false;
         self.cards[i].temp_type = kind;
-        let effects = self.card_filter_effects(card, &[(c::EFFECT_ADD_TYPE, false), (c::EFFECT_REMOVE_TYPE, false), (c::EFFECT_CHANGE_TYPE, true)]);
+        let effects = self.card_filter_effects(
+            card,
+            &[
+                (c::EFFECT_ADD_TYPE, false),
+                (c::EFFECT_REMOVE_TYPE, false),
+                (c::EFFECT_CHANGE_TYPE, true),
+            ],
+        );
         for e in effects {
             let (code, operation) = {
                 let d = &self.effects[e.0 as usize];
@@ -331,7 +416,10 @@ impl Duel {
             if operation != 0 && (ctx.sumtype == 0 || !self.summon_condition(operation, ctx)) {
                 continue;
             }
-            let value = u32::try_from(self.effect_get_value(e, Some(card), &[i64::from(ctx.player)]) & 0xffff_ffff).unwrap_or(0);
+            let value = u32::try_from(
+                self.effect_get_value(e, Some(card), &[i64::from(ctx.player)]) & 0xffff_ffff,
+            )
+            .unwrap_or(0);
             if operation != 0 {
                 if code == c::EFFECT_ADD_TYPE {
                     alt |= value;
@@ -362,11 +450,19 @@ impl Duel {
 
     /// `check_condition(peffect->operation, 3)` with `(scard, sumtype, playerid)`.
     fn summon_condition(&mut self, operation: i32, ctx: SummonCtx) -> bool {
-        self.check_condition_args(operation, &[crate::effects::CArg::OptCard(ctx.scard), crate::effects::CArg::Int(ctx.sumtype as i64), crate::effects::CArg::Int(i64::from(ctx.player))])
+        self.check_condition_args(
+            operation,
+            &[
+                crate::effects::CArg::OptCard(ctx.scard),
+                crate::effects::CArg::Int(ctx.sumtype as i64),
+                crate::effects::CArg::Int(i64::from(ctx.player)),
+            ],
+        )
     }
 
     fn affected(&mut self, card: CardId, code: u64) -> bool {
-        self.card_is_affected_by_effect(card, u32::try_from(code).unwrap()).is_some()
+        self.card_is_affected_by_effect(card, u32::try_from(code).unwrap())
+            .is_some()
     }
 
     fn is_monster_now(&mut self, card: CardId) -> bool {
@@ -376,10 +472,20 @@ impl Duel {
     }
 
     /// The add / remove / change pattern shared by attribute and race (no summon context).
-    fn bitfield_property(&mut self, card: CardId, base: u64, codes: [u64; 3], temp: fn(&mut crate::card::Card) -> &mut u64, ctx: SummonCtx) -> u64 {
+    fn bitfield_property(
+        &mut self,
+        card: CardId,
+        base: u64,
+        codes: [u64; 3],
+        temp: fn(&mut crate::card::Card) -> &mut u64,
+        ctx: SummonCtx,
+    ) -> u64 {
         let i = card.0 as usize;
         *temp(&mut self.cards[i]) = base;
-        let effects = self.card_filter_effects(card, &[(codes[0], false), (codes[1], false), (codes[2], true)]);
+        let effects = self.card_filter_effects(
+            card,
+            &[(codes[0], false), (codes[1], false), (codes[2], true)],
+        );
         let (mut value, mut alt, mut changed) = (base, 0u64, false);
         for e in effects {
             let (code, operation) = {
@@ -389,7 +495,9 @@ impl Duel {
             if operation != 0 && (ctx.sumtype == 0 || !self.summon_condition(operation, ctx)) {
                 continue;
             }
-            let v = self.effect_get_value(e, Some(card), &[i64::from(ctx.player)]).cast_unsigned();
+            let v = self
+                .effect_get_value(e, Some(card), &[i64::from(ctx.player)])
+                .cast_unsigned();
             if operation != 0 {
                 if code == codes[0] {
                     alt |= v;
@@ -436,7 +544,11 @@ impl Duel {
             return self.cards[i].temp_attribute as u32;
         }
         let base = u64::from(self.cards[i].data.attribute);
-        let codes = [c::EFFECT_ADD_ATTRIBUTE, c::EFFECT_REMOVE_ATTRIBUTE, c::EFFECT_CHANGE_ATTRIBUTE];
+        let codes = [
+            c::EFFECT_ADD_ATTRIBUTE,
+            c::EFFECT_REMOVE_ATTRIBUTE,
+            c::EFFECT_CHANGE_ATTRIBUTE,
+        ];
         self.bitfield_property(card, base, codes, |k| &mut k.temp_attribute, ctx) as u32
     }
 
@@ -458,17 +570,35 @@ impl Duel {
             return self.cards[i].temp_race;
         }
         let base = self.cards[i].data.race;
-        self.bitfield_property(card, base, [c::EFFECT_ADD_RACE, c::EFFECT_REMOVE_RACE, c::EFFECT_CHANGE_RACE], |k| &mut k.temp_race, ctx)
+        self.bitfield_property(
+            card,
+            base,
+            [
+                c::EFFECT_ADD_RACE,
+                c::EFFECT_REMOVE_RACE,
+                c::EFFECT_CHANGE_RACE,
+            ],
+            |k| &mut k.temp_race,
+            ctx,
+        )
     }
 
     /// Level or rank: `rank` selects which of the two upstream functions runs.
     fn level_or_rank(&mut self, card: CardId, rank: bool) -> u32 {
         let i = card.0 as usize;
-        let (kind, status) = (self.cards[i].data.card_type, u64::from(self.cards[i].status));
-        let (xyz, link) = (kind & c::TYPE_XYZ as u32 != 0, kind & c::TYPE_LINK as u32 != 0);
-        let s_mode = self.affected(card, c::EFFECT_RANK_LEVEL_S) || self.affected(card, c::EFFECT_LEVEL_RANK_S);
+        let (kind, status) = (
+            self.cards[i].data.card_type,
+            u64::from(self.cards[i].status),
+        );
+        let (xyz, link) = (
+            kind & c::TYPE_XYZ as u32 != 0,
+            kind & c::TYPE_LINK as u32 != 0,
+        );
+        let s_mode = self.affected(card, c::EFFECT_RANK_LEVEL_S)
+            || self.affected(card, c::EFFECT_LEVEL_RANK_S);
         if rank {
-            let level_as_rank = self.affected(card, c::EFFECT_LEVEL_RANK) || self.affected(card, c::EFFECT_LEVEL_RANK_S);
+            let level_as_rank = self.affected(card, c::EFFECT_LEVEL_RANK)
+                || self.affected(card, c::EFFECT_LEVEL_RANK_S);
             if ((!xyz || status & c::STATUS_NO_LEVEL != 0) && !level_as_rank) || link {
                 return 0;
             }
@@ -479,11 +609,15 @@ impl Duel {
                 return self.cards[i].data.level;
             }
         } else {
-            let rank_as_level = self.affected(card, c::EFFECT_RANK_LEVEL) || self.affected(card, c::EFFECT_RANK_LEVEL_S);
+            let rank_as_level = self.affected(card, c::EFFECT_RANK_LEVEL)
+                || self.affected(card, c::EFFECT_RANK_LEVEL_S);
             if (xyz && !rank_as_level) || link || status & c::STATUS_NO_LEVEL != 0 {
                 return 0;
             }
-            if kind & c::TYPE_MONSTER as u32 == 0 && self.card_get_type(card) & c::TYPE_MONSTER as u32 == 0 && !self.affected(card, c::EFFECT_PRE_MONSTER) {
+            if kind & c::TYPE_MONSTER as u32 == 0
+                && self.card_get_type(card) & c::TYPE_MONSTER as u32 == 0
+                && !self.affected(card, c::EFFECT_PRE_MONSTER)
+            {
                 return 0;
             }
             if let Some(v) = self.cards[i].assume.get(&3) {
@@ -495,16 +629,37 @@ impl Duel {
         if cur != u32::MAX {
             return cur;
         }
-        let set_guard = |k: &mut crate::card::Card, v: u32| if rank { k.temp_rank = v } else { k.temp_level = v };
+        let set_guard = |k: &mut crate::card::Card, v: u32| {
+            if rank {
+                k.temp_rank = v
+            } else {
+                k.temp_level = v
+            }
+        };
         let mut value = i64::from(self.cards[i].data.level);
         let printed_level = self.cards[i].data.level;
         set_guard(&mut self.cards[i], printed_level);
         let codes: &[(u64, bool)] = if s_mode {
-            &[(c::EFFECT_UPDATE_RANK, false), (c::EFFECT_UPDATE_LEVEL, false), (c::EFFECT_CHANGE_RANK, false), (c::EFFECT_CHANGE_LEVEL, false), (c::EFFECT_CHANGE_RANK_FINAL, false), (c::EFFECT_CHANGE_LEVEL_FINAL, true)]
+            &[
+                (c::EFFECT_UPDATE_RANK, false),
+                (c::EFFECT_UPDATE_LEVEL, false),
+                (c::EFFECT_CHANGE_RANK, false),
+                (c::EFFECT_CHANGE_LEVEL, false),
+                (c::EFFECT_CHANGE_RANK_FINAL, false),
+                (c::EFFECT_CHANGE_LEVEL_FINAL, true),
+            ]
         } else if rank {
-            &[(c::EFFECT_UPDATE_RANK, false), (c::EFFECT_CHANGE_RANK, false), (c::EFFECT_CHANGE_RANK_FINAL, true)]
+            &[
+                (c::EFFECT_UPDATE_RANK, false),
+                (c::EFFECT_CHANGE_RANK, false),
+                (c::EFFECT_CHANGE_RANK_FINAL, true),
+            ]
         } else {
-            &[(c::EFFECT_UPDATE_LEVEL, false), (c::EFFECT_CHANGE_LEVEL, false), (c::EFFECT_CHANGE_LEVEL_FINAL, true)]
+            &[
+                (c::EFFECT_UPDATE_LEVEL, false),
+                (c::EFFECT_CHANGE_LEVEL, false),
+                (c::EFFECT_CHANGE_LEVEL_FINAL, true),
+            ]
         };
         let effects = self.card_filter_effects(card, codes);
         let (mut up, mut upc) = (0i64, 0i64);
@@ -531,7 +686,10 @@ impl Duel {
             set_guard(&mut self.cards[i], (value + up + upc) as u32);
         }
         value += up + upc;
-        if value < 1 && self.card_get_type(card) & c::TYPE_MONSTER as u32 != 0 && !self.affected(card, c::EFFECT_ALLOW_NEGATIVE) {
+        if value < 1
+            && self.card_get_type(card) & c::TYPE_MONSTER as u32 != 0
+            && !self.affected(card, c::EFFECT_ALLOW_NEGATIVE)
+        {
             value = 1;
         }
         set_guard(&mut self.cards[i], u32::MAX);
@@ -542,14 +700,23 @@ impl Duel {
     pub(crate) fn card_synchro_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
         let kind = self.cards[card.0 as usize].data.card_type;
         let status = u64::from(self.cards[card.0 as usize].status);
-        let rank_level = self.affected(card, c::EFFECT_RANK_LEVEL) || self.affected(card, c::EFFECT_RANK_LEVEL_S);
+        let rank_level = self.affected(card, c::EFFECT_RANK_LEVEL)
+            || self.affected(card, c::EFFECT_RANK_LEVEL_S);
         if (kind & c::TYPE_LINK as u32 != 0 && !self.affected(card, c::EFFECT_SYNCHRO_LEVEL))
             || ((kind & c::TYPE_XYZ as u32 != 0 || status & c::STATUS_NO_LEVEL != 0) && !rank_level)
         {
             return 0;
         }
-        match self.card_filter_effect(card, c::EFFECT_SYNCHRO_LEVEL as u32, true).first().copied() {
-            Some(e) => self.effect_get_values_cards(e, &[scard]).first().copied().unwrap_or(0) as u32,
+        match self
+            .card_filter_effect(card, c::EFFECT_SYNCHRO_LEVEL as u32, true)
+            .first()
+            .copied()
+        {
+            Some(e) => self
+                .effect_get_values_cards(e, &[scard])
+                .first()
+                .copied()
+                .unwrap_or(0) as u32,
             None => self.card_get_level(card),
         }
     }
@@ -558,18 +725,34 @@ impl Duel {
     pub(crate) fn card_ritual_level(&mut self, card: CardId, scard: Option<CardId>) -> u32 {
         let kind = self.cards[card.0 as usize].data.card_type;
         let status = u64::from(self.cards[card.0 as usize].status);
-        let rank_level = self.affected(card, c::EFFECT_RANK_LEVEL) || self.affected(card, c::EFFECT_RANK_LEVEL_S);
-        if kind & c::TYPE_LINK as u32 != 0 || ((kind & c::TYPE_XYZ as u32 != 0 || status & c::STATUS_NO_LEVEL != 0) && !rank_level) {
+        let rank_level = self.affected(card, c::EFFECT_RANK_LEVEL)
+            || self.affected(card, c::EFFECT_RANK_LEVEL_S);
+        if kind & c::TYPE_LINK as u32 != 0
+            || ((kind & c::TYPE_XYZ as u32 != 0 || status & c::STATUS_NO_LEVEL != 0) && !rank_level)
+        {
             return 0;
         }
-        match self.card_filter_effect(card, c::EFFECT_RITUAL_LEVEL as u32, true).first().copied() {
-            Some(e) => self.effect_get_values_cards(e, &[scard]).first().copied().unwrap_or(0) as u32,
+        match self
+            .card_filter_effect(card, c::EFFECT_RITUAL_LEVEL as u32, true)
+            .first()
+            .copied()
+        {
+            Some(e) => self
+                .effect_get_values_cards(e, &[scard])
+                .first()
+                .copied()
+                .unwrap_or(0) as u32,
             None => self.card_get_level(card),
         }
     }
 
     /// Upstream: `card::check_xyz_level`.
-    pub(crate) fn card_check_xyz_level(&mut self, card: CardId, xyz: Option<CardId>, lv: u32) -> bool {
+    pub(crate) fn card_check_xyz_level(
+        &mut self,
+        card: CardId,
+        xyz: Option<CardId>,
+        lv: u32,
+    ) -> bool {
         if u64::from(self.cards[card.0 as usize].status) & c::STATUS_NO_LEVEL != 0 {
             return false;
         }
@@ -588,7 +771,7 @@ impl Duel {
     }
 
     /// Upstream: `card::get_level`.
-        pub(crate) fn card_get_level(&mut self, card: CardId) -> u32 {
+    pub(crate) fn card_get_level(&mut self, card: CardId) -> u32 {
         self.level_or_rank(card, false)
     }
 
@@ -598,7 +781,11 @@ impl Duel {
     pub(crate) fn card_get_scale(&mut self, card: CardId, left: bool) -> u32 {
         let i = card.0 as usize;
         let side = usize::from(!left);
-        let printed = if left { self.cards[i].data.left_scale } else { self.cards[i].data.right_scale };
+        let printed = if left {
+            self.cards[i].data.left_scale
+        } else {
+            self.cards[i].data.right_scale
+        };
         let k = &self.cards[i];
         if !(k.location == crate::field::SZONE && k.pzone) {
             return printed;
@@ -606,7 +793,11 @@ impl Duel {
         if k.temp_scale[side] != u32::MAX {
             return k.temp_scale[side];
         }
-        let (update, change) = if left { (c::EFFECT_UPDATE_LSCALE, c::EFFECT_CHANGE_LSCALE) } else { (c::EFFECT_UPDATE_RSCALE, c::EFFECT_CHANGE_RSCALE) };
+        let (update, change) = if left {
+            (c::EFFECT_UPDATE_LSCALE, c::EFFECT_CHANGE_LSCALE)
+        } else {
+            (c::EFFECT_UPDATE_RSCALE, c::EFFECT_CHANGE_RSCALE)
+        };
         let mut scale = i64::from(printed);
         self.cards[i].temp_scale[side] = printed;
         let effects = self.card_filter_effects(card, &[(update, false), (change, true)]);
@@ -618,7 +809,9 @@ impl Duel {
             };
             let v = i64::from(self.stat_value(e, card));
             if code == update {
-                if kind & c::EFFECT_TYPE_SINGLE != 0 && flags & crate::chain::eflag::SINGLE_RANGE == 0 {
+                if kind & c::EFFECT_TYPE_SINGLE != 0
+                    && flags & crate::chain::eflag::SINGLE_RANGE == 0
+                {
                     up += v;
                 } else {
                     upc += v;
@@ -637,7 +830,9 @@ impl Duel {
     /// Upstream: `card::get_link`.
     pub(crate) fn card_get_link(&mut self, card: CardId) -> u32 {
         let i = card.0 as usize;
-        if self.cards[i].data.card_type & c::TYPE_LINK as u32 == 0 || u64::from(self.cards[i].status) & c::STATUS_NO_LEVEL != 0 {
+        if self.cards[i].data.card_type & c::TYPE_LINK as u32 == 0
+            || u64::from(self.cards[i].status) & c::STATUS_NO_LEVEL != 0
+        {
             return 0;
         }
         if let Some(v) = self.cards[i].assume.get(&9) {
@@ -651,12 +846,23 @@ impl Duel {
         }
         let mut link = i64::from(self.cards[i].data.level);
         self.cards[i].temp_link = link as u32;
-        let effects = self.card_filter_effects(card, &[(c::EFFECT_UPDATE_LINK, false), (c::EFFECT_CHANGE_LINK, false), (c::EFFECT_CHANGE_LINK_FINAL, true)]);
+        let effects = self.card_filter_effects(
+            card,
+            &[
+                (c::EFFECT_UPDATE_LINK, false),
+                (c::EFFECT_CHANGE_LINK, false),
+                (c::EFFECT_CHANGE_LINK_FINAL, true),
+            ],
+        );
         let (mut up, mut upc) = (0i64, 0i64);
         for e in effects {
             let (code, kind, single_range) = {
                 let d = &self.effects[e.0 as usize];
-                (u64::from(d.code), u64::from(d.kind), d.flag[0] & crate::chain::eflag::SINGLE_RANGE != 0)
+                (
+                    u64::from(d.code),
+                    u64::from(d.kind),
+                    d.flag[0] & crate::chain::eflag::SINGLE_RANGE != 0,
+                )
             };
             let v = i64::from(self.stat_value(e, card));
             if code == c::EFFECT_UPDATE_LINK {
@@ -676,7 +882,10 @@ impl Duel {
             self.cards[i].temp_link = (link + up + upc) as u32;
         }
         link += up + upc;
-        if link < 1 && self.card_get_type(card) & c::TYPE_MONSTER as u32 != 0 && !self.affected(card, c::EFFECT_ALLOW_NEGATIVE) {
+        if link < 1
+            && self.card_get_type(card) & c::TYPE_MONSTER as u32 != 0
+            && !self.affected(card, c::EFFECT_ALLOW_NEGATIVE)
+        {
             link = 1;
         }
         self.cards[i].temp_link = u32::MAX;
@@ -701,7 +910,14 @@ impl Duel {
         }
         let mut marker = self.cards[i].data.link_marker;
         self.cards[i].temp_link_marker = marker;
-        let effects = self.card_filter_effects(card, &[(c::EFFECT_ADD_LINKMARKER, false), (c::EFFECT_REMOVE_LINKMARKER, false), (c::EFFECT_CHANGE_LINKMARKER, true)]);
+        let effects = self.card_filter_effects(
+            card,
+            &[
+                (c::EFFECT_ADD_LINKMARKER, false),
+                (c::EFFECT_REMOVE_LINKMARKER, false),
+                (c::EFFECT_CHANGE_LINKMARKER, true),
+            ],
+        );
         for e in effects {
             let code = u64::from(self.effects[e.0 as usize].code);
             let v = self.effect_get_value(e, Some(card), &[]) as u32;
@@ -757,12 +973,24 @@ impl Duel {
     /// Splits off the continuous `SET_BASE_*` effects, which apply first. Returns the remaining
     /// effects; `batk` / `bdef` are updated in place and `on_base_attack` / `on_base_defense`
     /// mirror upstream's `temp.base_*` updates.
-    fn apply_continuous_bases(&mut self, card: CardId, mut effects: Vec<EffectId>, batk: &mut i32, bdef: &mut i32, temp_slot_for_atk: Option<usize>, temp_slot_for_def: Option<usize>) -> Vec<EffectId> {
+    fn apply_continuous_bases(
+        &mut self,
+        card: CardId,
+        mut effects: Vec<EffectId>,
+        batk: &mut i32,
+        bdef: &mut i32,
+        temp_slot_for_atk: Option<usize>,
+        temp_slot_for_def: Option<usize>,
+    ) -> Vec<EffectId> {
         let mut i = 0;
         while i < effects.len() {
             let (code, kind, single_range) = {
                 let d = &self.effects[effects[i].0 as usize];
-                (u64::from(d.code), d.kind, d.flag[0] & FLAG_SINGLE_RANGE != 0)
+                (
+                    u64::from(d.code),
+                    d.kind,
+                    d.flag[0] & FLAG_SINGLE_RANGE != 0,
+                )
             };
             if kind & (c::EFFECT_TYPE_SINGLE as u16) == 0 || single_range {
                 if code == c::EFFECT_SET_BASE_ATTACK {
@@ -808,16 +1036,29 @@ impl Duel {
         let mut swap = false;
         let mut effects = Vec::new();
         if !link {
-            let s = self.card_filter_effect(card, u32::try_from(c::EFFECT_SWAP_BASE_AD).unwrap(), false);
+            let s = self.card_filter_effect(
+                card,
+                u32::try_from(c::EFFECT_SWAP_BASE_AD).unwrap(),
+                false,
+            );
             swap = !s.is_empty();
             effects.extend(s);
         }
-        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_SET_BASE_ATTACK).unwrap(), false));
+        effects.extend(self.card_filter_effect(
+            card,
+            u32::try_from(c::EFFECT_SET_BASE_ATTACK).unwrap(),
+            false,
+        ));
         if swap {
-            effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_SET_BASE_DEFENSE).unwrap(), false));
+            effects.extend(self.card_filter_effect(
+                card,
+                u32::try_from(c::EFFECT_SET_BASE_DEFENSE).unwrap(),
+                false,
+            ));
         }
         effects.sort_by_key(|e| self.effects[e.0 as usize].id);
-        let effects = self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, Some(0), None);
+        let effects =
+            self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, Some(0), None);
         for e in effects {
             let code = u64::from(self.effects[e.0 as usize].code);
             if code == c::EFFECT_SET_BASE_ATTACK {
@@ -848,15 +1089,25 @@ impl Duel {
         }
         let (mut batk, mut bdef) = self.printed_stats(card);
         self.cards[i].temp_stats[2] = bdef;
-        let s = self.card_filter_effect(card, u32::try_from(c::EFFECT_SWAP_BASE_AD).unwrap(), false);
+        let s =
+            self.card_filter_effect(card, u32::try_from(c::EFFECT_SWAP_BASE_AD).unwrap(), false);
         let swap = !s.is_empty();
         let mut effects = s;
-        effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_SET_BASE_DEFENSE).unwrap(), false));
+        effects.extend(self.card_filter_effect(
+            card,
+            u32::try_from(c::EFFECT_SET_BASE_DEFENSE).unwrap(),
+            false,
+        ));
         if swap {
-            effects.extend(self.card_filter_effect(card, u32::try_from(c::EFFECT_SET_BASE_ATTACK).unwrap(), false));
+            effects.extend(self.card_filter_effect(
+                card,
+                u32::try_from(c::EFFECT_SET_BASE_ATTACK).unwrap(),
+                false,
+            ));
         }
         effects.sort_by_key(|e| self.effects[e.0 as usize].id);
-        let effects = self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, None, Some(2));
+        let effects =
+            self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, None, Some(2));
         for e in effects {
             let code = u64::from(self.effects[e.0 as usize].code);
             if code == c::EFFECT_SET_BASE_ATTACK {
@@ -889,13 +1140,24 @@ impl Duel {
         self.cards[i].temp_stats[0] = batk;
         self.cards[i].temp_stats[1] = batk;
         let link = self.cards[i].data.card_type & c::TYPE_LINK as u32 != 0;
-        let mut codes = vec![c::EFFECT_UPDATE_ATTACK, c::EFFECT_SET_ATTACK, c::EFFECT_SET_ATTACK_FINAL, c::EFFECT_SWAP_ATTACK_FINAL, c::EFFECT_SET_BASE_ATTACK];
+        let mut codes = vec![
+            c::EFFECT_UPDATE_ATTACK,
+            c::EFFECT_SET_ATTACK,
+            c::EFFECT_SET_ATTACK_FINAL,
+            c::EFFECT_SWAP_ATTACK_FINAL,
+            c::EFFECT_SET_BASE_ATTACK,
+        ];
         if !link {
-            codes.extend([c::EFFECT_SWAP_AD, c::EFFECT_SWAP_BASE_AD, c::EFFECT_SET_BASE_DEFENSE]);
+            codes.extend([
+                c::EFFECT_SWAP_AD,
+                c::EFFECT_SWAP_BASE_AD,
+                c::EFFECT_SET_BASE_DEFENSE,
+            ]);
         }
         let effects = self.stat_effects(card, &codes);
         let rev = self.affected(card, c::EFFECT_REVERSE_UPDATE);
-        let effects = self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, Some(0), None);
+        let effects =
+            self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, Some(0), None);
         self.cards[i].temp_stats[1] = batk;
         let (mut atk, mut up, mut upc, mut swap_final) = (-1i32, 0i32, 0i32, false);
         let (mut finals, mut finals_r) = (Vec::new(), Vec::new());
@@ -948,7 +1210,11 @@ impl Duel {
             }
             self.cards[i].temp_stats[0] = batk;
             let base = if atk < 0 { batk } else { atk };
-            let total = if rev { base.wrapping_sub(up).wrapping_sub(upc) } else { base.wrapping_add(up).wrapping_add(upc) };
+            let total = if rev {
+                base.wrapping_sub(up).wrapping_sub(upc)
+            } else {
+                base.wrapping_add(up).wrapping_add(upc)
+            };
             self.cards[i].temp_stats[1] = total.max(0);
         }
         for e in finals {
@@ -990,10 +1256,20 @@ impl Duel {
         let (mut batk, mut bdef) = self.printed_stats(card);
         self.cards[i].temp_stats[2] = bdef;
         self.cards[i].temp_stats[3] = bdef;
-        let codes = [c::EFFECT_SWAP_AD, c::EFFECT_UPDATE_DEFENSE, c::EFFECT_SET_DEFENSE, c::EFFECT_SET_DEFENSE_FINAL, c::EFFECT_SWAP_DEFENSE_FINAL, c::EFFECT_SWAP_BASE_AD, c::EFFECT_SET_BASE_ATTACK, c::EFFECT_SET_BASE_DEFENSE];
+        let codes = [
+            c::EFFECT_SWAP_AD,
+            c::EFFECT_UPDATE_DEFENSE,
+            c::EFFECT_SET_DEFENSE,
+            c::EFFECT_SET_DEFENSE_FINAL,
+            c::EFFECT_SWAP_DEFENSE_FINAL,
+            c::EFFECT_SWAP_BASE_AD,
+            c::EFFECT_SET_BASE_ATTACK,
+            c::EFFECT_SET_BASE_DEFENSE,
+        ];
         let effects = self.stat_effects(card, &codes);
         let rev = self.affected(card, c::EFFECT_REVERSE_UPDATE);
-        let effects = self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, None, Some(2));
+        let effects =
+            self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, None, Some(2));
         self.cards[i].temp_stats[3] = bdef;
         let (mut def, mut up, mut upc, mut swap_final) = (-1i32, 0i32, 0i32, false);
         let (mut finals, mut finals_r) = (Vec::new(), Vec::new());
@@ -1046,7 +1322,11 @@ impl Duel {
             }
             self.cards[i].temp_stats[2] = bdef;
             let base = if def < 0 { bdef } else { def };
-            let total = if rev { base.wrapping_sub(up).wrapping_sub(upc) } else { base.wrapping_add(up).wrapping_add(upc) };
+            let total = if rev {
+                base.wrapping_sub(up).wrapping_sub(upc)
+            } else {
+                base.wrapping_add(up).wrapping_add(upc)
+            };
             self.cards[i].temp_stats[3] = total.max(0);
         }
         for e in finals {

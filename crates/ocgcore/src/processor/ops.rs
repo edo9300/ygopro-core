@@ -44,33 +44,76 @@ impl Duel {
                 zones = 7;
                 used += i32::from(pf.mzone[5].is_some()) + i32::from(pf.mzone[6].is_some());
             }
-            Useable { count: count.min(zones - used), flag: flag | (1 << 5) | (1 << 6) }
+            Useable {
+                count: count.min(zones - used),
+                flag: flag | (1 << 5) | (1 << 6),
+            }
         } else {
             let flag = (((taken >> 8) | !zone) & 0x1f) as u32;
             let count = 5 - flag.count_ones() as i32;
             let used = ((pf.used_location >> 8) & 0x1f).count_ones() as i32;
-            Useable { count: count.min(5 - used), flag }
+            Useable {
+                count: count.min(5 - used),
+                flag,
+            }
         }
     }
 
     /// Upstream: `field::move_to_field` for the zones used so far.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn move_to_field(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32) {
-        self.move_to_field_confirm(target, move_player, player, location, positions, enable, zone, true);
+    pub(crate) fn move_to_field(
+        &mut self,
+        target: CardId,
+        move_player: Player,
+        player: Player,
+        location: u8,
+        positions: u32,
+        enable: bool,
+        zone: u32,
+    ) {
+        self.move_to_field_confirm(
+            target,
+            move_player,
+            player,
+            location,
+            positions,
+            enable,
+            zone,
+            true,
+        );
     }
 
     /// `field::move_to_field(card, move_player, player, destination, positions, enable, 0, zone)` as `Duel.MoveToField` calls it:
     /// `destination` may be a symbolic zone (`LOCATION_PZONE`, `FZONE`, `MMZONE`, `STZONE`, `EMZONE`), which fixes the zone mask.
     /// The early exits compare the destination as given (a card in the Spell/Trap Zone moved to `LOCATION_FZONE` is not skipped).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn move_to_field_symbolic(&mut self, target: CardId, move_player: Player, player: Player, destination: u16, positions: u32, enable: bool, zone: u32) -> Result<(), String> {
+    pub(crate) fn move_to_field_symbolic(
+        &mut self,
+        target: CardId,
+        move_player: Player,
+        player: Player,
+        destination: u16,
+        positions: u32,
+        enable: bool,
+        zone: u32,
+    ) -> Result<(), String> {
         let dest = u64::from(destination);
-        let all = c::LOCATION_MZONE | c::LOCATION_MMZONE | c::LOCATION_EMZONE | c::LOCATION_SZONE | c::LOCATION_STZONE | c::LOCATION_PZONE | c::LOCATION_FZONE;
+        let all = c::LOCATION_MZONE
+            | c::LOCATION_MMZONE
+            | c::LOCATION_EMZONE
+            | c::LOCATION_SZONE
+            | c::LOCATION_STZONE
+            | c::LOCATION_PZONE
+            | c::LOCATION_FZONE;
         if dest & all == 0 || positions == 0 {
             return Ok(());
         }
         let card = &self.cards[target.0 as usize];
-        if dest & c::LOCATION_PZONE != 0 && card.location == SZONE && card.pzone && Some(player) == card.controller {
+        if dest & c::LOCATION_PZONE != 0
+            && card.location == SZONE
+            && card.pzone
+            && Some(player) == card.controller
+        {
             return Ok(());
         }
         if destination == u16::from(card.location) && Some(player) == card.controller {
@@ -103,15 +146,40 @@ impl Duel {
         let location = (dest & 0xff) as u8;
         if location != MZONE && location != SZONE {
             // upstream carries the odd location byte into the processor, which only knows the two zones
-            return Err("Duel.MoveToField to a location that is not a zone is not reproducible".into());
+            return Err(
+                "Duel.MoveToField to a location that is not a zone is not reproducible".into(),
+            );
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm: true, ret: 0, location_reason: 0, pzone, rule: false });
+        self.proc.emplace(Unit::MoveToField {
+            target,
+            move_player,
+            player,
+            location,
+            positions,
+            enable,
+            zone,
+            confirm: true,
+            ret: 0,
+            location_reason: 0,
+            pzone,
+            rule: false,
+        });
         Ok(())
     }
 
     /// `field::move_to_field(..., confirm)`: with `confirm` a single allowed zone is still asked for.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn move_to_field_confirm(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, confirm: bool) {
+    pub(crate) fn move_to_field_confirm(
+        &mut self,
+        target: CardId,
+        move_player: Player,
+        player: Player,
+        location: u8,
+        positions: u32,
+        enable: bool,
+        zone: u32,
+        confirm: bool,
+    ) {
         if positions == 0 {
             return;
         }
@@ -119,12 +187,34 @@ impl Duel {
         if location == card.location && Some(player) == card.controller {
             return;
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable, zone, confirm, ret: 0, location_reason: 0, pzone: false, rule: false });
+        self.proc.emplace(Unit::MoveToField {
+            target,
+            move_player,
+            player,
+            location,
+            positions,
+            enable,
+            zone,
+            confirm,
+            ret: 0,
+            location_reason: 0,
+            pzone: false,
+            rule: false,
+        });
     }
 
     /// `field::move_to_field(..., rule = FALSE, reason)` for a Normal Summon or Set (`LOCATION_REASON::SUMMON` / `SET`).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn move_to_field_reason(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, zone: u32, location_reason: u32) {
+    pub(crate) fn move_to_field_reason(
+        &mut self,
+        target: CardId,
+        move_player: Player,
+        player: Player,
+        location: u8,
+        positions: u32,
+        zone: u32,
+        location_reason: u32,
+    ) {
         if positions == 0 {
             return;
         }
@@ -132,14 +222,35 @@ impl Duel {
         if location == card.location && Some(player) == card.controller {
             return;
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player, player, location, positions, enable: false, zone, confirm: true, ret: 0, location_reason, pzone: false, rule: false });
+        self.proc.emplace(Unit::MoveToField {
+            target,
+            move_player,
+            player,
+            location,
+            positions,
+            enable: false,
+            zone,
+            confirm: true,
+            ret: 0,
+            location_reason,
+            pzone: false,
+            rule: false,
+        });
     }
 
     /// `field::move_to_field(..., LOCATION_MZONE, ..., rule, LOCATION_REASON::SPSUMMON)`: a Special Summon into the
     /// Monster Zone. `rule` is TRUE for a summon procedure (the Extra Monster Zone bits of `zone` are then not
     /// offered on top of the zone count).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn move_to_field_spsummon(&mut self, target: CardId, move_player: Player, player: Player, positions: u32, zone: u32, rule: bool) {
+    pub(crate) fn move_to_field_spsummon(
+        &mut self,
+        target: CardId,
+        move_player: Player,
+        player: Player,
+        positions: u32,
+        zone: u32,
+        rule: bool,
+    ) {
         if positions == 0 {
             return;
         }
@@ -147,16 +258,54 @@ impl Duel {
         if MZONE == card.location && Some(player) == card.controller {
             return;
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player, player, location: MZONE, positions, enable: false, zone, confirm: true, ret: 0, location_reason: crate::zones::LOCATION_REASON_SPSUMMON, pzone: false, rule });
+        self.proc.emplace(Unit::MoveToField {
+            target,
+            move_player,
+            player,
+            location: MZONE,
+            positions,
+            enable: false,
+            zone,
+            confirm: true,
+            ret: 0,
+            location_reason: crate::zones::LOCATION_REASON_SPSUMMON,
+            pzone: false,
+            rule,
+        });
     }
 
     /// `field::move_to_field(..., ret = 2)`: a Trap Monster turned face-down returns to the Spell/Trap Zone.
-    pub(crate) fn move_trap_monster_back(&mut self, target: CardId, player: Player, positions: u32) {
-        self.proc.emplace(Unit::MoveToField { target, move_player: player, player, location: SZONE, positions, enable: false, zone: 0xff, confirm: true, ret: 2, location_reason: 0, pzone: false, rule: false });
+    pub(crate) fn move_trap_monster_back(
+        &mut self,
+        target: CardId,
+        player: Player,
+        positions: u32,
+    ) {
+        self.proc.emplace(Unit::MoveToField {
+            target,
+            move_player: player,
+            player,
+            location: SZONE,
+            positions,
+            enable: false,
+            zone: 0xff,
+            confirm: true,
+            ret: 2,
+            location_reason: 0,
+            pzone: false,
+            rule: false,
+        });
     }
 
     /// `field::move_to_field(..., ret = 1, ..., LOCATION_REASON::RETURN_TOFIELD)`: returns a temporarily banished card (`Duel.ReturnToField`).
-    pub(crate) fn return_to_field(&mut self, target: CardId, player: Player, location: u8, positions: u32, zone: u32) {
+    pub(crate) fn return_to_field(
+        &mut self,
+        target: CardId,
+        player: Player,
+        location: u8,
+        positions: u32,
+        zone: u32,
+    ) {
         if positions == 0 {
             return;
         }
@@ -164,26 +313,61 @@ impl Duel {
         if location == card.location && Some(player) == card.controller {
             return;
         }
-        self.proc.emplace(Unit::MoveToField { target, move_player: player, player, location, positions, enable: true, zone, confirm: true, ret: 1, location_reason: 0x9, pzone: false, rule: false });
+        self.proc.emplace(Unit::MoveToField {
+            target,
+            move_player: player,
+            player,
+            location,
+            positions,
+            enable: true,
+            zone,
+            confirm: true,
+            ret: 1,
+            location_reason: 0x9,
+            pzone: false,
+            rule: false,
+        });
     }
 
-    pub(crate) fn move_card_pz(&mut self, player: Player, id: CardId, location: u8, sequence: u32, pzone: bool) -> bool {
+    pub(crate) fn move_card_pz(
+        &mut self,
+        player: Player,
+        id: CardId,
+        location: u8,
+        sequence: u32,
+        pzone: bool,
+    ) -> bool {
         self.move_card(player, id, location, sequence, pzone)
     }
 
-    pub(crate) fn move_card_public(&mut self, player: Player, id: CardId, location: u8, sequence: u32) -> bool {
+    pub(crate) fn move_card_public(
+        &mut self,
+        player: Player,
+        id: CardId,
+        location: u8,
+        sequence: u32,
+    ) -> bool {
         self.move_card(player, id, location, sequence, false)
     }
 
     /// Upstream: `field::move_card`. Moves within the Spell/Monster
     /// Zones are not ported.
-    fn move_card(&mut self, player: Player, id: CardId, location: u8, sequence: u32, pzone: bool) -> bool {
+    fn move_card(
+        &mut self,
+        player: Player,
+        id: CardId,
+        location: u8,
+        sequence: u32,
+        pzone: bool,
+    ) -> bool {
         if !self.field.is_location_useable(player, location, sequence) {
             return false;
         }
         let mut location = location;
         let ed_types = self.field.extra_deck_types();
-        if self.cards[id.0 as usize].is_extra_deck_monster(ed_types) && location & (crate::field::HAND | DECK) != 0 {
+        if self.cards[id.0 as usize].is_extra_deck_monster(ed_types)
+            && location & (crate::field::HAND | DECK) != 0
+        {
             location = crate::field::EXTRA;
             self.cards[id.0 as usize].sendto.position = c::POS_FACEDOWN_DEFENSE as u32;
         }
@@ -219,7 +403,8 @@ impl Duel {
                     }
                     let free = {
                         let pf = &self.field.players[usize::from(player.id())];
-                        let slots: &[Option<CardId>] = if loc == MZONE { &pf.mzone } else { &pf.szone };
+                        let slots: &[Option<CardId>] =
+                            if loc == MZONE { &pf.mzone } else { &pf.szone };
                         (sequence as usize) < slots.len() && slots[sequence as usize].is_none()
                     };
                     if !free {
@@ -227,7 +412,9 @@ impl Duel {
                     }
                     let before = self.cards[id.0 as usize].clone();
                     self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
-                    if !self.core.current_chain.is_empty() && !self.core.just_sent_cards.contains(&id) {
+                    if !self.core.current_chain.is_empty()
+                        && !self.core.just_sent_cards.contains(&id)
+                    {
                         self.core.just_sent_cards.push(id);
                     }
                     {
@@ -309,12 +496,24 @@ impl Duel {
                 }
             } else {
                 // a Pendulum leaving the field for the Graveyard goes face-up to the Extra Deck
-                let on_field = (card.location == MZONE && card.status as u64 & c::STATUS_SUMMON_DISABLED == 0)
-                    || (card.location == SZONE && card.status as u64 & c::STATUS_ACTIVATE_DISABLED == 0);
+                let on_field = (card.location == MZONE
+                    && card.status as u64 & c::STATUS_SUMMON_DISABLED == 0)
+                    || (card.location == SZONE
+                        && card.status as u64 & c::STATUS_ACTIVATE_DISABLED == 0);
                 // (`card::is_capable_send_to_extra` with the card's own reason: an EFFECT_CANNOT_TO_DECK effect or a player
                 // restriction keeps it in the Graveyard)
                 let (reason, reason_effect) = (card.reason, card.reason_effect);
-                if card.is_pendulum() && location == crate::field::GRAVE && on_field && self.card_capable_send_to(super::restrict::Dest::Extra, id, player.id(), reason, reason_effect) {
+                if card.is_pendulum()
+                    && location == crate::field::GRAVE
+                    && on_field
+                    && self.card_capable_send_to(
+                        super::restrict::Dest::Extra,
+                        id,
+                        player.id(),
+                        reason,
+                        reason_effect,
+                    )
+                {
                     location = crate::field::EXTRA;
                     self.cards[id.0 as usize].sendto.position = c::POS_FACEUP_DEFENSE as u32;
                 }
@@ -325,12 +524,20 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::TossCoin&)` without replace/choose effects (those assert).
-    pub(super) fn toss_coin(&mut self, re: Option<crate::ids::EffectId>, rp: u8, player: u8, count: u8, step: u16) -> Flow {
+    pub(super) fn toss_coin(
+        &mut self,
+        re: Option<crate::ids::EffectId>,
+        rp: u8,
+        player: u8,
+        count: u8,
+        step: u16,
+    ) -> Flow {
         match step {
             0 => {
                 self.core.coin_results.clear();
                 let ce = &self.field.effects.continuous;
-                let plain = ce.range(c::EFFECT_TOSS_COIN_REPLACE as u32).is_empty() && ce.range(c::EFFECT_TOSS_COIN_CHOOSE as u32).is_empty();
+                let plain = ce.range(c::EFFECT_TOSS_COIN_REPLACE as u32).is_empty()
+                    && ce.range(c::EFFECT_TOSS_COIN_CHOOSE as u32).is_empty();
                 self.require(plain, "coin toss replace/choose effects are not ported yet");
                 let mut results = Vec::with_capacity(usize::from(count));
                 for _ in 0..count {
@@ -343,14 +550,30 @@ impl Duel {
                     }
                 });
                 self.core.coin_results = results;
-                self.raise_event(None, c::EVENT_TOSS_COIN_NEGATE as u32, re, 0, rp, player, u32::from(count));
+                self.raise_event(
+                    None,
+                    c::EVENT_TOSS_COIN_NEGATE as u32,
+                    re,
+                    0,
+                    rp,
+                    player,
+                    u32::from(count),
+                );
                 self.process_instant_event();
                 Flow::Next
             }
             _ => {
                 let heads = self.core.coin_results.iter().filter(|r| **r).count() as u32;
                 let tails = self.core.coin_results.len() as u32 - heads;
-                self.raise_event(None, c::EVENT_TOSS_COIN as u32, re, 0, rp, player, (tails << 16) | (heads << 8) | u32::from(count));
+                self.raise_event(
+                    None,
+                    c::EVENT_TOSS_COIN as u32,
+                    re,
+                    0,
+                    rp,
+                    player,
+                    (tails << 16) | (heads << 8) | u32::from(count),
+                );
                 self.process_instant_event();
                 Flow::Done
             }
@@ -358,13 +581,22 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::TossDice&)` without replace/choose effects (those assert).
-    pub(super) fn toss_dice(&mut self, re: Option<crate::ids::EffectId>, rp: u8, player: u8, count1: u8, count2: u8, step: u16) -> Flow {
+    pub(super) fn toss_dice(
+        &mut self,
+        re: Option<crate::ids::EffectId>,
+        rp: u8,
+        player: u8,
+        count1: u8,
+        count2: u8,
+        step: u16,
+    ) -> Flow {
         let value = u32::from(count1) + (u32::from(count2) << 16);
         match step {
             0 => {
                 self.core.dice_results.clear();
                 let ce = &self.field.effects.continuous;
-                let plain = ce.range(c::EFFECT_TOSS_DICE_REPLACE as u32).is_empty() && ce.range(c::EFFECT_TOSS_DICE_CHOOSE as u32).is_empty();
+                let plain = ce.range(c::EFFECT_TOSS_DICE_REPLACE as u32).is_empty()
+                    && ce.range(c::EFFECT_TOSS_DICE_CHOOSE as u32).is_empty();
                 self.require(plain, "dice toss replace/choose effects are not ported yet");
                 let mut first = Vec::new();
                 for _ in 0..count1 {
@@ -390,7 +622,15 @@ impl Duel {
                     });
                     self.core.dice_results.extend(second);
                 }
-                self.raise_event(None, c::EVENT_TOSS_DICE_NEGATE as u32, re, 0, rp, player, value);
+                self.raise_event(
+                    None,
+                    c::EVENT_TOSS_DICE_NEGATE as u32,
+                    re,
+                    0,
+                    rp,
+                    player,
+                    value,
+                );
                 self.process_instant_event();
                 Flow::Next
             }
@@ -403,28 +643,48 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::AnnounceRace&)` and `AnnounceAttribute&`.
-    pub(super) fn announce_mask(&mut self, player: Player, count: u8, available: u64, attribute: bool, step: u16) -> Flow {
-        if step == 0 {
+    pub(super) fn announce_mask(
+        &mut self,
+        player: Player,
+        count: u8,
+        available: u64,
+        attribute: bool,
+        state: PromptState,
+    ) -> Flow {
+        if state == PromptState::Ask {
             if count == 0 {
                 emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
+                    w.u8(c::MSG_HINT as u8)
+                        .u8(c::HINT_SELECTMSG as u8)
+                        .u8(player.id())
+                        .u64(0);
                 });
                 return Flow::Done;
             }
             emit!(self, |w| {
                 if attribute {
-                    w.u8(c::MSG_ANNOUNCE_ATTRIB as u8).u8(player.id()).u8(count).u32(available as u32);
+                    w.u8(c::MSG_ANNOUNCE_ATTRIB as u8)
+                        .u8(player.id())
+                        .u8(count)
+                        .u32(available as u32);
                 } else {
-                    w.u8(c::MSG_ANNOUNCE_RACE as u8).u8(player.id()).u8(count).u64(available);
+                    w.u8(c::MSG_ANNOUNCE_RACE as u8)
+                        .u8(player.id())
+                        .u8(count)
+                        .u64(available);
                 }
             });
             return Flow::Next;
         }
         // `returns.at<uint64_t>(0)` / `at<uint32_t>(0)`: zero when the response is shorter than the type
         let selected = if attribute {
-            self.returns.first_chunk::<4>().map_or(0, |b| u64::from(u32::from_le_bytes(*b)))
+            self.returns
+                .first_chunk::<4>()
+                .map_or(0, |b| u64::from(u32::from_le_bytes(*b)))
         } else {
-            self.returns.first_chunk::<8>().map_or(0, |b| u64::from_le_bytes(*b))
+            self.returns
+                .first_chunk::<8>()
+                .map_or(0, |b| u64::from_le_bytes(*b))
         };
         if selected & !available != 0 || selected.count_ones() != u32::from(count) {
             emit!(self, |w| {
@@ -433,7 +693,14 @@ impl Duel {
             return Flow::Next;
         }
         emit!(self, |w| {
-            w.u8(c::MSG_HINT as u8).u8(if attribute { c::HINT_ATTRIB } else { c::HINT_RACE } as u8).u8(player.id()).u64(selected);
+            w.u8(c::MSG_HINT as u8)
+                .u8(if attribute {
+                    c::HINT_ATTRIB
+                } else {
+                    c::HINT_RACE
+                } as u8)
+                .u8(player.id())
+                .u64(selected);
         });
         Flow::Done
     }
@@ -455,7 +722,9 @@ impl Duel {
                     && attacker.is_some_and(|a| {
                         self.card_is_capable_attack(a)
                             && self.card_is_affected_by(a, re)
-                            && self.card_is_affected_by_effect(a, c::EFFECT_UNSTOPPABLE_ATTACK as u32).is_none()
+                            && self
+                                .card_is_affected_by_effect(a, c::EFFECT_UNSTOPPABLE_ATTACK as u32)
+                                .is_none()
                     });
                 if !ok {
                     self.set_returns_i32(0);
@@ -469,11 +738,22 @@ impl Duel {
                 fx.code = c::EFFECT_ATTACK_DISABLED as u32;
                 self.effects.push(fx);
                 self.register_pushed_effect();
-                let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
-                self.card_add_effect(a, id).expect("the attack-disabled marker is always registrable");
+                let id = crate::ids::EffectId(
+                    u32::try_from(self.effects.len() - 1).expect("effect count fits u32"),
+                );
+                self.card_add_effect(a, id)
+                    .expect("the attack-disabled marker is always registrable");
                 self.cards[a.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
                 let rp = self.core.reason_player;
-                self.raise_event(Some(a), c::EVENT_ATTACK_DISABLED as u32, re, 0, rp, crate::chain::PLAYER_NONE, 0);
+                self.raise_event(
+                    Some(a),
+                    c::EVENT_ATTACK_DISABLED as u32,
+                    re,
+                    0,
+                    rp,
+                    crate::chain::PLAYER_NONE,
+                    0,
+                );
                 self.process_instant_event();
                 Flow::Next
             }
@@ -486,7 +766,15 @@ impl Duel {
 
     /// Upstream: `field::process(Processors::Equip&)`. Cards that are already equipped and are
     /// re-equipped, and equips that later leave play, rely on the unequip paths asserted elsewhere.
-    pub(super) fn equip(&mut self, equip_player: u8, equip_card: CardId, target: CardId, faceup: bool, is_step: bool, step: u16) -> Flow {
+    pub(super) fn equip(
+        &mut self,
+        equip_player: u8,
+        equip_card: CardId,
+        target: CardId,
+        faceup: bool,
+        is_step: bool,
+        step: u16,
+    ) -> Flow {
         let (re, rp) = (self.core.reason_effect, self.core.reason_player);
         match step {
             0 => {
@@ -497,14 +785,23 @@ impl Duel {
                 let mut to_grave = false;
                 let t = &self.cards[target.0 as usize];
                 if t.location != MZONE || t.position & c::POS_FACEDOWN as u32 != 0 {
-                    if self.field.is_flag(c::DUEL_EQUIP_NOT_SENT_IF_MISSING_TARGET) && self.cards[equip_card.0 as usize].location == MZONE {
+                    if self.field.is_flag(c::DUEL_EQUIP_NOT_SENT_IF_MISSING_TARGET)
+                        && self.cards[equip_card.0 as usize].location == MZONE
+                    {
                         return Flow::Done;
                     }
                     to_grave = true;
                 }
                 if self.cards[equip_card.0 as usize].location != SZONE {
                     self.refresh_location_info_instant();
-                    let (count, _) = self.useable_count_other(Some(equip_card), equip_player, SZONE, equip_player, crate::zones::LOCATION_REASON_TOFIELD, 0xff);
+                    let (count, _) = self.useable_count_other(
+                        Some(equip_card),
+                        equip_player,
+                        SZONE,
+                        equip_player,
+                        crate::zones::LOCATION_REASON_TOFIELD,
+                        0xff,
+                    );
                     if count <= 0 {
                         to_grave = true;
                     }
@@ -516,39 +813,74 @@ impl Duel {
                     return Flow::Jump(2);
                 }
                 if let Some(old) = self.cards[equip_card.0 as usize].equiping_target {
-                    self.cards[equip_card.0 as usize].target_cards.retain(|&x| x != old);
-                    self.cards[old.0 as usize].target_owner.retain(|&x| x != equip_card);
+                    self.cards[equip_card.0 as usize]
+                        .target_cards
+                        .retain(|&x| x != old);
+                    self.cards[old.0 as usize]
+                        .target_owner
+                        .retain(|&x| x != equip_card);
                     self.card_unequip(equip_card);
                     self.card_enable_field_effect(equip_card, false);
                     return Flow::Next;
                 }
                 if self.cards[equip_card.0 as usize].location == SZONE {
-                    if faceup && self.cards[equip_card.0 as usize].position & c::POS_FACEDOWN as u32 != 0 {
-                        self.change_position_one(equip_card, c::POS_FACEUP as u32, equip_player, false);
+                    if faceup
+                        && self.cards[equip_card.0 as usize].position & c::POS_FACEDOWN as u32 != 0
+                    {
+                        self.change_position_one(
+                            equip_card,
+                            c::POS_FACEUP as u32,
+                            equip_player,
+                            false,
+                        );
                     }
                     return Flow::Next;
                 }
                 self.card_enable_field_effect(equip_card, false);
                 self.cards[equip_card.0 as usize].reason_player = equip_player;
-                let up = faceup || self.cards[equip_card.0 as usize].position & c::POS_FACEUP as u32 != 0;
+                let up = faceup
+                    || self.cards[equip_card.0 as usize].position & c::POS_FACEUP as u32 != 0;
                 let pl = Player::from_id(equip_player).expect("a player");
-                self.move_to_field(equip_card, pl, pl, SZONE, if up { c::POS_FACEUP as u32 } else { c::POS_FACEDOWN as u32 }, false, 0xff);
+                self.move_to_field(
+                    equip_card,
+                    pl,
+                    pl,
+                    SZONE,
+                    if up {
+                        c::POS_FACEUP as u32
+                    } else {
+                        c::POS_FACEDOWN as u32
+                    },
+                    false,
+                    0xff,
+                );
                 Flow::Next
             }
             1 => {
                 self.card_equip(equip_card, target, true);
-                if u64::from(self.cards[equip_card.0 as usize].data.card_type) & c::TYPE_EQUIP == 0 {
+                if u64::from(self.cards[equip_card.0 as usize].data.card_type) & c::TYPE_EQUIP == 0
+                {
                     let data = u64::from(self.cards[equip_card.0 as usize].data.card_type);
-                    let (code, value) = if u64::from(self.card_get_type(equip_card)) & c::TYPE_TRAP != 0 {
-                        (c::EFFECT_ADD_TYPE, c::TYPE_EQUIP)
-                    } else if data & c::TYPE_UNION != 0 {
-                        (c::EFFECT_CHANGE_TYPE, c::TYPE_EQUIP + c::TYPE_SPELL + c::TYPE_UNION)
-                    } else if data & c::TYPE_TOKEN != 0 {
-                        (c::EFFECT_CHANGE_TYPE, c::TYPE_EQUIP + c::TYPE_SPELL + c::TYPE_TOKEN)
-                    } else {
-                        (c::EFFECT_CHANGE_TYPE, c::TYPE_EQUIP + c::TYPE_SPELL)
-                    };
-                    let mut fx = crate::script::effect::EffectData::new(Some(equip_card), self.core.reason_player);
+                    let (code, value) =
+                        if u64::from(self.card_get_type(equip_card)) & c::TYPE_TRAP != 0 {
+                            (c::EFFECT_ADD_TYPE, c::TYPE_EQUIP)
+                        } else if data & c::TYPE_UNION != 0 {
+                            (
+                                c::EFFECT_CHANGE_TYPE,
+                                c::TYPE_EQUIP + c::TYPE_SPELL + c::TYPE_UNION,
+                            )
+                        } else if data & c::TYPE_TOKEN != 0 {
+                            (
+                                c::EFFECT_CHANGE_TYPE,
+                                c::TYPE_EQUIP + c::TYPE_SPELL + c::TYPE_TOKEN,
+                            )
+                        } else {
+                            (c::EFFECT_CHANGE_TYPE, c::TYPE_EQUIP + c::TYPE_SPELL)
+                        };
+                    let mut fx = crate::script::effect::EffectData::new(
+                        Some(equip_card),
+                        self.core.reason_player,
+                    );
                     fx.kind = c::EFFECT_TYPE_SINGLE as u16;
                     fx.code = code as u32;
                     fx.value = value as i32;
@@ -556,8 +888,11 @@ impl Duel {
                     fx.reset_flag = (c::RESET_EVENT + 0x17e_0000) as u32;
                     self.effects.push(fx);
                     self.register_pushed_effect();
-                    let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
-                    self.card_add_effect(equip_card, id).expect("the equip type effect is always registrable");
+                    let id = crate::ids::EffectId(
+                        u32::try_from(self.effects.len() - 1).expect("effect count fits u32"),
+                    );
+                    self.card_add_effect(equip_card, id)
+                        .expect("the equip type effect is always registrable");
                 }
                 {
                     let t = &mut self.cards[equip_card.0 as usize].target_cards;
@@ -581,10 +916,29 @@ impl Duel {
                     self.card_enable_field_effect(equip_card, true);
                 }
                 self.adjust_disable_check_list();
-                self.raise_single_event(target, Some(vec![equip_card]), c::EVENT_EQUIP as u32, re, 0, rp, crate::chain::PLAYER_NONE, 0);
-                self.raise_event_cards(Some(vec![equip_card]), c::EVENT_EQUIP as u32, re, 0, rp, crate::chain::PLAYER_NONE, 0);
+                self.raise_single_event(
+                    target,
+                    Some(vec![equip_card]),
+                    c::EVENT_EQUIP as u32,
+                    re,
+                    0,
+                    rp,
+                    crate::chain::PLAYER_NONE,
+                    0,
+                );
+                self.raise_event_cards(
+                    Some(vec![equip_card]),
+                    c::EVENT_EQUIP as u32,
+                    re,
+                    0,
+                    rp,
+                    crate::chain::PLAYER_NONE,
+                    0,
+                );
                 let k = &self.cards[target.0 as usize];
-                let ctl = k.overlay_target.map_or(k.controller, |h| self.cards[h.0 as usize].controller);
+                let ctl = k
+                    .overlay_target
+                    .map_or(k.controller, |h| self.cards[h.0 as usize].controller);
                 if let Some(p) = ctl {
                     self.core.hint_timing[usize::from(p.id())] |= super::timing::EQUIP;
                 }
@@ -605,18 +959,46 @@ impl Duel {
 
     /// Upstream: `field::process(Processors::RemoveOverlay&)`, with the `EFFECT_OVERLAY_REMOVE_REPLACE` offer of steps 0 and 1.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn remove_overlay(&mut self, reason: u32, group: &Option<Vec<CardId>>, rplayer: u8, own: bool, oppo: bool, min: u16, max: u16, used_replace: &mut bool, replaced: &mut i32, step: u16) -> Flow {
+    pub(super) fn remove_overlay(
+        &mut self,
+        reason: u32,
+        group: &Option<Vec<CardId>>,
+        rplayer: u8,
+        own: bool,
+        oppo: bool,
+        min: u16,
+        max: u16,
+        used_replace: &mut bool,
+        replaced: &mut i32,
+        step: u16,
+    ) -> Flow {
         match step {
             0 => {
                 self.core.select_options.clear();
                 self.core.select_effects_opt.clear();
-                if self.overlay_cards_of(rplayer, own, oppo, group.clone()).len() >= usize::from(min) {
+                if self
+                    .overlay_cards_of(rplayer, own, oppo, group.clone())
+                    .len()
+                    >= usize::from(min)
+                {
                     self.core.select_options.push(12);
                     self.core.select_effects_opt.push(None);
                 }
-                let evt = crate::chain::TEvent { event_cards: None, event_player: rplayer, event_value: u32::from(min), reason, reason_effect: self.core.reason_effect, reason_player: rplayer, ..Default::default() };
-                for peff in self.activateable_replace_effects(c::EFFECT_OVERLAY_REMOVE_REPLACE as u32, &evt) {
-                    self.core.select_options.push(self.effects[peff.0 as usize].description);
+                let evt = crate::chain::TEvent {
+                    event_cards: None,
+                    event_player: rplayer,
+                    event_value: u32::from(min),
+                    reason,
+                    reason_effect: self.core.reason_effect,
+                    reason_player: rplayer,
+                    ..Default::default()
+                };
+                for peff in
+                    self.activateable_replace_effects(c::EFFECT_OVERLAY_REMOVE_REPLACE as u32, &evt)
+                {
+                    self.core
+                        .select_options
+                        .push(self.effects[peff.0 as usize].description);
                     self.core.select_effects_opt.push(Some(peff));
                 }
                 self.set_returns_i32(0);
@@ -626,9 +1008,17 @@ impl Duel {
                 let player = Player::from_id(rplayer).expect("player");
                 if self.core.select_options.len() == 1 {
                     self.set_returns_i32(0);
-                } else if self.core.select_effects_opt[0].is_none() && self.core.select_effects_opt.len() == 2 {
-                    let card = self.effect_get_handler(self.core.select_effects_opt[1].expect("an effect")).expect("a replace effect has a handler");
-                    self.proc.emplace(Unit::SelectEffectYesNo { player, description: 219, card });
+                } else if self.core.select_effects_opt[0].is_none()
+                    && self.core.select_effects_opt.len() == 2
+                {
+                    let card = self
+                        .effect_get_handler(self.core.select_effects_opt[1].expect("an effect"))
+                        .expect("a replace effect has a handler");
+                    self.proc.emplace(Unit::SelectEffectYesNo {
+                        player,
+                        description: 219,
+                        card,
+                    });
                 } else {
                     self.proc.emplace(Unit::SelectOption { player });
                 }
@@ -637,7 +1027,15 @@ impl Duel {
             1 => {
                 let pick = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 if let Some(Some(peff)) = self.core.select_effects_opt.get(pick).copied() {
-                    let evt = crate::chain::TEvent { event_cards: None, event_player: rplayer, event_value: u32::from(min) + (u32::from(max) << 16), reason, reason_effect: self.core.reason_effect, reason_player: rplayer, ..Default::default() };
+                    let evt = crate::chain::TEvent {
+                        event_cards: None,
+                        event_player: rplayer,
+                        event_value: u32::from(min) + (u32::from(max) << 16),
+                        reason,
+                        reason_effect: self.core.reason_effect,
+                        reason_player: rplayer,
+                        ..Default::default()
+                    };
                     self.solve_continuous_effect(rplayer, peff, evt);
                     *used_replace = true;
                 }
@@ -660,9 +1058,17 @@ impl Duel {
                 }
                 self.core.select_cards = self.overlay_cards_of(rplayer, own, oppo, group.clone());
                 emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(rplayer).u64(519);
+                    w.u8(c::MSG_HINT as u8)
+                        .u8(c::HINT_SELECTMSG as u8)
+                        .u8(rplayer)
+                        .u64(519);
                 });
-                self.proc.emplace(Unit::SelectCard { player: Player::from_id(rplayer).expect("player"), cancelable, min: min as u8, max: max as u8 });
+                self.proc.emplace(Unit::SelectCard {
+                    player: Player::from_id(rplayer).expect("player"),
+                    cancelable,
+                    min: min as u8,
+                    max: max as u8,
+                });
                 Flow::Next
             }
             3 => {
@@ -680,7 +1086,13 @@ impl Duel {
         }
     }
 
-    pub(super) fn xyz_overlay(&mut self, target: CardId, materials: &[CardId], send_to_grave: bool, step: u16) -> Flow {
+    pub(super) fn xyz_overlay(
+        &mut self,
+        target: CardId,
+        materials: &[CardId],
+        send_to_grave: bool,
+        step: u16,
+    ) -> Flow {
         match step {
             0 => {
                 for &m in materials {
@@ -691,14 +1103,26 @@ impl Duel {
                 if !send_to_grave {
                     return Flow::Next;
                 }
-                let mut to_grave: Vec<CardId> = materials.iter().flat_map(|m| self.cards[m.0 as usize].xyz_materials.clone()).collect();
+                let mut to_grave: Vec<CardId> = materials
+                    .iter()
+                    .flat_map(|m| self.cards[m.0 as usize].xyz_materials.clone())
+                    .collect();
                 to_grave.sort_unstable();
                 to_grave.dedup();
-                self.send_to_grave(to_grave, (c::REASON_RULE | c::REASON_LOST_TARGET) as u32, None, None);
+                self.send_to_grave(
+                    to_grave,
+                    (c::REASON_RULE | c::REASON_LOST_TARGET) as u32,
+                    None,
+                    None,
+                );
                 Flow::Next
             }
             _ => {
-                let mut cv: Vec<CardId> = materials.iter().copied().filter(|m| self.cards[m.0 as usize].overlay_target != Some(target)).collect();
+                let mut cv: Vec<CardId> = materials
+                    .iter()
+                    .copied()
+                    .filter(|m| self.cards[m.0 as usize].overlay_target != Some(target))
+                    .collect();
                 if !send_to_grave {
                     let prev = cv.len();
                     for &m in materials {
@@ -722,7 +1146,10 @@ impl Duel {
                 let mut from_grave = Vec::new();
                 let mut des: Vec<CardId> = Vec::new();
                 let (re, rp) = (self.core.reason_effect, self.core.reason_player);
-                let prev_size = [self.field.players[0].main.len(), self.field.players[1].main.len()];
+                let prev_size = [
+                    self.field.players[0].main.len(),
+                    self.field.players[1].main.len(),
+                ];
                 let mut decktop_msg = [false; 2];
                 if self.core.deck_reverse_check {
                     for p in 0..2 {
@@ -739,7 +1166,11 @@ impl Duel {
                 }
                 for id in cv {
                     self.cards[id.0 as usize].reason = (c::REASON_XYZ | c::REASON_MATERIAL) as u32;
-                    self.card_reset(id, (c::RESET_LEAVE | c::RESET_OVERLAY) as u32, c::RESET_EVENT as u32);
+                    self.card_reset(
+                        id,
+                        (c::RESET_LEAVE | c::RESET_OVERLAY) as u32,
+                        c::RESET_EVENT as u32,
+                    );
                     if self.cards[id.0 as usize].equiping_target.is_some() {
                         self.card_unequip(id);
                     }
@@ -755,9 +1186,20 @@ impl Duel {
                     } else {
                         self.unplace_card(id);
                         self.add_to_disable_check_list(id);
-                        if u64::from(self.cards[id.0 as usize].previous.location) == c::LOCATION_GRAVE {
+                        if u64::from(self.cards[id.0 as usize].previous.location)
+                            == c::LOCATION_GRAVE
+                        {
                             from_grave.push(id);
-                            self.raise_single_event(id, None, c::EVENT_LEAVE_GRAVE as u32, re, 0, rp, 0, 0);
+                            self.raise_single_event(
+                                id,
+                                None,
+                                c::EVENT_LEAVE_GRAVE as u32,
+                                re,
+                                0,
+                                rp,
+                                0,
+                                0,
+                            );
                         }
                     }
                     self.card_xyz_add(target, id);
@@ -776,20 +1218,39 @@ impl Duel {
                         if !decktop_msg[p] {
                             continue;
                         }
-                        let Some(&ptop) = self.field.players[p].main.last() else { continue };
-                        if !self.core.deck_reversed && self.cards[ptop.0 as usize].position != c::POS_FACEUP_DEFENSE as u32 {
+                        let Some(&ptop) = self.field.players[p].main.last() else {
+                            continue;
+                        };
+                        if !self.core.deck_reversed
+                            && self.cards[ptop.0 as usize].position != c::POS_FACEUP_DEFENSE as u32
+                        {
                             continue;
                         }
-                        let (code, position) = (self.cards[ptop.0 as usize].data.code, self.cards[ptop.0 as usize].position);
+                        let (code, position) = (
+                            self.cards[ptop.0 as usize].data.code,
+                            self.cards[ptop.0 as usize].position,
+                        );
                         let taken = (prev_size[p] - self.field.players[p].main.len()) as u32;
                         emit(&mut frames, |w| {
-                            w.u8(c::MSG_DECK_TOP as u8).u8(p as u8).u32(taken).u32(code).u32(position);
+                            w.u8(c::MSG_DECK_TOP as u8)
+                                .u8(p as u8)
+                                .u32(taken)
+                                .u32(code)
+                                .u32(position);
                         });
                     }
                     self.out.splice(decktop_at..decktop_at, frames);
                 }
                 if !from_grave.is_empty() {
-                    self.raise_event_cards(Some(from_grave), c::EVENT_LEAVE_GRAVE as u32, re, 0, rp, 0, 0);
+                    self.raise_event_cards(
+                        Some(from_grave),
+                        c::EVENT_LEAVE_GRAVE as u32,
+                        re,
+                        0,
+                        rp,
+                        0,
+                        0,
+                    );
                     self.process_single_event();
                     self.process_instant_event();
                 }
@@ -798,7 +1259,13 @@ impl Duel {
                 } else {
                     des.sort_unstable();
                     des.dedup();
-                    self.destroy_cards(des, None, (c::REASON_LOST_TARGET | c::REASON_RULE) as u32, crate::chain::PLAYER_NONE, 0);
+                    self.destroy_cards(
+                        des,
+                        None,
+                        (c::REASON_LOST_TARGET | c::REASON_RULE) as u32,
+                        crate::chain::PLAYER_NONE,
+                        0,
+                    );
                 }
                 if u64::from(self.cards[target.0 as usize].location) & c::LOCATION_ONFIELD != 0 {
                     self.adjust_all();
@@ -811,17 +1278,41 @@ impl Duel {
     /// Upstream: `field::process(Processors::SelectRelease&)` over `core.release_cards`, `release_cards_ex` (always released)
     /// and `release_cards_ex_oneof` (at most one; its `EFFECT_EXTRA_RELEASE_NONSUM` effect is reserved in `dec_count_reserve`).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn select_release(&mut self, player: Player, cancelable: bool, min: u16, max: u16, check_field: bool, to_check: Option<CardId>, toplayer: u8, zone: u32, must: &mut Option<Vec<CardId>>, extra_release_nonsum_effect: &mut Option<crate::ids::EffectId>, step: u16) -> Flow {
+    pub(super) fn select_release(
+        &mut self,
+        player: Player,
+        cancelable: bool,
+        min: u16,
+        max: u16,
+        check_field: bool,
+        to_check: Option<CardId>,
+        toplayer: u8,
+        zone: u32,
+        must: &mut Option<Vec<CardId>>,
+        extra_release_nonsum_effect: &mut Option<crate::ids::EffectId>,
+        step: u16,
+    ) -> Flow {
         let hint = |this: &mut Self| {
             emit!(this, |w| {
-                w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(500);
+                w.u8(c::MSG_HINT as u8)
+                    .u8(c::HINT_SELECTMSG as u8)
+                    .u8(player.id())
+                    .u64(500);
             });
         };
         match step {
             0 => {
                 if check_field {
                     let reason = crate::zones::LOCATION_REASON_TOFIELD;
-                    let zone = zone & 0x1f & self.forced_zones(to_check, toplayer, c::LOCATION_MZONE as u8, player.id(), reason);
+                    let zone = zone
+                        & 0x1f
+                        & self.forced_zones(
+                            to_check,
+                            toplayer,
+                            c::LOCATION_MZONE as u8,
+                            player.id(),
+                            reason,
+                        );
                     let ct = self.release_useable_count(to_check, toplayer, player.id(), zone);
                     if ct < i32::from(min) {
                         *must = Some(
@@ -831,7 +1322,9 @@ impl Duel {
                                 .copied()
                                 .filter(|id| {
                                     let k = &self.cards[id.0 as usize];
-                                    u64::from(k.location) == c::LOCATION_MZONE && k.controller.is_some_and(|q| q.id() == toplayer) && (zone >> k.sequence) & 1 != 0
+                                    u64::from(k.location) == c::LOCATION_MZONE
+                                        && k.controller.is_some_and(|q| q.id() == toplayer)
+                                        && (zone >> k.sequence) & 1 != 0
                                 })
                                 .collect(),
                         );
@@ -839,7 +1332,11 @@ impl Duel {
                 }
                 self.core.operated_set.clear();
                 self.return_cards = crate::processor::ReturnCards::default();
-                let (nrel, nex, noneof) = (self.core.release_cards.len(), self.core.release_cards_ex.len(), self.core.release_cards_ex_oneof.len());
+                let (nrel, nex, noneof) = (
+                    self.core.release_cards.len(),
+                    self.core.release_cards_ex.len(),
+                    self.core.release_cards_ex_oneof.len(),
+                );
                 let allminimum = noneof <= 1 && nex + nrel + noneof == usize::from(min);
                 let allmust = nex >= usize::from(max) || nrel + noneof == 0;
                 let onlyself = nex + noneof == 0;
@@ -860,7 +1357,12 @@ impl Duel {
                 }
                 self.core.select_cards = sel;
                 hint(self);
-                self.proc.emplace(Unit::SelectCard { player, cancelable, min: smin as u8, max: max as u8 });
+                self.proc.emplace(Unit::SelectCard {
+                    player,
+                    cancelable,
+                    min: smin as u8,
+                    max: max as u8,
+                });
                 Flow::Next
             }
             1 => {
@@ -875,7 +1377,9 @@ impl Duel {
                     self.return_cards = crate::processor::ReturnCards::default();
                     self.return_cards.canceled = true;
                 } else if let Some(&first) = self.core.release_cards_ex_oneof.first() {
-                    if let Some(e) = self.card_is_affected_by_effect(first, c::EFFECT_EXTRA_RELEASE_NONSUM as u32) {
+                    if let Some(e) = self
+                        .card_is_affected_by_effect(first, c::EFFECT_EXTRA_RELEASE_NONSUM as u32)
+                    {
                         self.core.dec_count_reserve.push(e);
                     }
                 }
@@ -893,7 +1397,13 @@ impl Duel {
                         to_select += 1;
                     }
                 }
-                if !must_chosen && self.core.operated_set.iter().any(|id| must_set.contains(id)) {
+                if !must_chosen
+                    && self
+                        .core
+                        .operated_set
+                        .iter()
+                        .any(|id| must_set.contains(id))
+                {
                     must_chosen = true;
                 }
                 let mut curmax = i32::from(max) - self.core.operated_set.len() as i32;
@@ -918,9 +1428,18 @@ impl Duel {
                     }
                 }
                 diff.sort_unstable();
-                self.core.select_cards = diff.into_iter().filter(|id| !self.core.unselect_cards.contains(id)).collect();
+                self.core.select_cards = diff
+                    .into_iter()
+                    .filter(|id| !self.core.unselect_cards.contains(id))
+                    .collect();
                 hint(self);
-                self.proc.emplace(Unit::SelectUnselectCard { player, cancelable: finishable || self.core.operated_set.is_empty(), min, max, finishable });
+                self.proc.emplace(Unit::SelectUnselectCard {
+                    player,
+                    cancelable: finishable || self.core.operated_set.is_empty(),
+                    min,
+                    max,
+                    finishable,
+                });
                 Flow::Next
             }
             _ => {
@@ -946,7 +1465,10 @@ impl Duel {
                     self.core.operated_set.push(pick);
                     self.core.operated_set.sort_unstable();
                     if in_oneof {
-                        *extra_release_nonsum_effect = self.card_is_affected_by_effect(pick, c::EFFECT_EXTRA_RELEASE_NONSUM as u32);
+                        *extra_release_nonsum_effect = self.card_is_affected_by_effect(
+                            pick,
+                            c::EFFECT_EXTRA_RELEASE_NONSUM as u32,
+                        );
                     }
                 }
                 if self.core.operated_set.len() == usize::from(max) {
@@ -962,11 +1484,13 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::AnnounceCard&)`.
-    pub(super) fn announce_card(&mut self, player: Player, step: u16) -> Flow {
-        if step == 0 {
+    pub(super) fn announce_card(&mut self, player: Player, state: PromptState) -> Flow {
+        if state == PromptState::Ask {
             let options = self.core.select_options.clone();
             emit!(self, |w| {
-                w.u8(c::MSG_ANNOUNCE_CARD as u8).u8(player.id()).u8(options.len() as u8);
+                w.u8(c::MSG_ANNOUNCE_CARD as u8)
+                    .u8(player.id())
+                    .u8(options.len() as u8);
                 for o in &options {
                     w.u64(*o);
                 }
@@ -974,7 +1498,11 @@ impl Duel {
             return Flow::Next;
         }
         let code = self.returns_i32() as u32;
-        let data = if code == 0 { crate::api::CardData::default() } else { self.host.card_data(code).unwrap_or_default() };
+        let data = if code == 0 {
+            crate::api::CardData::default()
+        } else {
+            self.host.card_data(code).unwrap_or_default()
+        };
         if data.code == 0 || !is_declarable(&data, &self.core.select_options) {
             emit!(self, |w| {
                 w.u8(c::MSG_RETRY as u8);
@@ -982,7 +1510,10 @@ impl Duel {
             return Flow::Next;
         }
         emit!(self, |w| {
-            w.u8(c::MSG_HINT as u8).u8(c::HINT_CODE as u8).u8(player.id()).u64(u64::from(code));
+            w.u8(c::MSG_HINT as u8)
+                .u8(c::HINT_CODE as u8)
+                .u8(player.id())
+                .u64(u64::from(code));
         });
         Flow::Done
     }
@@ -992,7 +1523,9 @@ impl Duel {
         if state == PromptState::Ask {
             let options = self.core.select_options.clone();
             emit!(self, |w| {
-                w.u8(c::MSG_ANNOUNCE_NUMBER as u8).u8(player.id()).u8(options.len() as u8);
+                w.u8(c::MSG_ANNOUNCE_NUMBER as u8)
+                    .u8(player.id())
+                    .u8(options.len() as u8);
                 for o in &options {
                     w.u64(*o);
                 }
@@ -1008,13 +1541,22 @@ impl Duel {
         }
         let chosen = self.core.select_options[ret as usize];
         emit!(self, |w| {
-            w.u8(c::MSG_HINT as u8).u8(c::HINT_NUMBER as u8).u8(player.id()).u64(chosen);
+            w.u8(c::MSG_HINT as u8)
+                .u8(c::HINT_NUMBER as u8)
+                .u8(player.id())
+                .u64(chosen);
         });
         Flow::Done
     }
 
     /// Upstream: `field::process(Processors::RockPaperScissors&)`.
-    pub(super) fn rock_paper_scissors(&mut self, repeat: bool, hand0: &mut u8, asking: &mut Player, step: u16) -> Flow {
+    pub(super) fn rock_paper_scissors(
+        &mut self,
+        repeat: bool,
+        hand0: &mut u8,
+        asking: &mut Player,
+        step: u16,
+    ) -> Flow {
         let valid = |d: &Self| (1..=3).contains(&d.returns_i32());
         match step {
             0 => {
@@ -1069,8 +1611,8 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::SortCard&)`.
-    pub(super) fn sort_card(&mut self, player: Player, is_chain: bool, step: u16) -> Flow {
-        if step == 0 {
+    pub(super) fn sort_card(&mut self, player: Player, is_chain: bool, state: PromptState) -> Flow {
+        if state == PromptState::Ask {
             self.returns.clear();
             if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
                 self.set_returns_byte(0, 0xff);
@@ -1078,16 +1620,28 @@ impl Duel {
             }
             if self.core.select_cards.is_empty() {
                 emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
+                    w.u8(c::MSG_HINT as u8)
+                        .u8(c::HINT_SELECTMSG as u8)
+                        .u8(player.id())
+                        .u64(0);
                 });
                 return Flow::Done;
             }
             let cards: Vec<CardId> = self.core.select_cards.clone();
             emit!(self, |w| {
-                w.u8(if is_chain { c::MSG_SORT_CHAIN } else { c::MSG_SORT_CARD } as u8).u8(player.id()).u32(cards.len() as u32);
+                w.u8(if is_chain {
+                    c::MSG_SORT_CHAIN
+                } else {
+                    c::MSG_SORT_CARD
+                } as u8)
+                    .u8(player.id())
+                    .u32(cards.len() as u32);
                 for id in &cards {
                     let k = &self.cards[id.0 as usize];
-                    w.u32(k.data.code).u8(k.controller.map_or(2, Player::id)).u32(u32::from(k.location)).u32(k.sequence);
+                    w.u32(k.data.code)
+                        .u8(k.controller.map_or(2, Player::id))
+                        .u32(u32::from(k.location))
+                        .u32(k.sequence);
                 }
             });
             return Flow::Next;
@@ -1139,15 +1693,37 @@ impl Duel {
                 _ => self.field.players[p].extra.clone(),
             };
             for &id in &new {
-                self.card_apply_field_effect(id).expect("a deck card applies its field effects");
+                self.card_apply_field_effect(id)
+                    .expect("a deck card applies its field effects");
                 self.card_enable_field_effect(id, true);
             }
         }
         let pf = &self.field.players[p];
-        let (main_len, extra_len, extra_p, hand_len) = (pf.main.len() as u32, pf.extra.len() as u32, pf.extra_p_count, pf.hand.len() as u32);
-        let cards: Vec<(u32, u32)> = pf.hand.iter().chain(pf.extra.iter()).map(|&id| (self.cards[id.0 as usize].data.code, self.cards[id.0 as usize].position)).collect();
+        let (main_len, extra_len, extra_p, hand_len) = (
+            pf.main.len() as u32,
+            pf.extra.len() as u32,
+            pf.extra_p_count,
+            pf.hand.len() as u32,
+        );
+        let cards: Vec<(u32, u32)> = pf
+            .hand
+            .iter()
+            .chain(pf.extra.iter())
+            .map(|&id| {
+                (
+                    self.cards[id.0 as usize].data.code,
+                    self.cards[id.0 as usize].position,
+                )
+            })
+            .collect();
         emit!(self, |w| {
-            w.u8(c::MSG_TAG_SWAP as u8).u8(player).u32(main_len).u32(extra_len).u32(extra_p).u32(hand_len).u32(0);
+            w.u8(c::MSG_TAG_SWAP as u8)
+                .u8(player)
+                .u32(main_len)
+                .u32(extra_len)
+                .u32(extra_p)
+                .u32(hand_len)
+                .u32(0);
             for (code, pos) in cards {
                 w.u32(code).u32(pos);
             }
@@ -1194,9 +1770,23 @@ impl Duel {
 
     /// Upstream: `card::fusion_check` (`first_only`) and `card::fusion_filter_valid`: the `EFFECT_FUSION_MATERIAL` effects of
     /// the card whose condition accepts the materials.
-    pub(crate) fn card_fusion_effects(&mut self, card: CardId, fusion: Option<crate::ids::GroupId>, forced: Option<crate::ids::GroupId>, chkf: u64, first_only: bool) -> Vec<crate::ids::EffectId> {
+    pub(crate) fn card_fusion_effects(
+        &mut self,
+        card: CardId,
+        fusion: Option<crate::ids::GroupId>,
+        forced: Option<crate::ids::GroupId>,
+        chkf: u64,
+        first_only: bool,
+    ) -> Vec<crate::ids::EffectId> {
         use crate::effects::CArg;
-        let list: Vec<crate::ids::EffectId> = self.cards[card.0 as usize].effects.single.0.iter().filter(|&&(code, _)| u64::from(code) == c::EFFECT_FUSION_MATERIAL).map(|&(_, e)| e).collect();
+        let list: Vec<crate::ids::EffectId> = self.cards[card.0 as usize]
+            .effects
+            .single
+            .0
+            .iter()
+            .filter(|&&(code, _)| u64::from(code) == c::EFFECT_FUSION_MATERIAL)
+            .map(|&(_, e)| e)
+            .collect();
         let mut out = Vec::new();
         for e in list {
             let d = &self.effects[e.0 as usize];
@@ -1207,7 +1797,13 @@ impl Duel {
             let (oreason, op) = (self.core.reason_effect, self.core.reason_player);
             self.core.reason_effect = Some(e);
             self.core.reason_player = self.effect_handler_player(e);
-            let args = [CArg::Effect(Some(e)), CArg::Group(fusion), CArg::Group(forced), CArg::Int(chkf as i64), CArg::Effect(oreason)];
+            let args = [
+                CArg::Effect(Some(e)),
+                CArg::Group(fusion),
+                CArg::Group(forced),
+                CArg::Int(chkf as i64),
+                CArg::Effect(oreason),
+            ];
             let ok = self.check_condition_args(cond, &args);
             self.core.reason_effect = oreason;
             self.core.reason_player = op;
@@ -1222,7 +1818,15 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::SelectFusion&)`.
-    pub(super) fn select_fusion(&mut self, player: Player, fusion: Option<crate::ids::GroupId>, chkf: u64, forced: Option<crate::ids::GroupId>, card: CardId, step: u16) -> Flow {
+    pub(super) fn select_fusion(
+        &mut self,
+        player: Player,
+        fusion: Option<crate::ids::GroupId>,
+        chkf: u64,
+        forced: Option<crate::ids::GroupId>,
+        card: CardId,
+        step: u16,
+    ) -> Flow {
         match step {
             0 => {
                 let eset = self.card_fusion_effects(card, fusion, forced, chkf, false);
@@ -1233,7 +1837,9 @@ impl Duel {
                 }
                 for e in eset {
                     self.core.select_effects.push(e);
-                    self.core.select_options.push(self.effects[e.0 as usize].description);
+                    self.core
+                        .select_options
+                        .push(self.effects[e.0 as usize].description);
                 }
                 if self.core.select_options.len() == 1 {
                     self.set_returns_i32(0);
@@ -1245,9 +1851,21 @@ impl Duel {
             1 => {
                 self.core.fusion_materials.clear();
                 let chosen = self.core.select_effects[self.returns_i32() as usize];
-                self.events.sub_solving_event.push(crate::chain::TEvent { event_cards: fusion, reason_effect: Some(chosen), reason_player: player.id(), ..Default::default() });
-                self.core.proc_params = vec![super::ProcParam::Group(forced), super::ProcParam::Int(chkf as i64), super::ProcParam::Effect(self.core.reason_effect)];
-                self.proc.emplace(Unit::ExecuteOperation { effect: chosen, player: player.id() });
+                self.events.sub_solving_event.push(crate::chain::TEvent {
+                    event_cards: fusion,
+                    reason_effect: Some(chosen),
+                    reason_player: player.id(),
+                    ..Default::default()
+                });
+                self.core.proc_params = vec![
+                    super::ProcParam::Group(forced),
+                    super::ProcParam::Int(chkf as i64),
+                    super::ProcParam::Effect(self.core.reason_effect),
+                ];
+                self.proc.emplace(Unit::ExecuteOperation {
+                    effect: chosen,
+                    player: player.id(),
+                });
                 Flow::Next
             }
             _ => Flow::Done,
@@ -1259,17 +1877,32 @@ impl Duel {
         let is_turn_player = player == self.infos.turn_player;
         match step {
             0 => {
-                let chains = if is_turn_player { self.core.tpchain.clone() } else { self.core.ntpchain.clone() };
+                let chains = if is_turn_player {
+                    self.core.tpchain.clone()
+                } else {
+                    self.core.ntpchain.clone()
+                };
                 self.core.select_cards = chains.into_iter().map(|e| self.handler_of(e)).collect();
-                self.proc.emplace(Unit::SortCard { player, is_chain: true });
+                self.proc.emplace(Unit::SortCard {
+                    player,
+                    is_chain: true,
+                });
                 Flow::Next
             }
             _ => {
                 if self.returns_byte(0) as i8 == -1 {
                     return Flow::Done;
                 }
-                let chains = if is_turn_player { &self.core.tpchain } else { &self.core.ntpchain };
-                let mut keyed: Vec<(i8, crate::ids::EffectId)> = chains.iter().enumerate().map(|(i, &e)| (self.returns_byte(i) as i8, e)).collect();
+                let chains = if is_turn_player {
+                    &self.core.tpchain
+                } else {
+                    &self.core.ntpchain
+                };
+                let mut keyed: Vec<(i8, crate::ids::EffectId)> = chains
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &e)| (self.returns_byte(i) as i8, e))
+                    .collect();
                 keyed.sort_by_key(|&(k, _)| k);
                 let sorted: Vec<_> = keyed.into_iter().map(|(_, e)| e).collect();
                 if is_turn_player {
@@ -1283,15 +1916,29 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::SortDeck&)` (no `EFFECT_REVERSE_DECK`).
-    pub(super) fn sort_deck(&mut self, sort_player: Player, target_player: Player, count: u16, bottom: bool, step: u16) -> Flow {
+    pub(super) fn sort_deck(
+        &mut self,
+        sort_player: Player,
+        target_player: Player,
+        count: u16,
+        bottom: bool,
+        step: u16,
+    ) -> Flow {
         let tp = usize::from(target_player.id());
         let len = self.field.players[tp].main.len();
         let count = usize::from(count).min(len);
         match step {
             0 => {
                 let list = &self.field.players[tp].main;
-                self.core.select_cards = if bottom { list[..count].to_vec() } else { list.iter().rev().take(count).copied().collect() };
-                self.proc.emplace(Unit::SortCard { player: sort_player, is_chain: false });
+                self.core.select_cards = if bottom {
+                    list[..count].to_vec()
+                } else {
+                    list.iter().rev().take(count).copied().collect()
+                };
+                self.proc.emplace(Unit::SortCard {
+                    player: sort_player,
+                    is_chain: false,
+                });
                 Flow::Next
             }
             _ => {
@@ -1346,21 +1993,33 @@ impl Duel {
         if u64::from(self.cards[target.0 as usize].data.card_type) & c::TYPE_MONSTER == 0 {
             return;
         }
-        let pe = self.card_is_affected_by_effect(target, c::EFFECT_MONSTER_SSET as u32).expect("a monster in the Spell/Trap Zone has EFFECT_MONSTER_SSET");
+        let pe = self
+            .card_is_affected_by_effect(target, c::EFFECT_MONSTER_SSET as u32)
+            .expect("a monster in the Spell/Trap Zone has EFFECT_MONSTER_SSET");
         let value = self.effect_get_value(pe, None, &[]);
-        let mut fx = crate::script::effect::EffectData::new(Some(target), crate::chain::PLAYER_NONE);
+        let mut fx =
+            crate::script::effect::EffectData::new(Some(target), crate::chain::PLAYER_NONE);
         fx.kind = c::EFFECT_TYPE_SINGLE as u16;
         fx.code = c::EFFECT_CHANGE_TYPE as u32;
         fx.reset_flag = (c::RESET_EVENT + 0x1fe_0000) as u32;
         fx.value = value as i32;
         self.effects.push(fx);
         self.register_pushed_effect();
-        let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
-        self.card_add_effect(target, id).expect("the monster set type effect is always registrable");
+        let id = crate::ids::EffectId(
+            u32::try_from(self.effects.len() - 1).expect("effect count fits u32"),
+        );
+        self.card_add_effect(target, id)
+            .expect("the monster set type effect is always registrable");
     }
 
     /// Upstream: `field::process(Processors::SpellSet&)`.
-    pub(super) fn spell_set(&mut self, setplayer: Player, toplayer: Player, target: CardId, step: u16) -> Flow {
+    pub(super) fn spell_set(
+        &mut self,
+        setplayer: Player,
+        toplayer: Player,
+        target: CardId,
+        step: u16,
+    ) -> Flow {
         let card = &self.cards[target.0 as usize];
         let is_field = u64::from(card.data.card_type) & c::TYPE_FIELD != 0;
         match step {
@@ -1368,7 +2027,12 @@ impl Duel {
                 if !is_field && self.useable_count(toplayer, SZONE, 0xff).count <= 0 {
                     return Flow::Done;
                 }
-                if u64::from(card.data.card_type) & c::TYPE_MONSTER != 0 && self.card_is_affected_by_effect(target, c::EFFECT_MONSTER_SSET as u32).is_none() || self.cards[target.0 as usize].location == SZONE {
+                if u64::from(card.data.card_type) & c::TYPE_MONSTER != 0
+                    && self
+                        .card_is_affected_by_effect(target, c::EFFECT_MONSTER_SSET as u32)
+                        .is_none()
+                    || self.cards[target.0 as usize].location == SZONE
+                {
                     return Flow::Done;
                 }
                 if self.sset_blocked(target, setplayer.id()) {
@@ -1376,8 +2040,13 @@ impl Duel {
                 }
                 for e in self.card_filter_effect(target, c::EFFECT_SSET_COST as u32, false) {
                     if self.effects[e.0 as usize].operation != 0 {
-                        self.events.sub_solving_event.push(crate::chain::TEvent::default());
-                        self.proc.emplace(Unit::ExecuteOperation { effect: e, player: setplayer.id() });
+                        self.events
+                            .sub_solving_event
+                            .push(crate::chain::TEvent::default());
+                        self.proc.emplace(Unit::ExecuteOperation {
+                            effect: e,
+                            player: setplayer.id(),
+                        });
                     }
                 }
                 Flow::Next
@@ -1385,7 +2054,15 @@ impl Duel {
             1 => {
                 let zone = if is_field { 1 << 5 } else { 0xff };
                 self.card_enable_field_effect(target, false);
-                self.move_to_field(target, setplayer, toplayer, SZONE, c::POS_FACEDOWN as u32, false, zone);
+                self.move_to_field(
+                    target,
+                    setplayer,
+                    toplayer,
+                    SZONE,
+                    c::POS_FACEDOWN as u32,
+                    false,
+                    zone,
+                );
                 Flow::Next
             }
             _ => {
@@ -1398,12 +2075,24 @@ impl Duel {
                     card.write_info_location(w);
                 });
                 self.adjust_instant();
-                self.raise_event(Some(target), c::EVENT_SSET as u32, None, 0, setplayer.id(), setplayer.id(), 0);
+                self.raise_event(
+                    Some(target),
+                    c::EVENT_SSET as u32,
+                    None,
+                    0,
+                    setplayer.id(),
+                    setplayer.id(),
+                    0,
+                );
                 self.process_instant_event();
                 if self.core.current_chain.is_empty() {
                     self.adjust_all();
                     self.core.hint_timing[usize::from(setplayer.id())] |= timing::SSET;
-                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                    self.proc.emplace(Unit::PointEvent {
+                        skip_trigger: false,
+                        skip_freechain: false,
+                        skip_new: false,
+                    });
                 }
                 Flow::Done
             }
@@ -1431,9 +2120,30 @@ impl Duel {
             0 => {
                 self.core.operated_set.clear();
                 for &t in targets {
-                    let (ty, location) = (u64::from(self.cards[t.0 as usize].data.card_type), self.cards[t.0 as usize].location);
-                    let no_room = ty & c::TYPE_FIELD == 0 && self.useable_count_other(Some(t), toplayer.id(), SZONE, setplayer.id(), crate::zones::LOCATION_REASON_TOFIELD, 0xff).0 <= 0;
-                    if no_room || (ty & c::TYPE_MONSTER != 0 && self.card_is_affected_by_effect(t, c::EFFECT_MONSTER_SSET as u32).is_none()) || location == SZONE || self.sset_blocked(t, setplayer.id()) {
+                    let (ty, location) = (
+                        u64::from(self.cards[t.0 as usize].data.card_type),
+                        self.cards[t.0 as usize].location,
+                    );
+                    let no_room = ty & c::TYPE_FIELD == 0
+                        && self
+                            .useable_count_other(
+                                Some(t),
+                                toplayer.id(),
+                                SZONE,
+                                setplayer.id(),
+                                crate::zones::LOCATION_REASON_TOFIELD,
+                                0xff,
+                            )
+                            .0
+                            <= 0;
+                    if no_room
+                        || (ty & c::TYPE_MONSTER != 0
+                            && self
+                                .card_is_affected_by_effect(t, c::EFFECT_MONSTER_SSET as u32)
+                                .is_none())
+                        || location == SZONE
+                        || self.sset_blocked(t, setplayer.id())
+                    {
                         continue;
                     }
                     set_cards.push(t);
@@ -1447,8 +2157,13 @@ impl Duel {
                 for &t in set_cards.iter() {
                     for e in self.card_filter_effect(t, c::EFFECT_SSET_COST as u32, false) {
                         if self.effects[e.0 as usize].operation != 0 {
-                            self.events.sub_solving_event.push(crate::chain::TEvent::default());
-                            self.proc.emplace(Unit::ExecuteOperation { effect: e, player: setplayer.id() });
+                            self.events
+                                .sub_solving_event
+                                .push(crate::chain::TEvent::default());
+                            self.proc.emplace(Unit::ExecuteOperation {
+                                effect: e,
+                                player: setplayer.id(),
+                            });
                         }
                     }
                 }
@@ -1465,14 +2180,33 @@ impl Duel {
                     self.set_returns_byte(2, 5);
                     return Flow::Next;
                 }
-                let (_, mut flag) = self.useable_count_other(Some(target), toplayer.id(), SZONE, setplayer.id(), crate::zones::LOCATION_REASON_TOFIELD, 0xff);
+                let (_, mut flag) = self.useable_count_other(
+                    Some(target),
+                    toplayer.id(),
+                    SZONE,
+                    setplayer.id(),
+                    crate::zones::LOCATION_REASON_TOFIELD,
+                    0xff,
+                );
                 flag |= *used_zones;
-                let flag = if setplayer == toplayer { ((flag & 0xff) << 8) | 0xffff_00ff } else { ((flag & 0xff) << 24) | 0xff_ffff } | 0xe080_e080;
+                let flag = if setplayer == toplayer {
+                    ((flag & 0xff) << 8) | 0xffff_00ff
+                } else {
+                    ((flag & 0xff) << 24) | 0xff_ffff
+                } | 0xe080_e080;
                 let code = self.cards[target.0 as usize].data.code;
                 emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(setplayer.id()).u64(u64::from(code));
+                    w.u8(c::MSG_HINT as u8)
+                        .u8(c::HINT_SELECTMSG as u8)
+                        .u8(setplayer.id())
+                        .u64(u64::from(code));
                 });
-                self.proc.emplace(Unit::SelectPlace { player: setplayer, flag, count: 1, disable_field: false });
+                self.proc.emplace(Unit::SelectPlace {
+                    player: setplayer,
+                    flag,
+                    count: 1,
+                    disable_field: false,
+                });
                 Flow::Next
             }
             2 => {
@@ -1489,20 +2223,31 @@ impl Duel {
             3 => {
                 let target = pre_set[0];
                 self.card_enable_field_effect(target, false);
-                let zone = if u64::from(self.cards[target.0 as usize].data.card_type) & c::TYPE_FIELD != 0 {
-                    1 << 5
-                } else {
-                    let mut zone = 0;
-                    for i in 0..7 {
-                        zone = 1 << i;
-                        if *used_zones & zone != 0 {
-                            *used_zones &= !zone;
-                            break;
+                let zone =
+                    if u64::from(self.cards[target.0 as usize].data.card_type) & c::TYPE_FIELD != 0
+                    {
+                        1 << 5
+                    } else {
+                        let mut zone = 0;
+                        for i in 0..7 {
+                            zone = 1 << i;
+                            if *used_zones & zone != 0 {
+                                *used_zones &= !zone;
+                                break;
+                            }
                         }
-                    }
-                    zone
-                };
-                self.move_to_field_confirm(target, setplayer, toplayer, SZONE, c::POS_FACEDOWN as u32, false, zone, false);
+                        zone
+                    };
+                self.move_to_field_confirm(
+                    target,
+                    setplayer,
+                    toplayer,
+                    SZONE,
+                    c::POS_FACEDOWN as u32,
+                    false,
+                    zone,
+                    false,
+                );
                 Flow::Next
             }
             4 => {
@@ -1526,11 +2271,18 @@ impl Duel {
                         .iter()
                         .map(|&id| {
                             let k = &self.cards[id.0 as usize];
-                            (k.data.code, k.controller.map_or(2, Player::id), k.location, k.sequence)
+                            (
+                                k.data.code,
+                                k.controller.map_or(2, Player::id),
+                                k.location,
+                                k.sequence,
+                            )
                         })
                         .collect();
                     emit!(self, |w| {
-                        w.u8(c::MSG_CONFIRM_CARDS as u8).u8(toplayer.id()).u32(infos.len() as u32);
+                        w.u8(c::MSG_CONFIRM_CARDS as u8)
+                            .u8(toplayer.id())
+                            .u32(infos.len() as u32);
                         for (code, controller, location, sequence) in infos {
                             w.u32(code).u8(controller).u8(location).u32(sequence);
                         }
@@ -1556,11 +2308,14 @@ impl Duel {
                     }
                     let seq = seqs[i];
                     infos.push(self.cards[id.0 as usize].clone());
-                    self.field.players[usize::from(toplayer.id())].szone[usize::from(seq)] = Some(id);
+                    self.field.players[usize::from(toplayer.id())].szone[usize::from(seq)] =
+                        Some(id);
                     self.cards[id.0 as usize].sequence = u32::from(seq);
                 }
                 emit!(self, |w| {
-                    w.u8(c::MSG_SHUFFLE_SET_CARD as u8).u8(c::LOCATION_SZONE as u8).u8(ct as u8);
+                    w.u8(c::MSG_SHUFFLE_SET_CARD as u8)
+                        .u8(c::LOCATION_SZONE as u8)
+                        .u8(ct as u8);
                     for k in &infos {
                         k.write_info_location(w);
                     }
@@ -1573,12 +2328,24 @@ impl Duel {
             7 => {
                 self.adjust_instant();
                 let cards = self.core.operated_set.clone();
-                self.raise_event_cards(Some(cards), c::EVENT_SSET as u32, reason_effect, 0, setplayer.id(), setplayer.id(), 0);
+                self.raise_event_cards(
+                    Some(cards),
+                    c::EVENT_SSET as u32,
+                    reason_effect,
+                    0,
+                    setplayer.id(),
+                    setplayer.id(),
+                    0,
+                );
                 self.process_instant_event();
                 if self.core.current_chain.is_empty() {
                     self.adjust_all();
                     self.core.hint_timing[usize::from(setplayer.id())] |= timing::SSET;
-                    self.proc.emplace(Unit::PointEvent { skip_trigger: false, skip_freechain: false, skip_new: false });
+                    self.proc.emplace(Unit::PointEvent {
+                        skip_trigger: false,
+                        skip_freechain: false,
+                        skip_new: false,
+                    });
                 }
                 Flow::Next
             }
@@ -1591,34 +2358,71 @@ impl Duel {
 
     /// Upstream: `field::process(Processors::MoveToField&)`, effect-free, a fresh card (`ret == 0`).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn move_to_field_unit(&mut self, target: CardId, move_player: Player, player: Player, location: u8, positions: u32, enable: bool, zone: u32, confirm: bool, ret: u8, location_reason: u32, pzone: bool, rule: bool, step: u16) -> Flow {
+    pub(super) fn move_to_field_unit(
+        &mut self,
+        target: CardId,
+        move_player: Player,
+        player: Player,
+        location: u8,
+        positions: u32,
+        enable: bool,
+        zone: u32,
+        confirm: bool,
+        ret: u8,
+        location_reason: u32,
+        pzone: bool,
+        rule: bool,
+        step: u16,
+    ) -> Flow {
         let card = &self.cards[target.0 as usize];
-        let is_field_spell = u64::from(card.data.card_type) & c::TYPE_FIELD != 0 && u64::from(card.data.card_type) & (c::TYPE_SPELL | c::TYPE_TRAP) != 0;
+        let is_field_spell = u64::from(card.data.card_type) & c::TYPE_FIELD != 0
+            && u64::from(card.data.card_type) & (c::TYPE_SPELL | c::TYPE_TRAP) != 0;
         match step {
             0 => {
                 self.set_returns_i32(0);
                 if ret == 1 {
                     let k = &self.cards[target.0 as usize];
                     let same_owner = k.reason & c::REASON_TEMPORARY as u32 != 0
-                        && k.reason_effect.and_then(|e| self.effects[e.0 as usize].owner) == self.core.reason_effect.and_then(|e| self.effects[e.0 as usize].owner);
+                        && k.reason_effect
+                            .and_then(|e| self.effects[e.0 as usize].owner)
+                            == self
+                                .core
+                                .reason_effect
+                                .and_then(|e| self.effects[e.0 as usize].owner);
                     if !same_owner {
                         return Flow::Done;
                     }
                 }
                 if location == SZONE && zone == 1 << 5 && is_field_spell {
                     if let Some(old) = self.field.players[usize::from(player.id())].szone[5] {
-                        let controller = self.cards[old.0 as usize].controller.expect("on the field");
+                        let controller =
+                            self.cards[old.0 as usize].controller.expect("on the field");
                         if self.field.is_flag(c::DUEL_1_FACEUP_FIELD) {
-                            self.destroy_cards(vec![old], None, c::REASON_RULE as u32, controller.id(), 0);
+                            self.destroy_cards(
+                                vec![old],
+                                None,
+                                c::REASON_RULE as u32,
+                                controller.id(),
+                                0,
+                            );
                         } else {
-                            self.send_to_grave(vec![old], c::REASON_RULE as u32, Some(controller), None);
+                            self.send_to_grave(
+                                vec![old],
+                                c::REASON_RULE as u32,
+                                Some(controller),
+                                None,
+                            );
                         }
                         self.adjust_all();
                     }
                     // the zone is fixed (step 1 uses sequence 5): no count, no prompt
                     return Flow::Next;
                 }
-                if pzone && location == SZONE && self.cards[target.0 as usize].is_pendulum() && self.field.is_flag(c::DUEL_PZONE) {
+                if pzone
+                    && location == SZONE
+                    && self.cards[target.0 as usize].is_pendulum()
+                    && self.field.is_flag(c::DUEL_PZONE)
+                {
                     let mut flag = 0u32;
                     for side in 0..2u32 {
                         let slot = self.field.pzone_index(side);
@@ -1635,14 +2439,27 @@ impl Duel {
                     let flag = !flag;
                     let code = self.cards[target.0 as usize].data.code;
                     emit!(self, |w| {
-                        w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(move_player.id()).u64(u64::from(code));
+                        w.u8(c::MSG_HINT as u8)
+                            .u8(c::HINT_SELECTMSG as u8)
+                            .u8(move_player.id())
+                            .u64(u64::from(code));
                     });
-                    self.proc.emplace(Unit::SelectPlace { player: move_player, flag, count: 1, disable_field: false });
+                    self.proc.emplace(Unit::SelectPlace {
+                        player: move_player,
+                        flag,
+                        count: 1,
+                        disable_field: false,
+                    });
                     return Flow::Next;
                 }
-                use crate::zones::{LOCATION_REASON_SET, LOCATION_REASON_SPSUMMON, LOCATION_REASON_SUMMON};
+                use crate::zones::{
+                    LOCATION_REASON_SET, LOCATION_REASON_SPSUMMON, LOCATION_REASON_SUMMON,
+                };
                 let real_reason = if location_reason != 0 {
-                    if location_reason != LOCATION_REASON_SUMMON && location_reason != LOCATION_REASON_SPSUMMON && location_reason != LOCATION_REASON_SET {
+                    if location_reason != LOCATION_REASON_SUMMON
+                        && location_reason != LOCATION_REASON_SPSUMMON
+                        && location_reason != LOCATION_REASON_SET
+                    {
                         location_reason
                     } else {
                         crate::zones::LOCATION_REASON_TOFIELD
@@ -1652,7 +2469,14 @@ impl Duel {
                 } else {
                     crate::zones::LOCATION_REASON_TOFIELD
                 };
-                let (mut count, mut flag) = self.useable_count_card(Some(target), player.id(), location, move_player.id(), real_reason, zone);
+                let (mut count, mut flag) = self.useable_count_card(
+                    Some(target),
+                    player.id(),
+                    location,
+                    move_player.id(),
+                    real_reason,
+                    zone,
+                );
                 if location == MZONE && zone & 0x60 != 0 && zone != 0xff && !rule {
                     let pl = player;
                     if zone & 0x20 != 0 && self.field.is_location_useable(pl, MZONE, 5) {
@@ -1670,10 +2494,19 @@ impl Duel {
                 if ret == 1
                     && (count <= 0
                         || self.cards[target.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0
-                        || (positions & c::POS_FACEDOWN as u32 == 0 && self.check_unique_onfield(target, player.id(), u32::from(location), None)))
+                        || (positions & c::POS_FACEDOWN as u32 == 0
+                            && self.check_unique_onfield(
+                                target,
+                                player.id(),
+                                u32::from(location),
+                                None,
+                            )))
                 {
                     // cannot return: the card goes to the Graveyard and the move reports failure
-                    let (re, rp) = (self.core.reason_effect, Player::from_id(self.core.reason_player));
+                    let (re, rp) = (
+                        self.core.reason_effect,
+                        Player::from_id(self.core.reason_player),
+                    );
                     self.send_to_grave_by(vec![target], re, c::REASON_RULE as u32, rp, None);
                     return Flow::Jump(3);
                 }
@@ -1694,15 +2527,26 @@ impl Duel {
                 }
                 // `EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE`: the opponent picks the zone (each applicable effect hands the choice over again)
                 let mut move_player = move_player;
-                if location_reason == crate::zones::LOCATION_REASON_SUMMON || location_reason == crate::zones::LOCATION_REASON_SPSUMMON || location_reason == crate::zones::LOCATION_REASON_SET {
-                    for peff in self.filter_player_effect(move_player.id(), c::EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE) {
+                if location_reason == crate::zones::LOCATION_REASON_SUMMON
+                    || location_reason == crate::zones::LOCATION_REASON_SPSUMMON
+                    || location_reason == crate::zones::LOCATION_REASON_SET
+                {
+                    for peff in self.filter_player_effect(
+                        move_player.id(),
+                        c::EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE,
+                    ) {
                         let d = &self.effects[peff.0 as usize];
                         if d.flag[0] & crate::chain::eflag::COUNT_LIMIT != 0 && d.count_limit == 0 {
                             continue;
                         }
                         let op = d.operation;
                         if op != 0 {
-                            let args = [crate::effects::CArg::Effect(Some(peff)), crate::effects::CArg::Card(target), crate::effects::CArg::Int(i64::from(move_player.id())), crate::effects::CArg::Int(i64::from(location_reason))];
+                            let args = [
+                                crate::effects::CArg::Effect(Some(peff)),
+                                crate::effects::CArg::Card(target),
+                                crate::effects::CArg::Int(i64::from(move_player.id())),
+                                crate::effects::CArg::Int(i64::from(location_reason)),
+                            ];
                             if !self.check_condition_args(op, &args) {
                                 continue;
                             }
@@ -1712,7 +2556,11 @@ impl Duel {
                     }
                 }
                 let flag = if move_player == player {
-                    if location == SZONE { ((flag & 0xff) << 8) | 0xffff_00ff } else { (flag & 0xff) | 0xffff_ff00 }
+                    if location == SZONE {
+                        ((flag & 0xff) << 8) | 0xffff_00ff
+                    } else {
+                        (flag & 0xff) | 0xffff_ff00
+                    }
                 } else if location == SZONE {
                     ((flag & 0xff) << 24) | 0xff_ffff
                 } else {
@@ -1720,9 +2568,17 @@ impl Duel {
                 } | 0xe080_e080;
                 let code = self.cards[target.0 as usize].data.code;
                 emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(move_player.id()).u64(u64::from(code));
+                    w.u8(c::MSG_HINT as u8)
+                        .u8(c::HINT_SELECTMSG as u8)
+                        .u8(move_player.id())
+                        .u64(u64::from(code));
                 });
-                self.proc.emplace(Unit::SelectPlace { player: move_player, flag, count: 1, disable_field: false });
+                self.proc.emplace(Unit::SelectPlace {
+                    player: move_player,
+                    flag,
+                    count: 1,
+                    disable_field: false,
+                });
                 Flow::Next
             }
             1 => {
@@ -1739,8 +2595,16 @@ impl Duel {
                     if u64::from(cur) & c::LOCATION_ONFIELD != 0 {
                         resetflag |= c::RESET_LEAVE;
                     }
-                    let pre_trap = self.card_is_affected_by_effect(target, c::EFFECT_PRE_MONSTER as u32).is_some_and(|e| self.effects[e.0 as usize].value as u32 as u64 & c::TYPE_TRAP != 0);
-                    if u64::from(location) & c::LOCATION_ONFIELD != 0 && u64::from(cur) & c::LOCATION_ONFIELD != 0 && !pre_trap && ret != 2 {
+                    let pre_trap = self
+                        .card_is_affected_by_effect(target, c::EFFECT_PRE_MONSTER as u32)
+                        .is_some_and(|e| {
+                            self.effects[e.0 as usize].value as u32 as u64 & c::TYPE_TRAP != 0
+                        });
+                    if u64::from(location) & c::LOCATION_ONFIELD != 0
+                        && u64::from(cur) & c::LOCATION_ONFIELD != 0
+                        && !pre_trap
+                        && ret != 2
+                    {
                         resetflag |= c::RESET_MSCHANGE;
                     }
                     self.card_reset(target, resetflag as u32, c::RESET_EVENT as u32);
@@ -1754,19 +2618,29 @@ impl Duel {
                     card.reason &= !(c::REASON_TEMPORARY as u32);
                 }
                 if (ret == 0 && location != card.location) || ret == 1 {
-                    card.status &= !((c::STATUS_SUMMON_TURN | c::STATUS_FLIP_SUMMON_TURN | c::STATUS_SPSUMMON_TURN | c::STATUS_SET_TURN | c::STATUS_FORM_CHANGED) as u32);
+                    card.status &= !((c::STATUS_SUMMON_TURN
+                        | c::STATUS_FLIP_SUMMON_TURN
+                        | c::STATUS_SPSUMMON_TURN
+                        | c::STATUS_SET_TURN
+                        | c::STATUS_FORM_CHANGED) as u32);
                 }
                 card.temp_sequence = seq;
                 if location != MZONE {
                     self.set_returns_i32(positions as i32);
                     return Flow::Next;
                 }
-                if u64::from(card.data.card_type) & c::TYPE_LINK != 0 && u64::from(card.data.card_type) & c::TYPE_MONSTER != 0 {
+                if u64::from(card.data.card_type) & c::TYPE_LINK != 0
+                    && u64::from(card.data.card_type) & c::TYPE_MONSTER != 0
+                {
                     self.set_returns_i32(c::POS_FACEUP_ATTACK as i32);
                     return Flow::Next;
                 }
                 let code = card.data.code;
-                self.proc.emplace(Unit::SelectPosition { player: move_player, code, positions });
+                self.proc.emplace(Unit::SelectPosition {
+                    player: move_player,
+                    code,
+                    positions,
+                });
                 Flow::Next
             }
             2 => {
@@ -1802,41 +2676,101 @@ impl Duel {
                 if self.cards[target.0 as usize].location != MZONE {
                     let equips = self.cards[target.0 as usize].equiping_cards.clone();
                     if !equips.is_empty() {
-                        self.destroy_cards(equips.clone(), None, (c::REASON_LOST_TARGET | c::REASON_RULE) as u32, crate::chain::PLAYER_NONE, 0);
+                        self.destroy_cards(
+                            equips.clone(),
+                            None,
+                            (c::REASON_LOST_TARGET | c::REASON_RULE) as u32,
+                            crate::chain::PLAYER_NONE,
+                            0,
+                        );
                         for e in equips {
                             self.card_unequip(e);
                         }
                     }
                     let mats = self.cards[target.0 as usize].xyz_materials.clone();
                     if !mats.is_empty() {
-                        self.send_to_grave(mats, (c::REASON_LOST_TARGET | c::REASON_RULE) as u32, None, None);
+                        self.send_to_grave(
+                            mats,
+                            (c::REASON_LOST_TARGET | c::REASON_RULE) as u32,
+                            None,
+                            None,
+                        );
                     }
                 }
-                if u64::from(self.cards[target.0 as usize].previous.location) == c::LOCATION_SZONE && self.cards[target.0 as usize].equiping_target.is_some() {
+                if u64::from(self.cards[target.0 as usize].previous.location) == c::LOCATION_SZONE
+                    && self.cards[target.0 as usize].equiping_target.is_some()
+                {
                     self.card_unequip(target);
                 }
                 if self.cards[target.0 as usize].location == MZONE {
                     self.must_use_mzone_spend(target, move_player.id(), location_reason);
-                    if let Some(pre) = self.card_is_affected_by_effect(target, c::EFFECT_PRE_MONSTER as u32) {
+                    if let Some(pre) =
+                        self.card_is_affected_by_effect(target, c::EFFECT_PRE_MONSTER as u32)
+                    {
                         self.pre_monster_to_monster(target, pre);
                     }
                 }
-                if enable || (ret == 1 && self.cards[target.0 as usize].position as u64 & c::POS_FACEUP != 0) {
+                if enable
+                    || (ret == 1
+                        && self.cards[target.0 as usize].position as u64 & c::POS_FACEUP != 0)
+                {
                     self.card_enable_field_effect(target, true);
                 }
-                if ret == 1 && self.cards[target.0 as usize].location == MZONE && self.cards[target.0 as usize].data.card_type as u64 & c::TYPE_MONSTER == 0 {
+                if ret == 1
+                    && self.cards[target.0 as usize].location == MZONE
+                    && self.cards[target.0 as usize].data.card_type as u64 & c::TYPE_MONSTER == 0
+                {
                     self.send_to_grave(vec![target], c::REASON_RULE as u32, None, None);
                     self.adjust_disable_check_list();
                     return Flow::Next;
                 }
                 let k = &self.cards[target.0 as usize];
-                let (reason_effect, reason, reason_player, from_grave) = (k.reason_effect, k.reason, k.reason_player, u64::from(k.previous.location) == c::LOCATION_GRAVE);
+                let (reason_effect, reason, reason_player, from_grave) = (
+                    k.reason_effect,
+                    k.reason,
+                    k.reason_player,
+                    u64::from(k.previous.location) == c::LOCATION_GRAVE,
+                );
                 if from_grave {
-                    self.raise_single_event(target, None, c::EVENT_LEAVE_GRAVE as u32, reason_effect, reason, move_player.id(), 0, 0);
-                    self.raise_event(Some(target), c::EVENT_LEAVE_GRAVE as u32, reason_effect, reason, move_player.id(), 0, 0);
+                    self.raise_single_event(
+                        target,
+                        None,
+                        c::EVENT_LEAVE_GRAVE as u32,
+                        reason_effect,
+                        reason,
+                        move_player.id(),
+                        0,
+                        0,
+                    );
+                    self.raise_event(
+                        Some(target),
+                        c::EVENT_LEAVE_GRAVE as u32,
+                        reason_effect,
+                        reason,
+                        move_player.id(),
+                        0,
+                        0,
+                    );
                 }
-                self.raise_single_event(target, None, c::EVENT_MOVE as u32, reason_effect, reason, reason_player, 0, 0);
-                self.raise_event(Some(target), c::EVENT_MOVE as u32, reason_effect, reason, reason_player, 0, 0);
+                self.raise_single_event(
+                    target,
+                    None,
+                    c::EVENT_MOVE as u32,
+                    reason_effect,
+                    reason,
+                    reason_player,
+                    0,
+                    0,
+                );
+                self.raise_event(
+                    Some(target),
+                    c::EVENT_MOVE as u32,
+                    reason_effect,
+                    reason,
+                    reason_player,
+                    0,
+                    0,
+                );
                 self.process_single_event();
                 self.process_instant_event();
                 self.adjust_disable_check_list();
@@ -1861,7 +2795,8 @@ impl Duel {
             kind |= c::TYPE_TRAPMONSTER | u64::from(self.cards[target.0 as usize].data.card_type);
         }
         self.card_reset(target, c::EFFECT_PRE_MONSTER as u32, c::RESET_CODE as u32);
-        let mut fx = crate::script::effect::EffectData::new(Some(target), crate::chain::PLAYER_NONE);
+        let mut fx =
+            crate::script::effect::EffectData::new(Some(target), crate::chain::PLAYER_NONE);
         fx.kind = c::EFFECT_TYPE_SINGLE as u16;
         fx.code = c::EFFECT_CHANGE_TYPE as u32;
         fx.flag[0] = 0x400; // EFFECT_FLAG_CANNOT_DISABLE
@@ -1869,11 +2804,17 @@ impl Duel {
         fx.value = (c::TYPE_MONSTER | kind) as i32;
         self.effects.push(fx);
         self.register_pushed_effect();
-        let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
-        self.card_add_effect(target, id).expect("the type effect is always registrable");
-        if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE) && kind & c::TYPE_TRAPMONSTER != 0 {
+        let id = crate::ids::EffectId(
+            u32::try_from(self.effects.len() - 1).expect("effect count fits u32"),
+        );
+        self.card_add_effect(target, id)
+            .expect("the type effect is always registrable");
+        if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE)
+            && kind & c::TYPE_TRAPMONSTER != 0
+        {
             let seq = self.cards[target.0 as usize].previous.sequence;
-            let mut fx = crate::script::effect::EffectData::new(Some(target), crate::chain::PLAYER_NONE);
+            let mut fx =
+                crate::script::effect::EffectData::new(Some(target), crate::chain::PLAYER_NONE);
             fx.kind = c::EFFECT_TYPE_FIELD as u16;
             fx.range = c::LOCATION_MZONE as u16;
             fx.code = c::EFFECT_USE_EXTRA_SZONE as u32;
@@ -1882,17 +2823,30 @@ impl Duel {
             fx.value = 1 + (0x1_0000i32 << seq);
             self.effects.push(fx);
             self.register_pushed_effect();
-            let id = crate::ids::EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
-            self.card_add_effect(target, id).expect("the zone effect is always registrable");
+            let id = crate::ids::EffectId(
+                u32::try_from(self.effects.len() - 1).expect("effect count fits u32"),
+            );
+            self.card_add_effect(target, id)
+                .expect("the zone effect is always registrable");
         }
     }
 
     /// Upstream: `field::process(Processors::SelectPlace&)`.
-    pub(super) fn select_place(&mut self, player: Player, flag: u32, count: u8, disable_field: bool, step: u16) -> Flow {
+    pub(super) fn select_place(
+        &mut self,
+        player: Player,
+        flag: u32,
+        count: u8,
+        disable_field: bool,
+        step: u16,
+    ) -> Flow {
         if step == 0 {
             if count == 0 {
                 emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(player.id()).u64(0);
+                    w.u8(c::MSG_HINT as u8)
+                        .u8(c::HINT_SELECTMSG as u8)
+                        .u8(player.id())
+                        .u64(0);
                 });
                 return Flow::Done;
             }
@@ -1900,7 +2854,11 @@ impl Duel {
                 self.simple_ai_place(flag);
                 return Flow::Done;
             }
-            let msg = if disable_field { c::MSG_SELECT_DISFIELD } else { c::MSG_SELECT_PLACE };
+            let msg = if disable_field {
+                c::MSG_SELECT_DISFIELD
+            } else {
+                c::MSG_SELECT_PLACE
+            };
             emit!(self, |w| {
                 w.u8(msg as u8).u8(player.id()).u8(count).u32(flag);
             });
@@ -1913,18 +2871,21 @@ impl Duel {
             let who = self.returns_byte(at);
             let location = self.returns_byte(at + 1);
             let sequence = self.returns_byte(at + 2);
-            let ok = who <= 1 && (location == MZONE || location == SZONE) && sequence <= 7 - u8::from(location == MZONE) && {
-                let mut bit = 1u32 << sequence;
-                if location == SZONE {
-                    bit <<= 8;
-                }
-                if who != player.id() {
-                    bit <<= 16;
-                }
-                let free = bit & taken == 0;
-                taken |= bit;
-                free
-            };
+            let ok = who <= 1
+                && (location == MZONE || location == SZONE)
+                && sequence <= 7 - u8::from(location == MZONE)
+                && {
+                    let mut bit = 1u32 << sequence;
+                    if location == SZONE {
+                        bit <<= 8;
+                    }
+                    if who != player.id() {
+                        bit <<= 16;
+                    }
+                    let free = bit & taken == 0;
+                    taken |= bit;
+                    free
+                };
             if !ok {
                 emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
@@ -1956,7 +2917,15 @@ impl Duel {
         self.set_returns_byte(0, who);
         self.set_returns_byte(1, location);
         if !pzone {
-            for (bit, seq) in [(0x40u32, 6u8), (0x20, 5), (0x4, 2), (0x2, 1), (0x8, 3), (0x1, 0), (0x10, 4)] {
+            for (bit, seq) in [
+                (0x40u32, 6u8),
+                (0x20, 5),
+                (0x4, 2),
+                (0x2, 1),
+                (0x8, 3),
+                (0x1, 0),
+                (0x10, 4),
+            ] {
                 if filter & bit != 0 {
                     self.set_returns_byte(2, seq);
                     break;
@@ -1970,7 +2939,13 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::SelectPosition&)`.
-    pub(super) fn select_position(&mut self, player: Player, code: u32, positions: u32, state: PromptState) -> Flow {
+    pub(super) fn select_position(
+        &mut self,
+        player: Player,
+        code: u32,
+        positions: u32,
+        state: PromptState,
+    ) -> Flow {
         if state == PromptState::Ask {
             if positions == 0 {
                 self.set_returns_i32(c::POS_FACEUP_ATTACK as i32);
@@ -1995,7 +2970,10 @@ impl Duel {
                 return Flow::Done;
             }
             emit!(self, |w| {
-                w.u8(c::MSG_SELECT_POSITION as u8).u8(player.id()).u32(code).u8(positions as u8);
+                w.u8(c::MSG_SELECT_POSITION as u8)
+                    .u8(player.id())
+                    .u32(code)
+                    .u8(positions as u8);
             });
             self.set_returns_i32(0);
             return Flow::Next;
@@ -2060,7 +3038,10 @@ pub(crate) fn is_declarable(cd: &crate::api::CardData, opcodes: &[u64]) -> bool 
                 if let Some(v) = stack.pop() {
                     let set = v as i32;
                     let (settype, subtype) = ((set & 0xfff) as u16, (set & 0xf000) as u16);
-                    let hit = cd.setcodes.iter().any(|sc| sc & 0xfff == settype && sc & 0xf000 & subtype == subtype);
+                    let hit = cd
+                        .setcodes
+                        .iter()
+                        .any(|sc| sc & 0xfff == settype && sc & 0xf000 & subtype == subtype);
                     stack.push(i64::from(hit));
                 }
             }
@@ -2073,5 +3054,7 @@ pub(crate) fn is_declarable(cd: &crate::api::CardData, opcodes: &[u64]) -> bool 
         return false;
     }
     let both = (c::TYPE_MONSTER | c::TYPE_TOKEN) as u32;
-    cd.code == MARINE_DOLPHIN || cd.code == TWINKLE_MOSS || ((alias || cd.alias == 0) && (token || cd.card_type & both != both))
+    cd.code == MARINE_DOLPHIN
+        || cd.code == TWINKLE_MOSS
+        || ((alias || cd.alias == 0) && (token || cd.card_type & both != both))
 }

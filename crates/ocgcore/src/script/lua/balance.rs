@@ -28,7 +28,11 @@ impl Balanced {
     pub(super) unsafe fn new(l: *mut ffi::lua_State, what: &'static str) -> Self {
         #[cfg(debug_assertions)]
         {
-            Self { l, top: ffi::lua_gettop(l), what }
+            Self {
+                l,
+                top: ffi::lua_gettop(l),
+                what,
+            }
         }
         #[cfg(not(debug_assertions))]
         {
@@ -46,13 +50,21 @@ impl Drop for Balanced {
         }
         // SAFETY: `new` required the thread to outlive the guard.
         let now = unsafe { ffi::lua_gettop(self.l) };
-        assert_eq!(now, self.top, "{}: the Lua stack is unbalanced (entry height {}, exit height {})", self.what, self.top, now);
+        assert_eq!(
+            now, self.top,
+            "{}: the Lua stack is unbalanced (entry height {}, exit height {})",
+            self.what, self.top, now
+        );
     }
 }
 
 /// The check `native::run` makes: a native's results are exactly what it pushed, on top of the arguments it was given.
 /// Returns the message of a violation.
 #[cfg(debug_assertions)]
-pub(super) fn native_violation(entry: std::ffi::c_int, pushed: i32, now: std::ffi::c_int) -> Option<String> {
+pub(super) fn native_violation(
+    entry: std::ffi::c_int,
+    pushed: i32,
+    now: std::ffi::c_int,
+) -> Option<String> {
     (now != entry + pushed).then(|| format!("internal error: a native function left the Lua stack unbalanced (entry height {entry}, {pushed} results pushed, exit height {now})"))
 }

@@ -1,10 +1,10 @@
 //! Lua embedding. All `unsafe` in the crate lives under [`lua`].
 
+pub mod debug;
+pub mod duel;
+pub mod group;
 pub mod lua;
 pub mod names;
-pub mod debug;
-pub mod group;
-pub mod duel;
 
 /// A script group. Upstream: `group`.
 #[derive(Debug, Clone, Default)]
@@ -27,7 +27,13 @@ impl GroupData {
     pub fn new(mut cards: Vec<crate::ids::CardId>) -> Self {
         cards.sort_unstable();
         cards.dedup();
-        Self { container: cards, lua: lua::ObjHandle::default(), iterator: 0, iterator_dirty: true, read_only: false }
+        Self {
+            container: cards,
+            lua: lua::ObjHandle::default(),
+            iterator: 0,
+            iterator_dirty: true,
+            read_only: false,
+        }
     }
 
     /// Inserts a card, keeping the order. Upstream: `container.insert`.
@@ -50,8 +56,8 @@ impl GroupData {
         self.container.binary_search(&card).is_ok()
     }
 }
-pub mod effect;
 pub mod card;
+pub mod effect;
 mod refs;
 
 /// `__unported("Table.Name")`: a script called an upstream function that is not ported.
@@ -68,10 +74,18 @@ fn unported(cx: &mut lua::Cx<'_>) -> Result<lua::Flow, lua::ScriptError> {
 pub fn install_unported_stubs(state: &mut lua::State) {
     state.register("__unported", unported);
     let mut code = String::new();
-    for (table, list) in [("Card", names::CARD), ("Debug", names::DEBUG), ("Duel", names::DUEL), ("Effect", names::EFFECT), ("Group", names::GROUP)] {
+    for (table, list) in [
+        ("Card", names::CARD),
+        ("Debug", names::DEBUG),
+        ("Duel", names::DUEL),
+        ("Effect", names::EFFECT),
+        ("Group", names::GROUP),
+    ] {
         for name in list {
             code.push_str(&format!("if rawget({table}, \"{name}\") == nil then rawset({table}, \"{name}\", function() __unported(\"{table}.{name}\") end) end\n"));
         }
     }
-    state.exec(code.as_bytes(), "=unported").expect("the stub installer is valid Lua");
+    state
+        .exec(code.as_bytes(), "=unported")
+        .expect("the stub installer is valid Lua");
 }

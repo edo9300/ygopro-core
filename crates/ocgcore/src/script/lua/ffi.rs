@@ -34,13 +34,16 @@ pub const LUA_GCSTEP: c_int = 5;
 /// # Safety
 /// `l` must be a valid Lua state created by this Lua build (extra space is `sizeof(void*)`).
 pub unsafe fn extraspace(l: *mut lua_State) -> *mut *mut c_void {
-    l.cast::<u8>().sub(std::mem::size_of::<*mut c_void>()).cast()
+    l.cast::<u8>()
+        .sub(std::mem::size_of::<*mut c_void>())
+        .cast()
 }
 
 pub type lua_CFunction = unsafe extern "C-unwind" fn(*mut lua_State) -> c_int;
 
 /// `lua_Writer`: receives the pieces of a dumped chunk.
-pub type LuaWriter = unsafe extern "C-unwind" fn(*mut lua_State, *const c_void, usize, *mut c_void) -> c_int;
+pub type LuaWriter =
+    unsafe extern "C-unwind" fn(*mut lua_State, *const c_void, usize, *mut c_void) -> c_int;
 
 pub type lua_KFunction = unsafe extern "C-unwind" fn(*mut lua_State, c_int, isize) -> c_int;
 
@@ -49,7 +52,12 @@ extern "C-unwind" {
     fn lua_setallocf(l: *mut lua_State, f: super::alloc::LuaAlloc, ud: *mut c_void);
     pub fn lua_absindex(l: *mut lua_State, idx: c_int) -> c_int;
     pub fn lua_rawseti(l: *mut lua_State, idx: c_int, n: i64);
-    pub fn luaL_requiref(l: *mut lua_State, modname: *const c_char, openf: lua_CFunction, glb: c_int);
+    pub fn luaL_requiref(
+        l: *mut lua_State,
+        modname: *const c_char,
+        openf: lua_CFunction,
+        glb: c_int,
+    );
     pub fn luaopen_base(l: *mut lua_State) -> c_int;
     pub fn luaopen_string(l: *mut lua_State) -> c_int;
     pub fn luaopen_table(l: *mut lua_State) -> c_int;
@@ -58,10 +66,24 @@ extern "C-unwind" {
     #[link_name = "lua_close"]
     fn raw_lua_close(l: *mut lua_State);
     #[link_name = "luaL_loadbufferx"]
-    fn raw_luaL_loadbufferx(l: *mut lua_State, buf: *const c_char, sz: usize, name: *const c_char, mode: *const c_char) -> c_int;
-    pub fn lua_dump(l: *mut lua_State, writer: LuaWriter, data: *mut c_void, strip: c_int) -> c_int;
+    fn raw_luaL_loadbufferx(
+        l: *mut lua_State,
+        buf: *const c_char,
+        sz: usize,
+        name: *const c_char,
+        mode: *const c_char,
+    ) -> c_int;
+    pub fn lua_dump(l: *mut lua_State, writer: LuaWriter, data: *mut c_void, strip: c_int)
+        -> c_int;
     #[link_name = "lua_pcallk"]
-    fn raw_lua_pcallk(l: *mut lua_State, nargs: c_int, nresults: c_int, msgh: c_int, ctx: isize, k: Option<lua_KFunction>) -> c_int;
+    fn raw_lua_pcallk(
+        l: *mut lua_State,
+        nargs: c_int,
+        nresults: c_int,
+        msgh: c_int,
+        ctx: isize,
+        k: Option<lua_KFunction>,
+    ) -> c_int;
     pub fn lua_tolstring(l: *mut lua_State, idx: c_int, len: *mut usize) -> *const c_char;
     pub fn lua_tointegerx(l: *mut lua_State, idx: c_int, isnum: *mut c_int) -> i64;
     pub fn lua_getglobal(l: *mut lua_State, name: *const c_char) -> c_int;
@@ -101,10 +123,20 @@ extern "C-unwind" {
     pub fn lua_isyieldable(l: *mut lua_State) -> c_int;
     pub fn lua_topointer(l: *mut lua_State, idx: c_int) -> *const c_void;
     pub fn lua_typename(l: *mut lua_State, tp: c_int) -> *const c_char;
-    pub fn lua_yieldk(l: *mut lua_State, nresults: c_int, ctx: isize, k: Option<lua_KFunction>) -> c_int;
+    pub fn lua_yieldk(
+        l: *mut lua_State,
+        nresults: c_int,
+        ctx: isize,
+        k: Option<lua_KFunction>,
+    ) -> c_int;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
     #[link_name = "lua_resume"]
-    fn raw_lua_resume(l: *mut lua_State, from: *mut lua_State, nargs: c_int, nres: *mut c_int) -> c_int;
+    fn raw_lua_resume(
+        l: *mut lua_State,
+        from: *mut lua_State,
+        nargs: c_int,
+        nres: *mut c_int,
+    ) -> c_int;
     pub fn luaL_ref(l: *mut lua_State, t: c_int) -> c_int;
     pub fn luaL_unref(l: *mut lua_State, t: c_int, r: c_int);
 }
@@ -130,7 +162,11 @@ pub unsafe fn set_metatable_checked(l: *mut lua_State, objindex: c_int) {
 const LUA_RIDX_GLOBALS: i64 = 2;
 
 unsafe fn absolute(l: *mut lua_State, idx: c_int) -> c_int {
-    if idx < 0 && idx > LUA_REGISTRYINDEX { lua_gettop(l) + idx + 1 } else { idx }
+    if idx < 0 && idx > LUA_REGISTRYINDEX {
+        lua_gettop(l) + idx + 1
+    } else {
+        idx
+    }
 }
 
 unsafe extern "C-unwind" fn getfield_c(l: *mut lua_State) -> c_int {
@@ -250,7 +286,13 @@ pub unsafe fn lua_close(l: *mut lua_State) {
 ///
 /// # Safety
 /// As the C function.
-pub unsafe fn luaL_loadbufferx(l: *mut lua_State, buf: *const c_char, sz: usize, name: *const c_char, mode: *const c_char) -> c_int {
+pub unsafe fn luaL_loadbufferx(
+    l: *mut lua_State,
+    buf: *const c_char,
+    sz: usize,
+    name: *const c_char,
+    mode: *const c_char,
+) -> c_int {
     let _p = super::alloc::Protected::enter();
     raw_luaL_loadbufferx(l, buf, sz, name, mode)
 }
@@ -259,7 +301,14 @@ pub unsafe fn luaL_loadbufferx(l: *mut lua_State, buf: *const c_char, sz: usize,
 ///
 /// # Safety
 /// As the C function.
-pub unsafe fn lua_pcallk(l: *mut lua_State, nargs: c_int, nresults: c_int, msgh: c_int, ctx: isize, k: Option<lua_KFunction>) -> c_int {
+pub unsafe fn lua_pcallk(
+    l: *mut lua_State,
+    nargs: c_int,
+    nresults: c_int,
+    msgh: c_int,
+    ctx: isize,
+    k: Option<lua_KFunction>,
+) -> c_int {
     let _p = super::alloc::Protected::enter();
     raw_lua_pcallk(l, nargs, nresults, msgh, ctx, k)
 }
@@ -268,7 +317,12 @@ pub unsafe fn lua_pcallk(l: *mut lua_State, nargs: c_int, nresults: c_int, msgh:
 ///
 /// # Safety
 /// As the C function.
-pub unsafe fn lua_resume(l: *mut lua_State, from: *mut lua_State, nargs: c_int, nres: *mut c_int) -> c_int {
+pub unsafe fn lua_resume(
+    l: *mut lua_State,
+    from: *mut lua_State,
+    nargs: c_int,
+    nres: *mut c_int,
+) -> c_int {
     let _p = super::alloc::Protected::enter();
     raw_lua_resume(l, from, nargs, nres)
 }

@@ -126,18 +126,28 @@ impl DuelRecord {
         let flags = r.u64()?;
         let mut players = [PlayerConfig::default(); 2];
         for p in &mut players {
-            *p = PlayerConfig { life_points: r.u32()?, starting_draw: r.u32()?, draw_per_turn: r.u32()? };
+            *p = PlayerConfig {
+                life_points: r.u32()?,
+                starting_draw: r.u32()?,
+                draw_per_turn: r.u32()?,
+            };
         }
         let n = r.u32()? as usize;
         let mut inputs = Vec::with_capacity(n.min(1 << 16));
         for _ in 0..n {
             inputs.push(match r.u8()? {
                 0 => {
-                    let name = String::from_utf8(r.bytes()?.to_vec()).map_err(|_| RestoreError::Malformed("script name is not UTF-8"))?;
-                    Input::LoadScript { name, source: Arc::from(r.bytes()?) }
+                    let name = String::from_utf8(r.bytes()?.to_vec())
+                        .map_err(|_| RestoreError::Malformed("script name is not UTF-8"))?;
+                    Input::LoadScript {
+                        name,
+                        source: Arc::from(r.bytes()?),
+                    }
                 }
                 1 => {
-                    let player = |id: u8| Player::from_id(id).ok_or(RestoreError::Malformed("player is not 0 or 1"));
+                    let player = |id: u8| {
+                        Player::from_id(id).ok_or(RestoreError::Malformed("player is not 0 or 1"))
+                    };
                     let (team, duelist, controller) = (player(r.u8()?)?, r.u8()?, player(r.u8()?)?);
                     Input::NewCard(NewCard {
                         team,
@@ -151,14 +161,22 @@ impl DuelRecord {
                 }
                 2 => Input::Start,
                 3 => Input::Respond(r.bytes()?.to_vec()),
-                4 => Input::Random { lo: r.u32()? as i32, hi: r.u32()? as i32 },
+                4 => Input::Random {
+                    lo: r.u32()? as i32,
+                    hi: r.u32()? as i32,
+                },
                 _ => return Err(RestoreError::Malformed("unknown input")),
             });
         }
         if !r.b.is_empty() {
             return Err(RestoreError::Malformed("trailing bytes"));
         }
-        Ok(Self { seed, flags, players, inputs })
+        Ok(Self {
+            seed,
+            flags,
+            players,
+            inputs,
+        })
     }
 }
 
@@ -184,10 +202,14 @@ impl<'a> Reader<'a> {
         Ok(self.take(1)?[0])
     }
     fn u32(&mut self) -> Result<u32, RestoreError> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("4 bytes")))
+        Ok(u32::from_le_bytes(
+            self.take(4)?.try_into().expect("4 bytes"),
+        ))
     }
     fn u64(&mut self) -> Result<u64, RestoreError> {
-        Ok(u64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes")))
+        Ok(u64::from_le_bytes(
+            self.take(8)?.try_into().expect("8 bytes"),
+        ))
     }
     fn bytes(&mut self) -> Result<&'a [u8], RestoreError> {
         let n = self.u32()? as usize;
@@ -210,7 +232,9 @@ impl Duel {
     /// [`RestoreError::Build`] or [`RestoreError::Replay`] if the inputs cannot be applied.
     pub fn restore(record: &DuelRecord, host: impl Host + 'static) -> Result<Self, RestoreError> {
         let mut b = Duel::builder(host).seed(record.seed).flags(record.flags);
-        b = b.player(Player::One, record.players[0]).player(Player::Two, record.players[1]);
+        b = b
+            .player(Player::One, record.players[0])
+            .player(Player::Two, record.players[1]);
         let mut duel = b.build()?;
         for input in &record.inputs {
             match input {
@@ -222,7 +246,8 @@ impl Duel {
                 Input::Start => duel.start(),
                 Input::Respond(bytes) => {
                     // the duel must be waiting for it: run it up to its prompt, keeping the typed request for a `Retry`
-                    duel.next().map_err(|e| RestoreError::Replay(e.to_string()))?;
+                    duel.next()
+                        .map_err(|e| RestoreError::Replay(e.to_string()))?;
                     duel.pending_request = None;
                     duel.respond(bytes);
                 }
@@ -243,10 +268,25 @@ mod tests {
         DuelRecord {
             seed: [1, 2, 3, 4],
             flags: 0x100_0000,
-            players: [PlayerConfig { life_points: 8000, starting_draw: 5, draw_per_turn: 1 }; 2],
+            players: [PlayerConfig {
+                life_points: 8000,
+                starting_draw: 5,
+                draw_per_turn: 1,
+            }; 2],
             inputs: vec![
-                Input::LoadScript { name: "constant.lua".into(), source: Arc::from(&b"X = 1"[..]) },
-                Input::NewCard(NewCard { team: Player::Two, duelist: 0, controller: Player::Two, code: 89631139, location: Location::DECK, sequence: 3, position: Position::FACEDOWN_DEFENSE }),
+                Input::LoadScript {
+                    name: "constant.lua".into(),
+                    source: Arc::from(&b"X = 1"[..]),
+                },
+                Input::NewCard(NewCard {
+                    team: Player::Two,
+                    duelist: 0,
+                    controller: Player::Two,
+                    code: 89631139,
+                    location: Location::DECK,
+                    sequence: 3,
+                    position: Position::FACEDOWN_DEFENSE,
+                }),
                 Input::Start,
                 Input::Respond(vec![1, 0, 0, 0]),
                 Input::Random { lo: -3, hi: 9 },
@@ -263,7 +303,10 @@ mod tests {
     #[test]
     fn damaged_records_are_errors() {
         let bytes = sample().encode();
-        assert!(DuelRecord::decode(&bytes[..bytes.len() - 1]).is_err(), "truncated");
+        assert!(
+            DuelRecord::decode(&bytes[..bytes.len() - 1]).is_err(),
+            "truncated"
+        );
         let mut bad = bytes.clone();
         bad[0] = b'X';
         assert!(DuelRecord::decode(&bad).is_err(), "magic");

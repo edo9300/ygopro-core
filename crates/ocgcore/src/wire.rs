@@ -157,7 +157,11 @@ pub fn frames(buf: &[u8]) -> Result<Vec<&[u8]>, Truncated> {
 /// Panics if the payload is 4 GiB or larger.
 /// Upstream: `duel::write_buffer`.
 pub fn push_frame(out: &mut Vec<u8>, payload: &[u8]) {
-    out.extend_from_slice(&u32::try_from(payload.len()).expect("frame too large").to_le_bytes());
+    out.extend_from_slice(
+        &u32::try_from(payload.len())
+            .expect("frame too large")
+            .to_le_bytes(),
+    );
     out.extend_from_slice(payload);
 }
 
@@ -172,7 +176,10 @@ mod tests {
         let bytes = w.finish();
         assert_eq!(bytes, [1, 2, 3, 4, 5, 6, 7]);
         let mut r = Reader::new(&bytes);
-        assert_eq!((r.u8(), r.u16(), r.u32()), (Ok(1), Ok(0x0302), Ok(0x0706_0504)));
+        assert_eq!(
+            (r.u8(), r.u16(), r.u32()),
+            (Ok(1), Ok(0x0302), Ok(0x0706_0504))
+        );
         assert_eq!(r.u8(), Err(Truncated));
     }
 

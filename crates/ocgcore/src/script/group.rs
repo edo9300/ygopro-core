@@ -6,7 +6,9 @@ use crate::script::lua::{Cx, DuelHandle, Flow, FromLua, ObjKind, ObjRef, ScriptE
 use crate::script::GroupData;
 
 fn duel<'a>(cx: &'a mut Cx<'_>) -> Result<&'a mut crate::api::Duel, ScriptError> {
-    cx.context::<DuelHandle>().map(DuelHandle::duel).ok_or_else(|| ScriptError::new("no duel"))
+    cx.context::<DuelHandle>()
+        .map(DuelHandle::duel)
+        .ok_or_else(|| ScriptError::new("no duel"))
 }
 
 /// Pushes a group (a weak reference, so Lua may collect it) as a result.
@@ -60,7 +62,9 @@ fn delete_group(_: &mut Cx<'_>, _: GroupId) -> Result<(), ScriptError> {
 lua_fn!(delete_group_lua = delete_group(g: GroupId));
 
 fn group<'a>(cx: &'a mut Cx<'_>, id: GroupId) -> Result<&'a mut GroupData, ScriptError> {
-    duel(cx)?.group_mut(id).ok_or_else(|| ScriptError::new("Attempting to access deleted object."))
+    duel(cx)?
+        .group_mut(id)
+        .ok_or_else(|| ScriptError::new("Attempting to access deleted object."))
 }
 
 /// A card or a group argument. Upstream: `lua_get_card_or_group`.
@@ -107,12 +111,23 @@ fn cards_of_arg(cx: &mut Cx<'_>, idx: i32) -> Result<Vec<CardId>, ScriptError> {
 }
 
 /// Runs the filter at argument 2 over `cards` with the extra arguments from `first_extra`.
-fn matching(cx: &mut Cx<'_>, cards: &[CardId], first_extra: i32, stop_at: Option<usize>) -> Result<Vec<CardId>, ScriptError> {
+fn matching(
+    cx: &mut Cx<'_>,
+    cards: &[CardId],
+    first_extra: i32,
+    stop_at: Option<usize>,
+) -> Result<Vec<CardId>, ScriptError> {
     matching_at(cx, 2, cards, first_extra, stop_at)
 }
 
 /// [`matching`] with the filter at argument `filter` (`Group:FilterSelect` takes it third).
-fn matching_at(cx: &mut Cx<'_>, filter: i32, cards: &[CardId], first_extra: i32, stop_at: Option<usize>) -> Result<Vec<CardId>, ScriptError> {
+fn matching_at(
+    cx: &mut Cx<'_>,
+    filter: i32,
+    cards: &[CardId],
+    first_extra: i32,
+    stop_at: Option<usize>,
+) -> Result<Vec<CardId>, ScriptError> {
     if !cx.is_function(filter) {
         return Err(cx.param_error_for(filter, "Function"));
     }
@@ -185,18 +200,32 @@ fn operation_values(cx: &mut Cx<'_>, g: GroupId) -> Result<Vec<(CardId, i64)>, S
 }
 
 /// Like [`operation_values`], with the extra arguments starting at stack index `first_extra`.
-fn operation_values_from(cx: &mut Cx<'_>, g: GroupId, first_extra: i32) -> Result<Vec<(CardId, i64)>, ScriptError> {
+fn operation_values_from(
+    cx: &mut Cx<'_>,
+    g: GroupId,
+    first_extra: i32,
+) -> Result<Vec<(CardId, i64)>, ScriptError> {
     operation_values_at(cx, g, 2, first_extra)
 }
 
 /// [`operation_values_from`] with the function at argument `fi`.
-fn operation_values_at(cx: &mut Cx<'_>, g: GroupId, fi: i32, first_extra: i32) -> Result<Vec<(CardId, i64)>, ScriptError> {
+fn operation_values_at(
+    cx: &mut Cx<'_>,
+    g: GroupId,
+    fi: i32,
+    first_extra: i32,
+) -> Result<Vec<(CardId, i64)>, ScriptError> {
     let cards = duel(cx)?.group_cards(g);
     operation_values_for(cx, &cards, fi, first_extra)
 }
 
 /// The filter at `fi` applied to `cards` (`get_operation_value`) with extra arguments from `first_extra`.
-fn operation_values_for(cx: &mut Cx<'_>, cards: &[CardId], fi: i32, first_extra: i32) -> Result<Vec<(CardId, i64)>, ScriptError> {
+fn operation_values_for(
+    cx: &mut Cx<'_>,
+    cards: &[CardId],
+    fi: i32,
+    first_extra: i32,
+) -> Result<Vec<(CardId, i64)>, ScriptError> {
     if !cx.is_function(fi) {
         return Err(cx.param_error_for(fi, "Function"));
     }
@@ -222,7 +251,10 @@ fn operation_values_for(cx: &mut Cx<'_>, cards: &[CardId], fi: i32, first_extra:
 fn get_class_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    let values: std::collections::BTreeSet<i64> = operation_values(cx, g)?.into_iter().map(|(_, v)| v).collect();
+    let values: std::collections::BTreeSet<i64> = operation_values(cx, g)?
+        .into_iter()
+        .map(|(_, v)| v)
+        .collect();
     cx.push_integer(i64::try_from(values.len()).unwrap_or(i64::MAX));
     Ok(Flow::Return)
 }
@@ -231,8 +263,15 @@ fn get_class_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn get_class(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    let values: std::collections::BTreeSet<i64> = operation_values(cx, g)?.into_iter().map(|(_, v)| v).collect();
-    let pairs: Vec<(i64, i64)> = values.into_iter().enumerate().map(|(i, v)| (i as i64 + 1, v)).collect();
+    let values: std::collections::BTreeSet<i64> = operation_values(cx, g)?
+        .into_iter()
+        .map(|(_, v)| v)
+        .collect();
+    let pairs: Vec<(i64, i64)> = values
+        .into_iter()
+        .enumerate()
+        .map(|(i, v)| (i as i64 + 1, v))
+        .collect();
     cx.push_integer_map(&pairs);
     Ok(Flow::Return)
 }
@@ -241,18 +280,31 @@ fn get_class(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn get_bin_class_count(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    let bits = operation_values(cx, g)?.into_iter().fold(0u64, |acc, (_, v)| acc | v as u64);
+    let bits = operation_values(cx, g)?
+        .into_iter()
+        .fold(0u64, |acc, (_, v)| acc | v as u64);
     cx.push_integer(i64::from(bits.count_ones()));
     Ok(Flow::Return)
 }
 
 /// `field::check_with_sum_limit`.
-fn sum_limit(mats: &[u32], acc: i32, mut index: usize, count: i32, min: i32, max: i32, should_continue: &mut bool) -> bool {
+fn sum_limit(
+    mats: &[u32],
+    acc: i32,
+    mut index: usize,
+    count: i32,
+    min: i32,
+    max: i32,
+    should_continue: &mut bool,
+) -> bool {
     if count > max {
         return false;
     }
     while index < mats.len() {
-        let (op1, op2) = ((mats[index] & 0xffff) as i32, ((mats[index] >> 16) & 0xffff) as i32);
+        let (op1, op2) = (
+            (mats[index] & 0xffff) as i32,
+            ((mats[index] >> 16) & 0xffff) as i32,
+        );
         if (op1 == acc || op2 == acc) && count >= min {
             return true;
         }
@@ -260,7 +312,10 @@ fn sum_limit(mats: &[u32], acc: i32, mut index: usize, count: i32, min: i32, max
         if acc > op1 && sum_limit(mats, acc - op1, index, count + 1, min, max, should_continue) {
             return true;
         }
-        if op2 != 0 && acc > op2 && sum_limit(mats, acc - op2, index, count + 1, min, max, should_continue) {
+        if op2 != 0
+            && acc > op2
+            && sum_limit(mats, acc - op2, index, count + 1, min, max, should_continue)
+        {
             return true;
         }
     }
@@ -273,7 +328,10 @@ fn sum_limit(mats: &[u32], acc: i32, mut index: usize, count: i32, min: i32, max
 /// `field::check_with_sum_greater_limit`.
 fn sum_greater_limit(mats: &[u32], acc: i32, mut index: usize, opmin: i32) -> bool {
     while index < mats.len() {
-        let (op1, op2) = ((mats[index] & 0xffff) as i32, ((mats[index] >> 16) & 0xffff) as i32);
+        let (op1, op2) = (
+            (mats[index] & 0xffff) as i32,
+            ((mats[index] >> 16) & 0xffff) as i32,
+        );
         if (acc <= op1 && acc + opmin > op1) || (op2 != 0 && acc <= op2 && acc + opmin > op2) {
             return true;
         }
@@ -289,7 +347,15 @@ fn sum_greater_limit(mats: &[u32], acc: i32, mut index: usize, opmin: i32) -> bo
 }
 
 /// `field::check_with_sum_limit_m`.
-fn sum_limit_m(mats: &[u32], acc: i32, index: usize, min: i32, max: i32, must_count: usize, should_continue: &mut bool) -> bool {
+fn sum_limit_m(
+    mats: &[u32],
+    acc: i32,
+    index: usize,
+    min: i32,
+    max: i32,
+    must_count: usize,
+    should_continue: &mut bool,
+) -> bool {
     if acc == 0 {
         return index == must_count && 0 >= min && 0 <= max;
     }
@@ -299,15 +365,46 @@ fn sum_limit_m(mats: &[u32], acc: i32, index: usize, min: i32, max: i32, must_co
     if index >= mats.len() {
         return false;
     }
-    let (op1, op2) = ((mats[index] & 0xffff) as i32, ((mats[index] >> 16) & 0xffff) as i32);
-    if acc >= op1 && sum_limit_m(mats, acc - op1, index + 1, min, max, must_count, should_continue) {
+    let (op1, op2) = (
+        (mats[index] & 0xffff) as i32,
+        ((mats[index] >> 16) & 0xffff) as i32,
+    );
+    if acc >= op1
+        && sum_limit_m(
+            mats,
+            acc - op1,
+            index + 1,
+            min,
+            max,
+            must_count,
+            should_continue,
+        )
+    {
         return true;
     }
-    op2 != 0 && acc >= op2 && sum_limit_m(mats, acc - op2, index + 1, min, max, must_count, should_continue)
+    op2 != 0
+        && acc >= op2
+        && sum_limit_m(
+            mats,
+            acc - op2,
+            index + 1,
+            min,
+            max,
+            must_count,
+            should_continue,
+        )
 }
 
 /// `field::check_with_sum_greater_limit_m`; `track` says whether `should_continue` is wanted.
-fn sum_greater_limit_m(mats: &[u32], acc: i32, index: usize, opmin: i32, must_count: usize, should_continue: &mut bool, track: bool) -> bool {
+fn sum_greater_limit_m(
+    mats: &[u32],
+    acc: i32,
+    index: usize,
+    opmin: i32,
+    must_count: usize,
+    should_continue: &mut bool,
+    track: bool,
+) -> bool {
     if acc <= 0 {
         return index == must_count && acc + opmin > 0;
     }
@@ -317,11 +414,32 @@ fn sum_greater_limit_m(mats: &[u32], acc: i32, index: usize, opmin: i32, must_co
     if index >= mats.len() {
         return false;
     }
-    let (op1, op2) = ((mats[index] & 0xffff) as i32, ((mats[index] >> 16) & 0xffff) as i32);
-    if sum_greater_limit_m(mats, acc - op1, index + 1, opmin.min(op1), must_count, should_continue, track) {
+    let (op1, op2) = (
+        (mats[index] & 0xffff) as i32,
+        ((mats[index] >> 16) & 0xffff) as i32,
+    );
+    if sum_greater_limit_m(
+        mats,
+        acc - op1,
+        index + 1,
+        opmin.min(op1),
+        must_count,
+        should_continue,
+        track,
+    ) {
         return true;
     }
-    if op2 != 0 && sum_greater_limit_m(mats, acc - op2, index + 1, opmin.min(op2), must_count, should_continue, track) {
+    if op2 != 0
+        && sum_greater_limit_m(
+            mats,
+            acc - op2,
+            index + 1,
+            opmin.min(op2),
+            must_count,
+            should_continue,
+            track,
+        )
+    {
         return true;
     }
     if track && index < must_count && acc - op1 <= 0 && (op2 == 0 || acc - op2 <= 0) {
@@ -332,7 +450,13 @@ fn sum_greater_limit_m(mats: &[u32], acc: i32, index: usize, opmin: i32, must_co
 
 /// The must-select cards followed by the group's other cards, with their sum values (a 0 value
 /// is an error). Upstream: the `cv` vector of the sum natives; `function_index` is the filter.
-fn sum_cards(cx: &mut Cx<'_>, g: GroupId, function_index: i32, first_extra: i32, clear_must: bool) -> Result<(Vec<(CardId, u32)>, usize), ScriptError> {
+fn sum_cards(
+    cx: &mut Cx<'_>,
+    g: GroupId,
+    function_index: i32,
+    first_extra: i32,
+    clear_must: bool,
+) -> Result<(Vec<(CardId, u32)>, usize), ScriptError> {
     let must = duel(cx)?.must_select_cards();
     let mut cv = must.clone();
     for c in duel(cx)?.group_cards(g) {
@@ -347,7 +471,9 @@ fn sum_cards(cx: &mut Cx<'_>, g: GroupId, function_index: i32, first_extra: i32,
     for (c, v) in operation_values_for(cx, &cv, function_index, first_extra)? {
         let v = v as u32;
         if v == 0 {
-            return Err(ScriptError::new("Group contains a card for which the value function returned 0."));
+            return Err(ScriptError::new(
+                "Group contains a card for which the value function returned 0.",
+            ));
         }
         out.push((c, v));
     }
@@ -442,7 +568,15 @@ fn select_with_sum_greater(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (cards, mcount) = sum_cards(cx, g, 3, 5, false)?;
     let mats: Vec<u32> = cards.iter().map(|&(_, v)| v).collect();
     let mut should_continue = true;
-    if !sum_greater_limit_m(&mats, acc as i32, 0, 0xffff, mcount, &mut should_continue, false) {
+    if !sum_greater_limit_m(
+        &mats,
+        acc as i32,
+        0,
+        0xffff,
+        mcount,
+        &mut should_continue,
+        false,
+    ) {
         duel(cx)?.set_must_select_cards(Vec::new());
         let id = duel(cx)?.new_group(Vec::new());
         push_group(cx, id)?;
@@ -457,7 +591,11 @@ fn select_unselect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(3)?;
-    let other = if cx.is_nil(2) { None } else { Some(GroupId::from_lua(cx, 2)?) };
+    let other = if cx.is_nil(2) {
+        None
+    } else {
+        Some(GroupId::from_lua(cx, 2)?)
+    };
     let player = u8::from_lua(cx, 3)?;
     if player > 1 {
         return Ok(Flow::Return);
@@ -470,7 +608,13 @@ fn select_unselect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if select.iter().any(|c| unselect.contains(c)) {
         return Ok(Flow::Return);
     }
-    let opt_bool = |cx: &mut Cx<'_>, i: i32| -> Result<bool, ScriptError> { if cx.arg_count() >= i && !cx.is_nil(i) { bool::from_lua(cx, i) } else { Ok(false) } };
+    let opt_bool = |cx: &mut Cx<'_>, i: i32| -> Result<bool, ScriptError> {
+        if cx.arg_count() >= i && !cx.is_nil(i) {
+            bool::from_lua(cx, i)
+        } else {
+            Ok(false)
+        }
+    };
     let finishable = opt_bool(cx, 4)?;
     let cancelable = opt_bool(cx, 5)?;
     let mut min = Option::<u16>::from_lua(cx, 6)?.unwrap_or(1);
@@ -494,7 +638,8 @@ fn select_unselect_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// The continuation of `Group:Select` and `Group:FilterSelect` (`push_return_cards`).
 fn select_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (canceled, list) = duel(cx)?.return_cards();
-    let cancelable = (cx.is_boolean(5) && bool::from_lua(cx, 5).unwrap_or(false)) || (cx.is_boolean(6) && bool::from_lua(cx, 6).unwrap_or(false));
+    let cancelable = (cx.is_boolean(5) && bool::from_lua(cx, 5).unwrap_or(false))
+        || (cx.is_boolean(6) && bool::from_lua(cx, 6).unwrap_or(false));
     if canceled && cancelable {
         cx.push_nil();
     } else {
@@ -509,7 +654,11 @@ fn select(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(5)?;
-    let (cancelable, lastarg) = if cx.is_boolean(5) { (bool::from_lua(cx, 5)?, 6) } else { (false, 5) };
+    let (cancelable, lastarg) = if cx.is_boolean(5) {
+        (bool::from_lua(cx, 5)?, 6)
+    } else {
+        (false, 5)
+    };
     let cards = without_exception(cx, g, lastarg)?;
     let player = u8::from_lua(cx, 2)?;
     if player > 1 {
@@ -528,7 +677,11 @@ fn filter_select(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if !cx.is_function(3) {
         return Err(cx.param_error_for(3, "Function"));
     }
-    let (cancelable, lastarg) = if cx.is_boolean(6) { (bool::from_lua(cx, 6)?, 7) } else { (false, 6) };
+    let (cancelable, lastarg) = if cx.is_boolean(6) {
+        (bool::from_lua(cx, 6)?, 7)
+    } else {
+        (false, 6)
+    };
     let cards = without_exception(cx, g, lastarg)?;
     let player = u8::from_lua(cx, 2)?;
     if player > 1 {
@@ -557,7 +710,9 @@ fn random_select(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn get_sum(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    let sum = operation_values(cx, g)?.iter().fold(0i64, |a, (_, v)| a.wrapping_add(*v));
+    let sum = operation_values(cx, g)?
+        .iter()
+        .fold(0i64, |a, (_, v)| a.wrapping_add(*v));
     cx.push_integer(sum);
     Ok(Flow::Return)
 }
@@ -566,7 +721,9 @@ fn get_sum(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn get_bitwise_and(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    let total = operation_values(cx, g)?.iter().fold(u64::MAX, |a, (_, v)| a & v.cast_unsigned());
+    let total = operation_values(cx, g)?
+        .iter()
+        .fold(u64::MAX, |a, (_, v)| a & v.cast_unsigned());
     cx.push_integer(total.cast_signed());
     Ok(Flow::Return)
 }
@@ -575,7 +732,9 @@ fn get_bitwise_and(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn get_bitwise_or(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(2)?;
-    let total = operation_values(cx, g)?.iter().fold(0u64, |a, (_, v)| a | v.cast_unsigned());
+    let total = operation_values(cx, g)?
+        .iter()
+        .fold(0u64, |a, (_, v)| a | v.cast_unsigned());
     cx.push_integer(total.cast_signed());
     Ok(Flow::Return)
 }
@@ -709,7 +868,11 @@ fn split(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if !cx.is_function(2) {
         return Err(cx.param_error_for(2, "Function"));
     }
-    let exceptions = if cx.is_nil(3) { Vec::new() } else { cards_of_arg(cx, 3)? };
+    let exceptions = if cx.is_nil(3) {
+        Vec::new()
+    } else {
+        cards_of_arg(cx, 3)?
+    };
     let cards = without_exception(cx, g, 3)?;
     let yes = matching(cx, &cards, 4, None)?;
     let mut no: Vec<CardId> = cards.into_iter().filter(|c| !yes.contains(c)).collect();
@@ -799,7 +962,9 @@ fn get_next(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     let data = group(cx, g)?;
     if data.iterator_dirty {
-        return Err(ScriptError::new("Called Group.GetNext without first calling Group.GetFirst"));
+        return Err(ScriptError::new(
+            "Called Group.GetNext without first calling Group.GetFirst",
+        ));
     }
     let next = if data.iterator >= data.container.len() {
         None
@@ -826,7 +991,9 @@ fn take_at_pos(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(2)?;
     let pos = u64::from_lua(cx, 2)?;
-    let card = usize::try_from(pos).ok().and_then(|p| group(cx, g).ok()?.container.get(p).copied());
+    let card = usize::try_from(pos)
+        .ok()
+        .and_then(|p| group(cx, g).ok()?.container.get(p).copied());
     push_card_or_nil(cx, card)
 }
 
@@ -883,18 +1050,24 @@ fn binary_operands(cx: &mut Cx<'_>) -> Result<(GroupId, CardOrGroup), ScriptErro
         _ => Ok(None),
     };
     let (Some(mut a), Some(mut b)) = (obj(cx, 1)?, obj(cx, 2)?) else {
-        return Err(ScriptError::new("At least 1 parameter should be \"Group\"."));
+        return Err(ScriptError::new(
+            "At least 1 parameter should be \"Group\".",
+        ));
     };
     if a.0 != ObjKind::Group {
         std::mem::swap(&mut a, &mut b);
     }
     if a.0 != ObjKind::Group {
-        return Err(ScriptError::new("At least 1 parameter should be \"Group\"."));
+        return Err(ScriptError::new(
+            "At least 1 parameter should be \"Group\".",
+        ));
     }
     match b.0 {
         ObjKind::Group => Ok((GroupId(a.1), CardOrGroup::Group(GroupId(b.1)))),
         ObjKind::Card => Ok((GroupId(a.1), CardOrGroup::Card(CardId(b.1)))),
-        _ => Err(ScriptError::new("A parameter isn't \"Group\" nor \"Card\".")),
+        _ => Err(ScriptError::new(
+            "A parameter isn't \"Group\" nor \"Card\".",
+        )),
     }
 }
 

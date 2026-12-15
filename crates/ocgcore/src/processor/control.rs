@@ -22,10 +22,21 @@ impl Duel {
         let mut control = self.cards[card.0 as usize].owner.id();
         let mut source = None;
         let mut last_id = 0;
-        if self.core.remove_brainwashing && self.card_is_affected_by_effect(card, c::EFFECT_REMOVE_BRAINWASHING as u32).is_some() {
+        if self.core.remove_brainwashing
+            && self
+                .card_is_affected_by_effect(card, c::EFFECT_REMOVE_BRAINWASHING as u32)
+                .is_some()
+        {
             last_id = self.core.last_control_changed_id;
         }
-        if let Some(&e) = self.card_filter_effect(card, u32::try_from(c::EFFECT_SET_CONTROL).expect("fits"), true).last() {
+        if let Some(&e) = self
+            .card_filter_effect(
+                card,
+                u32::try_from(c::EFFECT_SET_CONTROL).expect("fits"),
+                true,
+            )
+            .last()
+        {
             if self.effects[e.0 as usize].id >= last_id {
                 control = self.effect_get_value(e, Some(card), &[]) as u8;
                 source = Some(e);
@@ -36,22 +47,55 @@ impl Duel {
 
     /// Upstream: `card::is_capable_change_control`.
     pub(crate) fn card_is_capable_change_control(&mut self, card: CardId) -> bool {
-        self.card_is_affected_by_effect(card, u32::try_from(c::EFFECT_CANNOT_CHANGE_CONTROL).expect("fits")).is_none()
+        self.card_is_affected_by_effect(
+            card,
+            u32::try_from(c::EFFECT_CANNOT_CHANGE_CONTROL).expect("fits"),
+        )
+        .is_none()
     }
 
     /// Upstream: `card::is_control_can_be_changed`.
-    pub(crate) fn card_is_control_can_be_changed(&mut self, card: CardId, ignore_mzone: bool, zone: u32) -> bool {
+    pub(crate) fn card_is_control_can_be_changed(
+        &mut self,
+        card: CardId,
+        ignore_mzone: bool,
+        zone: u32,
+    ) -> bool {
         let k = &self.cards[card.0 as usize];
-        let Some(ctl) = k.controller else { return false };
+        let Some(ctl) = k.controller else {
+            return false;
+        };
         if k.location != MZONE {
             return false;
         }
-        if !ignore_mzone && self.useable_count_card(Some(card), 1 - ctl.id(), MZONE, ctl.id(), crate::zones::LOCATION_REASON_CONTROL, zone).0 <= 0 {
+        if !ignore_mzone
+            && self
+                .useable_count_card(
+                    Some(card),
+                    1 - ctl.id(),
+                    MZONE,
+                    ctl.id(),
+                    crate::zones::LOCATION_REASON_CONTROL,
+                    zone,
+                )
+                .0
+                <= 0
+        {
             return false;
         }
         if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE)
             && u64::from(self.card_get_type(card)) & c::TYPE_TRAPMONSTER != 0
-            && self.useable_count_other(Some(card), 1 - ctl.id(), crate::field::SZONE, ctl.id(), crate::zones::LOCATION_REASON_CONTROL, 0xff).0 <= 0
+            && self
+                .useable_count_other(
+                    Some(card),
+                    1 - ctl.id(),
+                    crate::field::SZONE,
+                    ctl.id(),
+                    crate::zones::LOCATION_REASON_CONTROL,
+                    0xff,
+                )
+                .0
+                <= 0
         {
             return false;
         }
@@ -59,11 +103,26 @@ impl Duel {
     }
 
     /// Upstream: `field::set_control`: adds the `EFFECT_SET_CONTROL` that makes the new controller stick.
-    pub(crate) fn set_control(&mut self, card: CardId, player: u8, reset_phase: u16, reset_count: u8) {
-        if (self.core.remove_brainwashing && self.card_is_affected_by_effect(card, c::EFFECT_REMOVE_BRAINWASHING as u32).is_some()) || self.card_refresh_control_status(card).0 == player {
+    pub(crate) fn set_control(
+        &mut self,
+        card: CardId,
+        player: u8,
+        reset_phase: u16,
+        reset_count: u8,
+    ) {
+        if (self.core.remove_brainwashing
+            && self
+                .card_is_affected_by_effect(card, c::EFFECT_REMOVE_BRAINWASHING as u32)
+                .is_some())
+            || self.card_refresh_control_status(card).0 == player
+        {
             return;
         }
-        let owner = self.core.reason_effect.and_then(|e| self.effect_get_handler(e)).unwrap_or(card);
+        let owner = self
+            .core
+            .reason_effect
+            .and_then(|e| self.effect_get_handler(e))
+            .unwrap_or(card);
         let mut e = EffectData::new(Some(owner), PLAYER_NONE);
         e.handler = Some(card);
         e.kind = u16::try_from(c::EFFECT_TYPE_SINGLE).expect("fits");
@@ -81,13 +140,23 @@ impl Duel {
         self.effects.push(e);
         self.register_pushed_effect();
         let id = EffectId(u32::try_from(self.effects.len() - 1).expect("effect count fits u32"));
-        self.card_add_effect(card, id).expect("a control effect is always registrable");
+        self.card_add_effect(card, id)
+            .expect("a control effect is always registrable");
         self.cards[card.0 as usize].controller = Player::from_id(player);
     }
 
     /// Upstream: `field::get_control`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn get_control(&mut self, mut targets: Vec<CardId>, reason_effect: Option<EffectId>, chose_player: u8, player: u8, reset_phase: u16, reset_count: u8, zone: u32) {
+    pub(crate) fn get_control(
+        &mut self,
+        mut targets: Vec<CardId>,
+        reason_effect: Option<EffectId>,
+        chose_player: u8,
+        player: u8,
+        reset_phase: u16,
+        reset_count: u8,
+        zone: u32,
+    ) {
         targets.sort_unstable();
         self.proc.emplace(Unit::GetControl {
             reason_effect,
@@ -103,19 +172,48 @@ impl Duel {
     }
 
     /// Upstream: `field::swap_control`.
-    pub(crate) fn swap_control(&mut self, reason_effect: Option<EffectId>, reason_player: u8, mut targets1: Vec<CardId>, mut targets2: Vec<CardId>, reset_phase: u16, reset_count: u8) {
+    pub(crate) fn swap_control(
+        &mut self,
+        reason_effect: Option<EffectId>,
+        reason_player: u8,
+        mut targets1: Vec<CardId>,
+        mut targets2: Vec<CardId>,
+        reset_phase: u16,
+        reset_count: u8,
+    ) {
         targets1.sort_unstable();
         targets2.sort_unstable();
-        self.proc.emplace(Unit::SwapControl { reason_effect, reason_player, targets1, targets2, reset_phase, reset_count, self_selected_sequence: 0, index: 0 });
+        self.proc.emplace(Unit::SwapControl {
+            reason_effect,
+            reason_player,
+            targets1,
+            targets2,
+            reset_phase,
+            reset_count,
+            self_selected_sequence: 0,
+            index: 0,
+        });
     }
 
     /// Upstream: `field::swap_card(pcard1, pcard2, new_sequence1, new_sequence2)` for two monsters of different controllers.
     fn swap_card_mzone(&mut self, card1: CardId, card2: CardId, new_s1: u8, new_s2: u8) {
-        let (k1, k2) = (self.cards[card1.0 as usize].clone(), self.cards[card2.0 as usize].clone());
-        let (Some(p1), Some(p2)) = (k1.controller, k2.controller) else { return };
+        let (k1, k2) = (
+            self.cards[card1.0 as usize].clone(),
+            self.cards[card2.0 as usize].clone(),
+        );
+        let (Some(p1), Some(p2)) = (k1.controller, k2.controller) else {
+            return;
+        };
         let (s1, s2) = (k1.sequence, k2.sequence);
-        assert!(p1 != p2 && k1.location == MZONE && k2.location == MZONE, "swap_card is ported for monsters of different controllers");
-        if (u32::from(new_s1) != s1 && !self.field.is_location_useable(p1, MZONE, u32::from(new_s1))) || (u32::from(new_s2) != s2 && !self.field.is_location_useable(p2, MZONE, u32::from(new_s2))) {
+        assert!(
+            p1 != p2 && k1.location == MZONE && k2.location == MZONE,
+            "swap_card is ported for monsters of different controllers"
+        );
+        if (u32::from(new_s1) != s1
+            && !self.field.is_location_useable(p1, MZONE, u32::from(new_s1)))
+            || (u32::from(new_s2) != s2
+                && !self.field.is_location_useable(p2, MZONE, u32::from(new_s2)))
+        {
             return;
         }
         for (id, prev) in [(card1, &k1), (card2, &k2)] {
@@ -145,7 +243,10 @@ impl Duel {
         self.field.players[i2].used_location |= 1 << new_s2;
         self.field.players[i1].mzone[new_s1 as usize] = Some(card2);
         self.field.players[i1].used_location |= 1 << new_s1;
-        let (a1, a2) = (self.cards[card1.0 as usize].clone(), self.cards[card2.0 as usize].clone());
+        let (a1, a2) = (
+            self.cards[card1.0 as usize].clone(),
+            self.cards[card2.0 as usize].clone(),
+        );
         if s1 == u32::from(new_s1) && s2 == u32::from(new_s2) {
             emit!(self, |w| {
                 w.u8(c::MSG_SWAP as u8).u32(k1.data.code);
@@ -154,7 +255,11 @@ impl Duel {
                 k2.write_info_location(w);
             });
         } else {
-            let order: [(&crate::card::Card, &crate::card::Card); 2] = if s1 == u32::from(new_s1) { [(&k1, &a1), (&k2, &a2)] } else { [(&k2, &a2), (&k1, &a1)] };
+            let order: [(&crate::card::Card, &crate::card::Card); 2] = if s1 == u32::from(new_s1) {
+                [(&k1, &a1), (&k2, &a2)]
+            } else {
+                [(&k2, &a2), (&k1, &a1)]
+            };
             for (before, after) in order {
                 emit!(self, |w| {
                     w.u8(c::MSG_MOVE as u8).u32(before.data.code);
@@ -185,7 +290,10 @@ impl Duel {
                 if targets1.is_empty() || targets2.is_empty() || targets1.len() != targets2.len() {
                     return Flow::Jump(9);
                 }
-                let (Some(p1), Some(p2)) = (self.cards[targets1[0].0 as usize].controller, self.cards[targets2[0].0 as usize].controller) else {
+                let (Some(p1), Some(p2)) = (
+                    self.cards[targets1[0].0 as usize].controller,
+                    self.cards[targets2[0].0 as usize].controller,
+                ) else {
                     return Flow::Jump(9);
                 };
                 if p1 == p2 {
@@ -194,7 +302,11 @@ impl Duel {
                 for (list, owner) in [(targets1.clone(), p1), (targets2.clone(), p2)] {
                     for card in list {
                         let k = &self.cards[card.0 as usize];
-                        if k.overlay_target.is_some() || k.controller != Some(owner) || k.location != MZONE || !self.card_is_capable_change_control(card) {
+                        if k.overlay_target.is_some()
+                            || k.controller != Some(owner)
+                            || k.location != MZONE
+                            || !self.card_is_capable_change_control(card)
+                        {
                             return Flow::Jump(9);
                         }
                         if let Some(e) = reason_effect {
@@ -205,8 +317,20 @@ impl Duel {
                     }
                 }
                 for (list, owner) in [(&*targets1, p1), (&*targets2, p2)] {
-                    let mut ct = self.useable_count_other(None, owner.id(), MZONE, reason_player, crate::zones::LOCATION_REASON_CONTROL, 0xff).0;
-                    ct -= list.iter().filter(|&&t| self.cards[t.0 as usize].sequence >= 5).count() as i32;
+                    let mut ct = self
+                        .useable_count_other(
+                            None,
+                            owner.id(),
+                            MZONE,
+                            reason_player,
+                            crate::zones::LOCATION_REASON_CONTROL,
+                            0xff,
+                        )
+                        .0;
+                    ct -= list
+                        .iter()
+                        .filter(|&&t| self.cards[t.0 as usize].sequence >= 5)
+                        .count() as i32;
                     if ct < 0 {
                         return Flow::Jump(9);
                     }
@@ -227,13 +351,30 @@ impl Duel {
                 let (card1, card2) = (targets1[*index], targets2[*index]);
                 let k1 = &self.cards[card1.0 as usize];
                 let (p1, s1) = (k1.controller.expect("on the field"), k1.sequence);
-                let flag = self.useable_count_other(None, p1.id(), MZONE, reason_player, crate::zones::LOCATION_REASON_CONTROL, 0xff).1;
+                let flag = self
+                    .useable_count_other(
+                        None,
+                        p1.id(),
+                        MZONE,
+                        reason_player,
+                        crate::zones::LOCATION_REASON_CONTROL,
+                        0xff,
+                    )
+                    .1;
                 let flag = (flag & !(1u32 << s1) & 0xff) | !0x1f;
                 let code = self.cards[card2.0 as usize].data.code;
                 emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(p1.id()).u64(u64::from(code));
+                    w.u8(c::MSG_HINT as u8)
+                        .u8(c::HINT_SELECTMSG as u8)
+                        .u8(p1.id())
+                        .u64(u64::from(code));
                 });
-                self.proc.emplace(Unit::SelectPlace { player: p1, flag, count: 1, disable_field: false });
+                self.proc.emplace(Unit::SelectPlace {
+                    player: p1,
+                    flag,
+                    count: 1,
+                    disable_field: false,
+                });
                 Flow::Next
             }
             2 => {
@@ -241,18 +382,42 @@ impl Duel {
                 let (card1, card2) = (targets1[*index], targets2[*index]);
                 let k2 = &self.cards[card2.0 as usize];
                 let (p2, s2) = (k2.controller.expect("on the field"), k2.sequence);
-                let flag = self.useable_count_other(None, p2.id(), MZONE, reason_player, crate::zones::LOCATION_REASON_CONTROL, 0xff).1;
+                let flag = self
+                    .useable_count_other(
+                        None,
+                        p2.id(),
+                        MZONE,
+                        reason_player,
+                        crate::zones::LOCATION_REASON_CONTROL,
+                        0xff,
+                    )
+                    .1;
                 let flag = (flag & !(1u32 << s2) & 0xff) | !0x1f;
                 let code = self.cards[card1.0 as usize].data.code;
                 emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(p2.id()).u64(u64::from(code));
+                    w.u8(c::MSG_HINT as u8)
+                        .u8(c::HINT_SELECTMSG as u8)
+                        .u8(p2.id())
+                        .u64(u64::from(code));
                 });
-                self.proc.emplace(Unit::SelectPlace { player: p2, flag, count: 1, disable_field: false });
+                self.proc.emplace(Unit::SelectPlace {
+                    player: p2,
+                    flag,
+                    count: 1,
+                    disable_field: false,
+                });
                 Flow::Next
             }
             3 => {
                 let (card1, card2) = (targets1[*index], targets2[*index]);
-                let (p1, p2) = (self.cards[card1.0 as usize].controller.expect("on the field"), self.cards[card2.0 as usize].controller.expect("on the field"));
+                let (p1, p2) = (
+                    self.cards[card1.0 as usize]
+                        .controller
+                        .expect("on the field"),
+                    self.cards[card2.0 as usize]
+                        .controller
+                        .expect("on the field"),
+                );
                 let new_s2 = self.returns_byte(2);
                 self.swap_card_mzone(card1, card2, *self_selected_sequence, new_s2);
                 self.card_reset(card1, c::RESET_CONTROL as u32, c::RESET_EVENT as u32);
@@ -272,12 +437,48 @@ impl Duel {
                     if k.unique_code != 0 && u64::from(k.unique_location) & c::LOCATION_MZONE != 0 {
                         self.add_unique_card(card);
                     }
-                    let controller = self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, |p| p.id());
-                    self.raise_single_event(card, None, c::EVENT_CONTROL_CHANGED as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, controller, 0);
-                    self.raise_single_event(card, None, c::EVENT_MOVE as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, controller, 0);
+                    let controller = self.cards[card.0 as usize]
+                        .controller
+                        .map_or(PLAYER_NONE, |p| p.id());
+                    self.raise_single_event(
+                        card,
+                        None,
+                        c::EVENT_CONTROL_CHANGED as u32,
+                        reason_effect,
+                        c::REASON_EFFECT as u32,
+                        reason_player,
+                        controller,
+                        0,
+                    );
+                    self.raise_single_event(
+                        card,
+                        None,
+                        c::EVENT_MOVE as u32,
+                        reason_effect,
+                        c::REASON_EFFECT as u32,
+                        reason_player,
+                        controller,
+                        0,
+                    );
                 }
-                self.raise_event_cards(Some(targets1.clone()), c::EVENT_CONTROL_CHANGED as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, 0, 0);
-                self.raise_event_cards(Some(targets1.clone()), c::EVENT_MOVE as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, 0, 0);
+                self.raise_event_cards(
+                    Some(targets1.clone()),
+                    c::EVENT_CONTROL_CHANGED as u32,
+                    reason_effect,
+                    c::REASON_EFFECT as u32,
+                    reason_player,
+                    0,
+                    0,
+                );
+                self.raise_event_cards(
+                    Some(targets1.clone()),
+                    c::EVENT_MOVE as u32,
+                    reason_effect,
+                    c::REASON_EFFECT as u32,
+                    reason_player,
+                    0,
+                    0,
+                );
                 self.process_single_event();
                 self.process_instant_event();
                 Flow::Next
@@ -318,14 +519,31 @@ impl Duel {
                 let mut kept = Vec::new();
                 for &card in targets.iter() {
                     let k = &self.cards[card.0 as usize];
-                    let mut change = k.controller != Some(player) && k.controller.is_some() && k.location == MZONE;
-                    change &= self.card_is_affected_by_effect(card, u32::try_from(c::EFFECT_CANNOT_CHANGE_CONTROL).expect("fits")).is_none();
+                    let mut change = k.controller != Some(player)
+                        && k.controller.is_some()
+                        && k.location == MZONE;
+                    change &= self
+                        .card_is_affected_by_effect(
+                            card,
+                            u32::try_from(c::EFFECT_CANNOT_CHANGE_CONTROL).expect("fits"),
+                        )
+                        .is_none();
                     if let Some(e) = reason_effect {
                         change &= self.card_is_affected_by(card, Some(e));
                     }
                     if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE)
                         && u64::from(self.card_get_type(card)) & c::TYPE_TRAPMONSTER != 0
-                        && self.useable_count_other(Some(card), pid, crate::field::SZONE, pid, crate::zones::LOCATION_REASON_CONTROL, 0xff).0 <= 0
+                        && self
+                            .useable_count_other(
+                                Some(card),
+                                pid,
+                                crate::field::SZONE,
+                                pid,
+                                crate::zones::LOCATION_REASON_CONTROL,
+                                0xff,
+                            )
+                            .0
+                            <= 0
                     {
                         change = false;
                     }
@@ -334,7 +552,16 @@ impl Duel {
                     }
                 }
                 *targets = kept;
-                let fcount = self.useable_count_other(None, pid, MZONE, pid, crate::zones::LOCATION_REASON_CONTROL, zone).0;
+                let fcount = self
+                    .useable_count_other(
+                        None,
+                        pid,
+                        MZONE,
+                        pid,
+                        crate::zones::LOCATION_REASON_CONTROL,
+                        zone,
+                    )
+                    .0;
                 if fcount <= 0 {
                     std::mem::swap(destroy_set, targets);
                     return Flow::Jump(5);
@@ -342,10 +569,18 @@ impl Duel {
                 if targets.len() as i32 > fcount {
                     self.core.select_cards = targets.clone();
                     emit!(self, |w| {
-                        w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(pid).u64(502);
+                        w.u8(c::MSG_HINT as u8)
+                            .u8(c::HINT_SELECTMSG as u8)
+                            .u8(pid)
+                            .u64(502);
                     });
                     let ct = u8::try_from(targets.len() as i32 - fcount).unwrap_or(u8::MAX);
-                    self.proc.emplace(Unit::SelectCard { player, cancelable: false, min: ct, max: ct });
+                    self.proc.emplace(Unit::SelectCard {
+                        player,
+                        cancelable: false,
+                        min: ct,
+                        max: ct,
+                    });
                     Flow::Next
                 } else {
                     Flow::Jump(1)
@@ -374,7 +609,11 @@ impl Duel {
                 }
                 let card = targets[*index];
                 let position = self.cards[card.0 as usize].position;
-                let mover = if chose_player == PLAYER_NONE { player } else { Player::from_id(chose_player).expect("a chosen player is 0 or 1") };
+                let mover = if chose_player == PLAYER_NONE {
+                    player
+                } else {
+                    Player::from_id(chose_player).expect("a chosen player is 0 or 1")
+                };
                 self.move_to_field(card, mover, player, MZONE, position, false, zone);
                 Flow::Next
             }
@@ -387,20 +626,60 @@ impl Duel {
                 Flow::Jump(2)
             }
             5 => {
-                let reason_player = if chose_player == PLAYER_NONE { PLAYER_NONE } else { self.core.reason_player };
-                targets.retain(|&t| u64::from(self.cards[t.0 as usize].location) & c::LOCATION_ONFIELD != 0);
+                let reason_player = if chose_player == PLAYER_NONE {
+                    PLAYER_NONE
+                } else {
+                    self.core.reason_player
+                };
+                targets.retain(|&t| {
+                    u64::from(self.cards[t.0 as usize].location) & c::LOCATION_ONFIELD != 0
+                });
                 let _ = ONFIELD;
                 for &card in targets.iter() {
                     let k = &self.cards[card.0 as usize];
                     if k.unique_code != 0 && u64::from(k.unique_location) & c::LOCATION_MZONE != 0 {
                         self.add_unique_card(card);
                     }
-                    self.raise_single_event(card, None, c::EVENT_CONTROL_CHANGED as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, pid, 0);
-                    self.raise_single_event(card, None, c::EVENT_MOVE as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, pid, 0);
+                    self.raise_single_event(
+                        card,
+                        None,
+                        c::EVENT_CONTROL_CHANGED as u32,
+                        reason_effect,
+                        c::REASON_EFFECT as u32,
+                        reason_player,
+                        pid,
+                        0,
+                    );
+                    self.raise_single_event(
+                        card,
+                        None,
+                        c::EVENT_MOVE as u32,
+                        reason_effect,
+                        c::REASON_EFFECT as u32,
+                        reason_player,
+                        pid,
+                        0,
+                    );
                 }
                 if !targets.is_empty() {
-                    self.raise_event_cards(Some(targets.clone()), c::EVENT_CONTROL_CHANGED as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, pid, 0);
-                    self.raise_event_cards(Some(targets.clone()), c::EVENT_MOVE as u32, reason_effect, c::REASON_EFFECT as u32, reason_player, pid, 0);
+                    self.raise_event_cards(
+                        Some(targets.clone()),
+                        c::EVENT_CONTROL_CHANGED as u32,
+                        reason_effect,
+                        c::REASON_EFFECT as u32,
+                        reason_player,
+                        pid,
+                        0,
+                    );
+                    self.raise_event_cards(
+                        Some(targets.clone()),
+                        c::EVENT_MOVE as u32,
+                        reason_effect,
+                        c::REASON_EFFECT as u32,
+                        reason_player,
+                        pid,
+                        0,
+                    );
                 }
                 self.process_single_event();
                 self.process_instant_event();
@@ -408,7 +687,13 @@ impl Duel {
             }
             6 => {
                 if !destroy_set.is_empty() {
-                    self.destroy_cards(std::mem::take(destroy_set), None, c::REASON_RULE as u32, PLAYER_NONE, 0);
+                    self.destroy_cards(
+                        std::mem::take(destroy_set),
+                        None,
+                        c::REASON_RULE as u32,
+                        PLAYER_NONE,
+                        0,
+                    );
                 }
                 Flow::Next
             }
@@ -422,8 +707,19 @@ impl Duel {
 
     /// Upstream: `field::process(Processors::TrapMonsterAdjust&)`: the Trap Monsters of `core.trap_monster_adjust_set` return to
     /// the Spell/Trap Zone (the player chooses which stay when there are too few zones; the rest go to the Graveyard).
-    pub(super) fn trap_monster_adjust_unit(&mut self, to_grave: &mut Vec<CardId>, oppo_selection: &mut bool, step: u16) -> Flow {
-        let check_player = |this: &Self, oppo: bool| if oppo { this.infos.turn_player.opponent() } else { this.infos.turn_player };
+    pub(super) fn trap_monster_adjust_unit(
+        &mut self,
+        to_grave: &mut Vec<CardId>,
+        oppo_selection: &mut bool,
+        step: u16,
+    ) -> Flow {
+        let check_player = |this: &Self, oppo: bool| {
+            if oppo {
+                this.infos.turn_player.opponent()
+            } else {
+                this.infos.turn_player
+            }
+        };
         match step {
             0 => {
                 if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE) {
@@ -436,19 +732,31 @@ impl Duel {
                 let cp = check_player(self, *oppo_selection);
                 let ci = usize::from(cp.id());
                 self.refresh_location_info_instant();
-                let fcount = self.useable_count_other(None, cp.id(), crate::field::SZONE, cp.id(), 0, 0xff).0;
+                let fcount = self
+                    .useable_count_other(None, cp.id(), crate::field::SZONE, cp.id(), 0, 0xff)
+                    .0;
                 if fcount <= 0 {
                     to_grave.extend(std::mem::take(&mut self.core.trap_monster_adjust_set[ci]));
                     to_grave.sort_unstable();
                     to_grave.dedup();
                     Flow::Jump(2)
                 } else if self.core.trap_monster_adjust_set[ci].len() as i32 > fcount {
-                    let ct = u8::try_from(self.core.trap_monster_adjust_set[ci].len() as i32 - fcount).unwrap_or(u8::MAX);
+                    let ct =
+                        u8::try_from(self.core.trap_monster_adjust_set[ci].len() as i32 - fcount)
+                            .unwrap_or(u8::MAX);
                     self.core.select_cards = self.core.trap_monster_adjust_set[ci].clone();
                     emit!(self, |w| {
-                        w.u8(c::MSG_HINT as u8).u8(c::HINT_SELECTMSG as u8).u8(cp.id()).u64(502);
+                        w.u8(c::MSG_HINT as u8)
+                            .u8(c::HINT_SELECTMSG as u8)
+                            .u8(cp.id())
+                            .u64(502);
                     });
-                    self.proc.emplace(Unit::SelectCard { player: cp, cancelable: false, min: ct, max: ct });
+                    self.proc.emplace(Unit::SelectCard {
+                        player: cp,
+                        cancelable: false,
+                        min: ct,
+                        max: ct,
+                    });
                     Flow::Next
                 } else {
                     Flow::Jump(2)
@@ -474,7 +782,9 @@ impl Duel {
             _ => {
                 let mut tp = self.infos.turn_player;
                 for _ in 0..2 {
-                    for card in std::mem::take(&mut self.core.trap_monster_adjust_set[usize::from(tp.id())]) {
+                    for card in
+                        std::mem::take(&mut self.core.trap_monster_adjust_set[usize::from(tp.id())])
+                    {
                         self.card_reset(card, c::RESET_TURN_SET as u32, c::RESET_EVENT as u32);
                         if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE) {
                             self.refresh_location_info_instant();
@@ -499,7 +809,9 @@ impl Duel {
         for p in 0..2usize {
             let zone = self.field.players[p].mzone.clone();
             for card in zone.into_iter().flatten() {
-                let current = self.cards[card.0 as usize].controller.map_or(PLAYER_NONE, Player::id);
+                let current = self.cards[card.0 as usize]
+                    .controller
+                    .map_or(PLAYER_NONE, Player::id);
                 let (wanted, source) = self.card_refresh_control_status(card);
                 if current != wanted && self.card_is_capable_change_control(card) {
                     sets[p].push(card);
@@ -519,8 +831,24 @@ impl Duel {
         if !sets[0].is_empty() || !sets[1].is_empty() {
             self.core.re_adjust = true;
             let tp = self.infos.turn_player.id();
-            self.get_control(std::mem::take(&mut sets[usize::from(1 - tp)]), None, PLAYER_NONE, tp, 0, 0, 0xff);
-            self.get_control(std::mem::take(&mut sets[usize::from(tp)]), None, PLAYER_NONE, 1 - tp, 0, 0, 0xff);
+            self.get_control(
+                std::mem::take(&mut sets[usize::from(1 - tp)]),
+                None,
+                PLAYER_NONE,
+                tp,
+                0,
+                0,
+                0xff,
+            );
+            self.get_control(
+                std::mem::take(&mut sets[usize::from(tp)]),
+                None,
+                PLAYER_NONE,
+                1 - tp,
+                0,
+                0,
+                0xff,
+            );
             reason_cards.sort_unstable();
             let mut destroy = Vec::new();
             for r in reason_cards {
@@ -550,16 +878,27 @@ impl Duel {
             for p in 0..2usize {
                 let zone = self.field.players[p].mzone.clone();
                 for card in zone.into_iter().flatten() {
-                    if self.card_is_affected_by_effect(card, c::EFFECT_REMOVE_BRAINWASHING as u32).is_none() {
+                    if self
+                        .card_is_affected_by_effect(card, c::EFFECT_REMOVE_BRAINWASHING as u32)
+                        .is_none()
+                    {
                         continue;
                     }
-                    let list: Vec<EffectId> = self.cards[card.0 as usize].effects.single.range(c::EFFECT_SET_CONTROL as u32).into_iter().collect();
+                    let list: Vec<EffectId> = self.cards[card.0 as usize]
+                        .effects
+                        .single
+                        .range(c::EFFECT_SET_CONTROL as u32)
+                        .into_iter()
+                        .collect();
                     for e in list {
                         if self.effects[e.0 as usize].condition == 0 {
-                            self.card_remove_effect(card, e).expect("a control effect is removable");
+                            self.card_remove_effect(card, e)
+                                .expect("a control effect is removable");
                         }
                     }
-                    if self.cards[card.0 as usize].owner.id() as usize != p && self.card_is_capable_change_control(card) {
+                    if self.cards[card.0 as usize].owner.id() as usize != p
+                        && self.card_is_capable_change_control(card)
+                    {
                         sets[p].push(card);
                     }
                 }
@@ -568,8 +907,24 @@ impl Duel {
         if !sets[0].is_empty() || !sets[1].is_empty() {
             self.core.re_adjust = true;
             let tp = self.infos.turn_player.id();
-            self.get_control(std::mem::take(&mut sets[usize::from(1 - tp)]), None, PLAYER_NONE, tp, 0, 0, 0xff);
-            self.get_control(std::mem::take(&mut sets[usize::from(tp)]), None, PLAYER_NONE, 1 - tp, 0, 0, 0xff);
+            self.get_control(
+                std::mem::take(&mut sets[usize::from(1 - tp)]),
+                None,
+                PLAYER_NONE,
+                tp,
+                0,
+                0,
+                0xff,
+            );
+            self.get_control(
+                std::mem::take(&mut sets[usize::from(tp)]),
+                None,
+                PLAYER_NONE,
+                1 - tp,
+                0,
+                0,
+                0xff,
+            );
         }
     }
 }

@@ -5,24 +5,24 @@
 #![allow(unsafe_code)]
 
 mod alloc;
-mod ffi;
-mod context;
 mod balance;
 mod call;
-mod handle;
+mod context;
 mod convert;
+mod ffi;
+mod handle;
 mod loader;
 mod native;
 mod objects;
 mod typed;
 
+pub use call::Param;
+pub use context::{AttackInfo, CardDataPatch, ChainInfo, DuelHandle, SendTo, Stat};
 pub use convert::FromLuaInt;
+pub use handle::{CoroutineStep, LuaRef};
+pub use native::{Cx, Flow, NativeFn, ScriptError};
 pub use objects::{LoadStatus, ObjHandle, ObjKind, ObjRef};
 pub use typed::{FromLua, IntoLua, Variadic};
-pub use call::Param;
-pub use handle::{CoroutineStep, LuaRef};
-pub use context::{AttackInfo, CardDataPatch, ChainInfo, DuelHandle, SendTo, Stat};
-pub use native::{Cx, Flow, NativeFn, ScriptError};
 
 use std::ffi::{c_int, CStr, CString};
 
@@ -100,7 +100,13 @@ impl State {
     fn with_options_and_limit(unsafe_libraries: bool, limit: usize) -> Self {
         let alloc = alloc::AllocState::new(limit);
         // SAFETY: the allocator data is heap allocated, moved into the `State` below and freed after `lua_close`.
-        let l = unsafe { ffi::new_state(std::ptr::from_ref::<alloc::AllocState>(&alloc).cast_mut().cast()) };
+        let l = unsafe {
+            ffi::new_state(
+                std::ptr::from_ref::<alloc::AllocState>(&alloc)
+                    .cast_mut()
+                    .cast(),
+            )
+        };
         assert!(!l.is_null(), "lua: out of memory creating state");
         let open = |name: &CStr, f: ffi::lua_CFunction| {
             // SAFETY: `l` is a valid state; library openers only allocate. The module table
@@ -129,12 +135,22 @@ impl State {
             nil_out(c"dofile");
             nil_out(c"loadfile");
         }
-        let mut state = Self { l, data: std::rc::Rc::default(), owner: true, alloc: Some(alloc) };
+        let mut state = Self {
+            l,
+            data: std::rc::Rc::default(),
+            owner: true,
+            alloc: Some(alloc),
+        };
         // SAFETY: the extra space is pointer-sized and owned by us; the data outlives the Lua state
         // (fields drop after `Drop::drop`, which closes Lua first).
-        unsafe { *ffi::extraspace(l).cast::<*const objects::StateData>() = std::rc::Rc::as_ptr(&state.data) };
+        unsafe {
+            *ffi::extraspace(l).cast::<*const objects::StateData>() =
+                std::rc::Rc::as_ptr(&state.data)
+        };
         let weak_table = state.create_weak_table();
-        std::rc::Rc::get_mut(&mut state.data).expect("the data is not shared yet").weak_table = weak_table;
+        std::rc::Rc::get_mut(&mut state.data)
+            .expect("the data is not shared yet")
+            .weak_table = weak_table;
         state.data.current.set(std::ptr::NonNull::new(l));
         state
     }
@@ -143,7 +159,11 @@ impl State {
         // SAFETY: after a failed load/pcall the error value is on top of the stack.
         let msg = unsafe {
             let p = ffi::lua_tolstring(self.l, -1, std::ptr::null_mut());
-            let s = if p.is_null() { String::from("<non-string error>") } else { CStr::from_ptr(p).to_string_lossy().into_owned() };
+            let s = if p.is_null() {
+                String::from("<non-string error>")
+            } else {
+                CStr::from_ptr(p).to_string_lossy().into_owned()
+            };
             ffi::lua_settop(self.l, -2);
             s
         };
@@ -215,7 +235,10 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn runs_chunks_and_reads_globals() {
         let mut s = State::new();
         s.exec(b"x = 1 + 2", "=test").unwrap();
@@ -224,7 +247,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn reports_syntax_and_runtime_errors_without_unwinding() {
         let mut s = State::new();
         assert!(matches!(s.exec(b"x =", "=t"), Err(LuaError::Syntax(_))));
@@ -238,10 +264,14 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn is_lua_5_4() {
         let mut s = State::new();
-        s.exec(b"v = (_VERSION == 'Lua 5.4') and 1 or 0", "=t").unwrap();
+        s.exec(b"v = (_VERSION == 'Lua 5.4') and 1 or 0", "=t")
+            .unwrap();
         assert_eq!(s.global_integer("v"), Some(1));
     }
 
@@ -250,12 +280,19 @@ mod tests {
     /// This Lua build has `api_check` compiled out: handing `lua_setmetatable` a non-table reads it as a table pointer. A
     /// script can overwrite the globals the core reads metatables from, so the core must cope.
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn scripts_that_overwrite_the_metatable_globals_cannot_corrupt_object_creation() {
         for bad in ["5", "'text'", "print", "true", "nil"] {
             let mut s = State::new();
             s.install_object_tables();
-            s.exec(format!("Card = {bad}; Group = {bad}; Effect = {bad}").as_bytes(), "=t").unwrap();
+            s.exec(
+                format!("Card = {bad}; Group = {bad}; Effect = {bad}").as_bytes(),
+                "=t",
+            )
+            .unwrap();
             for kind in [ObjKind::Card, ObjKind::Effect, ObjKind::Group] {
                 let h = s.register_object(kind, 3, kind == ObjKind::Group);
                 s.set_global_object("o", &h);
@@ -266,7 +303,10 @@ mod tests {
             let h = s.register_object(ObjKind::Card, 1, false);
             assert!(s.attach_card_class(&h, 55, &mut |_, _| true));
             s.exec(b"c55 = 7", "=t").unwrap();
-            assert!(s.attach_card_class(&h, 55, &mut |_, _| true), "an existing non-table class global is tolerated");
+            assert!(
+                s.attach_card_class(&h, 55, &mut |_, _| true),
+                "an existing non-table class global is tolerated"
+            );
             assert_eq!(s.stack_size(), 0);
         }
     }
@@ -274,7 +314,10 @@ mod tests {
     /// A script may give `_G` (or a class table) a metatable whose `__index` / `__newindex` raise (strict mode). The core
     /// reads and writes globals outside any protected call, where a raise would abort the process.
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn raising_metamethods_on_globals_do_not_abort_the_core() {
         let mut s = State::new();
         s.install_object_tables();
@@ -283,34 +326,57 @@ mod tests {
         let mut reads = 0;
         // `c9` is undefined and no global can be assigned: the class cannot be created, which is reported (it used to
         // abort the process, and then to write through a nil)
-        assert!(!s.load_card_script(9, &mut |_, _| { reads += 1; true }));
+        assert!(!s.load_card_script(9, &mut |_, _| {
+            reads += 1;
+            true
+        }));
         s.pop_card_table();
         assert_eq!(reads, 0);
         assert_eq!(s.stack_size(), 0);
         let h = s.register_object(ObjKind::Card, 1, false);
         s.set_global_object("o", &h);
         let mut log = Vec::new();
-        assert!(!s.call_card_function(&h, 9, "initial_effect", true, &mut |m| log.push(m.to_owned())));
+        assert!(
+            !s.call_card_function(&h, 9, "initial_effect", true, &mut |m| log
+                .push(m.to_owned()))
+        );
         assert!(!s.attach_card_class(&h, 9, &mut |_, _| true));
         assert_eq!(s.stack_size(), 0);
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn a_raising_index_metamethod_on_a_card_object_is_not_fatal() {
         let mut s = State::new();
         s.install_object_tables();
-        s.exec(b"Card.__index = function(_, k) error('index ' .. k) end", "=t").unwrap();
+        s.exec(
+            b"Card.__index = function(_, k) error('index ' .. k) end",
+            "=t",
+        )
+        .unwrap();
         let h = s.register_object(ObjKind::Card, 1, false);
         let mut log = Vec::new();
-        assert!(!s.call_card_function(&h, 9, "initial_effect", true, &mut |m| log.push(m.to_owned())));
-        assert!(log.iter().any(|m| m.contains("attempt to call an error function")), "{log:?}");
+        assert!(
+            !s.call_card_function(&h, 9, "initial_effect", true, &mut |m| log
+                .push(m.to_owned()))
+        );
+        assert!(
+            log.iter()
+                .any(|m| m.contains("attempt to call an error function")),
+            "{log:?}"
+        );
         assert_eq!(s.stack_size(), 0);
     }
 
     /// A reference that outlives its state must fail loudly, never read freed memory.
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn a_handle_that_outlives_its_state_panics_instead_of_dangling() {
         let mut s = State::new();
         let h = s.handle();
@@ -320,15 +386,21 @@ mod tests {
         // the shared data is still alive, so these are plain reads
         assert_eq!(h.call_depth(), 0);
         assert!(!h.is_lent());
-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.call_condition(1, &[], &mut |_| {})));
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            h.call_condition(1, &[], &mut |_| {})
+        }));
         assert!(caught.is_err(), "calling into a closed state must panic");
-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.state_view().stack_size()));
+        let caught =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.state_view().stack_size()));
         assert!(caught.is_err());
     }
 
     /// Finalizers run by `lua_close` still reach the shared data while a handle keeps it alive.
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn dropping_the_owner_before_a_view_is_safe_for_the_data() {
         let mut s = State::new();
         s.install_object_tables();
@@ -342,7 +414,10 @@ mod tests {
 
     #[cfg(debug_assertions)]
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn debug_builds_report_a_native_that_leaves_the_stack_unbalanced() {
         fn leaks(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
             // SAFETY: test-only; pushes one value the function does not count as a result.
@@ -374,7 +449,10 @@ mod tests {
 
     /// Every entry point that can fail leaves the stack where it found it, on success and on every error path.
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn entry_points_leave_the_stack_balanced_on_every_path() {
         fn fails(_: &mut Cx<'_>) -> Result<Flow, ScriptError> {
             Err(ScriptError::new("nope"))
@@ -393,14 +471,23 @@ mod tests {
         assert!(s.load_script(b"function ok() return 1 end function bad() error('x') end function nested() return pcall(fails) end", "=t", &mut |m| log.push(m.to_owned())));
         assert!(!s.load_script(b"pushes_much(", "=syntax", &mut |m| log.push(m.to_owned())));
         assert!(!s.load_script(b"fails()", "=err", &mut |m| log.push(m.to_owned())));
-        for chunk in ["ok()", "pushes_much()", "nested()", "local a, b, c = pushes_much()", "return"] {
+        for chunk in [
+            "ok()",
+            "pushes_much()",
+            "nested()",
+            "local a, b, c = pushes_much()",
+            "return",
+        ] {
             s.exec(chunk.as_bytes(), "=t").unwrap();
             assert_eq!(s.stack_size(), 0, "{chunk}");
         }
         assert!(s.exec(b"bad()", "=t").is_err());
         assert!(s.exec(b"fails()", "=t").is_err());
         assert_eq!(s.stack_size(), 0);
-        let refs: Vec<i32> = ["ok", "bad", "nested"].iter().map(|n| s.registry_ref_of_global(n)).collect();
+        let refs: Vec<i32> = ["ok", "bad", "nested"]
+            .iter()
+            .map(|n| s.registry_ref_of_global(n))
+            .collect();
         for r in refs {
             let h = s.handle();
             let _ = h.call_value_function(r, &[Param::Int(1)], &mut |_| {});

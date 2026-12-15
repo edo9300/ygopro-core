@@ -6,7 +6,9 @@ use crate::script::lua::{Cx, DuelHandle, Flow, FromLua, ScriptError, State};
 /// `Debug.Message(...)`: each argument is logged as a line from the script.
 fn message(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     for i in 1..=cx.arg_count() {
-        let text = cx.display_string(i).unwrap_or_else(|| "userdata".to_owned());
+        let text = cx
+            .display_string(i)
+            .unwrap_or_else(|| "userdata".to_owned());
         if let Some(h) = cx.context::<DuelHandle>() {
             h.duel().log_from_script(&text);
         }
@@ -28,7 +30,11 @@ fn print_stacktrace(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn set_player_info(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(4)?;
     let player = u8::from_lua(cx, 1)?;
-    let (lp, start, draw) = (u32::from_lua(cx, 2)?, u32::from_lua(cx, 3)?, u32::from_lua(cx, 4)?);
+    let (lp, start, draw) = (
+        u32::from_lua(cx, 2)?,
+        u32::from_lua(cx, 3)?,
+        u32::from_lua(cx, 4)?,
+    );
     if player > 1 {
         return Ok(Flow::Return);
     }
@@ -49,11 +55,20 @@ fn add_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let position = u8::from_lua(cx, 6)?;
     let proc = Option::<bool>::from_lua(cx, 7)?.unwrap_or(false);
     let added = match cx.context::<DuelHandle>() {
-        Some(h) => h.duel().debug_add_card(code, owner, player, location, sequence, position, proc).map_err(ScriptError::new)?,
+        Some(h) => h
+            .duel()
+            .debug_add_card(code, owner, player, location, sequence, position, proc)
+            .map_err(ScriptError::new)?,
         None => None,
     };
-    let Some(id) = added else { return Ok(Flow::Return) };
-    let handle = cx.context::<DuelHandle>().expect("checked above").duel().card_handle(id);
+    let Some(id) = added else {
+        return Ok(Flow::Return);
+    };
+    let handle = cx
+        .context::<DuelHandle>()
+        .expect("checked above")
+        .duel()
+        .card_handle(id);
     cx.push_object(&handle);
     Ok(Flow::Return)
 }
@@ -63,7 +78,9 @@ fn pre_equip(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
     let equip = CardId::from_lua(cx, 1)?;
     let target = CardId::from_lua(cx, 2)?;
-    let ok = cx.context::<DuelHandle>().is_some_and(|h| h.duel().debug_pre_equip(equip, target));
+    let ok = cx
+        .context::<DuelHandle>()
+        .is_some_and(|h| h.duel().debug_pre_equip(equip, target));
     cx.push_boolean(ok);
     Ok(Flow::Return)
 }
@@ -88,7 +105,8 @@ fn pre_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let sequence = Option::<u8>::from_lua(cx, 4)?.unwrap_or(0);
     let pzone = Option::<bool>::from_lua(cx, 5)?.unwrap_or(false);
     if let Some(h) = cx.context::<DuelHandle>() {
-        h.duel().debug_pre_summon(card, summon_type, location, u32::from(sequence), pzone);
+        h.duel()
+            .debug_pre_summon(card, summon_type, location, u32::from(sequence), pzone);
     }
     Ok(Flow::Return)
 }
@@ -107,9 +125,14 @@ fn pre_add_counter(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 fn string_message(cx: &mut Cx<'_>, message: u64) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
-    let text = cx.display_string(1).ok_or_else(|| cx.param_error_for(1, "string"))?;
+    let text = cx
+        .display_string(1)
+        .ok_or_else(|| cx.param_error_for(1, "string"))?;
     if let Some(h) = cx.context::<DuelHandle>() {
-        h.duel().debug_string_message(u8::try_from(message).expect("a message id"), text.as_bytes());
+        h.duel().debug_string_message(
+            u8::try_from(message).expect("a message id"),
+            text.as_bytes(),
+        );
     }
     Ok(Flow::Return)
 }
@@ -138,14 +161,20 @@ fn reload_field_end(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if let Some(h) = cx.context::<DuelHandle>() {
         h.duel().debug_reload_field_end();
     }
-    Ok(if cx.is_yieldable() { Flow::Yield } else { Flow::Return })
+    Ok(if cx.is_yieldable() {
+        Flow::Yield
+    } else {
+        Flow::Return
+    })
 }
 
 /// `Debug.CardToStringWrapper(value)`: `Debug.CardToString(card)` when a script defines it, else `"<type>: <pointer>"`
 /// (the `__tostring` of every `c<code>` class table).
 fn card_to_string_wrapper(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     match cx.object(1) {
-        Some(crate::script::lua::ObjRef::Deleted) => return Err(ScriptError::new("Attempting to access deleted object.")),
+        Some(crate::script::lua::ObjRef::Deleted) => {
+            return Err(ScriptError::new("Attempting to access deleted object."))
+        }
         Some(crate::script::lua::ObjRef::Live(crate::script::lua::ObjKind::Card, _)) => {
             if cx.call_debug_card_to_string()? {
                 return Ok(Flow::Return);
@@ -171,6 +200,20 @@ fn show_hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 pub fn register(state: &mut State) {
     state.register_library(
         "Debug",
-        &[("Message", message), ("PrintStacktrace", print_stacktrace), ("AddCard", add_card), ("PreEquip", pre_equip), ("PreSetTarget", pre_set_target), ("SetPlayerInfo", set_player_info), ("PreSummon", pre_summon), ("PreAddCounter", pre_add_counter), ("ReloadFieldBegin", reload_field_begin), ("ReloadFieldEnd", reload_field_end), ("CardToStringWrapper", card_to_string_wrapper), ("SetAIName", set_ai_name), ("ShowHint", show_hint)],
+        &[
+            ("Message", message),
+            ("PrintStacktrace", print_stacktrace),
+            ("AddCard", add_card),
+            ("PreEquip", pre_equip),
+            ("PreSetTarget", pre_set_target),
+            ("SetPlayerInfo", set_player_info),
+            ("PreSummon", pre_summon),
+            ("PreAddCounter", pre_add_counter),
+            ("ReloadFieldBegin", reload_field_begin),
+            ("ReloadFieldEnd", reload_field_end),
+            ("CardToStringWrapper", card_to_string_wrapper),
+            ("SetAIName", set_ai_name),
+            ("ShowHint", show_hint),
+        ],
     );
 }

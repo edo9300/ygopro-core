@@ -24,7 +24,12 @@ unsafe extern "C" {
 }
 
 /// The allocator signature of `lua_Alloc`.
-pub type LuaAlloc = unsafe extern "C-unwind" fn(ud: *mut c_void, ptr: *mut c_void, osize: usize, nsize: usize) -> *mut c_void;
+pub type LuaAlloc = unsafe extern "C-unwind" fn(
+    ud: *mut c_void,
+    ptr: *mut c_void,
+    osize: usize,
+    nsize: usize,
+) -> *mut c_void;
 
 /// Per-state allocator data (the `ud` pointer). Owned by the `State`, which outlives `lua_close`.
 pub struct AllocState {
@@ -35,7 +40,10 @@ pub struct AllocState {
 impl AllocState {
     /// An allocator that fails once `limit` bytes are live (`usize::MAX`: only the system limit).
     pub fn new(limit: usize) -> Box<Self> {
-        Box::new(Self { used: Cell::new(0), limit })
+        Box::new(Self {
+            used: Cell::new(0),
+            limit,
+        })
     }
 
     /// Bytes Lua currently holds.
@@ -85,7 +93,12 @@ impl Drop for Protected {
 ///
 /// # Safety
 /// Called by Lua only, with `ud` the [`AllocState`] pointer given to `lua_newstate`.
-pub unsafe extern "C-unwind" fn alloc(ud: *mut c_void, ptr: *mut c_void, osize: usize, nsize: usize) -> *mut c_void {
+pub unsafe extern "C-unwind" fn alloc(
+    ud: *mut c_void,
+    ptr: *mut c_void,
+    osize: usize,
+    nsize: usize,
+) -> *mut c_void {
     // SAFETY: `ud` is the `AllocState` the `State` keeps alive until after `lua_close`.
     let st = unsafe { &*ud.cast::<AllocState>() };
     // for a NULL `ptr`, `osize` is a type tag, not a size
@@ -96,9 +109,18 @@ pub unsafe extern "C-unwind" fn alloc(ud: *mut c_void, ptr: *mut c_void, osize: 
         st.used.set(st.used.get().saturating_sub(old));
         return std::ptr::null_mut();
     }
-    let within = nsize <= old || st.used.get().checked_add(nsize - old).is_some_and(|total| total <= st.limit);
+    let within = nsize <= old
+        || st
+            .used
+            .get()
+            .checked_add(nsize - old)
+            .is_some_and(|total| total <= st.limit);
     // SAFETY: as above.
-    let block = if within { unsafe { realloc(ptr, nsize) } } else { std::ptr::null_mut() };
+    let block = if within {
+        unsafe { realloc(ptr, nsize) }
+    } else {
+        std::ptr::null_mut()
+    };
     if block.is_null() {
         if NATIVE.get() {
             eprintln!("PANIC: out of memory in Lua while a native function was running (cannot raise across Rust frames)");

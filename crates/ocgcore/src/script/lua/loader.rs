@@ -26,13 +26,22 @@ thread_local! {
 
 /// FNV-1a: a cache key for the source text, not a security boundary (a collision needs equal name and length too).
 fn source_hash(source: &[u8]) -> u64 {
-    source.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
+    source.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// `lua_Writer` collecting the dumped chunk into a `Vec<u8>`.
-unsafe extern "C-unwind" fn collect(_l: *mut ffi::lua_State, p: *const c_void, sz: usize, ud: *mut c_void) -> c_int {
+unsafe extern "C-unwind" fn collect(
+    _l: *mut ffi::lua_State,
+    p: *const c_void,
+    sz: usize,
+    ud: *mut c_void,
+) -> c_int {
     // SAFETY: `ud` is the `Vec` passed to `lua_dump`; `p` has `sz` readable bytes.
-    unsafe { (*ud.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(p.cast::<u8>(), sz)) };
+    unsafe {
+        (*ud.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(p.cast::<u8>(), sz))
+    };
     0
 }
 
@@ -42,17 +51,34 @@ unsafe extern "C-unwind" fn collect(_l: *mut ffi::lua_State, p: *const c_void, s
 ///
 /// # Safety
 /// Valid state with room for one stack slot.
-pub(super) unsafe fn load_buffer(l: *mut ffi::lua_State, source: &[u8], name: &str, cname: &CStr) -> c_int {
+pub(super) unsafe fn load_buffer(
+    l: *mut ffi::lua_State,
+    source: &[u8],
+    name: &str,
+    cname: &CStr,
+) -> c_int {
     let key = (name.to_owned(), source_hash(source), source.len());
     let cached = CHUNKS.with(|c| c.borrow().chunks.get(&key).cloned());
     if let Some(code) = cached {
-        let st = ffi::luaL_loadbufferx(l, code.as_ptr().cast(), code.len(), cname.as_ptr(), c"b".as_ptr());
+        let st = ffi::luaL_loadbufferx(
+            l,
+            code.as_ptr().cast(),
+            code.len(),
+            cname.as_ptr(),
+            c"b".as_ptr(),
+        );
         if st == ffi::LUA_OK {
             return st;
         }
         ffi::lua_settop(l, -2); // unreachable in practice: fall back to the source below
     }
-    let st = ffi::luaL_loadbufferx(l, source.as_ptr().cast(), source.len(), cname.as_ptr(), std::ptr::null());
+    let st = ffi::luaL_loadbufferx(
+        l,
+        source.as_ptr().cast(),
+        source.len(),
+        cname.as_ptr(),
+        std::ptr::null(),
+    );
     if st != ffi::LUA_OK {
         return st;
     }
@@ -74,7 +100,11 @@ impl State {
         // SAFETY: valid state; the value on top is read and not retained.
         unsafe {
             let p = ffi::lua_tolstring(self.l, -1, std::ptr::null_mut());
-            if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
+            if p.is_null() {
+                String::new()
+            } else {
+                CStr::from_ptr(p).to_string_lossy().into_owned()
+            }
         }
     }
 
@@ -93,7 +123,10 @@ impl State {
         depth.set(depth.get() + 1);
         // SAFETY: valid state; buffers outlive the calls; errors are caught by the protected call.
         let _balanced = unsafe { super::balance::Balanced::new(self.l, "State::load_script") };
-        let ok = unsafe { load_buffer(self.l, source, name, &cname) == ffi::LUA_OK && ffi::lua_pcallk(self.l, 0, 0, 0, 0, None) == ffi::LUA_OK };
+        let ok = unsafe {
+            load_buffer(self.l, source, name, &cname) == ffi::LUA_OK
+                && ffi::lua_pcallk(self.l, 0, 0, 0, 0, None) == ffi::LUA_OK
+        };
         if !ok {
             let msg = self.top_string();
             log(&msg);
@@ -115,7 +148,11 @@ impl State {
     ///
     /// # Panics
     /// Never in practice: the generated global names contain no NUL bytes.
-    pub fn load_card_script(&mut self, code: u32, read: &mut dyn FnMut(&mut State, &str) -> bool) -> bool {
+    pub fn load_card_script(
+        &mut self,
+        code: u32,
+        read: &mut dyn FnMut(&mut State, &str) -> bool,
+    ) -> bool {
         let class = CString::new(format!("c{code}")).unwrap();
         // SAFETY: valid state throughout; every push below is matched as annotated.
         unsafe {
@@ -175,7 +212,12 @@ impl State {
     /// Gives a card's userdata the class table `c<code>` as its metatable, loading the class
     /// first (see [`State::load_card_script`]). Upstream: the first half of
     /// `interpreter::register_card`.
-    pub fn attach_card_class(&mut self, card: &super::ObjHandle, code: u32, read: &mut dyn FnMut(&mut State, &str) -> bool) -> bool {
+    pub fn attach_card_class(
+        &mut self,
+        card: &super::ObjHandle,
+        code: u32,
+        read: &mut dyn FnMut(&mut State, &str) -> bool,
+    ) -> bool {
         self.push_object(card);
         let ok = self.load_card_script(code, read);
         // SAFETY: valid state; the stack is [.., userdata, class]; `setmetatable` pops the class.
@@ -189,7 +231,14 @@ impl State {
     /// Calls `<card>.<name>(card)` as the card's own function, with actions forbidden while it
     /// runs. A missing function is reported only when `forced`; a failing call logs the error.
     /// Upstream: `interpreter::call_card_function` with the card as its only parameter.
-    pub fn call_card_function(&mut self, card: &super::ObjHandle, code: u32, name: &str, forced: bool, log: &mut dyn FnMut(&str)) -> bool {
+    pub fn call_card_function(
+        &mut self,
+        card: &super::ObjHandle,
+        code: u32,
+        name: &str,
+        forced: bool,
+        log: &mut dyn FnMut(&str),
+    ) -> bool {
         let cname = CString::new(name).unwrap_or_default();
         // SAFETY: valid state; every path leaves the stack as it found it (see each branch).
         unsafe {
@@ -203,10 +252,17 @@ impl State {
                 self.pop(2);
                 if forced {
                     // `ret_fail` prints the stack trace first (empty outside a running native)
-                    if let Some(trace) = super::handle::traceback(self.data.current.get().map_or(self.l, std::ptr::NonNull::as_ptr)) {
+                    if let Some(trace) = super::handle::traceback(
+                        self.data
+                            .current
+                            .get()
+                            .map_or(self.l, std::ptr::NonNull::as_ptr),
+                    ) {
                         log(&trace);
                     }
-                    log(&format!("\"CallCardFunction\"(c{code}.{name}): attempt to call an error function"));
+                    log(&format!(
+                        "\"CallCardFunction\"(c{code}.{name}): attempt to call an error function"
+                    ));
                 }
                 return false;
             }
@@ -230,7 +286,14 @@ impl State {
 
     /// Calls `c<code>.<name>(card)`, loading the class first. Upstream: `interpreter::call_code_function`
     /// with the card as its only parameter (the call runs with actions forbidden).
-    pub fn call_code_function(&mut self, card: &super::ObjHandle, code: u32, name: &str, read: &mut dyn FnMut(&mut State, &str) -> bool, log: &mut dyn FnMut(&str)) -> bool {
+    pub fn call_code_function(
+        &mut self,
+        card: &super::ObjHandle,
+        code: u32,
+        name: &str,
+        read: &mut dyn FnMut(&mut State, &str) -> bool,
+        log: &mut dyn FnMut(&str),
+    ) -> bool {
         let cname = CString::new(name).unwrap_or_default();
         self.load_card_script(code, read);
         // SAFETY: valid state; `load_card_script` left the class on the stack, and every path below removes what it pushed.
@@ -296,7 +359,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn load_script_logs_errors_and_restores_no_action() {
         let mut s = fresh();
         let mut log = Vec::new();
@@ -305,18 +371,27 @@ mod tests {
         assert!(!s.load_script(b"x =", "=syn", &mut |m| log.push(m.to_owned())));
         assert_eq!(s.stack_size(), 0, "error values must be popped");
         assert_eq!(log.len(), 2);
-        assert!(log[0].starts_with("probe:1:") && log[0].contains("bad"), "{}", log[0]);
+        assert!(
+            log[0].starts_with("probe:1:") && log[0].contains("bad"),
+            "{}",
+            log[0]
+        );
         assert!(log[1].starts_with("syn:1:"), "{}", log[1]);
     }
 
-    fn guarded(cx: &mut super::super::Cx<'_>) -> Result<super::super::Flow, super::super::ScriptError> {
+    fn guarded(
+        cx: &mut super::super::Cx<'_>,
+    ) -> Result<super::super::Flow, super::super::ScriptError> {
         cx.check_action_permission()?;
         cx.push_integer(1);
         Ok(super::super::Flow::Return)
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn actions_are_forbidden_only_while_a_script_is_loading() {
         let mut s = fresh();
         s.register("guarded", guarded);
@@ -333,23 +408,45 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn card_class_table_is_built_and_cached() {
         let mut s = fresh();
         let mut reads = Vec::new();
         let mut read = |st: &mut State, name: &str| -> bool {
             reads.push(name.to_owned());
             // the script sees self_code / self_table and defines a method on its class
-            st.load_script(b"function self_table.hello() return self_code end; seen = self_code", "=c123", &mut |_| {})
+            st.load_script(
+                b"function self_table.hello() return self_code end; seen = self_code",
+                "=c123",
+                &mut |_| {},
+            )
         };
         assert!(s.load_card_script(123, &mut read));
         s.pop_card_table();
-        s.exec(b"r = c123.hello; v = (self_code == nil and self_table == nil) and 1 or 0", "=t").unwrap();
+        s.exec(
+            b"r = c123.hello; v = (self_code == nil and self_table == nil) and 1 or 0",
+            "=t",
+        )
+        .unwrap();
         assert_eq!(s.global_integer("seen"), Some(123));
-        assert_eq!(s.global_integer("v"), Some(1), "self_code/self_table must be cleared afterwards");
+        assert_eq!(
+            s.global_integer("v"),
+            Some(1),
+            "self_code/self_table must be cleared afterwards"
+        );
         // __index points at itself and the metatable is Card
-        s.exec(b"i = (c123.__index == c123) and 1 or 0; m = (getmetatable(c123) == Card) and 1 or 0", "=t").unwrap();
-        assert_eq!((s.global_integer("i"), s.global_integer("m")), (Some(1), Some(1)));
+        s.exec(
+            b"i = (c123.__index == c123) and 1 or 0; m = (getmetatable(c123) == Card) and 1 or 0",
+            "=t",
+        )
+        .unwrap();
+        assert_eq!(
+            (s.global_integer("i"), s.global_integer("m")),
+            (Some(1), Some(1))
+        );
         // second load does not read again and leaves one value on the stack
         let before = s.stack_size();
         assert!(s.load_card_script(123, &mut read));
@@ -359,13 +456,17 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn failed_card_script_still_creates_the_class_and_reports_failure() {
         let mut s = fresh();
         let mut read = |_: &mut State, _: &str| false;
         assert!(!s.load_card_script(77, &mut read));
         s.pop_card_table();
-        s.exec(b"t = (type(c77) == 'table') and 1 or 0", "=t").unwrap();
+        s.exec(b"t = (type(c77) == 'table') and 1 or 0", "=t")
+            .unwrap();
         assert_eq!(s.global_integer("t"), Some(1));
     }
 }

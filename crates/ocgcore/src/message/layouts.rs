@@ -45,7 +45,11 @@ impl Wire for Player {
 /// Rejects a count that cannot fit in the bytes left (every element takes at least a byte), so a
 /// corrupt count never triggers a huge allocation.
 fn bounded(n: usize, r: &Reader<'_>) -> Result<usize, DecodeError> {
-    if n > r.rest().len() { Err(DecodeError::Truncated) } else { Ok(n) }
+    if n > r.rest().len() {
+        Err(DecodeError::Truncated)
+    } else {
+        Ok(n)
+    }
 }
 
 /// A list prefixed with a `u32` count (`message->write<uint32_t>(size)` then the elements).
@@ -170,13 +174,27 @@ impl Wire for TagLists {
         let hand_n = r.u32()? as usize;
         let top = r.u32()?;
         bounded(hand_n.saturating_add(extra_n).saturating_mul(8), r)?;
-        let hand = (0..hand_n).map(|_| CodePos::read(r)).collect::<Result<_, _>>()?;
-        let extra = (0..extra_n).map(|_| CodePos::read(r)).collect::<Result<_, _>>()?;
-        Ok(Self { main, extra_p, top, hand, extra })
+        let hand = (0..hand_n)
+            .map(|_| CodePos::read(r))
+            .collect::<Result<_, _>>()?;
+        let extra = (0..extra_n)
+            .map(|_| CodePos::read(r))
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            main,
+            extra_p,
+            top,
+            hand,
+            extra,
+        })
     }
     fn write(&self, w: &mut Writer) {
         let n = |v: &Vec<CodePos>| u32::try_from(v.len()).expect("fits u32");
-        w.u32(self.main).u32(n(&self.extra)).u32(self.extra_p).u32(n(&self.hand)).u32(self.top);
+        w.u32(self.main)
+            .u32(n(&self.extra))
+            .u32(self.extra_p)
+            .u32(n(&self.hand))
+            .u32(self.top);
         self.hand.iter().chain(&self.extra).for_each(|c| c.write(w));
     }
 }
@@ -195,7 +213,9 @@ impl Wire for Text {
         Ok(Self(bytes))
     }
     fn write(&self, w: &mut Writer) {
-        w.u16(u16::try_from(self.0.len()).expect("text fits u16")).bytes(&self.0).u8(0);
+        w.u16(u16::try_from(self.0.len()).expect("text fits u16"))
+            .bytes(&self.0)
+            .u8(0);
     }
 }
 
@@ -240,17 +260,29 @@ pub struct ReloadPlayer {
 impl Wire for ReloadPlayer {
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let lp = r.u32()?;
-        let mzone = (0..7).map(|_| ZoneSlot::read(r)).collect::<Result<_, _>>()?;
-        let szone = (0..8).map(|_| ZoneSlot::read(r)).collect::<Result<_, _>>()?;
+        let mzone = (0..7)
+            .map(|_| ZoneSlot::read(r))
+            .collect::<Result<_, _>>()?;
+        let szone = (0..8)
+            .map(|_| ZoneSlot::read(r))
+            .collect::<Result<_, _>>()?;
         let mut counts = [0; 6];
         for c in &mut counts {
             *c = r.u32()?;
         }
-        Ok(Self { lp, mzone, szone, counts })
+        Ok(Self {
+            lp,
+            mzone,
+            szone,
+            counts,
+        })
     }
     fn write(&self, w: &mut Writer) {
         w.u32(self.lp);
-        self.mzone.iter().chain(&self.szone).for_each(|z| z.write(w));
+        self.mzone
+            .iter()
+            .chain(&self.szone)
+            .for_each(|z| z.write(w));
         self.counts.iter().for_each(|c| {
             w.u32(*c);
         });
@@ -273,7 +305,11 @@ impl Wire for ReloadBody {
         let options = r.u32()?;
         let players = [ReloadPlayer::read(r)?, ReloadPlayer::read(r)?];
         let chain = Vec::<ReloadChain>::read(r)?;
-        Ok(Self { options, players, chain })
+        Ok(Self {
+            options,
+            players,
+            chain,
+        })
     }
     fn write(&self, w: &mut Writer) {
         w.u32(self.options);

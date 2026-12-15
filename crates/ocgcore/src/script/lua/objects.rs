@@ -116,7 +116,9 @@ pub struct StateData {
     pub(super) loaded_scripts: std::cell::RefCell<std::collections::HashMap<String, LoadStatus>>,
     /// Coroutines that yielded and wait to be resumed, by the registry function they run, with
     /// their registry anchor. Upstream: `interpreter::coroutines`.
-    pub(super) coroutines: std::cell::RefCell<std::collections::HashMap<i32, (std::ptr::NonNull<ffi::lua_State>, i32)>>,
+    pub(super) coroutines: std::cell::RefCell<
+        std::collections::HashMap<i32, (std::ptr::NonNull<ffi::lua_State>, i32)>,
+    >,
     /// Finished coroutine threads (with their registry anchor) kept for reuse, so a call does
     /// not pay for `lua_newthread` and the garbage it creates. Not in upstream; unobservable.
     pub(super) thread_pool: std::cell::RefCell<Vec<(std::ptr::NonNull<ffi::lua_State>, i32)>>,
@@ -206,10 +208,20 @@ pub(super) unsafe fn push_object_raw(l: *mut ffi::lua_State, weak_table: i32, h:
 ///
 /// # Safety
 /// `l` must be a valid state whose weak table is `weak_table`, with the object tables installed.
-unsafe fn register_raw(l: *mut ffi::lua_State, weak_table: i32, kind: ObjKind, id: u32, weak: bool) -> ObjHandle {
+unsafe fn register_raw(
+    l: *mut ffi::lua_State,
+    weak_table: i32,
+    kind: ObjKind,
+    id: u32,
+    weak: bool,
+) -> ObjHandle {
     let name = CString::new(kind.table_name()).unwrap();
     let ud = ffi::lua_newuserdatauv(l, PAYLOAD, 0);
-    std::ptr::copy_nonoverlapping(encode(ObjRef::Live(kind, id)).as_ptr(), ud.cast::<u8>(), PAYLOAD);
+    std::ptr::copy_nonoverlapping(
+        encode(ObjRef::Live(kind, id)).as_ptr(),
+        ud.cast::<u8>(),
+        PAYLOAD,
+    );
     ffi::getglobal_p(l, name.as_ptr());
     ffi::set_metatable_checked(l, -2);
     if weak {
@@ -217,10 +229,18 @@ unsafe fn register_raw(l: *mut ffi::lua_State, weak_table: i32, kind: ObjKind, i
         ffi::lua_rotate(l, -2, 1); // table below the userdata
         let weak_ref = ffi::luaL_ref(l, -2);
         ffi::lua_settop(l, -2);
-        ObjHandle { strong: 0, weak: weak_ref, pins: 0 }
+        ObjHandle {
+            strong: 0,
+            weak: weak_ref,
+            pins: 0,
+        }
     } else {
         let strong = ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX);
-        ObjHandle { strong, weak: 0, pins: 0 }
+        ObjHandle {
+            strong,
+            weak: 0,
+            pins: 0,
+        }
     }
 }
 
@@ -246,7 +266,11 @@ impl Cx<'_> {
             ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(h.strong));
             let p = ffi::lua_touserdata(self.l, -1);
             if !p.is_null() {
-                std::ptr::copy_nonoverlapping(encode(ObjRef::Deleted).as_ptr(), p.cast::<u8>(), PAYLOAD);
+                std::ptr::copy_nonoverlapping(
+                    encode(ObjRef::Deleted).as_ptr(),
+                    p.cast::<u8>(),
+                    PAYLOAD,
+                );
             }
             ffi::lua_settop(self.l, -2);
             ffi::luaL_unref(self.l, ffi::LUA_REGISTRYINDEX, h.strong);
@@ -271,7 +295,12 @@ impl Cx<'_> {
             } else {
                 let mut len = 0usize;
                 let p = ffi::lua_tolstring(self.l, -1, &raw mut len);
-                let text = if p.is_null() { String::new() } else { String::from_utf8_lossy(std::slice::from_raw_parts(p.cast::<u8>(), len)).into_owned() };
+                let text = if p.is_null() {
+                    String::new()
+                } else {
+                    String::from_utf8_lossy(std::slice::from_raw_parts(p.cast::<u8>(), len))
+                        .into_owned()
+                };
                 ffi::lua_settop(self.l, -2);
                 Err(text)
             }
@@ -289,21 +318,38 @@ impl Cx<'_> {
 
     /// Records the load status of a cached script.
     pub fn set_script_status(&self, name: &str, status: LoadStatus) {
-        self.data().loaded_scripts.borrow_mut().insert(name.to_owned(), status);
+        self.data()
+            .loaded_scripts
+            .borrow_mut()
+            .insert(name.to_owned(), status);
     }
 
     /// Calls the function at argument `findex` with `card` followed by copies of the `extra`
     /// arguments starting at `extra_from`, with actions forbidden, and returns the truthiness of
     /// its result. A failing call returns the error text instead. Upstream:
     /// `interpreter::check_matching`.
-    pub fn check_matching(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32) -> Result<bool, Vec<String>> {
+    pub fn check_matching(
+        &mut self,
+        findex: i32,
+        card: &ObjHandle,
+        extra_from: i32,
+        extra: i32,
+    ) -> Result<bool, Vec<String>> {
         // SAFETY: the reader only inspects the result on top of the stack.
-        self.call_matching(findex, card, extra_from, extra, false, |l| unsafe { ffi::lua_toboolean(l, -1) != 0 })
+        self.call_matching(findex, card, extra_from, extra, false, |l| unsafe {
+            ffi::lua_toboolean(l, -1) != 0
+        })
     }
 
     /// Like [`Cx::check_matching`] but returns the result as an integer (0 when it is not a
     /// number), and 0 when the argument is nil. Upstream: `interpreter::get_operation_value`.
-    pub fn operation_value(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32) -> Result<i64, Vec<String>> {
+    pub fn operation_value(
+        &mut self,
+        findex: i32,
+        card: &ObjHandle,
+        extra_from: i32,
+        extra: i32,
+    ) -> Result<i64, Vec<String>> {
         if self.is_nil(findex) {
             return Ok(0);
         }
@@ -311,11 +357,23 @@ impl Cx<'_> {
             let mut ok = 0;
             // SAFETY: the reader only inspects the result on top of the stack.
             let v = unsafe { ffi::lua_tointegerx(l, -1, &raw mut ok) };
-            if ok != 0 { v } else { 0 }
+            if ok != 0 {
+                v
+            } else {
+                0
+            }
         })
     }
 
-    fn call_matching<T>(&mut self, findex: i32, card: &ObjHandle, extra_from: i32, extra: i32, default: T, read: impl FnOnce(*mut ffi::lua_State) -> T) -> Result<T, Vec<String>> {
+    fn call_matching<T>(
+        &mut self,
+        findex: i32,
+        card: &ObjHandle,
+        extra_from: i32,
+        extra: i32,
+        default: T,
+        read: impl FnOnce(*mut ffi::lua_State) -> T,
+    ) -> Result<T, Vec<String>> {
         if !self.reserve_slots(extra + 3) {
             return Ok(default);
         }
@@ -480,7 +538,11 @@ impl State {
             ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(h.strong));
             let p = ffi::lua_touserdata(self.l, -1);
             if !p.is_null() {
-                std::ptr::copy_nonoverlapping(encode(ObjRef::Deleted).as_ptr(), p.cast::<u8>(), PAYLOAD);
+                std::ptr::copy_nonoverlapping(
+                    encode(ObjRef::Deleted).as_ptr(),
+                    p.cast::<u8>(),
+                    PAYLOAD,
+                );
             }
             ffi::lua_settop(self.l, -2);
             ffi::luaL_unref(self.l, ffi::LUA_REGISTRYINDEX, h.strong);
@@ -491,7 +553,17 @@ impl State {
     /// Runs a garbage collection (`full`) or one step. Upstream: `interpreter::collect`.
     pub fn collect(&mut self, full: bool) {
         // SAFETY: valid state.
-        unsafe { ffi::lua_gc(self.l, if full { ffi::LUA_GCCOLLECT } else { ffi::LUA_GCSTEP }, 0 as c_int) };
+        unsafe {
+            ffi::lua_gc(
+                self.l,
+                if full {
+                    ffi::LUA_GCCOLLECT
+                } else {
+                    ffi::LUA_GCSTEP
+                },
+                0 as c_int,
+            )
+        };
     }
 
     fn add_native_to_table(&mut self, table: &str, field: &str, f: super::NativeFn) {
@@ -552,7 +624,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn objects_round_trip_through_lua() {
         let mut s = fresh();
         let card = s.register_object(ObjKind::Card, 42, false);
@@ -573,11 +648,17 @@ mod tests {
         assert_eq!((g(&mut s, "k1"), g(&mut s, "i1")), (Some(1), Some(42)));
         assert_eq!((g(&mut s, "k2"), g(&mut s, "i2")), (Some(2), Some(7)));
         // numbers and foreign userdata (a file handle) are never mistaken for objects
-        assert_eq!((g(&mut s, "k3"), g(&mut s, "k4"), g(&mut s, "k5")), (Some(0), Some(0), Some(0)));
+        assert_eq!(
+            (g(&mut s, "k3"), g(&mut s, "k4"), g(&mut s, "k5")),
+            (Some(0), Some(0), Some(0))
+        );
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn deleted_objects_are_visible_to_scripts_that_kept_them() {
         let mut s = fresh();
         let mut eff = s.register_object(ObjKind::Effect, 7, false);
@@ -594,13 +675,20 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn unpinned_groups_are_collected_and_reported() {
         let mut s = fresh();
         let g = s.register_object(ObjKind::Group, 99, true);
         assert_eq!((g.strong, g.pins), (0, 0));
         s.collect(true);
-        assert_eq!(s.take_collected_groups(), vec![99], "weak group with no owner must be collected");
+        assert_eq!(
+            s.take_collected_groups(),
+            vec![99],
+            "weak group with no owner must be collected"
+        );
         // after collection the weak slot is empty
         s.push_object(&g);
         // SAFETY: test-only stack inspection.
@@ -608,7 +696,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn pinned_groups_survive_collection_until_unpinned() {
         let mut s = fresh();
         let mut g = s.register_object(ObjKind::Group, 5, true);
@@ -627,13 +718,19 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn script_held_groups_survive_without_pins() {
         let mut s = fresh();
         let g = s.register_object(ObjKind::Group, 3, true);
         set_global_object(&mut s, "held", &g);
         s.collect(true);
-        assert!(s.take_collected_groups().is_empty(), "a global keeps the group alive");
+        assert!(
+            s.take_collected_groups().is_empty(),
+            "a global keeps the group alive"
+        );
         s.exec(b"held = nil", "=t").unwrap();
         s.collect(true);
         assert_eq!(s.take_collected_groups(), vec![3]);
@@ -651,14 +748,21 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn natives_called_from_gc_during_close_see_live_shared_data() {
         {
             let mut s = fresh();
             s.register("touch", touch);
             let g = s.register_object(ObjKind::Group, 11, true);
             set_global_object(&mut s, "held", &g);
-            s.exec(b"holder = setmetatable({}, { __gc = function() touch() end })", "=t").unwrap();
+            s.exec(
+                b"holder = setmetatable({}, { __gc = function() touch() end })",
+                "=t",
+            )
+            .unwrap();
         } // lua_close runs both `Group.__gc` and the Lua finalizer here
         assert_eq!(CLOSE_GC_TOUCHES.with(std::cell::Cell::get), 1);
     }

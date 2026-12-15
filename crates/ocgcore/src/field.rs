@@ -162,7 +162,11 @@ impl Field {
     #[allow(clippy::cast_possible_truncation)]
     pub(crate) fn extra_deck_types(&self) -> u32 {
         let base = c::TYPE_FUSION | c::TYPE_SYNCHRO | c::TYPE_XYZ | c::TYPE_LINK;
-        let all = if self.is_flag(c::DUEL_EXTRA_DECK_RITUAL) { base | c::TYPE_RITUAL } else { base };
+        let all = if self.is_flag(c::DUEL_EXTRA_DECK_RITUAL) {
+            base | c::TYPE_RITUAL
+        } else {
+            base
+        };
         all as u32
     }
 
@@ -196,7 +200,12 @@ impl Field {
     }
 
     /// Upstream: `field::is_location_useable`: the given slot of `LOCATION_MZONE` / `SZONE` (or the symbolic zones) is free.
-    pub(crate) fn is_location_useable_wide(&self, player: Player, mut location: u32, mut sequence: u32) -> bool {
+    pub(crate) fn is_location_useable_wide(
+        &self,
+        player: Player,
+        mut location: u32,
+        mut sequence: u32,
+    ) -> bool {
         let p = &self.players[idx(player)];
         let flag = p.disabled_location | p.used_location;
         if u64::from(location) == c::LOCATION_EMZONE {
@@ -246,7 +255,14 @@ impl Field {
 
     /// Takes a card out of its location, remembering where it was. Upstream: `field::remove_card`.
     pub(crate) fn remove_card(&mut self, cards: &mut [Card], id: CardId) {
-        let (Some(player), location, sequence) = ({ let c = &cards[id.0 as usize]; c.controller }, cards[id.0 as usize].location, cards[id.0 as usize].sequence) else {
+        let (Some(player), location, sequence) = (
+            {
+                let c = &cards[id.0 as usize];
+                c.controller
+            },
+            cards[id.0 as usize].location,
+            cards[id.0 as usize].sequence,
+        ) else {
             return;
         };
         if location == 0 {
@@ -284,7 +300,9 @@ impl Field {
             }
             EXTRA => {
                 remove_at(&mut pf.extra);
-                if cards[id.0 as usize].is_pendulum() && cards[id.0 as usize].position & c::POS_FACEUP as u32 != 0 {
+                if cards[id.0 as usize].is_pendulum()
+                    && cards[id.0 as usize].position & c::POS_FACEUP as u32 != 0
+                {
                     pf.extra_p_count -= 1;
                 }
                 self.reset_sequence(cards, player, EXTRA);
@@ -292,7 +310,13 @@ impl Field {
             _ => {}
         }
         let card = &mut cards[id.0 as usize];
-        card.previous = crate::card::Previous { controller: card.controller, location: card.location, sequence: card.sequence, position: card.position, pzone: card.pzone };
+        card.previous = crate::card::Previous {
+            controller: card.controller,
+            location: card.location,
+            sequence: card.sequence,
+            position: card.position,
+            pzone: card.pzone,
+        };
         card.pzone = false;
         card.controller = None;
         card.location = 0;
@@ -309,7 +333,15 @@ impl Field {
     /// Places `id` for `player` at `location`/`sequence`. Upstream: `field::add_card`.
     ///
     /// Returns `false` (and does nothing) if the card is already placed or the zone is taken.
-    pub(crate) fn add_card(&mut self, cards: &mut [Card], player: Player, id: CardId, mut location: u8, sequence: u32, pzone: bool) -> bool {
+    pub(crate) fn add_card(
+        &mut self,
+        cards: &mut [Card],
+        player: Player,
+        id: CardId,
+        mut location: u8,
+        sequence: u32,
+        pzone: bool,
+    ) -> bool {
         if cards[id.0 as usize].location != 0 {
             return false;
         }
@@ -321,7 +353,12 @@ impl Field {
         let (extra_monster, fusion, pendulum, faceup_sendto) = {
             let card = &cards[id.0 as usize];
             // `sendto_param.position` is unset (0) for a freshly created card, so it is never faceup.
-            (card.is_extra_deck_monster(ed_types), card.is_fusion(), card.is_pendulum(), card.sendto.position & c::POS_FACEUP as u32 != 0)
+            (
+                card.is_extra_deck_monster(ed_types),
+                card.is_fusion(),
+                card.is_pendulum(),
+                card.sendto.position & c::POS_FACEUP as u32 != 0,
+            )
         };
         // Extra deck monsters (and, explicitly, Fusion Spells) start in the Extra Deck;
         // other cards sent to the Extra Deck go to the main deck unless they are faceup Pendulums.
@@ -414,8 +451,25 @@ mod tests {
     use crate::api::CardData;
 
     fn setup(n: u32) -> (Field, Vec<Card>) {
-        let f = Field { players: [PlayerField::new(8000), PlayerField::new(8000)], options: 0, field_id: 1, turn_id: 0, effects: crate::effects::FieldEffects::default() };
-        let cards = (0..n).map(|i| Card::new(CardData { code: 100 + i, card_type: 0x11, ..CardData::default() }, Player::One)).collect();
+        let f = Field {
+            players: [PlayerField::new(8000), PlayerField::new(8000)],
+            options: 0,
+            field_id: 1,
+            turn_id: 0,
+            effects: crate::effects::FieldEffects::default(),
+        };
+        let cards = (0..n)
+            .map(|i| {
+                Card::new(
+                    CardData {
+                        code: 100 + i,
+                        card_type: 0x11,
+                        ..CardData::default()
+                    },
+                    Player::One,
+                )
+            })
+            .collect();
         (f, cards)
     }
 
@@ -436,9 +490,18 @@ mod tests {
     fn a_placed_card_or_a_taken_zone_is_refused() {
         let (mut f, mut cards) = setup(3);
         assert!(f.add_card(&mut cards, Player::One, CardId(0), MZONE, 2, false));
-        assert!(!f.add_card(&mut cards, Player::One, CardId(1), MZONE, 2, false), "zone taken");
-        assert!(!f.add_card(&mut cards, Player::One, CardId(0), DECK, 0, false), "already placed");
-        assert!(f.add_card(&mut cards, Player::One, CardId(2), SZONE, 2, false), "different zone type");
+        assert!(
+            !f.add_card(&mut cards, Player::One, CardId(1), MZONE, 2, false),
+            "zone taken"
+        );
+        assert!(
+            !f.add_card(&mut cards, Player::One, CardId(0), DECK, 0, false),
+            "already placed"
+        );
+        assert!(
+            f.add_card(&mut cards, Player::One, CardId(2), SZONE, 2, false),
+            "different zone type"
+        );
     }
 
     #[test]

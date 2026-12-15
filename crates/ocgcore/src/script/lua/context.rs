@@ -41,7 +41,10 @@ impl State {
         // SAFETY: `cell` points into the boxed `StateData`, which `f`'s `&mut State` cannot move
         // or free; the guard only runs `Cell::set` before this function returns or unwinds.
         let guard = Restore(unsafe { &*cell }, self.data.context.get());
-        self.data.context.set(Some(Lent { ptr: std::ptr::from_mut(ctx).cast(), type_id: TypeId::of::<T>() }));
+        self.data.context.set(Some(Lent {
+            ptr: std::ptr::from_mut(ctx).cast(),
+            type_id: TypeId::of::<T>(),
+        }));
         let r = f(self);
         drop(guard);
         r
@@ -81,7 +84,11 @@ impl Cx<'_> {
                 return Ok(());
             }
             let p = ffi::lua_tolstring(self.l, -1, std::ptr::null_mut());
-            let msg = if p.is_null() { String::new() } else { std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned() };
+            let msg = if p.is_null() {
+                String::new()
+            } else {
+                std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+            };
             ffi::lua_settop(self.l, top);
             Err(match st {
                 ffi::LUA_ERRSYNTAX => LuaError::Syntax(msg),
@@ -102,16 +109,25 @@ mod tests {
 
     fn log(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         let n = cx.integer(1).ok_or_else(|| ScriptError::new("need int"))?;
-        let log = cx.context::<Log>().ok_or_else(|| ScriptError::new("no context"))?;
+        let log = cx
+            .context::<Log>()
+            .ok_or_else(|| ScriptError::new("no context"))?;
         log.0.push(format!("log {n}"));
         Ok(Flow::Return)
     }
 
     /// A native that mutates the context, re-enters Lua (which calls `log` again), then mutates again.
     fn nest(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-        cx.context::<Log>().ok_or_else(|| ScriptError::new("no context"))?.0.push("enter".into());
-        cx.exec(b"log(2); log(3)", "=inner").map_err(|e| ScriptError::new(e.to_string()))?;
-        cx.context::<Log>().ok_or_else(|| ScriptError::new("no context"))?.0.push("leave".into());
+        cx.context::<Log>()
+            .ok_or_else(|| ScriptError::new("no context"))?
+            .0
+            .push("enter".into());
+        cx.exec(b"log(2); log(3)", "=inner")
+            .map_err(|e| ScriptError::new(e.to_string()))?;
+        cx.context::<Log>()
+            .ok_or_else(|| ScriptError::new("no context"))?
+            .0
+            .push("leave".into());
         Ok(Flow::Return)
     }
 
@@ -123,7 +139,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn natives_mutate_the_lent_context_and_the_caller_sees_it_after() {
         let mut s = state();
         let mut l = Log::default();
@@ -132,16 +151,23 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn nested_reentry_native_to_lua_to_native() {
         let mut s = state();
         let mut l = Log::default();
-        s.lend(&mut l, |s| s.exec(b"log(1); nest(); log(9)", "=t")).unwrap();
+        s.lend(&mut l, |s| s.exec(b"log(1); nest(); log(9)", "=t"))
+            .unwrap();
         assert_eq!(l.0, ["log 1", "enter", "log 2", "log 3", "leave", "log 9"]);
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn no_context_or_wrong_type_is_reported_not_ub() {
         let mut s = state();
         match s.exec(b"log(1)", "=t") {
@@ -156,7 +182,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn lends_nest_and_restore_the_previous_context() {
         let mut s = state();
         let (mut outer, mut inner) = (Log::default(), Log::default());
@@ -172,7 +201,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn context_is_restored_when_the_closure_panics() {
         let mut s = state();
         let mut l = Log::default();
@@ -180,16 +212,23 @@ mod tests {
             s.lend(&mut l, |_| panic!("boom"));
         }));
         assert!(caught.is_err());
-        assert!(s.exec(b"log(1)", "=t").is_err(), "context must not outlive the failed lend");
+        assert!(
+            s.exec(b"log(1)", "=t").is_err(),
+            "context must not outlive the failed lend"
+        );
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn script_errors_inside_nested_calls_propagate_to_the_outer_script() {
         let mut s = state();
         let mut l = Log::default();
         s.register("nest_bad", |cx: &mut Cx<'_>| {
-            cx.exec(b"error('inner failure')", "=inner").map_err(|e| ScriptError::new(e.to_string()))?;
+            cx.exec(b"error('inner failure')", "=inner")
+                .map_err(|e| ScriptError::new(e.to_string()))?;
             Ok(Flow::Return)
         });
         let r = s.lend(&mut l, |s| s.exec(b"nest_bad()", "=t"));
@@ -271,7 +310,6 @@ pub struct CardDataPatch {
     /// New link markers.
     pub link_marker: Option<u32>,
 }
-
 
 /// The duel lent to native functions while a script runs ([`crate::api::Duel::run_script`]).
 pub struct DuelHandle(*mut crate::api::Duel);

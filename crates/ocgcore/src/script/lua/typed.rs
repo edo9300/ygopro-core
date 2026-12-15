@@ -176,7 +176,10 @@ impl<T: FromLua> Variadic<T> {
     /// # Errors
     /// The first conversion error.
     pub fn read_from(cx: &Cx<'_>, from: i32) -> Result<Self, ScriptError> {
-        (from..=cx.arg_count()).map(|i| T::from_lua(cx, i)).collect::<Result<_, _>>().map(Self)
+        (from..=cx.arg_count())
+            .map(|i| T::from_lua(cx, i))
+            .collect::<Result<_, _>>()
+            .map(Self)
     }
 }
 
@@ -235,18 +238,33 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn typed_functions_extract_arguments_and_push_results() {
         let mut s = State::new();
         s.register("add", add_lua);
         s.register("pair", pair_lua);
         s.register("count", count_wrapper);
         s.exec(b"a = add(1, 2); b = add(5); c = add(5, 'x'); t, u = pair(true); v, w = pair(false); n = count(1, 2, 3)", "=t").unwrap();
-        assert_eq!((s.global_integer("a"), s.global_integer("b"), s.global_integer("c")), (Some(3), Some(15), Some(15)));
-        assert_eq!((s.global_integer("t"), s.global_integer("u")), (None, Some(7))); // false is not an integer
+        assert_eq!(
+            (
+                s.global_integer("a"),
+                s.global_integer("b"),
+                s.global_integer("c")
+            ),
+            (Some(3), Some(15), Some(15))
+        );
+        assert_eq!(
+            (s.global_integer("t"), s.global_integer("u")),
+            (None, Some(7))
+        ); // false is not an integer
         assert_eq!(s.global_integer("n"), Some(1 + 200 + 5));
-        s.exec(b"x = add(); ", "=t").expect_err("a missing required argument is an error");
-        s.exec(b"y = add('1')", "=t").expect_err("strings are not coerced");
+        s.exec(b"x = add(); ", "=t")
+            .expect_err("a missing required argument is an error");
+        s.exec(b"y = add('1')", "=t")
+            .expect_err("strings are not coerced");
     }
 
     fn card_id(_: &mut Cx<'_>, c: CardId, maybe: Option<GroupId>) -> Result<i64, ScriptError> {
@@ -255,7 +273,10 @@ mod tests {
     lua_fn!(card_id_lua = card_id(c: CardId, maybe: Option<GroupId>));
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn object_arguments_check_kind_and_deletion() {
         let mut s = State::new();
         s.install_object_tables();
@@ -266,18 +287,37 @@ mod tests {
         s.set_global_object("c", &card);
         s.set_global_object("g", &group);
         s.set_global_object("e", &effect);
-        s.exec(b"a = card_id(c); b = card_id(c, g); d = card_id(c, e); f = card_id(c, nil)", "=t").unwrap();
-        assert_eq!((s.global_integer("a"), s.global_integer("b")), (Some(40), Some(43)));
+        s.exec(
+            b"a = card_id(c); b = card_id(c, g); d = card_id(c, e); f = card_id(c, nil)",
+            "=t",
+        )
+        .unwrap();
+        assert_eq!(
+            (s.global_integer("a"), s.global_integer("b")),
+            (Some(40), Some(43))
+        );
         // an object of another kind in an optional slot is ignored
-        assert_eq!((s.global_integer("d"), s.global_integer("f")), (Some(40), Some(40)));
+        assert_eq!(
+            (s.global_integer("d"), s.global_integer("f")),
+            (Some(40), Some(40))
+        );
         let err = |s: &mut State, code: &str| match s.exec(code.as_bytes(), "=t") {
             Err(crate::script::lua::LuaError::Runtime(m)) => m,
             other => panic!("expected an error, got {other:?}"),
         };
-        assert_eq!(err(&mut s, "card_id(g)"), "t:1: Parameter 1 should be \"Card\" but is \"Group\".");
-        assert_eq!(err(&mut s, "card_id(nil)"), "t:1: Parameter 1 should be \"Card\" but is \"nil\".");
+        assert_eq!(
+            err(&mut s, "card_id(g)"),
+            "t:1: Parameter 1 should be \"Card\" but is \"Group\"."
+        );
+        assert_eq!(
+            err(&mut s, "card_id(nil)"),
+            "t:1: Parameter 1 should be \"Card\" but is \"nil\"."
+        );
         s.delete_object(&mut effect);
-        assert_eq!(err(&mut s, "card_id(c, e)"), "t:1: Attempting to access deleted object.");
+        assert_eq!(
+            err(&mut s, "card_id(c, e)"),
+            "t:1: Attempting to access deleted object."
+        );
     }
 
     struct Cards(Vec<super::super::ObjHandle>);
@@ -285,8 +325,13 @@ mod tests {
     /// `get_card(i)`: pushes the i-th registered card from the lent context.
     fn get_card(cx: &mut Cx<'_>, i: i32) -> Result<(), ScriptError> {
         let handle = {
-            let cards = cx.context::<Cards>().ok_or_else(|| ScriptError::new("no context"))?;
-            cards.0.get(usize::try_from(i).unwrap_or(usize::MAX)).cloned()
+            let cards = cx
+                .context::<Cards>()
+                .ok_or_else(|| ScriptError::new("no context"))?;
+            cards
+                .0
+                .get(usize::try_from(i).unwrap_or(usize::MAX))
+                .cloned()
         };
         match handle {
             Some(h) => cx.push_object(&h),
@@ -297,27 +342,47 @@ mod tests {
     lua_fn!(get_card_lua = get_card(i: i32));
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn objects_are_pushed_back_as_results() {
         let mut s = State::new();
         s.install_object_tables();
         s.register("get_card", get_card_lua);
         s.register("card_id", card_id_lua);
-        let mut cards = Cards(vec![s.register_object(ObjKind::Card, 11, false), s.register_object(ObjKind::Card, 12, true)]);
+        let mut cards = Cards(vec![
+            s.register_object(ObjKind::Card, 11, false),
+            s.register_object(ObjKind::Card, 12, true),
+        ]);
         s.lend(&mut cards, |s| {
-            s.exec(b"a = card_id(get_card(0)); b = card_id(get_card(1)); n = get_card(2)", "=t").unwrap();
-            assert_eq!((s.global_integer("a"), s.global_integer("b")), (Some(110), Some(120)));
+            s.exec(
+                b"a = card_id(get_card(0)); b = card_id(get_card(1)); n = get_card(2)",
+                "=t",
+            )
+            .unwrap();
+            assert_eq!(
+                (s.global_integer("a"), s.global_integer("b")),
+                (Some(110), Some(120))
+            );
             assert_eq!(s.global_integer("n"), None);
         });
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "creates a Lua state: Miri cannot execute the C Lua library")]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn libraries_register_into_a_table() {
         let mut s = State::new();
         s.register_library("Debug", &[("add", add_lua), ("pair", pair_lua)]);
         s.register_library("Debug", &[("count", count_wrapper)]); // a second call extends the table
-        s.exec(b"a = Debug.add(1, 2); n = Debug.count(1, 2)", "=t").unwrap();
-        assert_eq!((s.global_integer("a"), s.global_integer("n")), (Some(3), Some(101 + 2)));
+        s.exec(b"a = Debug.add(1, 2); n = Debug.count(1, 2)", "=t")
+            .unwrap();
+        assert_eq!(
+            (s.global_integer("a"), s.global_integer("n")),
+            (Some(3), Some(101 + 2))
+        );
     }
 }

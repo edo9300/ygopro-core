@@ -21,7 +21,9 @@ pub(crate) fn swap_halves(zone: u32) -> u32 {
 
 impl Duel {
     fn controller_index(&self, card: CardId) -> usize {
-        self.cards[card.0 as usize].controller.map_or(0, |p| usize::from(p.id()))
+        self.cards[card.0 as usize]
+            .controller
+            .map_or(0, |p| usize::from(p.id()))
     }
 
     /// Upstream: `field::get_cards_in_zone`.
@@ -49,7 +51,12 @@ impl Duel {
 
     /// Upstream: `field::get_linked_cards`: the cards in the zones `player` points to (in `location1`) and in the zones the
     /// other player's Link Monsters point to (in `location2`).
-    pub(crate) fn field_get_linked_cards(&mut self, player: u8, location1: u8, location2: u8) -> Vec<CardId> {
+    pub(crate) fn field_get_linked_cards(
+        &mut self,
+        player: u8,
+        location1: u8,
+        location2: u8,
+    ) -> Vec<CardId> {
         let p = usize::from(player);
         let z0 = self.field_linked_zone(p, false, false);
         let z1 = self.field_linked_zone(1 - p, false, false);
@@ -130,7 +137,10 @@ impl Duel {
     pub(crate) fn card_linked_zone(&mut self, card: CardId, free: bool) -> u32 {
         let ty = u64::from(self.card_get_type(card));
         let k = &self.cards[card.0 as usize];
-        if ty & c::TYPE_LINK == 0 || k.location & ONFIELD == 0 || u64::from(k.status) & (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) != 0 {
+        if ty & c::TYPE_LINK == 0
+            || k.location & ONFIELD == 0
+            || u64::from(k.status) & (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) != 0
+        {
             return 0;
         }
         let (s, location) = (k.sequence as i32, k.location);
@@ -158,10 +168,16 @@ impl Duel {
                 }
             }
             if emz {
-                if (s == 0 && m(c::LINK_MARKER_TOP_RIGHT)) || (s == 1 && m(c::LINK_MARKER_TOP)) || (s == 2 && m(c::LINK_MARKER_TOP_LEFT)) {
+                if (s == 0 && m(c::LINK_MARKER_TOP_RIGHT))
+                    || (s == 1 && m(c::LINK_MARKER_TOP))
+                    || (s == 2 && m(c::LINK_MARKER_TOP_LEFT))
+                {
                     zones |= (1 << 5) | (1 << (16 + 6));
                 }
-                if (s == 2 && m(c::LINK_MARKER_TOP_RIGHT)) || (s == 3 && m(c::LINK_MARKER_TOP)) || (s == 4 && m(c::LINK_MARKER_TOP_LEFT)) {
+                if (s == 2 && m(c::LINK_MARKER_TOP_RIGHT))
+                    || (s == 3 && m(c::LINK_MARKER_TOP))
+                    || (s == 4 && m(c::LINK_MARKER_TOP_LEFT))
+                {
                     zones |= (1 << 6) | (1 << (16 + 5));
                 }
                 if s == 5 {
@@ -253,11 +269,18 @@ impl Duel {
     /// Upstream: `card::get_linked_cards` for `zones == 0`.
     pub(crate) fn card_linked_cards(&mut self, card: CardId, zones: u32) -> Vec<CardId> {
         let k = &self.cards[card.0 as usize];
-        if u64::from(k.data.card_type) & c::TYPE_LINK == 0 || k.location & ONFIELD == 0 || u64::from(k.status) & (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) != 0 {
+        if u64::from(k.data.card_type) & c::TYPE_LINK == 0
+            || k.location & ONFIELD == 0
+            || u64::from(k.status) & (c::STATUS_SUMMONING | c::STATUS_SPSUMMON_STEP) != 0
+        {
             return Vec::new();
         }
         let p = self.controller_index(card);
-        let linked = if zones != 0 { zones } else { self.card_linked_zone(card, false) };
+        let linked = if zones != 0 {
+            zones
+        } else {
+            self.card_linked_zone(card, false)
+        };
         let mut out = self.cards_in_zone(linked, p, ONFIELD);
         out.extend(self.cards_in_zone(linked >> 16, 1 - p, ONFIELD));
         out.retain(|&id| {
@@ -268,7 +291,13 @@ impl Duel {
     }
 
     /// Upstream: `card::is_mutual_linked`.
-    fn card_is_mutual_linked(&mut self, card: CardId, other: CardId, mut zones1: u32, zones2: u32) -> bool {
+    fn card_is_mutual_linked(
+        &mut self,
+        card: CardId,
+        other: CardId,
+        mut zones1: u32,
+        zones2: u32,
+    ) -> bool {
         if zones1 == 0 {
             zones1 = self.card_linked_zone(card, false);
         }
@@ -283,7 +312,11 @@ impl Duel {
         let szone = |l: u8| if l == SZONE { 8 } else { 0 };
         let player = if c_ctrl == o_ctrl { 0 } else { 16 };
         if zones1 & (1u32 << (o_seq + szone(o_loc) + player)) != 0 {
-            let z2 = if zones2 != 0 { zones2 } else { self.card_linked_zone(other, false) };
+            let z2 = if zones2 != 0 {
+                zones2
+            } else {
+                self.card_linked_zone(other, false)
+            };
             return z2 & (1u32 << (c_seq + szone(c_loc) + player)) != 0;
         }
         false
@@ -301,7 +334,11 @@ impl Duel {
             if self.card_is_mutual_linked(card, other, linked, zone) {
                 let o = &self.cards[other.0 as usize];
                 let szone = if o.location == SZONE { 8 } else { 0 };
-                let player = if self.cards[card.0 as usize].controller == o.controller { 0 } else { 16 };
+                let player = if self.cards[card.0 as usize].controller == o.controller {
+                    0
+                } else {
+                    16
+                };
                 zones |= 1u32 << (o.sequence + szone + player);
             }
         }
@@ -322,16 +359,37 @@ impl Duel {
     }
 
     /// Upstream: `field::get_linked_zone`.
-    pub(crate) fn field_linked_zone(&mut self, player: usize, free: bool, actually_linked: bool) -> u32 {
+    pub(crate) fn field_linked_zone(
+        &mut self,
+        player: usize,
+        free: bool,
+        actually_linked: bool,
+    ) -> u32 {
         let mut zones = 0;
-        let mut own: Vec<CardId> = self.field.players[player].mzone.iter().flatten().copied().collect();
+        let mut own: Vec<CardId> = self.field.players[player]
+            .mzone
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
         own.extend(self.field.players[player].szone.iter().flatten().copied());
         for id in own {
             zones |= self.card_linked_zone(id, free);
         }
         let mut opp_zones = 0;
-        let mut opp: Vec<CardId> = self.field.players[1 - player].mzone.iter().flatten().copied().collect();
-        opp.extend(self.field.players[1 - player].szone.iter().flatten().copied());
+        let mut opp: Vec<CardId> = self.field.players[1 - player]
+            .mzone
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        opp.extend(
+            self.field.players[1 - player]
+                .szone
+                .iter()
+                .flatten()
+                .copied(),
+        );
         for id in opp {
             opp_zones |= self.card_linked_zone(id, free);
         }
@@ -372,7 +430,9 @@ impl Duel {
         let p = self.controller_index(card);
         let mut linked = self.card_mutual_linked_zone(card);
         loop {
-            if ((linked >> 5) | (linked >> (16 + 6))) & ((linked >> 6) | (linked >> (16 + 5))) & 1 != 0 {
+            if ((linked >> 5) | (linked >> (16 + 6))) & ((linked >> 6) | (linked >> (16 + 5))) & 1
+                != 0
+            {
                 return true;
             }
             let checking = linked & !checked;
@@ -383,13 +443,25 @@ impl Duel {
             checked |= rightmost;
             if rightmost < 0x10000 {
                 let idx = rightmost.trailing_zeros() as usize;
-                let id = if idx < 8 { self.field.players[p].mzone.get(idx).copied().flatten() } else { self.field.players[p].szone.get(idx - 8).copied().flatten() };
+                let id = if idx < 8 {
+                    self.field.players[p].mzone.get(idx).copied().flatten()
+                } else {
+                    self.field.players[p].szone.get(idx - 8).copied().flatten()
+                };
                 if let Some(id) = id {
                     linked |= self.card_mutual_linked_zone(id);
                 }
             } else {
                 let idx = (rightmost >> 16).trailing_zeros() as usize;
-                let id = if idx < 8 { self.field.players[1 - p].mzone.get(idx).copied().flatten() } else { self.field.players[1 - p].szone.get(idx - 8).copied().flatten() };
+                let id = if idx < 8 {
+                    self.field.players[1 - p].mzone.get(idx).copied().flatten()
+                } else {
+                    self.field.players[1 - p]
+                        .szone
+                        .get(idx - 8)
+                        .copied()
+                        .flatten()
+                };
                 if let Some(id) = id {
                     linked |= swap_halves(self.card_mutual_linked_zone(id));
                 }
