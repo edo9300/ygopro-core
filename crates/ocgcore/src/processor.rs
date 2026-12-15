@@ -696,6 +696,25 @@ impl PromptState {
     }
 }
 
+/// Where a `Draw` unit is: it draws and raises the events, then (after the events resolved) reports the result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DrawState {
+    /// Move the cards and queue the draw events.
+    Draw,
+    /// Hand the drawn set and the count to whoever pushed the unit.
+    Report,
+}
+
+impl DrawState {
+    pub(crate) fn at(step: u16) -> Self {
+        if step == 0 {
+            Self::Draw
+        } else {
+            Self::Report
+        }
+    }
+}
+
 /// What a handler decided. Upstream: the `bool` the handlers return.
 pub(crate) enum Flow {
     /// Unit finished (`TRUE`): pop it.
@@ -1390,10 +1409,10 @@ impl Duel {
                 *reason_effect,
                 *reason_player,
                 drawn_set,
-                step,
+                DrawState::at(step),
             ),
             Unit::IdleCommand { phase_to_change_to } => self.idle_command(phase_to_change_to, step),
-            Unit::SelectIdleCmd { player } => self.select_idle_cmd(*player, step),
+            Unit::SelectIdleCmd { player } => self.select_idle_cmd(*player, PromptState::at(step)),
             Unit::PhaseEvent {
                 phase,
                 is_opponent,
@@ -1413,7 +1432,7 @@ impl Duel {
                 player,
                 spe_count,
                 forced,
-            } => self.select_chain(*player, *spe_count, *forced, step),
+            } => self.select_chain(*player, *spe_count, *forced, PromptState::at(step)),
             Unit::SelectEffectYesNo {
                 player,
                 description,
@@ -1500,7 +1519,7 @@ impl Duel {
                 min,
                 max,
                 finishable,
-            } => self.select_unselect_card(*player, *cancelable, *min, *max, *finishable, step),
+            } => self.select_unselect_card(*player, *cancelable, *min, *max, *finishable, PromptState::at(step)),
             Unit::SelectRelease {
                 player,
                 cancelable,
@@ -1741,7 +1760,7 @@ impl Duel {
                 count,
                 own,
                 opponent,
-            } => self.select_counter(*player, *countertype, *count, (*own, *opponent), step),
+            } => self.select_counter(*player, *countertype, *count, (*own, *opponent), PromptState::at(step)),
             Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, cost, step),
             Unit::LpChange {
                 player,
@@ -1792,7 +1811,7 @@ impl Duel {
                 unique_card,
                 playerid,
             } => self.self_destroy_unique_unit(*unique_card, playerid, step),
-            Unit::SelectBattleCmd { player } => self.select_battle_cmd(*player, step),
+            Unit::SelectBattleCmd { player } => self.select_battle_cmd(*player, PromptState::at(step)),
             Unit::SelectTribute {
                 player,
                 cancelable,
@@ -1975,7 +1994,7 @@ impl Duel {
                 flag,
                 count,
                 disable_field,
-            } => self.select_place(*player, *flag, *count, *disable_field, step),
+            } => self.select_place(*player, *flag, *count, *disable_field, PromptState::at(step)),
             Unit::SelectPosition {
                 player,
                 code,
@@ -3032,9 +3051,9 @@ impl Duel {
         countertype: u16,
         count: u16,
         sides: (bool, bool),
-        step: u16,
+        state: PromptState,
     ) -> Flow {
-        if step == 0 {
+        if state == PromptState::Ask {
             if count == 0 {
                 return Flow::Done;
             }
@@ -3222,9 +3241,9 @@ impl Duel {
         reason_effect: Option<crate::ids::EffectId>,
         reason_player: u8,
         drawn_set: &mut Vec<CardId>,
-        step: u16,
+        state: DrawState,
     ) -> Flow {
-        if step != 0 {
+        if state == DrawState::Report {
             self.core.operated_set = std::mem::take(drawn_set);
             self.set_returns_i32(*count as i32);
             return Flow::Done;
@@ -3833,8 +3852,8 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::SelectIdleCmd&)` step 0.
-    fn select_idle_cmd(&mut self, player: Player, step: u16) -> Flow {
-        if step != 0 {
+    fn select_idle_cmd(&mut self, player: Player, state: PromptState) -> Flow {
+        if state == PromptState::Answer {
             let r = self.returns_i32();
             let (t, sel) = ((r & 0xffff) as u32, (r >> 16) as u32 as usize);
             let hand = self.field.players[usize::from(player.id())].hand.len();

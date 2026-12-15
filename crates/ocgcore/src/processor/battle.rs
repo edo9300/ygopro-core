@@ -4,7 +4,7 @@
 //! and `Adjust`'s win check, effect-free. The six-step Battle Step and the single-chain Damage
 //! Step flags are not ported.
 
-use super::{timing, Flow, Frame, Unit};
+use super::{timing, Flow, Frame, Unit, PromptState};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::field::{GRAVE, MZONE};
@@ -3431,8 +3431,8 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::SelectBattleCmd&)`, effect-free.
-    pub(super) fn select_battle_cmd(&mut self, player: Player, step: u16) -> Flow {
-        if step != 0 {
+    pub(super) fn select_battle_cmd(&mut self, player: Player, state: PromptState) -> Flow {
+        if state == PromptState::Answer {
             let choice = self.returns_i32();
             let (t, sel) = ((choice & 0xffff) as u32, ((choice as u32) >> 16) as usize);
             let invalid = t > 3

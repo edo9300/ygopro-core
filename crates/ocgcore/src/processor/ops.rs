@@ -2838,9 +2838,9 @@ impl Duel {
         flag: u32,
         count: u8,
         disable_field: bool,
-        step: u16,
+        state: PromptState,
     ) -> Flow {
-        if step == 0 {
+        if state == PromptState::Ask {
             if count == 0 {
                 emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8)

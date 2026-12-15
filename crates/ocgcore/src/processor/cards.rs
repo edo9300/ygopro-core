@@ -3,7 +3,7 @@
 //! Upstream: `Processors::SelectCard`, `Processors::SendTo` (rule moves to the Graveyard only,
 //! no effects), `field::send_to`, `field::parse_response_cards`.
 
-use super::{emit, timing, Flow, Unit};
+use super::{emit, timing, Flow, Unit, PromptState};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::field::{DECK, GRAVE, HAND, MZONE};
@@ -167,9 +167,9 @@ impl Duel {
         min: u16,
         max: u16,
         finishable: bool,
-        step: u16,
+        state: PromptState,
     ) -> Flow {
-        if step == 0 {
+        if state == PromptState::Ask {
             self.return_cards = ReturnCards::default();
             self.returns.clear();
             if self.core.select_cards.is_empty() && self.core.unselect_cards.is_empty() {

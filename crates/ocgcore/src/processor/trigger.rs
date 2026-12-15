@@ -910,9 +910,9 @@ impl Duel {
         player: Player,
         spe_count: u8,
         forced: bool,
-        step: u16,
+        state: PromptState,
     ) -> Flow {
-        if step == 0 {
+        if state == PromptState::Ask {
             self.set_returns_i32(-1);
             if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
                 if self.core.select_chains.is_empty() {
