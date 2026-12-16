@@ -966,6 +966,26 @@ steps! {
     UniqueDestroyStep { Check, Select, Finish }
 }
 
+steps! {
+    /// `IdleCommand`.
+    IdleStep { Begin, Choose, Chain, FreeChain, EndAnnounce = 10, Leave, ChangePhase, Invalid }
+}
+
+steps! {
+    /// `PhaseEvent`.
+    PhaseStep { Begin, Adjust, Ask, Chain, Resolve, CheckEnd = 20, DiscardHand, Settle, Reset = 25, Clear, Finish }
+}
+
+steps! {
+    /// `PointEvent`.
+    PointStep { Begin, Gate, Forced, ForcedAnswer, Optional, OptionalCount, OptionalAnswer, Clear, Chain = 9, Cleanup, FreeChainA = 30, FreeChainAnswerA, FreeChainB, FreeChainAnswerB, Finish }
+}
+
+steps! {
+    /// `QuickEffect`.
+    QuickStep { Begin, Choose, Gate, Run, Finish }
+}
+
 /// What a handler decided. Upstream: the `bool` the handlers return.
 pub(crate) enum Flow {
     /// Unit finished (`TRUE`): pop it.
@@ -1669,23 +1689,23 @@ impl Duel {
                 drawn_set,
                 Stage::at(step),
             ),
-            Unit::IdleCommand { phase_to_change_to } => self.idle_command(phase_to_change_to, step),
+            Unit::IdleCommand { phase_to_change_to } => self.idle_command(phase_to_change_to, IdleStep::at(step)),
             Unit::SelectIdleCmd { player } => self.select_idle_cmd(*player, PromptState::at(step)),
             Unit::PhaseEvent {
                 phase,
                 is_opponent,
                 priority_passed,
-            } => self.phase_event(*phase, is_opponent, priority_passed, step),
+            } => self.phase_event(*phase, is_opponent, priority_passed, PhaseStep::at(step)),
             Unit::PointEvent {
                 skip_trigger,
                 skip_freechain,
                 skip_new,
-            } => self.point_event(*skip_trigger, *skip_freechain, *skip_new, step),
+            } => self.point_event(*skip_trigger, *skip_freechain, *skip_new, PointStep::at(step)),
             Unit::QuickEffect {
                 skip_freechain,
                 priority_player,
                 is_opponent,
-            } => self.quick_effect(*skip_freechain, *priority_player, is_opponent, step),
+            } => self.quick_effect(*skip_freechain, *priority_player, is_opponent, QuickStep::at(step)),
             Unit::SelectChain {
                 player,
                 spe_count,
@@ -3642,9 +3662,9 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::IdleCommand&)` step 0, effect-free.
-    fn idle_command(&mut self, phase_to_change_to: &mut u32, step: u16) -> Flow {
-        match step {
-            0 => {
+    fn idle_command(&mut self, phase_to_change_to: &mut u32, state: IdleStep) -> Flow {
+        match state {
+            IdleStep::Begin => {
                 let tp = self.infos.turn_player;
                 if self.core.set_forced_attack {
                     self.core.set_forced_attack = false;
@@ -3703,12 +3723,12 @@ impl Duel {
                     if self.core.to_bp && self.core.to_ep {
                         self.core.select_options = vec![80, 81];
                         self.proc.emplace(Unit::SelectOption { player: tp });
-                        return Flow::Jump(11);
+                        return Flow::goto(IdleStep::ChangePhase);
                     }
                     *phase_to_change_to = if self.core.to_bp { 6 } else { 7 };
                     self.reset_phase(phase);
                     self.adjust_all();
-                    return Flow::Jump(10);
+                    return Flow::goto(IdleStep::Leave);
                 }
                 if self.infos.phase == c::PHASE_MAIN2 as u32 && self.core.skip_m2 {
                     self.core.skip_m2 = false;
@@ -3814,7 +3834,7 @@ impl Duel {
                 self.proc.emplace(Unit::SelectIdleCmd { player: tp });
                 Flow::Next
             }
-            1 => {
+            IdleStep::Choose => {
                 let choice = self.returns_i32();
                 let ctype = choice & 0xffff;
                 if ctype == 5 {
@@ -3827,7 +3847,7 @@ impl Duel {
                         let (player, evt) =
                             (self.effect_handler_player(e), self.core.nil_event.clone());
                         self.solve_continuous_effect(player, e, evt);
-                        return Flow::Jump(2);
+                        return Flow::goto(IdleStep::FreeChain);
                     }
                     let handler = self
                         .effect_get_handler(e)
@@ -3979,9 +3999,9 @@ impl Duel {
                 self.core.priorities[usize::from(tp.id())] = true;
                 self.core.priorities[usize::from(tp.opponent().id())] = false;
                 *phase_to_change_to = ctype as u32;
-                Flow::Jump(9)
+                Flow::goto(IdleStep::EndAnnounce)
             }
-            2 => {
+            IdleStep::Chain => {
                 self.clear_chain_limit();
                 let chained: Vec<CardId> = self
                     .core
@@ -3999,7 +4019,7 @@ impl Duel {
                 });
                 Flow::Restart
             }
-            3 => {
+            IdleStep::FreeChain => {
                 // after a continuous `EVENT_FREE_CHAIN` effect chosen from the idle list
                 self.adjust_instant();
                 self.proc.emplace(Unit::PointEvent {
@@ -4009,7 +4029,7 @@ impl Duel {
                 });
                 Flow::Restart
             }
-            10 => {
+            IdleStep::EndAnnounce => {
                 // end announce: a chain started in the Battle/End Phase window is resolved first
                 self.clear_chain_limit();
                 if !self.core.current_chain.is_empty() {
@@ -4033,18 +4053,18 @@ impl Duel {
                 self.adjust_all();
                 Flow::Next
             }
-            11 => {
+            IdleStep::Leave => {
                 self.set_returns_i32(*phase_to_change_to as i32);
                 self.infos.can_shuffle = true;
                 Flow::Done
             }
-            12 => {
+            IdleStep::ChangePhase => {
                 *phase_to_change_to = if self.returns_i32() == 0 { 6 } else { 7 };
                 self.reset_phase(self.infos.phase);
                 self.adjust_all();
-                Flow::Jump(10)
+                Flow::goto(IdleStep::Leave)
             }
-            _ => unreachable!("IdleCommand step {step} needs effects or summons"),
+            IdleStep::Invalid => unreachable!("IdleCommand step {} needs effects or summons", state as u16),
         }
     }
 
@@ -4225,10 +4245,10 @@ impl Duel {
         phase: u32,
         is_opponent: &mut bool,
         priority_passed: &mut bool,
-        step: u16,
+        state: PhaseStep,
     ) -> Flow {
-        match step {
-            0 => {
+        match state {
+            PhaseStep::Begin => {
                 let skip_code = match phase as u64 {
                     c::PHASE_DRAW => Some(c::EFFECT_SKIP_DP),
                     c::PHASE_STANDBY => Some(c::EFFECT_SKIP_SP),
@@ -4242,7 +4262,7 @@ impl Duel {
                             .filter_player_effect(self.infos.turn_player.id(), code)
                             .is_empty()
                 }) {
-                    return Flow::Jump(24);
+                    return Flow::goto(PhaseStep::Reset);
                 }
                 self.core.nil_event.event_code = c::EVENT_PHASE as u32 + phase;
                 self.core.nil_event.event_player = self.infos.turn_player.id();
@@ -4408,11 +4428,11 @@ impl Duel {
                 }
                 if self.core.select_chains.is_empty() {
                     self.set_returns_i32(-1);
-                    return Flow::Jump(1);
+                    return Flow::goto(PhaseStep::Ask);
                 }
                 if tf_count == 0 && cn_count == 1 && to_count == 0 && free_chain_count == 0 {
                     self.set_returns_i32(0);
-                    return Flow::Jump(1);
+                    return Flow::goto(PhaseStep::Ask);
                 }
                 let hint = match self.infos.phase as u64 {
                     c::PHASE_DRAW => 20,
@@ -4443,16 +4463,16 @@ impl Duel {
                     spe_count,
                     forced: tf_count + cn_count > 0,
                 });
-                Flow::Jump(1)
+                Flow::goto(PhaseStep::Ask)
             }
-            1 => {
+            PhaseStep::Adjust => {
                 self.set_returns_i32(self.returns_i32() - 1);
                 Flow::Next
             }
-            2 => {
+            PhaseStep::Ask => {
                 if self.returns_i32() == -1 {
                     if *priority_passed {
-                        return Flow::Jump(19);
+                        return Flow::goto(PhaseStep::CheckEnd);
                     }
                     *priority_passed = true;
                     *is_opponent = !*is_opponent;
@@ -4469,14 +4489,14 @@ impl Duel {
                     self.require(control, "hint effects in a phase window are not ported yet");
                     self.remove_swept_effect(e);
                     self.adjust_all();
-                    return Flow::Jump(3);
+                    return Flow::goto(PhaseStep::Resolve);
                 }
                 if kind & c::EFFECT_TYPE_CONTINUOUS != 0 {
                     self.core.select_chains.clear();
                     let (player, evt) =
                         (self.effect_handler_player(e), self.core.nil_event.clone());
                     self.solve_continuous_effect(player, e, evt);
-                    return Flow::Jump(3);
+                    return Flow::goto(PhaseStep::Resolve);
                 }
                 let mut chain = self.core.select_chains.remove(sel);
                 let handler = self.handler_of(e);
@@ -4506,7 +4526,7 @@ impl Duel {
                 self.core.priorities = [false; 2];
                 Flow::Next
             }
-            3 => {
+            PhaseStep::Chain => {
                 self.clear_chain_limit();
                 let chained: Vec<CardId> = self
                     .core
@@ -4524,7 +4544,7 @@ impl Duel {
                 });
                 Flow::Restart
             }
-            4 => {
+            PhaseStep::Resolve => {
                 self.adjust_instant();
                 self.proc.emplace(Unit::PointEvent {
                     skip_trigger: false,
@@ -4533,9 +4553,9 @@ impl Duel {
                 });
                 Flow::Restart
             }
-            20 => {
+            PhaseStep::CheckEnd => {
                 if phase as u64 != c::PHASE_END {
-                    return Flow::Jump(24);
+                    return Flow::goto(PhaseStep::Reset);
                 }
                 let tp = self.infos.turn_player;
                 let hand = self.field.players[usize::from(tp.id())].hand.clone();
@@ -4548,7 +4568,7 @@ impl Duel {
                         usize::try_from(self.effect_get_value(last, None, &[]).max(0)).unwrap_or(0);
                 }
                 if hand.len() <= limit || self.field.is_flag(c::DUEL_NO_HAND_LIMIT) {
-                    return Flow::Jump(24);
+                    return Flow::goto(PhaseStep::Reset);
                 }
                 self.core.select_cards = hand.clone();
                 emit!(self, |w| {
@@ -4566,7 +4586,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            21 => {
+            PhaseStep::DiscardHand => {
                 let tp = self.infos.turn_player;
                 if !self.return_cards.list.is_empty() {
                     let list = self.return_cards.list.clone();
@@ -4579,7 +4599,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            22 => {
+            PhaseStep::Settle => {
                 self.core.hand_adjusted = true;
                 self.proc.emplace(Unit::PointEvent {
                     skip_trigger: false,
@@ -4590,13 +4610,13 @@ impl Duel {
                 *priority_passed = false;
                 Flow::Restart
             }
-            25 => {
+            PhaseStep::Reset => {
                 self.core.hint_timing[usize::from(self.infos.turn_player.id())] = 0;
                 self.reset_phase(phase);
                 self.adjust_all();
                 Flow::Next
             }
-            26 => {
+            PhaseStep::Clear => {
                 self.core.quick_f_chain.clear();
                 self.events.instant_event.clear();
                 self.events.point_event.clear();
@@ -4604,7 +4624,7 @@ impl Duel {
                 self.events.full_event.clear();
                 Flow::Done
             }
-            _ => Flow::Next,
+            PhaseStep::Finish => Flow::Next,
         }
     }
 

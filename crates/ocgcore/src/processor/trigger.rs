@@ -8,7 +8,7 @@
 //! effects, optional triggers that need `SelectEffectYesNo`) fail loudly where upstream would
 //! look at them, instead of silently skipping them.
 
-use super::{timing, Flow, Frame, PromptState, Unit};
+use super::{timing, Flow, Frame, PromptState, Unit, PointStep, QuickStep};
 use crate::api::Duel;
 use crate::chain::{eflag, Chain, TEvent, CHAIN_HAND_TRIGGER, PLAYER_NONE};
 use crate::ids::{CardId, EffectId};
@@ -251,11 +251,11 @@ impl Duel {
         skip_trigger: bool,
         skip_freechain: bool,
         skip_new: bool,
-        step: u16,
+        state: PointStep,
     ) -> Flow {
         let private_knowledge = self.field.is_flag(c::DUEL_TRIGGER_WHEN_PRIVATE_KNOWLEDGE);
-        match step {
-            0 => {
+        match state {
+            PointStep::Begin => {
                 self.core.select_chains.clear();
                 let moved = std::mem::take(&mut self.events.instant_event);
                 self.events.point_event.extend(moved);
@@ -272,10 +272,10 @@ impl Duel {
                 self.events.full_event.extend(delayed);
                 self.core.delayed_quick = std::mem::take(&mut self.core.delayed_quick_tmp);
                 self.core.current_player = Some(self.infos.turn_player);
-                Flow::Jump(1)
+                Flow::goto(PointStep::Forced)
             }
-            1 => Flow::Next,
-            2 => {
+            PointStep::Gate => Flow::Next,
+            PointStep::Forced => {
                 // forced triggers
                 self.core.select_chains.clear();
                 let current = self.core.current_player.map_or(PLAYER_NONE, |p| p.id());
@@ -335,7 +335,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            3 => {
+            PointStep::ForcedAnswer => {
                 let ret = self.returns_i32();
                 if ret == -1 {
                     if self.core.new_fchain_s.is_empty() {
@@ -343,7 +343,7 @@ impl Duel {
                         return Flow::Next;
                     }
                     self.core.current_player = Some(self.infos.turn_player.opponent());
-                    return Flow::Jump(1);
+                    return Flow::goto(PointStep::Forced);
                 }
                 let newchain = self
                     .core
@@ -356,9 +356,9 @@ impl Duel {
                 self.core.new_chains.push(newchain);
                 self.proc.emplace(Unit::AddChain);
                 self.core.new_fchain_s.retain(|ch| ch.chain_id != chain_id);
-                Flow::Jump(1)
+                Flow::goto(PointStep::Forced)
             }
-            4 => {
+            PointStep::Optional => {
                 // optional triggers
                 self.core.select_chains.clear();
                 let current = self.core.current_player.map_or(PLAYER_NONE, |p| p.id());
@@ -425,7 +425,7 @@ impl Duel {
                 self.core.new_ochain_s = kept;
                 if self.core.select_chains.is_empty() {
                     self.set_returns_i32(-2);
-                    return Flow::Jump(5);
+                    return Flow::goto(PointStep::OptionalAnswer);
                 }
                 if self.field.is_flag(c::DUEL_TCG_SEGOC_NONPUBLIC) {
                     self.core.new_ochain_h.clear();
@@ -446,14 +446,14 @@ impl Duel {
                     spe_count: 0x7f,
                     forced: false,
                 });
-                Flow::Jump(5)
+                Flow::goto(PointStep::OptionalAnswer)
             }
-            5 => {
+            PointStep::OptionalCount => {
                 let ret = self.returns_i32();
                 self.set_returns_i32(ret - 1);
                 Flow::Next
             }
-            6 => {
+            PointStep::OptionalAnswer => {
                 let ret = self.returns_i32();
                 if ret == -2 || (ret == -1 && !self.field.is_flag(c::DUEL_TCG_SEGOC_FIRSTTRIGGER)) {
                     let refused: Vec<(EffectId, u16)> = self
@@ -468,10 +468,10 @@ impl Duel {
                     }
                     if self.core.new_ochain_s.is_empty() {
                         self.core.current_player = Some(self.infos.turn_player);
-                        return Flow::Jump(6);
+                        return Flow::goto(PointStep::Clear);
                     }
                     self.core.current_player = Some(self.infos.turn_player.opponent());
-                    return Flow::Jump(3);
+                    return Flow::goto(PointStep::Optional);
                 }
                 if ret == -1 {
                     let discarded = self.core.select_chains[0].event_id;
@@ -479,7 +479,7 @@ impl Duel {
                     self.core.new_ochain_s.retain(|ch| {
                         !(ch.event_id == discarded && ch.triggering_player == current)
                     });
-                    return Flow::Jump(3);
+                    return Flow::goto(PointStep::Optional);
                 }
                 let newchain = self
                     .core
@@ -493,14 +493,14 @@ impl Duel {
                 self.proc.emplace(Unit::AddChain);
                 self.core.new_ochain_s.retain(|ch| ch.chain_id != chain_id);
                 self.core.new_ochain_h.retain(|ch| ch.chain_id != chain_id);
-                Flow::Jump(3)
+                Flow::goto(PointStep::Optional)
             }
-            7 => {
+            PointStep::Clear => {
                 self.core.select_chains.clear();
                 Flow::Next
             }
             // step 8, the obsolete-ignition ruling, is refused up front by `process`
-            9 => {
+            PointStep::Chain => {
                 self.core.priorities = [false; 2];
                 if self.core.current_chain.is_empty() {
                     if !self.core.hand_adjusted {
@@ -532,7 +532,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            10 => {
+            PointStep::Cleanup => {
                 self.core.new_ochain_h.clear();
                 self.events.full_event.clear();
                 self.core.delayed_quick.clear();
@@ -564,9 +564,9 @@ impl Duel {
                 }
                 Flow::Done
             }
-            30 | 32 => {
+            PointStep::FreeChainA | PointStep::FreeChainB => {
                 // Upstream steps 30 / 32: the continuous `EVENT_FREE_CHAIN` effects of the turn player, then of the opponent.
-                let check_player = if step == 30 {
+                let check_player = if state == PointStep::FreeChainA {
                     self.infos.turn_player
                 } else {
                     self.infos.turn_player.opponent()
@@ -589,8 +589,8 @@ impl Duel {
                     }
                 }
                 if self.core.select_chains.is_empty() {
-                    return if step == 30 {
-                        Flow::Jump(31)
+                    return if state == PointStep::FreeChainA {
+                        Flow::goto(PointStep::FreeChainB)
                     } else {
                         Flow::Restart
                     };
@@ -604,9 +604,9 @@ impl Duel {
                 });
                 Flow::Next
             }
-            31 | 33 => {
+            PointStep::FreeChainAnswerA | PointStep::FreeChainAnswerB => {
                 if self.returns_i32() == -1 {
-                    return if step == 33 {
+                    return if state == PointStep::FreeChainAnswerB {
                         Flow::Restart
                     } else {
                         Flow::Next
@@ -617,9 +617,13 @@ impl Duel {
                 self.core.select_chains.clear();
                 let (player, evt) = (self.effect_handler_player(e), self.core.nil_event.clone());
                 self.solve_continuous_effect(player, e, evt);
-                Flow::Jump(if step == 31 { 29 } else { 31 })
+                if state == PointStep::FreeChainAnswerA {
+                    Flow::goto(PointStep::FreeChainA)
+                } else {
+                    Flow::goto(PointStep::FreeChainB)
+                }
             }
-            _ => Flow::Next,
+            PointStep::Finish => Flow::Next,
         }
     }
 
@@ -629,10 +633,10 @@ impl Duel {
         skip_freechain: bool,
         priority: Player,
         is_opponent: &mut bool,
-        step: u16,
+        state: QuickStep,
     ) -> Flow {
-        match step {
-            0 => {
+        match state {
+            QuickStep::Begin => {
                 let check_player = if *is_opponent {
                     self.infos.turn_player.opponent()
                 } else {
@@ -666,7 +670,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            QuickStep::Choose => {
                 let ret = self.returns_i32();
                 if ret == -1 {
                     if !self.core.quick_f_chain.is_empty() {
@@ -697,7 +701,7 @@ impl Duel {
                 self.core.quick_f_chain.retain(|(k, _)| *k != e);
                 Flow::Restart
             }
-            2 => {
+            QuickStep::Gate => {
                 self.require(
                     self.core.ignition_priority_chains.is_empty(),
                     "the obsolete ignition priority is not ported",
@@ -859,7 +863,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            3 => {
+            QuickStep::Run => {
                 let ret = self.returns_i32();
                 if !self.core.select_chains.is_empty() && ret != -1 {
                     let newchain = self
@@ -900,7 +904,7 @@ impl Duel {
                 self.core.select_chains.clear();
                 Flow::Done
             }
-            _ => Flow::Done,
+            QuickStep::Finish => Flow::Done,
         }
     }
 
