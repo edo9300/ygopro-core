@@ -4,7 +4,7 @@
 //! Summon or Set (a monster of level 5 or more) needs tribute selection, which is not ported:
 //! those steps panic with `unimplemented!`.
 
-use super::{timing, Flow, Unit, FlipSummonStep, ChangePosStep, MonsterSetStep, SummonRuleStep};
+use super::{timing, ChangePosStep, FlipSummonStep, Flow, MonsterSetStep, SummonRuleStep, Unit};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::effects::CArg;
@@ -19,12 +19,12 @@ impl Duel {
     /// and the win conditions are not handled here yet (the `Adjust` unit decides wins).
     pub(crate) fn break_effect(&mut self, clear_sent: bool) {
         if clear_sent {
-            self.core.just_sent_cards.clear();
+            self.core.chains.just_sent_cards.clear();
         }
         self.core.hint_timing[0] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
         self.core.hint_timing[1] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
         // optional triggers that did not get their window are missed
-        let pending = std::mem::take(&mut self.core.new_ochain);
+        let pending = std::mem::take(&mut self.core.triggers.new_ochain);
         for ch in pending {
             let e = ch.triggering_effect;
             let (delay, field_only, is_field, _range, handler) = {
@@ -38,7 +38,7 @@ impl Duel {
                 )
             };
             if delay {
-                self.core.new_ochain.push(ch);
+                self.core.triggers.new_ochain.push(ch);
                 continue;
             }
             if field_only
@@ -59,7 +59,7 @@ impl Duel {
         let instant = std::mem::take(&mut self.events.instant_event);
         self.events.used_event.extend(instant);
         self.adjust_instant();
-        if !self.field.is_flag(c::DUEL_RELAY) && !self.core.force_turn_end {
+        if !self.field.is_flag(c::DUEL_RELAY) && !self.core.battle.force_turn_end {
             self.win_check();
         }
     }
@@ -79,15 +79,15 @@ impl Duel {
         pos: u32,
         max_allowed: &mut u32,
     ) -> bool {
-        self.core.select_cards.clear();
-        self.core.release_cards.clear();
-        self.core.release_cards_ex.clear();
-        self.core.release_cards_ex_oneof.clear();
+        self.core.selection.select_cards.clear();
+        self.core.selection.release_cards.clear();
+        self.core.selection.release_cards_ex.clear();
+        self.core.selection.release_cards_ex_oneof.clear();
         let l = self.get_summon_release_list(target, None, false, releasable, pos);
         let rcount = l.rcount;
-        self.core.release_cards = l.release;
-        self.core.release_cards_ex = l.ex_list;
-        self.core.release_cards_ex_oneof = l.oneof;
+        self.core.selection.release_cards = l.release;
+        self.core.selection.release_cards_ex = l.ex_list;
+        self.core.selection.release_cards_ex_oneof = l.oneof;
         if rcount == 0 {
             self.return_cards = super::cards::ReturnCards::default();
             return false;
@@ -116,7 +116,7 @@ impl Duel {
             return true;
         }
         let min = (min as i32).max(-fcount + 1);
-        let cancelable = self.core.summon_cancelable;
+        let cancelable = self.core.summoning.summon_cancelable;
         self.proc.emplace(Unit::SelectTribute {
             player,
             cancelable,
@@ -142,7 +142,7 @@ impl Duel {
         if self.returns_i32() != 0 {
             self.return_cards = super::cards::ReturnCards::default();
         } else {
-            let cancelable = self.core.summon_cancelable;
+            let cancelable = self.core.summoning.summon_cancelable;
             self.proc.emplace(Unit::SelectTribute {
                 player,
                 cancelable,
@@ -238,8 +238,8 @@ impl Duel {
             return false;
         }
         if !ignore_count
-            && !self.core.extra_summon[usize::from(p)]
-            && self.core.summon_count[usize::from(p)] >= self.summon_count_limit(p)
+            && !self.core.summoning.extra_summon[usize::from(p)]
+            && self.core.summoning.summon_count[usize::from(p)] >= self.summon_count_limit(p)
         {
             for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true) {
                 let (mut new_min, mut new_zone, releasable) =
@@ -310,8 +310,8 @@ impl Duel {
             return (0, procs);
         }
         if !ignore_count
-            && !self.core.extra_summon[usize::from(p)]
-            && self.core.summon_count[usize::from(p)] >= self.summon_count_limit(p)
+            && !self.core.summoning.extra_summon[usize::from(p)]
+            && self.core.summoning.summon_count[usize::from(p)] >= self.summon_count_limit(p)
         {
             for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true) {
                 let (mut new_min, mut new_zone, releasable) =
@@ -392,8 +392,8 @@ impl Duel {
             return false;
         }
         if !ignore_count
-            && !self.core.extra_summon[usize::from(p)]
-            && self.core.summon_count[usize::from(p)] >= self.summon_count_limit(p)
+            && !self.core.summoning.extra_summon[usize::from(p)]
+            && self.core.summoning.summon_count[usize::from(p)] >= self.summon_count_limit(p)
         {
             for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SET_COUNT as u32, true) {
                 let (mut new_min, mut new_zone, releasable) =
@@ -453,8 +453,8 @@ impl Duel {
             return (0, procs);
         }
         if !ignore_count
-            && !self.core.extra_summon[usize::from(p)]
-            && self.core.summon_count[usize::from(p)] >= self.summon_count_limit(p)
+            && !self.core.summoning.extra_summon[usize::from(p)]
+            && self.core.summoning.summon_count[usize::from(p)] >= self.summon_count_limit(p)
         {
             for peff in self.card_filter_effect(card, c::EFFECT_EXTRA_SET_COUNT as u32, true) {
                 let (mut new_min, mut new_zone, releasable) =
@@ -522,11 +522,11 @@ impl Duel {
         }
         let p = usize::from(player.id());
         if !ignore_count
-            && (self.core.extra_summon[p]
+            && (self.core.summoning.extra_summon[p]
                 || self
                     .card_is_affected_by_effect(card, c::EFFECT_EXTRA_SET_COUNT as u32)
                     .is_none())
-            && self.core.summon_count[p] >= self.summon_count_limit(p as u8)
+            && self.core.summoning.summon_count[p] >= self.summon_count_limit(p as u8)
         {
             return false;
         }
@@ -569,12 +569,12 @@ impl Duel {
         ]
     }
 
-    /// End of `SummonRule` step 0: a Summon started inside another one (`core.summon_depth != 0`) cannot be cancelled.
+    /// End of `SummonRule` step 0: a Summon started inside another one (`core.summoning.summon_depth != 0`) cannot be cancelled.
     fn summon_depth_enter(&mut self) {
-        if self.core.summon_depth != 0 {
-            self.core.summon_cancelable = false;
+        if self.core.summoning.summon_depth != 0 {
+            self.core.summoning.summon_cancelable = false;
         }
-        self.core.summon_depth += 1;
+        self.core.summoning.summon_depth += 1;
     }
 
     /// Upstream: `field::process(Processors::SummonRule&)`.
@@ -616,8 +616,8 @@ impl Duel {
                         .card_is_affected_by_effect(target, c::EFFECT_EXTRA_SUMMON_COUNT as u32)
                         .is_some();
                     if !ignore_count
-                        && (self.core.extra_summon[p] || !extra_count)
-                        && self.core.summon_count[p] >= self.summon_count_limit(p as u8)
+                        && (self.core.summoning.extra_summon[p] || !extra_count)
+                        && self.core.summoning.summon_count[p] >= self.summon_count_limit(p as u8)
                     {
                         return Flow::Done;
                     }
@@ -667,22 +667,23 @@ impl Duel {
                     if res == -2 {
                         return Flow::Done;
                     }
-                    self.core.summon_choices.clear();
-                    self.core.select_options.clear();
+                    self.core.summoning.summon_choices.clear();
+                    self.core.selection.select_options.clear();
                     if res > 0 {
-                        self.core.summon_choices.push(None);
-                        self.core.select_options.push(1);
+                        self.core.summoning.summon_choices.push(None);
+                        self.core.selection.select_options.push(1);
                     }
                     for peff in eset {
-                        self.core.summon_choices.push(Some(peff));
+                        self.core.summoning.summon_choices.push(Some(peff));
                         self.core
+                            .selection
                             .select_options
                             .push(self.effects[peff.0 as usize].description);
                     }
-                    if self.core.select_options.is_empty() {
+                    if self.core.selection.select_options.is_empty() {
                         return Flow::Done;
                     }
-                    if self.core.select_options.len() == 1 {
+                    if self.core.selection.select_options.len() == 1 {
                         self.set_returns_i32(0);
                     } else {
                         self.proc.emplace(Unit::SelectOption { player });
@@ -696,7 +697,7 @@ impl Duel {
                 let extras =
                     self.card_filter_effect(target, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true);
                 if self.cards[target.0 as usize].location == MZONE {
-                    *extra = if !ignore_count && !self.core.extra_summon[p] {
+                    *extra = if !ignore_count && !self.core.summoning.extra_summon[p] {
                         extras.first().copied()
                     } else {
                         None
@@ -707,17 +708,20 @@ impl Duel {
                     let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                     *proc_effect = *self
                         .core
+                        .summoning
                         .summon_choices
                         .get(choice)
                         .expect("the selected option names an ordinary Summon or a procedure");
                 }
-                self.core.summon_choices.clear();
-                self.core.select_options.clear();
-                if ignore_count || self.core.summon_count[p] < self.summon_count_limit(p as u8) {
-                    self.core.summon_choices.push(None);
-                    self.core.select_options.push(1);
+                self.core.summoning.summon_choices.clear();
+                self.core.selection.select_options.clear();
+                if ignore_count
+                    || self.core.summoning.summon_count[p] < self.summon_count_limit(p as u8)
+                {
+                    self.core.summoning.summon_choices.push(None);
+                    self.core.selection.select_options.push(1);
                 }
-                if !ignore_count && !self.core.extra_summon[p] {
+                if !ignore_count && !self.core.summoning.extra_summon[p] {
                     for peff in extras {
                         let (mut new_min, mut new_zone, releasable) =
                             self.extra_summon_params(peff, target, 0x1f_001f);
@@ -770,13 +774,14 @@ impl Duel {
                                 continue;
                             }
                         }
-                        self.core.summon_choices.push(Some(peff));
+                        self.core.summoning.summon_choices.push(Some(peff));
                         self.core
+                            .selection
                             .select_options
                             .push(self.effects[peff.0 as usize].description);
                     }
                 }
-                if self.core.select_options.len() == 1 {
+                if self.core.selection.select_options.len() == 1 {
                     self.set_returns_i32(0);
                 } else {
                     self.proc.emplace(Unit::SelectOption { player });
@@ -787,6 +792,7 @@ impl Duel {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 let pextra = *self
                     .core
+                    .summoning
                     .summon_choices
                     .get(choice)
                     .expect("the selected option names the ordinary count or an extra effect");
@@ -811,7 +817,7 @@ impl Duel {
                 if proc_effect.is_some() {
                     return Flow::goto(SummonRuleStep::Procedure);
                 }
-                self.core.tributes.clear();
+                self.core.summoning.tributes.clear();
                 let (mut min, mut max) = self.tribute_count(target);
                 if !self.player_can_summon_card(
                     0x0100_0000,
@@ -867,19 +873,19 @@ impl Duel {
                     // nothing to pay or release
                 } else if proc_effect.is_some() {
                     if self.returns_i32() == 0 {
-                        self.core.summon_depth -= 1;
+                        self.core.summoning.summon_depth -= 1;
                         return Flow::Done;
                     }
                 } else {
                     if self.return_cards.canceled {
-                        self.core.summon_depth -= 1;
+                        self.core.summoning.summon_depth -= 1;
                         return Flow::Done;
                     }
-                    self.core.tributes = self.return_cards.list.clone();
+                    self.core.summoning.tributes = self.return_cards.list.clone();
                 }
-                self.core.summon_cost_effects =
+                self.core.summoning.summon_cost_effects =
                     self.card_filter_effect(target, c::EFFECT_SUMMON_COST as u32, true);
-                for e in self.core.summon_cost_effects.clone() {
+                for e in self.core.summoning.summon_cost_effects.clone() {
                     if self.effects[e.0 as usize].operation != 0 {
                         self.events
                             .sub_solving_event
@@ -900,8 +906,8 @@ impl Duel {
             }
             SummonRuleStep::Gemini => {
                 // the Gemini summon: the monster stays where it is and gains the Gemini status
-                self.core.summon_depth -= 1;
-                if self.core.summon_depth != 0 {
+                self.core.summoning.summon_depth -= 1;
+                if self.core.summoning.summon_depth != 0 {
                     return Flow::Done;
                 }
                 self.card_enable_field_effect(target, false);
@@ -923,9 +929,9 @@ impl Duel {
                     return Flow::Next;
                 }
                 match *extra {
-                    None => self.core.summon_count[p] += 1,
+                    None => self.core.summoning.summon_count[p] += 1,
                     Some(pextra) => {
-                        self.core.extra_summon[p] = true;
+                        self.core.summoning.extra_summon[p] = true;
                         if let Some(handler) = self.effect_get_handler(pextra) {
                             let code = self.cards[handler.0 as usize].data.code;
                             emit!(self, |w| {
@@ -950,7 +956,7 @@ impl Duel {
                 Flow::Next
             }
             SummonRuleStep::Window => {
-                if self.core.current_chain.is_empty() {
+                if self.core.chains.current_chain.is_empty() {
                     if self
                         .card_is_affected_by_effect(target, c::EFFECT_CANNOT_DISABLE_SUMMON as u32)
                         .is_some()
@@ -963,7 +969,7 @@ impl Duel {
                 }
             }
             SummonRuleStep::Release => {
-                let tributes = std::mem::take(&mut self.core.tributes);
+                let tributes = std::mem::take(&mut self.core.summoning.tributes);
                 self.spend_decrease_tribute(target, tributes.len());
                 {
                     let k = &mut self.cards[target.0 as usize];
@@ -1016,8 +1022,8 @@ impl Duel {
                 Flow::Next
             }
             SummonRuleStep::Depth => {
-                self.core.summon_depth -= 1;
-                if self.core.summon_depth != 0 {
+                self.core.summoning.summon_depth -= 1;
+                if self.core.summoning.summon_depth != 0 {
                     return Flow::Done;
                 }
                 self.break_effect(true);
@@ -1025,9 +1031,9 @@ impl Duel {
                     return Flow::Next;
                 }
                 match *extra {
-                    None => self.core.summon_count[p] += 1,
+                    None => self.core.summoning.summon_count[p] += 1,
                     Some(pextra) => {
-                        self.core.extra_summon[p] = true;
+                        self.core.summoning.extra_summon[p] = true;
                         if let Some(handler) = self.effect_get_handler(pextra) {
                             let code = self.cards[handler.0 as usize].data.code;
                             emit!(self, |w| {
@@ -1094,8 +1100,8 @@ impl Duel {
                 self.core.phase_action = true;
                 // upstream sets `summon.location = MZONE` and `summon.sequence` only in the Gemini step (10), which this path skips
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
-                    self.core.activity[p][super::ACT_SUMMON] += 1;
-                    self.core.activity[p][super::ACT_NORMALSUMMON] += 1;
+                    self.core.counts.activity[p][super::ACT_SUMMON] += 1;
+                    self.core.counts.activity[p][super::ACT_NORMALSUMMON] += 1;
                     self.check_card_counter(target, 1, p as u8);
                     self.check_card_counter(target, 2, p as u8);
                 }
@@ -1167,7 +1173,7 @@ impl Duel {
                         self.dec_oath_procedure_count(pe, player.id());
                     }
                 }
-                for e in self.core.summon_cost_effects.clone() {
+                for e in self.core.summoning.summon_cost_effects.clone() {
                     self.remove_oath_effect(e);
                 }
                 if self.cards[target.0 as usize].location == MZONE {
@@ -1190,7 +1196,7 @@ impl Duel {
                 if let Some(pe) = *proc_effect {
                     self.release_oath_relation(pe);
                 }
-                for e in std::mem::take(&mut self.core.summon_cost_effects) {
+                for e in std::mem::take(&mut self.core.summoning.summon_cost_effects) {
                     self.release_oath_relation(e);
                 }
                 let card = &mut self.cards[target.0 as usize];
@@ -1234,8 +1240,8 @@ impl Duel {
             }
             SummonRuleStep::Counter => {
                 if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
-                    self.core.activity[p][super::ACT_SUMMON] += 1;
-                    self.core.activity[p][super::ACT_NORMALSUMMON] += 1;
+                    self.core.counts.activity[p][super::ACT_SUMMON] += 1;
+                    self.core.counts.activity[p][super::ACT_NORMALSUMMON] += 1;
                     self.check_card_counter(target, 1, p as u8);
                     self.check_card_counter(target, 2, p as u8);
                 }
@@ -1260,7 +1266,7 @@ impl Duel {
                     0,
                 );
                 self.process_instant_event();
-                if self.core.current_chain.is_empty() {
+                if self.core.chains.current_chain.is_empty() {
                     self.adjust_all();
                     self.core.hint_timing[p] |= timing::SUMMON;
                     self.proc.emplace(Unit::PointEvent {
@@ -1331,19 +1337,20 @@ impl Duel {
                     if res == -2 {
                         return Flow::Done;
                     }
-                    self.core.summon_choices.clear();
-                    self.core.select_options.clear();
+                    self.core.summoning.summon_choices.clear();
+                    self.core.selection.select_options.clear();
                     if res > 0 {
-                        self.core.summon_choices.push(None);
-                        self.core.select_options.push(1);
+                        self.core.summoning.summon_choices.push(None);
+                        self.core.selection.select_options.push(1);
                     }
                     for peff in eset {
-                        self.core.summon_choices.push(Some(peff));
+                        self.core.summoning.summon_choices.push(Some(peff));
                         self.core
+                            .selection
                             .select_options
                             .push(self.effects[peff.0 as usize].description);
                     }
-                    if self.core.select_options.len() == 1 {
+                    if self.core.selection.select_options.len() == 1 {
                         self.set_returns_i32(0);
                     } else {
                         self.proc.emplace(Unit::SelectOption { player });
@@ -1359,17 +1366,20 @@ impl Duel {
                     let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                     *proc_effect = *self
                         .core
+                        .summoning
                         .summon_choices
                         .get(choice)
                         .expect("the selected option names an ordinary Set or a procedure");
                 }
-                self.core.summon_choices.clear();
-                self.core.select_options.clear();
-                if ignore_count || self.core.summon_count[p] < self.summon_count_limit(p as u8) {
-                    self.core.summon_choices.push(None);
-                    self.core.select_options.push(1);
+                self.core.summoning.summon_choices.clear();
+                self.core.selection.select_options.clear();
+                if ignore_count
+                    || self.core.summoning.summon_count[p] < self.summon_count_limit(p as u8)
+                {
+                    self.core.summoning.summon_choices.push(None);
+                    self.core.selection.select_options.push(1);
                 }
-                if !ignore_count && !self.core.extra_summon[p] {
+                if !ignore_count && !self.core.summoning.extra_summon[p] {
                     for peff in extras {
                         let (mut new_min, mut new_zone, releasable) =
                             self.extra_summon_params(peff, target, 0x1f_001f);
@@ -1422,13 +1432,14 @@ impl Duel {
                                 continue;
                             }
                         }
-                        self.core.summon_choices.push(Some(peff));
+                        self.core.summoning.summon_choices.push(Some(peff));
                         self.core
+                            .selection
                             .select_options
                             .push(self.effects[peff.0 as usize].description);
                     }
                 }
-                if self.core.select_options.len() == 1 {
+                if self.core.selection.select_options.len() == 1 {
                     self.set_returns_i32(0);
                 } else {
                     self.proc.emplace(Unit::SelectOption { player });
@@ -1439,6 +1450,7 @@ impl Duel {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 let pextra = *self
                     .core
+                    .summoning
                     .summon_choices
                     .get(choice)
                     .expect("the selected option names the ordinary count or an extra effect");
@@ -1463,7 +1475,7 @@ impl Duel {
                 if proc_effect.is_some() {
                     return Flow::goto(MonsterSetStep::Confirm);
                 }
-                self.core.tributes.clear();
+                self.core.summoning.tributes.clear();
                 let (mut min, mut max) = self.set_tribute_count(target);
                 min = min.max(min_tribute);
                 if !self.player_can_summon_card(0x0100_0000, player.id(), target, player.id(), true)
@@ -1498,7 +1510,7 @@ impl Duel {
                         return Flow::Done;
                     }
                     if !self.return_cards.list.is_empty() {
-                        self.core.tributes = self.return_cards.list.clone();
+                        self.core.summoning.tributes = self.return_cards.list.clone();
                     }
                 }
                 for e in self.card_filter_effect(target, c::EFFECT_MSET_COST as u32, true) {
@@ -1519,7 +1531,7 @@ impl Duel {
                 }
             }
             MonsterSetStep::Release => {
-                let tributes = std::mem::take(&mut self.core.tributes);
+                let tributes = std::mem::take(&mut self.core.summoning.tributes);
                 {
                     let k = &mut self.cards[target.0 as usize];
                     k.summon_location = crate::field::HAND;
@@ -1596,9 +1608,9 @@ impl Duel {
                     return Flow::Next;
                 }
                 match *extra {
-                    None => self.core.summon_count[p] += 1,
+                    None => self.core.summoning.summon_count[p] += 1,
                     Some(pextra) => {
-                        self.core.extra_summon[p] = true;
+                        self.core.summoning.extra_summon[p] = true;
                         if let Some(handler) = self.effects[pextra.0 as usize].handler {
                             let code = self.cards[handler.0 as usize].data.code;
                             emit!(self, |w| {
@@ -1652,7 +1664,7 @@ impl Duel {
                     self.set_control(target, controller.id(), 0, 0);
                 }
                 self.core.phase_action = true;
-                self.core.activity[p][super::ACT_NORMALSUMMON] += 1;
+                self.core.counts.activity[p][super::ACT_NORMALSUMMON] += 1;
                 self.check_card_counter(target, 2, p as u8);
                 let card = &mut self.cards[target.0 as usize];
                 card.status |= c::STATUS_SUMMON_TURN as u32;
@@ -1673,7 +1685,7 @@ impl Duel {
                     0,
                 );
                 self.process_instant_event();
-                if self.core.current_chain.is_empty() {
+                if self.core.chains.current_chain.is_empty() {
                     self.adjust_all();
                     self.core.hint_timing[p] |= timing::MSET;
                     self.proc.emplace(Unit::PointEvent {
@@ -1689,7 +1701,12 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::FlipSummon&)`, effect-free.
-    pub(super) fn flip_summon(&mut self, player: Player, target: CardId, state: FlipSummonStep) -> Flow {
+    pub(super) fn flip_summon(
+        &mut self,
+        player: Player,
+        target: CardId,
+        state: FlipSummonStep,
+    ) -> Flow {
         let p = usize::from(player.id());
         match state {
             FlipSummonStep::Check => {
@@ -1713,7 +1730,7 @@ impl Duel {
             FlipSummonStep::Count => {
                 self.core.phase_action = true;
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
-                    self.core.activity[p][super::ACT_FLIPSUMMON] += 1;
+                    self.core.counts.activity[p][super::ACT_FLIPSUMMON] += 1;
                     self.check_card_counter(target, 4, p as u8);
                 }
                 let fieldid = self.field.next_field_id();
@@ -1782,7 +1799,7 @@ impl Duel {
             }
             FlipSummonStep::Counter => {
                 if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
-                    self.core.activity[p][super::ACT_FLIPSUMMON] += 1;
+                    self.core.counts.activity[p][super::ACT_FLIPSUMMON] += 1;
                     self.check_card_counter(target, 4, p as u8);
                 }
                 emit!(self, |w| {
@@ -1823,7 +1840,7 @@ impl Duel {
                 }
                 self.process_instant_event();
                 self.adjust_all();
-                if self.core.current_chain.is_empty() {
+                if self.core.chains.current_chain.is_empty() {
                     self.core.hint_timing[p] |= timing::FLIPSUMMON;
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,
@@ -1907,7 +1924,7 @@ impl Duel {
                     kept.push((id, param));
                 }
                 *targets = kept;
-                self.core.pos_to_grave.clear();
+                self.core.summoning.pos_to_grave.clear();
                 Flow::Next
             }
             // 1-3: Trap Monsters turned face-down need Spell/Trap Zones: the player of the position change, then the other
@@ -1948,15 +1965,15 @@ impl Duel {
                 );
                 if fcount <= 0 {
                     for id in ssets {
-                        if !self.core.pos_to_grave.contains(&id) {
-                            self.core.pos_to_grave.push(id);
+                        if !self.core.summoning.pos_to_grave.contains(&id) {
+                            self.core.summoning.pos_to_grave.push(id);
                         }
                         targets.retain(|t| t.0 != id);
                     }
                     Flow::goto(ChangePosStep::Repeat)
                 } else if ssets.len() as i32 > fcount {
                     let ct = u8::try_from(ssets.len() as i32 - fcount).unwrap_or(u8::MAX);
-                    self.core.select_cards = ssets;
+                    self.core.selection.select_cards = ssets;
                     emit!(self, |w| {
                         w.u8(c::MSG_HINT as u8)
                             .u8(c::HINT_SELECTMSG as u8)
@@ -1977,8 +1994,8 @@ impl Duel {
             }
             ChangePosStep::Collect => {
                 for id in self.return_cards.list.clone() {
-                    if !self.core.pos_to_grave.contains(&id) {
-                        self.core.pos_to_grave.push(id);
+                    if !self.core.summoning.pos_to_grave.contains(&id) {
+                        self.core.summoning.pos_to_grave.push(id);
                     }
                     targets.retain(|t| t.0 != id);
                 }
@@ -2059,7 +2076,7 @@ impl Duel {
                                 .is_some_and(|e| self.effects[e.0 as usize].kind & 0x7f0 != 0)
                                 && on_mzone;
                             if delayed {
-                                self.core.delayed_enable_set.push(id);
+                                self.core.triggers.delayed_enable_set.push(id);
                             } else {
                                 self.card_enable_field_effect(id, true);
                             }
@@ -2165,14 +2182,14 @@ impl Duel {
                         0,
                     );
                 }
-                let to_grave = std::mem::take(&mut self.core.pos_to_grave);
+                let to_grave = std::mem::take(&mut self.core.summoning.pos_to_grave);
                 if !to_grave.is_empty() {
                     self.send_to_grave(to_grave, c::REASON_RULE as u32, None, None);
                 }
                 Flow::Next
             }
             ChangePosStep::Finish => {
-                self.core.operated_set = targets.iter().map(|t| t.0).collect();
+                self.core.selection.operated_set = targets.iter().map(|t| t.0).collect();
                 self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));
                 Flow::Done
             }

@@ -8,7 +8,7 @@
 //! effects, optional triggers that need `SelectEffectYesNo`) fail loudly where upstream would
 //! look at them, instead of silently skipping them.
 
-use super::{timing, Flow, Frame, PromptState, Unit, PointStep, QuickStep};
+use super::{timing, Flow, Frame, PointStep, PromptState, QuickStep, Unit};
 use crate::api::Duel;
 use crate::chain::{eflag, Chain, TEvent, CHAIN_HAND_TRIGGER, PLAYER_NONE};
 use crate::ids::{CardId, EffectId};
@@ -90,6 +90,7 @@ impl Duel {
         }
         if let Some(last) = self
             .core
+            .chains
             .current_chain
             .last()
             .map(|ch| ch.triggering_effect)
@@ -109,9 +110,10 @@ impl Duel {
         }
         let limits: Vec<crate::processor::ChainLimit> = self
             .core
+            .chains
             .chain_limit
             .iter()
-            .chain(&self.core.chain_limit_p)
+            .chain(&self.core.chains.chain_limit_p)
             .copied()
             .collect();
         for lim in limits {
@@ -172,7 +174,7 @@ impl Duel {
         ch.evt = evt;
         self.chain_set_triggering_state(&mut ch, handler);
         ch.triggering_player = priority.id();
-        self.core.select_chains.push(ch);
+        self.core.chains.select_chains.push(ch);
     }
 
     /// Upstream: `field::check_nonpublic_trigger`.
@@ -191,7 +193,7 @@ impl Duel {
                 || range & (c::LOCATION_HAND | c::LOCATION_DECK) != 0)
         {
             ch.flag |= CHAIN_HAND_TRIGGER;
-            self.core.new_ochain_h.push(ch.clone());
+            self.core.triggers.new_ochain_h.push(ch.clone());
             if !self.field.is_flag(c::DUEL_TCG_SEGOC_NONPUBLIC) {
                 let k = &self.cards[handler.0 as usize];
                 let hidden_hand = u64::from(ch.triggering_location) == c::LOCATION_HAND
@@ -216,7 +218,7 @@ impl Duel {
         if u64::from(self.effects[e.0 as usize].status) & c::EFFECT_STATUS_SUMMON_SELF != 0
             && ch.flag & CHAIN_HAND_TRIGGER != 0
         {
-            return !self.core.current_chain.iter().any(|other| {
+            return !self.core.chains.current_chain.iter().any(|other| {
                 other.triggering_player == tp
                     && u64::from(self.effects[other.triggering_effect.0 as usize].status)
                         & c::EFFECT_STATUS_SUMMON_SELF
@@ -232,9 +234,12 @@ impl Duel {
         if !self.field.is_flag(c::DUEL_TCG_SEGOC_FIRSTTRIGGER) {
             return;
         }
-        self.core.select_chains.sort_by_key(|ch| ch.event_id);
-        let first = self.core.select_chains[0].event_id;
-        self.core.select_chains.retain(|ch| ch.event_id == first);
+        self.core.chains.select_chains.sort_by_key(|ch| ch.event_id);
+        let first = self.core.chains.select_chains[0].event_id;
+        self.core
+            .chains
+            .select_chains
+            .retain(|ch| ch.event_id == first);
     }
 
     /// The `update_triggering_state` lambda of `PointEvent` steps 2 and 4: runs at most once.
@@ -256,30 +261,31 @@ impl Duel {
         let private_knowledge = self.field.is_flag(c::DUEL_TRIGGER_WHEN_PRIVATE_KNOWLEDGE);
         match state {
             PointStep::Begin => {
-                self.core.select_chains.clear();
+                self.core.chains.select_chains.clear();
                 let moved = std::mem::take(&mut self.events.instant_event);
                 self.events.point_event.extend(moved);
                 if skip_trigger {
                     return Flow::Jump(7);
                 }
-                let mut fchain = std::mem::take(&mut self.core.new_fchain);
-                fchain.append(&mut self.core.new_fchain_s);
-                self.core.new_fchain_s = fchain;
-                let mut ochain = std::mem::take(&mut self.core.new_ochain);
-                ochain.append(&mut self.core.new_ochain_s);
-                self.core.new_ochain_s = ochain;
+                let mut fchain = std::mem::take(&mut self.core.triggers.new_fchain);
+                fchain.append(&mut self.core.triggers.new_fchain_s);
+                self.core.triggers.new_fchain_s = fchain;
+                let mut ochain = std::mem::take(&mut self.core.triggers.new_ochain);
+                ochain.append(&mut self.core.triggers.new_ochain_s);
+                self.core.triggers.new_ochain_s = ochain;
                 let delayed = std::mem::take(&mut self.events.delayed_activate_event);
                 self.events.full_event.extend(delayed);
-                self.core.delayed_quick = std::mem::take(&mut self.core.delayed_quick_tmp);
+                self.core.triggers.delayed_quick =
+                    std::mem::take(&mut self.core.triggers.delayed_quick_tmp);
                 self.core.current_player = Some(self.infos.turn_player);
                 Flow::goto(PointStep::Forced)
             }
             PointStep::Gate => Flow::Next,
             PointStep::Forced => {
                 // forced triggers
-                self.core.select_chains.clear();
+                self.core.chains.select_chains.clear();
                 let current = self.core.current_player.map_or(PLAYER_NONE, |p| p.id());
-                let pending = std::mem::take(&mut self.core.new_fchain_s);
+                let pending = std::mem::take(&mut self.core.triggers.new_fchain_s);
                 let mut kept = Vec::with_capacity(pending.len());
                 for mut clit in pending {
                     let e = clit.triggering_effect;
@@ -310,19 +316,19 @@ impl Duel {
                         )
                     {
                         if tp == current {
-                            self.core.select_chains.push(clit.clone());
+                            self.core.chains.select_chains.push(clit.clone());
                         }
                         kept.push(clit);
                     } else {
                         self.effects[e.0 as usize].active_type = 0;
                     }
                 }
-                self.core.new_fchain_s = kept;
-                if self.core.select_chains.is_empty() {
+                self.core.triggers.new_fchain_s = kept;
+                if self.core.chains.select_chains.is_empty() {
                     self.set_returns_i32(-1);
                 } else {
                     self.segoc_first_trigger();
-                    if self.core.select_chains.len() == 1 {
+                    if self.core.chains.select_chains.len() == 1 {
                         self.set_returns_i32(0);
                     } else {
                         let player = self.core.current_player.expect("a current player");
@@ -338,7 +344,7 @@ impl Duel {
             PointStep::ForcedAnswer => {
                 let ret = self.returns_i32();
                 if ret == -1 {
-                    if self.core.new_fchain_s.is_empty() {
+                    if self.core.triggers.new_fchain_s.is_empty() {
                         self.core.current_player = Some(self.infos.turn_player);
                         return Flow::Next;
                     }
@@ -347,22 +353,26 @@ impl Duel {
                 }
                 let newchain = self
                     .core
+                    .chains
                     .select_chains
                     .remove(usize::try_from(ret).expect("a selected index"));
                 let (e, chain_id) = (newchain.triggering_effect, newchain.chain_id);
                 let handler = self.handler_of(e);
                 self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
                 self.effect_dec_count(e, newchain.triggering_player);
-                self.core.new_chains.push(newchain);
+                self.core.chains.new_chains.push(newchain);
                 self.proc.emplace(Unit::AddChain);
-                self.core.new_fchain_s.retain(|ch| ch.chain_id != chain_id);
+                self.core
+                    .triggers
+                    .new_fchain_s
+                    .retain(|ch| ch.chain_id != chain_id);
                 Flow::goto(PointStep::Forced)
             }
             PointStep::Optional => {
                 // optional triggers
-                self.core.select_chains.clear();
+                self.core.chains.select_chains.clear();
                 let current = self.core.current_player.map_or(PLAYER_NONE, |p| p.id());
-                let pending = std::mem::take(&mut self.core.new_ochain_s);
+                let pending = std::mem::take(&mut self.core.triggers.new_ochain_s);
                 let mut kept = Vec::with_capacity(pending.len());
                 for mut clit in pending {
                     let e = clit.triggering_effect;
@@ -415,25 +425,28 @@ impl Duel {
                         && self.check_spself_from_hand_trigger(&clit);
                     if allowed {
                         if tp == current {
-                            self.core.select_chains.push(clit.clone());
+                            self.core.chains.select_chains.push(clit.clone());
                         }
                         kept.push(clit);
                     } else {
                         self.effects[e.0 as usize].active_type = 0;
                     }
                 }
-                self.core.new_ochain_s = kept;
-                if self.core.select_chains.is_empty() {
+                self.core.triggers.new_ochain_s = kept;
+                if self.core.chains.select_chains.is_empty() {
                     self.set_returns_i32(-2);
                     return Flow::goto(PointStep::OptionalAnswer);
                 }
                 if self.field.is_flag(c::DUEL_TCG_SEGOC_NONPUBLIC) {
-                    self.core.new_ochain_h.clear();
+                    self.core.triggers.new_ochain_h.clear();
                 }
                 self.segoc_first_trigger();
                 let player = self.core.current_player.expect("a current player");
-                if self.core.select_chains.len() == 1 && self.core.current_chain.is_empty() {
-                    let handler = self.handler_of(self.core.select_chains[0].triggering_effect);
+                if self.core.chains.select_chains.len() == 1
+                    && self.core.chains.current_chain.is_empty()
+                {
+                    let handler =
+                        self.handler_of(self.core.chains.select_chains[0].triggering_effect);
                     self.proc.emplace(Unit::SelectEffectYesNo {
                         player,
                         description: 221,
@@ -458,15 +471,19 @@ impl Duel {
                 if ret == -2 || (ret == -1 && !self.field.is_flag(c::DUEL_TCG_SEGOC_FIRSTTRIGGER)) {
                     let refused: Vec<(EffectId, u16)> = self
                         .core
+                        .chains
                         .select_chains
                         .iter()
                         .map(|ch| (ch.triggering_effect, ch.chain_id))
                         .collect();
                     for (e, id) in refused {
                         self.effects[e.0 as usize].active_type = 0;
-                        self.core.new_ochain_s.retain(|ch| ch.chain_id != id);
+                        self.core
+                            .triggers
+                            .new_ochain_s
+                            .retain(|ch| ch.chain_id != id);
                     }
-                    if self.core.new_ochain_s.is_empty() {
+                    if self.core.triggers.new_ochain_s.is_empty() {
                         self.core.current_player = Some(self.infos.turn_player);
                         return Flow::goto(PointStep::Clear);
                     }
@@ -474,36 +491,43 @@ impl Duel {
                     return Flow::goto(PointStep::Optional);
                 }
                 if ret == -1 {
-                    let discarded = self.core.select_chains[0].event_id;
+                    let discarded = self.core.chains.select_chains[0].event_id;
                     let current = self.core.current_player.map_or(PLAYER_NONE, |p| p.id());
-                    self.core.new_ochain_s.retain(|ch| {
+                    self.core.triggers.new_ochain_s.retain(|ch| {
                         !(ch.event_id == discarded && ch.triggering_player == current)
                     });
                     return Flow::goto(PointStep::Optional);
                 }
                 let newchain = self
                     .core
+                    .chains
                     .select_chains
                     .remove(usize::try_from(ret).expect("a selected index"));
                 let (e, chain_id) = (newchain.triggering_effect, newchain.chain_id);
                 let handler = self.handler_of(e);
                 self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
                 self.effect_dec_count(e, newchain.triggering_player);
-                self.core.new_chains.push(newchain);
+                self.core.chains.new_chains.push(newchain);
                 self.proc.emplace(Unit::AddChain);
-                self.core.new_ochain_s.retain(|ch| ch.chain_id != chain_id);
-                self.core.new_ochain_h.retain(|ch| ch.chain_id != chain_id);
+                self.core
+                    .triggers
+                    .new_ochain_s
+                    .retain(|ch| ch.chain_id != chain_id);
+                self.core
+                    .triggers
+                    .new_ochain_h
+                    .retain(|ch| ch.chain_id != chain_id);
                 Flow::goto(PointStep::Optional)
             }
             PointStep::Clear => {
-                self.core.select_chains.clear();
+                self.core.chains.select_chains.clear();
                 Flow::Next
             }
             // step 8, the obsolete-ignition ruling, is refused up front by `process`
             PointStep::Chain => {
-                self.core.priorities = [false; 2];
-                if self.core.current_chain.is_empty() {
-                    if !self.core.hand_adjusted {
+                self.core.triggers.priorities = [false; 2];
+                if self.core.chains.current_chain.is_empty() {
+                    if !self.core.adjust.hand_adjusted {
                         let tp = self.infos.turn_player;
                         let priority_player = if self.field.is_flag(c::DUEL_INVERTED_QUICK_PRIORITY)
                         {
@@ -520,6 +544,7 @@ impl Duel {
                 } else {
                     let last = self
                         .core
+                        .chains
                         .current_chain
                         .last()
                         .expect("a chain")
@@ -533,11 +558,11 @@ impl Duel {
                 Flow::Next
             }
             PointStep::Cleanup => {
-                self.core.new_ochain_h.clear();
+                self.core.triggers.new_ochain_h.clear();
                 self.events.full_event.clear();
-                self.core.delayed_quick.clear();
+                self.core.triggers.delayed_quick.clear();
                 self.clear_chain_limit();
-                if self.core.current_chain.is_empty() {
+                if self.core.chains.current_chain.is_empty() {
                     let moved = std::mem::take(&mut self.events.point_event);
                     self.events.used_event.extend(moved);
                     self.reset_chain();
@@ -545,6 +570,7 @@ impl Duel {
                 } else {
                     let chained: Vec<CardId> = self
                         .core
+                        .chains
                         .current_chain
                         .iter()
                         .map(|ch| self.handler_of(ch.triggering_effect))
@@ -558,8 +584,8 @@ impl Duel {
                         skip_new,
                     });
                 }
-                if self.core.set_forced_attack {
-                    self.core.set_forced_attack = false;
+                if self.core.battle.set_forced_attack {
+                    self.core.battle.set_forced_attack = false;
                     self.proc.emplace(Unit::ForcedBattle { backup_phase: 0 });
                 }
                 Flow::Done
@@ -571,10 +597,10 @@ impl Duel {
                 } else {
                     self.infos.turn_player.opponent()
                 };
-                self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
-                let nil_event = self.core.nil_event.clone();
-                self.core.select_chains.clear();
-                self.core.spe_effect[usize::from(check_player.id())] = 0;
+                self.core.triggers.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
+                let nil_event = self.core.triggers.nil_event.clone();
+                self.core.chains.select_chains.clear();
+                self.core.triggers.spe_effect[usize::from(check_player.id())] = 0;
                 for e in self
                     .field
                     .effects
@@ -584,19 +610,20 @@ impl Duel {
                     if self.effect_handler_player(e) == check_player.id()
                         && self.effect_is_activateable(e, check_player.id(), &nil_event, [false; 5])
                     {
-                        self.core.select_chains.push(Chain::new(e));
-                        self.core.spe_effect[usize::from(check_player.id())] += 1;
+                        self.core.chains.select_chains.push(Chain::new(e));
+                        self.core.triggers.spe_effect[usize::from(check_player.id())] += 1;
                     }
                 }
-                if self.core.select_chains.is_empty() {
+                if self.core.chains.select_chains.is_empty() {
                     return if state == PointStep::FreeChainA {
                         Flow::goto(PointStep::FreeChainB)
                     } else {
                         Flow::Restart
                     };
                 }
-                let spe_count = u8::try_from(self.core.spe_effect[usize::from(check_player.id())])
-                    .unwrap_or(u8::MAX);
+                let spe_count =
+                    u8::try_from(self.core.triggers.spe_effect[usize::from(check_player.id())])
+                        .unwrap_or(u8::MAX);
                 self.proc.emplace(Unit::SelectChain {
                     player: check_player,
                     spe_count,
@@ -613,9 +640,12 @@ impl Duel {
                     };
                 }
                 let sel = usize::try_from(self.returns_i32()).expect("a selected index");
-                let e = self.core.select_chains[sel].triggering_effect;
-                self.core.select_chains.clear();
-                let (player, evt) = (self.effect_handler_player(e), self.core.nil_event.clone());
+                let e = self.core.chains.select_chains[sel].triggering_effect;
+                self.core.chains.select_chains.clear();
+                let (player, evt) = (
+                    self.effect_handler_player(e),
+                    self.core.triggers.nil_event.clone(),
+                );
                 self.solve_continuous_effect(player, e, evt);
                 if state == PointStep::FreeChainAnswerA {
                     Flow::goto(PointStep::FreeChainA)
@@ -642,8 +672,8 @@ impl Duel {
                 } else {
                     self.infos.turn_player
                 };
-                self.core.select_chains.clear();
-                let pending = std::mem::take(&mut self.core.quick_f_chain);
+                self.core.chains.select_chains.clear();
+                let pending = std::mem::take(&mut self.core.triggers.quick_f_chain);
                 let mut kept = Vec::with_capacity(pending.len());
                 for (e, ch) in pending {
                     let handler = self.handler_of(e);
@@ -653,13 +683,13 @@ impl Duel {
                         && self.has_relation(handler, &ch)
                     {
                         if tp == check_player.id() {
-                            self.core.select_chains.push(ch.clone());
+                            self.core.chains.select_chains.push(ch.clone());
                         }
                         kept.push((e, ch));
                     }
                 }
-                self.core.quick_f_chain = kept;
-                match self.core.select_chains.len() {
+                self.core.triggers.quick_f_chain = kept;
+                match self.core.chains.select_chains.len() {
                     0 => self.set_returns_i32(-1),
                     1 => self.set_returns_i32(0),
                     _ => self.proc.emplace(Unit::SelectChain {
@@ -673,37 +703,44 @@ impl Duel {
             QuickStep::Choose => {
                 let ret = self.returns_i32();
                 if ret == -1 {
-                    if !self.core.quick_f_chain.is_empty() {
+                    if !self.core.triggers.quick_f_chain.is_empty() {
                         *is_opponent = true;
                         return Flow::Restart;
                     }
-                    if let Some(last) = self.core.new_chains.last().map(|ch| ch.triggering_player) {
+                    if let Some(last) = self
+                        .core
+                        .chains
+                        .new_chains
+                        .last()
+                        .map(|ch| ch.triggering_player)
+                    {
                         self.proc.emplace(Unit::AddChain);
                         self.proc.emplace(Unit::QuickEffect {
                             skip_freechain: false,
                             priority_player: Self::player_after(last),
                             is_opponent: false,
                         });
-                        self.core.priorities = [false; 2];
+                        self.core.triggers.priorities = [false; 2];
                         return Flow::Done;
                     }
                     return Flow::Next;
                 }
                 let newchain = self
                     .core
+                    .chains
                     .select_chains
                     .remove(usize::try_from(ret).expect("a selected index"));
                 let e = newchain.triggering_effect;
                 let handler = self.handler_of(e);
                 self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
                 self.effect_dec_count(e, newchain.triggering_player);
-                self.core.new_chains.push(newchain);
-                self.core.quick_f_chain.retain(|(k, _)| *k != e);
+                self.core.chains.new_chains.push(newchain);
+                self.core.triggers.quick_f_chain.retain(|(k, _)| *k != e);
                 Flow::Restart
             }
             QuickStep::Gate => {
                 self.require(
-                    self.core.ignition_priority_chains.is_empty(),
+                    self.core.triggers.ignition_priority_chains.is_empty(),
                     "the obsolete ignition priority is not ported",
                 );
                 // activate and quick effects keyed by a raised event
@@ -737,7 +774,7 @@ impl Duel {
                     }
                 }
                 // hand and deck triggers whose card has not shown itself yet
-                let hand_chains = self.core.new_ochain_h.clone();
+                let hand_chains = self.core.triggers.new_ochain_h.clone();
                 for (idx, mut ch) in hand_chains.into_iter().enumerate() {
                     let e = ch.triggering_effect;
                     let handler = self.handler_of(e);
@@ -759,7 +796,7 @@ impl Duel {
                         self.effect_set_activate_location(e);
                         ch.triggering_player = controller;
                         self.chain_set_triggering_state(&mut ch, handler);
-                        self.core.new_ochain_h[idx] = ch.clone();
+                        self.core.triggers.new_ochain_h[idx] = ch.clone();
                     }
                     let k = &self.cards[handler.0 as usize];
                     let facedown_hand = u64::from(ch.triggering_location) == c::LOCATION_HAND
@@ -778,7 +815,7 @@ impl Duel {
                         )
                         && self.check_spself_from_hand_trigger(&ch)
                     {
-                        self.core.select_chains.push(ch);
+                        self.core.chains.select_chains.push(ch);
                     }
                 }
                 // delayed activate effects
@@ -797,7 +834,7 @@ impl Duel {
                 }
                 // delayed quick effects
                 let delayed: Vec<(EffectId, crate::chain::TEvent)> =
-                    self.core.delayed_quick.clone();
+                    self.core.triggers.delayed_quick.clone();
                 for (e, evt) in delayed {
                     self.effect_set_activate_location(e);
                     if self.effect_is_chainable(e, priority.id())
@@ -812,11 +849,11 @@ impl Duel {
                     }
                 }
                 let p = usize::from(priority.id());
-                self.core.spe_effect[p] =
-                    i32::try_from(self.core.select_chains.len()).expect("small");
+                self.core.triggers.spe_effect[p] =
+                    i32::try_from(self.core.chains.select_chains.len()).expect("small");
                 if !skip_freechain {
-                    self.core.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
-                    let nil_event = self.core.nil_event.clone();
+                    self.core.triggers.nil_event.event_code = c::EVENT_FREE_CHAIN as u32;
+                    let nil_event = self.core.triggers.nil_event.clone();
                     let activates: Vec<EffectId> = self
                         .field
                         .effects
@@ -831,7 +868,7 @@ impl Duel {
                             if self.check_hint_timing(e)
                                 || self.check_cteffect_hint(e, priority.id())
                             {
-                                self.core.spe_effect[p] += 1;
+                                self.core.triggers.spe_effect[p] += 1;
                             }
                         }
                     }
@@ -844,18 +881,18 @@ impl Duel {
                         {
                             self.push_quick_option(e, nil_event.clone(), priority);
                             if self.check_hint_timing(e) {
-                                self.core.spe_effect[p] += 1;
+                                self.core.triggers.spe_effect[p] += 1;
                             }
                         }
                     }
                 }
                 let attack_timing =
                     (self.core.hint_timing[0] | self.core.hint_timing[1]) & timing::ATTACK != 0;
-                if !self.core.current_chain.is_empty() || attack_timing {
-                    self.core.spe_effect[p] =
-                        i32::try_from(self.core.select_chains.len()).expect("small");
+                if !self.core.chains.current_chain.is_empty() || attack_timing {
+                    self.core.triggers.spe_effect[p] =
+                        i32::try_from(self.core.chains.select_chains.len()).expect("small");
                 }
-                let spe_count = u8::try_from(self.core.spe_effect[p]).unwrap_or(u8::MAX);
+                let spe_count = u8::try_from(self.core.triggers.spe_effect[p]).unwrap_or(u8::MAX);
                 self.proc.emplace(Unit::SelectChain {
                     player: priority,
                     spe_count,
@@ -865,16 +902,18 @@ impl Duel {
             }
             QuickStep::Run => {
                 let ret = self.returns_i32();
-                if !self.core.select_chains.is_empty() && ret != -1 {
+                if !self.core.chains.select_chains.is_empty() && ret != -1 {
                     let newchain = self
                         .core
+                        .chains
                         .select_chains
                         .remove(usize::try_from(ret).expect("a selected index"));
                     let e = newchain.triggering_effect;
                     self.core
+                        .triggers
                         .delayed_quick
                         .retain(|(de, devt)| !(*de == e && *devt == newchain.evt));
-                    self.core.new_chains.push(newchain);
+                    self.core.chains.new_chains.push(newchain);
                     let handler = self.handler_of(e);
                     self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
                     self.effect_dec_count(e, priority.id());
@@ -884,10 +923,10 @@ impl Duel {
                         priority_player: priority.opponent(),
                         is_opponent: false,
                     });
-                    self.core.priorities = [false; 2];
+                    self.core.triggers.priorities = [false; 2];
                 } else {
-                    self.core.priorities[usize::from(priority.id())] = true;
-                    if !self.core.priorities[0] || !self.core.priorities[1] {
+                    self.core.triggers.priorities[usize::from(priority.id())] = true;
+                    if !self.core.triggers.priorities[0] || !self.core.triggers.priorities[1] {
                         self.proc.subunits.push(Frame {
                             unit: Unit::QuickEffect {
                                 skip_freechain,
@@ -901,7 +940,7 @@ impl Duel {
                         self.core.hint_timing[1] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
                     }
                 }
-                self.core.select_chains.clear();
+                self.core.chains.select_chains.clear();
                 Flow::Done
             }
             QuickStep::Finish => Flow::Done,
@@ -919,13 +958,14 @@ impl Duel {
         if state == PromptState::Ask {
             self.set_returns_i32(-1);
             if player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
-                if self.core.select_chains.is_empty() {
+                if self.core.chains.select_chains.is_empty() {
                     self.set_returns_i32(-1);
                 } else if forced {
                     self.set_returns_i32(0);
                 } else {
                     let act = !self
                         .core
+                        .chains
                         .current_chain
                         .iter()
                         .any(|ch| ch.triggering_player == 1);
@@ -933,13 +973,14 @@ impl Duel {
                 }
                 return Flow::Done;
             }
-            let mut chains = std::mem::take(&mut self.core.select_chains);
+            let mut chains = std::mem::take(&mut self.core.chains.select_chains);
             chains.sort_by_key(|ch| self.effects[ch.triggering_effect.0 as usize].id);
-            self.core.select_chains = chains;
+            self.core.chains.select_chains = chains;
             let timing = self.core.hint_timing;
             let p = usize::from(player.id());
             let options: Vec<(u32, CardId, u64, u8)> = self
                 .core
+                .chains
                 .select_chains
                 .iter()
                 .map(|ch| {
@@ -977,7 +1018,7 @@ impl Duel {
             if !forced && ret == -1 {
                 return Flow::Done;
             }
-            if usize::try_from(ret).map_or(true, |i| i >= self.core.select_chains.len()) {
+            if usize::try_from(ret).map_or(true, |i| i >= self.core.chains.select_chains.len()) {
                 emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
@@ -1026,7 +1067,7 @@ impl Duel {
     pub(super) fn select_option(&mut self, player: Player, state: PromptState) -> Flow {
         if state == PromptState::Ask {
             self.set_returns_i32(-1);
-            if self.core.select_options.is_empty() {
+            if self.core.selection.select_options.is_empty() {
                 emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8)
                         .u8(c::HINT_SELECTMSG as u8)
@@ -1039,7 +1080,7 @@ impl Duel {
                 self.set_returns_i32(0);
                 return Flow::Done;
             }
-            let options = self.core.select_options.clone();
+            let options = self.core.selection.select_options.clone();
             emit!(self, |w| {
                 w.u8(c::MSG_SELECT_OPTION as u8)
                     .u8(player.id())
@@ -1051,7 +1092,7 @@ impl Duel {
             Flow::Next
         } else {
             let ret = self.returns_i32();
-            if ret < 0 || ret as usize >= self.core.select_options.len() {
+            if ret < 0 || ret as usize >= self.core.selection.select_options.len() {
                 emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });

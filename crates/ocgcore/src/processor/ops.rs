@@ -3,7 +3,11 @@
 //! Upstream: `Processors::SpellSet`, `MoveToField`, `SelectPlace`, `SelectPosition`, and
 //! `field::move_card`, effect-free.
 
-use super::{emit, timing, Flow, FusionState, PromptState, RpsState, SortChainState, Stage, Unit, EquipStep, RemoveOverlayStep, XyzOverlayStep, SelectReleaseStep, SpellSetStep, SpellSetGroupStep, MoveToFieldStep};
+use super::{
+    emit, timing, EquipStep, Flow, FusionState, MoveToFieldStep, PromptState, RemoveOverlayStep,
+    RpsState, SelectReleaseStep, SortChainState, SpellSetGroupStep, SpellSetStep, Stage, Unit,
+    XyzOverlayStep,
+};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
 use crate::field::{DECK, HAND, MZONE, SZONE};
@@ -386,8 +390,9 @@ impl Duel {
                                 pf.main.insert(0, id);
                             } else {
                                 pf.main.push(id);
-                                if sequence != 0 && !d.core.shuffle_check_disabled {
-                                    d.core.shuffle_deck_check[usize::from(player.id())] = true;
+                                if sequence != 0 && !d.core.adjust.shuffle_check_disabled {
+                                    d.core.adjust.shuffle_deck_check[usize::from(player.id())] =
+                                        true;
                                 }
                             }
                             d.field.reset_sequence(&mut d.cards, ctl, DECK);
@@ -412,10 +417,10 @@ impl Duel {
                     }
                     let before = self.cards[id.0 as usize].clone();
                     self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
-                    if !self.core.current_chain.is_empty()
-                        && !self.core.just_sent_cards.contains(&id)
+                    if !self.core.chains.current_chain.is_empty()
+                        && !self.core.chains.just_sent_cards.contains(&id)
                     {
-                        self.core.just_sent_cards.push(id);
+                        self.core.chains.just_sent_cards.push(id);
                     }
                     {
                         let k = &mut self.cards[id.0 as usize];
@@ -534,7 +539,7 @@ impl Duel {
     ) -> Flow {
         match stage {
             Stage::Run => {
-                self.core.coin_results.clear();
+                self.core.selection.coin_results.clear();
                 let ce = &self.field.effects.continuous;
                 let plain = ce.range(c::EFFECT_TOSS_COIN_REPLACE as u32).is_empty()
                     && ce.range(c::EFFECT_TOSS_COIN_CHOOSE as u32).is_empty();
@@ -549,7 +554,7 @@ impl Duel {
                         w.u8(u8::from(*r));
                     }
                 });
-                self.core.coin_results = results;
+                self.core.selection.coin_results = results;
                 self.raise_event(
                     None,
                     c::EVENT_TOSS_COIN_NEGATE as u32,
@@ -563,8 +568,14 @@ impl Duel {
                 Flow::Next
             }
             Stage::Settle => {
-                let heads = self.core.coin_results.iter().filter(|r| **r).count() as u32;
-                let tails = self.core.coin_results.len() as u32 - heads;
+                let heads = self
+                    .core
+                    .selection
+                    .coin_results
+                    .iter()
+                    .filter(|r| **r)
+                    .count() as u32;
+                let tails = self.core.selection.coin_results.len() as u32 - heads;
                 self.raise_event(
                     None,
                     c::EVENT_TOSS_COIN as u32,
@@ -593,7 +604,7 @@ impl Duel {
         let value = u32::from(count1) + (u32::from(count2) << 16);
         match stage {
             Stage::Run => {
-                self.core.dice_results.clear();
+                self.core.selection.dice_results.clear();
                 let ce = &self.field.effects.continuous;
                 let plain = ce.range(c::EFFECT_TOSS_DICE_REPLACE as u32).is_empty()
                     && ce.range(c::EFFECT_TOSS_DICE_CHOOSE as u32).is_empty();
@@ -608,7 +619,7 @@ impl Duel {
                         w.u8(*r);
                     }
                 });
-                self.core.dice_results = first;
+                self.core.selection.dice_results = first;
                 if count2 > 0 {
                     let mut second = Vec::new();
                     for _ in 0..count2 {
@@ -620,7 +631,7 @@ impl Duel {
                             w.u8(*r);
                         }
                     });
-                    self.core.dice_results.extend(second);
+                    self.core.selection.dice_results.extend(second);
                 }
                 self.raise_event(
                     None,
@@ -712,12 +723,12 @@ impl Duel {
         match stage {
             Stage::Run => {
                 let re = self.core.reason_effect;
-                let ok = self.core.effect_damage_step == 0
-                    && self.core.attacker.is_some_and(|a| {
+                let ok = self.core.battle.effect_damage_step == 0
+                    && self.core.battle.attacker.is_some_and(|a| {
                         let k = &self.cards[a.0 as usize];
-                        k.fieldid_r == self.core.pre_field[0] && k.location == MZONE
+                        k.fieldid_r == self.core.battle.pre_field[0] && k.location == MZONE
                     });
-                let attacker = self.core.attacker;
+                let attacker = self.core.battle.attacker;
                 let ok = ok
                     && attacker.is_some_and(|a| {
                         self.card_is_capable_attack(a)
@@ -905,9 +916,9 @@ impl Duel {
                     }
                 }
                 if is_step {
-                    if !self.core.equiping_cards.contains(&equip_card) {
-                        self.core.equiping_cards.push(equip_card);
-                        self.core.equiping_cards.sort_unstable();
+                    if !self.core.summoning.equiping_cards.contains(&equip_card) {
+                        self.core.summoning.equiping_cards.push(equip_card);
+                        self.core.summoning.equiping_cards.sort_unstable();
                     }
                     self.set_returns_i32(1);
                     return Flow::Done;
@@ -974,15 +985,15 @@ impl Duel {
     ) -> Flow {
         match state {
             RemoveOverlayStep::Plan => {
-                self.core.select_options.clear();
-                self.core.select_effects_opt.clear();
+                self.core.selection.select_options.clear();
+                self.core.selection.select_effects_opt.clear();
                 if self
                     .overlay_cards_of(rplayer, own, oppo, group.clone())
                     .len()
                     >= usize::from(min)
                 {
-                    self.core.select_options.push(12);
-                    self.core.select_effects_opt.push(None);
+                    self.core.selection.select_options.push(12);
+                    self.core.selection.select_effects_opt.push(None);
                 }
                 let evt = crate::chain::TEvent {
                     event_cards: None,
@@ -997,22 +1008,25 @@ impl Duel {
                     self.activateable_replace_effects(c::EFFECT_OVERLAY_REMOVE_REPLACE as u32, &evt)
                 {
                     self.core
+                        .selection
                         .select_options
                         .push(self.effects[peff.0 as usize].description);
-                    self.core.select_effects_opt.push(Some(peff));
+                    self.core.selection.select_effects_opt.push(Some(peff));
                 }
                 self.set_returns_i32(0);
-                if self.core.select_options.is_empty() {
+                if self.core.selection.select_options.is_empty() {
                     return Flow::Done;
                 }
                 let player = Player::from_id(rplayer).expect("player");
-                if self.core.select_options.len() == 1 {
+                if self.core.selection.select_options.len() == 1 {
                     self.set_returns_i32(0);
-                } else if self.core.select_effects_opt[0].is_none()
-                    && self.core.select_effects_opt.len() == 2
+                } else if self.core.selection.select_effects_opt[0].is_none()
+                    && self.core.selection.select_effects_opt.len() == 2
                 {
                     let card = self
-                        .effect_get_handler(self.core.select_effects_opt[1].expect("an effect"))
+                        .effect_get_handler(
+                            self.core.selection.select_effects_opt[1].expect("an effect"),
+                        )
                         .expect("a replace effect has a handler");
                     self.proc.emplace(Unit::SelectEffectYesNo {
                         player,
@@ -1026,7 +1040,8 @@ impl Duel {
             }
             RemoveOverlayStep::Pick => {
                 let pick = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
-                if let Some(Some(peff)) = self.core.select_effects_opt.get(pick).copied() {
+                if let Some(Some(peff)) = self.core.selection.select_effects_opt.get(pick).copied()
+                {
                     let evt = crate::chain::TEvent {
                         event_cards: None,
                         event_player: rplayer,
@@ -1056,7 +1071,8 @@ impl Duel {
                     }
                     *replaced = replace_count;
                 }
-                self.core.select_cards = self.overlay_cards_of(rplayer, own, oppo, group.clone());
+                self.core.selection.select_cards =
+                    self.overlay_cards_of(rplayer, own, oppo, group.clone());
                 emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8)
                         .u8(c::HINT_SELECTMSG as u8)
@@ -1151,7 +1167,7 @@ impl Duel {
                     self.field.players[1].main.len(),
                 ];
                 let mut decktop_msg = [false; 2];
-                if self.core.deck_reverse_check {
+                if self.core.adjust.deck_reverse_check {
                     for p in 0..2 {
                         if let Some(&top) = self.field.players[p].main.last() {
                             decktop_msg[p] = materials.contains(&top);
@@ -1221,7 +1237,7 @@ impl Duel {
                         let Some(&ptop) = self.field.players[p].main.last() else {
                             continue;
                         };
-                        if !self.core.deck_reversed
+                        if !self.core.adjust.deck_reversed
                             && self.cards[ptop.0 as usize].position != c::POS_FACEUP_DEFENSE as u32
                         {
                             continue;
@@ -1275,7 +1291,7 @@ impl Duel {
         }
     }
 
-    /// Upstream: `field::process(Processors::SelectRelease&)` over `core.release_cards`, `release_cards_ex` (always released)
+    /// Upstream: `field::process(Processors::SelectRelease&)` over `core.selection.release_cards`, `release_cards_ex` (always released)
     /// and `release_cards_ex_oneof` (at most one; its `EFFECT_EXTRA_RELEASE_NONSUM` effect is reserved in `dec_count_reserve`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn select_release(
@@ -1317,6 +1333,7 @@ impl Duel {
                     if ct < i32::from(min) {
                         *must = Some(
                             self.core
+                                .selection
                                 .release_cards
                                 .iter()
                                 .copied()
@@ -1330,12 +1347,12 @@ impl Duel {
                         );
                     }
                 }
-                self.core.operated_set.clear();
+                self.core.selection.operated_set.clear();
                 self.return_cards = crate::processor::ReturnCards::default();
                 let (nrel, nex, noneof) = (
-                    self.core.release_cards.len(),
-                    self.core.release_cards_ex.len(),
-                    self.core.release_cards_ex_oneof.len(),
+                    self.core.selection.release_cards.len(),
+                    self.core.selection.release_cards_ex.len(),
+                    self.core.selection.release_cards_ex_oneof.len(),
                 );
                 let allminimum = noneof <= 1 && nex + nrel + noneof == usize::from(min);
                 let allmust = nex >= usize::from(max) || nrel + noneof == 0;
@@ -1343,19 +1360,19 @@ impl Duel {
                 if (!allminimum && !allmust && !onlyself) || must.is_some() {
                     return Flow::goto(SelectReleaseStep::Confirm);
                 }
-                let mut sel = self.core.release_cards_ex.clone();
+                let mut sel = self.core.selection.release_cards_ex.clone();
                 let mut smin = min;
                 if nex < usize::from(max) {
                     // upstream inserts each list at the front: one-of cards, then the ordinary cards, then the extra-release cards
-                    let mut v = self.core.release_cards_ex_oneof.clone();
-                    v.extend(self.core.release_cards.iter().copied());
+                    let mut v = self.core.selection.release_cards_ex_oneof.clone();
+                    v.extend(self.core.selection.release_cards.iter().copied());
                     v.extend(sel);
                     sel = v;
                 }
                 if allmust {
                     smin = nex as u16;
                 }
-                self.core.select_cards = sel;
+                self.core.selection.select_cards = sel;
                 hint(self);
                 self.proc.emplace(Unit::SelectCard {
                     player,
@@ -1370,29 +1387,29 @@ impl Duel {
                     return Flow::Done;
                 }
                 let count = self.return_cards.list.len();
-                self.core.operated_set = self.return_cards.list.clone();
-                self.core.operated_set.sort_unstable();
-                self.core.operated_set.dedup();
+                self.core.selection.operated_set = self.return_cards.list.clone();
+                self.core.selection.operated_set.sort_unstable();
+                self.core.selection.operated_set.dedup();
                 if usize::from(min) > count {
                     self.return_cards = crate::processor::ReturnCards::default();
                     self.return_cards.canceled = true;
-                } else if let Some(&first) = self.core.release_cards_ex_oneof.first() {
+                } else if let Some(&first) = self.core.selection.release_cards_ex_oneof.first() {
                     if let Some(e) = self
                         .card_is_affected_by_effect(first, c::EFFECT_EXTRA_RELEASE_NONSUM as u32)
                     {
-                        self.core.dec_count_reserve.push(e);
+                        self.core.selection.dec_count_reserve.push(e);
                     }
                 }
                 Flow::Done
             }
             SelectReleaseStep::Confirm => {
                 let must_set = must.clone().unwrap_or_default();
-                self.core.unselect_cards = self.core.operated_set.clone();
-                let mut finishable = self.core.operated_set.len() >= usize::from(min);
+                self.core.selection.unselect_cards = self.core.selection.operated_set.clone();
+                let mut finishable = self.core.selection.operated_set.len() >= usize::from(min);
                 let mut must_chosen = must.is_none();
                 let mut to_select = 0i32;
-                for id in &self.core.release_cards_ex {
-                    if !self.core.operated_set.contains(id) {
+                for id in &self.core.selection.release_cards_ex {
+                    if !self.core.selection.operated_set.contains(id) {
                         finishable = false;
                         to_select += 1;
                     }
@@ -1400,19 +1417,20 @@ impl Duel {
                 if !must_chosen
                     && self
                         .core
+                        .selection
                         .operated_set
                         .iter()
                         .any(|id| must_set.contains(id))
                 {
                     must_chosen = true;
                 }
-                let mut curmax = i32::from(max) - self.core.operated_set.len() as i32;
+                let mut curmax = i32::from(max) - self.core.selection.operated_set.len() as i32;
                 if !must_chosen {
                     curmax -= 1;
                 }
                 curmax -= to_select;
                 finishable = finishable && must_chosen;
-                let mut diff: Vec<CardId> = self.core.release_cards_ex.clone();
+                let mut diff: Vec<CardId> = self.core.selection.release_cards_ex.clone();
                 if curmax <= 0 {
                     if !must_chosen {
                         if curmax == 0 {
@@ -1422,20 +1440,20 @@ impl Duel {
                         }
                     }
                 } else {
-                    diff.extend(self.core.release_cards.iter().copied());
+                    diff.extend(self.core.selection.release_cards.iter().copied());
                     if extra_release_nonsum_effect.is_none() {
-                        diff.extend(self.core.release_cards_ex_oneof.iter().copied());
+                        diff.extend(self.core.selection.release_cards_ex_oneof.iter().copied());
                     }
                 }
                 diff.sort_unstable();
-                self.core.select_cards = diff
+                self.core.selection.select_cards = diff
                     .into_iter()
-                    .filter(|id| !self.core.unselect_cards.contains(id))
+                    .filter(|id| !self.core.selection.unselect_cards.contains(id))
                     .collect();
                 hint(self);
                 self.proc.emplace(Unit::SelectUnselectCard {
                     player,
-                    cancelable: finishable || self.core.operated_set.is_empty(),
+                    cancelable: finishable || self.core.selection.operated_set.is_empty(),
                     min,
                     max,
                     finishable,
@@ -1443,27 +1461,33 @@ impl Duel {
                 Flow::Next
             }
             SelectReleaseStep::Settle => {
-                let operated = self.core.operated_set.len();
+                let operated = self.core.selection.operated_set.len();
                 if self.return_cards.canceled && (operated == 0 || operated >= usize::from(min)) {
                     if let Some(e) = *extra_release_nonsum_effect {
-                        self.core.dec_count_reserve.push(e);
+                        self.core.selection.dec_count_reserve.push(e);
                     }
-                    self.return_cards.list = self.core.operated_set.clone();
+                    self.return_cards.list = self.core.selection.operated_set.clone();
                     if operated > 0 {
                         self.return_cards.canceled = false;
                     }
                     return Flow::Done;
                 }
                 let pick = self.return_cards.list[0];
-                let in_oneof = self.core.release_cards_ex_oneof.contains(&pick);
-                if let Some(at) = self.core.operated_set.iter().position(|&x| x == pick) {
-                    self.core.operated_set.remove(at);
+                let in_oneof = self.core.selection.release_cards_ex_oneof.contains(&pick);
+                if let Some(at) = self
+                    .core
+                    .selection
+                    .operated_set
+                    .iter()
+                    .position(|&x| x == pick)
+                {
+                    self.core.selection.operated_set.remove(at);
                     if in_oneof {
                         *extra_release_nonsum_effect = None;
                     }
                 } else {
-                    self.core.operated_set.push(pick);
-                    self.core.operated_set.sort_unstable();
+                    self.core.selection.operated_set.push(pick);
+                    self.core.selection.operated_set.sort_unstable();
                     if in_oneof {
                         *extra_release_nonsum_effect = self.card_is_affected_by_effect(
                             pick,
@@ -1471,10 +1495,10 @@ impl Duel {
                         );
                     }
                 }
-                if self.core.operated_set.len() == usize::from(max) {
-                    self.return_cards.list = self.core.operated_set.clone();
+                if self.core.selection.operated_set.len() == usize::from(max) {
+                    self.return_cards.list = self.core.selection.operated_set.clone();
                     if let Some(e) = *extra_release_nonsum_effect {
-                        self.core.dec_count_reserve.push(e);
+                        self.core.selection.dec_count_reserve.push(e);
                     }
                     return Flow::Done;
                 }
@@ -1486,7 +1510,7 @@ impl Duel {
     /// Upstream: `field::process(Processors::AnnounceCard&)`.
     pub(super) fn announce_card(&mut self, player: Player, state: PromptState) -> Flow {
         if state == PromptState::Ask {
-            let options = self.core.select_options.clone();
+            let options = self.core.selection.select_options.clone();
             emit!(self, |w| {
                 w.u8(c::MSG_ANNOUNCE_CARD as u8)
                     .u8(player.id())
@@ -1503,7 +1527,7 @@ impl Duel {
         } else {
             self.host.card_data(code).unwrap_or_default()
         };
-        if data.code == 0 || !is_declarable(&data, &self.core.select_options) {
+        if data.code == 0 || !is_declarable(&data, &self.core.selection.select_options) {
             emit!(self, |w| {
                 w.u8(c::MSG_RETRY as u8);
             });
@@ -1521,7 +1545,7 @@ impl Duel {
     /// Upstream: `field::process(Processors::AnnounceNumber&)`.
     pub(super) fn announce_number(&mut self, player: Player, state: PromptState) -> Flow {
         if state == PromptState::Ask {
-            let options = self.core.select_options.clone();
+            let options = self.core.selection.select_options.clone();
             emit!(self, |w| {
                 w.u8(c::MSG_ANNOUNCE_NUMBER as u8)
                     .u8(player.id())
@@ -1533,13 +1557,13 @@ impl Duel {
             return Flow::Next;
         }
         let ret = self.returns_i32();
-        if ret < 0 || ret as usize >= self.core.select_options.len() {
+        if ret < 0 || ret as usize >= self.core.selection.select_options.len() {
             emit!(self, |w| {
                 w.u8(c::MSG_RETRY as u8);
             });
             return Flow::Next;
         }
-        let chosen = self.core.select_options[ret as usize];
+        let chosen = self.core.selection.select_options[ret as usize];
         emit!(self, |w| {
             w.u8(c::MSG_HINT as u8)
                 .u8(c::HINT_NUMBER as u8)
@@ -1618,7 +1642,7 @@ impl Duel {
                 self.set_returns_byte(0, 0xff);
                 return Flow::Done;
             }
-            if self.core.select_cards.is_empty() {
+            if self.core.selection.select_cards.is_empty() {
                 emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8)
                         .u8(c::HINT_SELECTMSG as u8)
@@ -1627,7 +1651,7 @@ impl Duel {
                 });
                 return Flow::Done;
             }
-            let cards: Vec<CardId> = self.core.select_cards.clone();
+            let cards: Vec<CardId> = self.core.selection.select_cards.clone();
             emit!(self, |w| {
                 w.u8(if is_chain {
                     c::MSG_SORT_CHAIN
@@ -1649,7 +1673,7 @@ impl Duel {
         if self.returns_byte(0) as i8 == -1 {
             return Flow::Done;
         }
-        let m = self.core.select_cards.len();
+        let m = self.core.selection.select_cards.len();
         let mut seen = vec![false; m];
         for i in 0..m {
             let v = self.returns_byte(i) as i8;
@@ -1750,7 +1774,7 @@ impl Duel {
         }
         pf.exchanges += 1;
         pf.recharge = true;
-        self.core.force_turn_end = true;
+        self.core.battle.force_turn_end = true;
         true
     }
 
@@ -1830,18 +1854,19 @@ impl Duel {
         match state {
             FusionState::Collect => {
                 let eset = self.card_fusion_effects(card, fusion, forced, chkf, false);
-                self.core.select_effects.clear();
-                self.core.select_options.clear();
+                self.core.selection.select_effects.clear();
+                self.core.selection.select_options.clear();
                 if eset.is_empty() {
                     return Flow::Done;
                 }
                 for e in eset {
-                    self.core.select_effects.push(e);
+                    self.core.selection.select_effects.push(e);
                     self.core
+                        .selection
                         .select_options
                         .push(self.effects[e.0 as usize].description);
                 }
-                if self.core.select_options.len() == 1 {
+                if self.core.selection.select_options.len() == 1 {
                     self.set_returns_i32(0);
                 } else {
                     self.proc.emplace(Unit::SelectOption { player });
@@ -1849,8 +1874,8 @@ impl Duel {
                 Flow::Next
             }
             FusionState::Run => {
-                self.core.fusion_materials.clear();
-                let chosen = self.core.select_effects[self.returns_i32() as usize];
+                self.core.selection.fusion_materials.clear();
+                let chosen = self.core.selection.select_effects[self.returns_i32() as usize];
                 self.events.sub_solving_event.push(crate::chain::TEvent {
                     event_cards: fusion,
                     reason_effect: Some(chosen),
@@ -1878,11 +1903,12 @@ impl Duel {
         match state {
             SortChainState::Ask => {
                 let chains = if is_turn_player {
-                    self.core.tpchain.clone()
+                    self.core.chains.tpchain.clone()
                 } else {
-                    self.core.ntpchain.clone()
+                    self.core.chains.ntpchain.clone()
                 };
-                self.core.select_cards = chains.into_iter().map(|e| self.handler_of(e)).collect();
+                self.core.selection.select_cards =
+                    chains.into_iter().map(|e| self.handler_of(e)).collect();
                 self.proc.emplace(Unit::SortCard {
                     player,
                     is_chain: true,
@@ -1894,9 +1920,9 @@ impl Duel {
                     return Flow::Done;
                 }
                 let chains = if is_turn_player {
-                    &self.core.tpchain
+                    &self.core.chains.tpchain
                 } else {
-                    &self.core.ntpchain
+                    &self.core.chains.ntpchain
                 };
                 let mut keyed: Vec<(i8, crate::ids::EffectId)> = chains
                     .iter()
@@ -1906,9 +1932,9 @@ impl Duel {
                 keyed.sort_by_key(|&(k, _)| k);
                 let sorted: Vec<_> = keyed.into_iter().map(|(_, e)| e).collect();
                 if is_turn_player {
-                    self.core.tpchain = sorted;
+                    self.core.chains.tpchain = sorted;
                 } else {
-                    self.core.ntpchain = sorted;
+                    self.core.chains.ntpchain = sorted;
                 }
                 Flow::Done
             }
@@ -1930,7 +1956,7 @@ impl Duel {
         match stage {
             Stage::Run => {
                 let list = &self.field.players[tp].main;
-                self.core.select_cards = if bottom {
+                self.core.selection.select_cards = if bottom {
                     list[..count].to_vec()
                 } else {
                     list.iter().rev().take(count).copied().collect()
@@ -1945,9 +1971,9 @@ impl Duel {
                 if self.returns_byte(0) as i8 == -1 || count == 0 {
                     return Flow::Done;
                 }
-                let mut tc = vec![CardId(0); self.core.select_cards.len()];
+                let mut tc = vec![CardId(0); self.core.selection.select_cards.len()];
                 for i in 0..count {
-                    tc[usize::from(self.returns_byte(i))] = self.core.select_cards[i];
+                    tc[usize::from(self.returns_byte(i))] = self.core.selection.select_cards[i];
                 }
                 for i in 0..count {
                     let id = if bottom { tc[i] } else { tc[count - i - 1] };
@@ -1963,7 +1989,7 @@ impl Duel {
                         d.field.reset_sequence(&mut d.cards, target_player, DECK);
                     });
                 }
-                if self.core.deck_reverse_check {
+                if self.core.adjust.deck_reverse_check {
                     if let Some(&ptop) = self.field.players[tp].main.last() {
                         self.emit_deck_top_if_visible(target_player.id(), 0, ptop);
                     }
@@ -2085,7 +2111,7 @@ impl Duel {
                     0,
                 );
                 self.process_instant_event();
-                if self.core.current_chain.is_empty() {
+                if self.core.chains.current_chain.is_empty() {
                     self.adjust_all();
                     self.core.hint_timing[usize::from(setplayer.id())] |= timing::SSET;
                     self.proc.emplace(Unit::PointEvent {
@@ -2118,7 +2144,7 @@ impl Duel {
     ) -> Flow {
         match state {
             SpellSetGroupStep::Collect => {
-                self.core.operated_set.clear();
+                self.core.selection.operated_set.clear();
                 for &t in targets {
                     let (ty, location) = (
                         u64::from(self.cards[t.0 as usize].data.card_type),
@@ -2291,7 +2317,7 @@ impl Duel {
                 Flow::Next
             }
             SpellSetGroupStep::Count => {
-                self.core.operated_set = done.clone();
+                self.core.selection.operated_set = done.clone();
                 let mut ct = done.len();
                 if *used_zones & (1 << 5) != 0 {
                     ct -= 1;
@@ -2327,7 +2353,7 @@ impl Duel {
             }
             SpellSetGroupStep::Raise => {
                 self.adjust_instant();
-                let cards = self.core.operated_set.clone();
+                let cards = self.core.selection.operated_set.clone();
                 self.raise_event_cards(
                     Some(cards),
                     c::EVENT_SSET as u32,
@@ -2338,7 +2364,7 @@ impl Duel {
                     0,
                 );
                 self.process_instant_event();
-                if self.core.current_chain.is_empty() {
+                if self.core.chains.current_chain.is_empty() {
                     self.adjust_all();
                     self.core.hint_timing[usize::from(setplayer.id())] |= timing::SSET;
                     self.proc.emplace(Unit::PointEvent {
@@ -2350,7 +2376,7 @@ impl Duel {
                 Flow::Next
             }
             SpellSetGroupStep::Finish => {
-                self.set_returns_i32(self.core.operated_set.len() as i32);
+                self.set_returns_i32(self.core.selection.operated_set.len() as i32);
                 Flow::Done
             }
         }
@@ -2644,7 +2670,9 @@ impl Duel {
                 Flow::Next
             }
             MoveToFieldStep::Place => {
-                if self.core.deck_reverse_check && self.cards[target.0 as usize].location == DECK {
+                if self.core.adjust.deck_reverse_check
+                    && self.cards[target.0 as usize].location == DECK
+                {
                     let k = &self.cards[target.0 as usize];
                     let (curp, curs) = (k.controller.map_or(0, Player::id), k.sequence as usize);
                     let main = &self.field.players[usize::from(curp)].main;

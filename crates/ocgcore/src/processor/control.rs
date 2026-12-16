@@ -6,7 +6,7 @@
 //! `SelectCard` is ported, `filter_disable_related_cards` (nothing the gate admits is disable-related),
 //! `SwapControl` and `ControlAdjust`.
 
-use super::{Flow, Unit, SwapControlStep, GetControlStep, TrapAdjustStep};
+use super::{Flow, GetControlStep, SwapControlStep, TrapAdjustStep, Unit};
 use crate::api::Duel;
 use crate::chain::PLAYER_NONE;
 use crate::field::{MZONE, ONFIELD};
@@ -22,12 +22,12 @@ impl Duel {
         let mut control = self.cards[card.0 as usize].owner.id();
         let mut source = None;
         let mut last_id = 0;
-        if self.core.remove_brainwashing
+        if self.core.adjust.remove_brainwashing
             && self
                 .card_is_affected_by_effect(card, c::EFFECT_REMOVE_BRAINWASHING as u32)
                 .is_some()
         {
-            last_id = self.core.last_control_changed_id;
+            last_id = self.core.adjust.last_control_changed_id;
         }
         if let Some(&e) = self
             .card_filter_effect(
@@ -110,7 +110,7 @@ impl Duel {
         reset_phase: u16,
         reset_count: u8,
     ) {
-        if (self.core.remove_brainwashing
+        if (self.core.adjust.remove_brainwashing
             && self
                 .card_is_affected_by_effect(card, c::EFFECT_REMOVE_BRAINWASHING as u32)
                 .is_some())
@@ -484,12 +484,12 @@ impl Duel {
                 Flow::Next
             }
             SwapControlStep::Succeed => {
-                self.core.operated_set = targets1.clone();
+                self.core.selection.operated_set = targets1.clone();
                 self.set_returns_i32(1);
                 Flow::Done
             }
             SwapControlStep::Fail => {
-                self.core.operated_set.clear();
+                self.core.selection.operated_set.clear();
                 self.set_returns_i32(0);
                 Flow::Done
             }
@@ -567,7 +567,7 @@ impl Duel {
                     return Flow::goto(GetControlStep::Destroy);
                 }
                 if targets.len() as i32 > fcount {
-                    self.core.select_cards = targets.clone();
+                    self.core.selection.select_cards = targets.clone();
                     emit!(self, |w| {
                         w.u8(c::MSG_HINT as u8)
                             .u8(c::HINT_SELECTMSG as u8)
@@ -698,14 +698,14 @@ impl Duel {
                 Flow::Next
             }
             GetControlStep::Finish => {
-                self.core.operated_set = targets.clone();
+                self.core.selection.operated_set = targets.clone();
                 self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));
                 Flow::Done
             }
         }
     }
 
-    /// Upstream: `field::process(Processors::TrapMonsterAdjust&)`: the Trap Monsters of `core.trap_monster_adjust_set` return to
+    /// Upstream: `field::process(Processors::TrapMonsterAdjust&)`: the Trap Monsters of `core.adjust.trap_monster_adjust_set` return to
     /// the Spell/Trap Zone (the player chooses which stay when there are too few zones; the rest go to the Graveyard).
     pub(super) fn trap_monster_adjust_unit(
         &mut self,
@@ -736,15 +736,19 @@ impl Duel {
                     .useable_count_other(None, cp.id(), crate::field::SZONE, cp.id(), 0, 0xff)
                     .0;
                 if fcount <= 0 {
-                    to_grave.extend(std::mem::take(&mut self.core.trap_monster_adjust_set[ci]));
+                    to_grave.extend(std::mem::take(
+                        &mut self.core.adjust.trap_monster_adjust_set[ci],
+                    ));
                     to_grave.sort_unstable();
                     to_grave.dedup();
                     Flow::goto(TrapAdjustStep::AfterSend)
-                } else if self.core.trap_monster_adjust_set[ci].len() as i32 > fcount {
-                    let ct =
-                        u8::try_from(self.core.trap_monster_adjust_set[ci].len() as i32 - fcount)
-                            .unwrap_or(u8::MAX);
-                    self.core.select_cards = self.core.trap_monster_adjust_set[ci].clone();
+                } else if self.core.adjust.trap_monster_adjust_set[ci].len() as i32 > fcount {
+                    let ct = u8::try_from(
+                        self.core.adjust.trap_monster_adjust_set[ci].len() as i32 - fcount,
+                    )
+                    .unwrap_or(u8::MAX);
+                    self.core.selection.select_cards =
+                        self.core.adjust.trap_monster_adjust_set[ci].clone();
                     emit!(self, |w| {
                         w.u8(c::MSG_HINT as u8)
                             .u8(c::HINT_SELECTMSG as u8)
@@ -770,7 +774,7 @@ impl Duel {
                             to_grave.push(card);
                             to_grave.sort_unstable();
                         }
-                        self.core.trap_monster_adjust_set[ci].retain(|&k| k != card);
+                        self.core.adjust.trap_monster_adjust_set[ci].retain(|&k| k != card);
                     }
                 }
                 if !*oppo_selection {
@@ -782,9 +786,9 @@ impl Duel {
             TrapAdjustStep::Finish => {
                 let mut tp = self.infos.turn_player;
                 for _ in 0..2 {
-                    for card in
-                        std::mem::take(&mut self.core.trap_monster_adjust_set[usize::from(tp.id())])
-                    {
+                    for card in std::mem::take(
+                        &mut self.core.adjust.trap_monster_adjust_set[usize::from(tp.id())],
+                    ) {
                         self.card_reset(card, c::RESET_TURN_SET as u32, c::RESET_EVENT as u32);
                         if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE) {
                             self.refresh_location_info_instant();
@@ -829,7 +833,7 @@ impl Duel {
             }
         }
         if !sets[0].is_empty() || !sets[1].is_empty() {
-            self.core.re_adjust = true;
+            self.core.adjust.re_adjust = true;
             let tp = self.infos.turn_player.id();
             self.get_control(
                 std::mem::take(&mut sets[usize::from(1 - tp)]),
@@ -852,7 +856,7 @@ impl Duel {
             reason_cards.sort_unstable();
             let mut destroy = Vec::new();
             for r in reason_cards {
-                let n = self.core.readjust_map.entry(r).or_insert(0);
+                let n = self.core.adjust.readjust_map.entry(r).or_insert(0);
                 *n += 1;
                 if *n > 3 {
                     destroy.push(r);
@@ -862,19 +866,19 @@ impl Duel {
                 self.destroy_cards(destroy, None, c::REASON_RULE as u32, PLAYER_NONE, 0);
             }
         }
-        self.core.last_control_changed_id = self.field.field_id;
+        self.core.adjust.last_control_changed_id = self.field.field_id;
     }
 
     /// Upstream: `Processors::Adjust` step 5, "remove brainwashing": under `EFFECT_REMOVE_BRAINWASHING` the control effects
     /// without a condition are removed and the monsters go back to their owners.
     pub(super) fn remove_brainwashing_adjust(&mut self) {
-        if !self.core.brainwashing_check {
+        if !self.core.adjust.brainwashing_check {
             return;
         }
         let mut sets: [Vec<CardId>; 2] = [Vec::new(), Vec::new()];
         let eset = self.filter_field_effect(c::EFFECT_REMOVE_BRAINWASHING);
-        self.core.remove_brainwashing = !eset.is_empty();
-        if self.core.remove_brainwashing {
+        self.core.adjust.remove_brainwashing = !eset.is_empty();
+        if self.core.adjust.remove_brainwashing {
             for p in 0..2usize {
                 let zone = self.field.players[p].mzone.clone();
                 for card in zone.into_iter().flatten() {
@@ -905,7 +909,7 @@ impl Duel {
             }
         }
         if !sets[0].is_empty() || !sets[1].is_empty() {
-            self.core.re_adjust = true;
+            self.core.adjust.re_adjust = true;
             let tp = self.infos.turn_player.id();
             self.get_control(
                 std::mem::take(&mut sets[usize::from(1 - tp)]),

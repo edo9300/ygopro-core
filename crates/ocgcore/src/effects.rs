@@ -182,15 +182,15 @@ impl Duel {
         let card = &self.cards[card_id.0 as usize];
         let copying = u64::from(card.status) & c::STATUS_COPYING_EFFECT != 0;
         if copying && flag & FLAG_UNCOPYABLE != 0 {
-            self.core.uncopy.push(effect_id);
+            self.core.counts.uncopy.push(effect_id);
             return Ok(0);
         }
         let code64 = u64::from(code);
         if code64 == c::EFFECT_SELF_TOGRAVE {
-            self.core.self_tograve_flag = true;
+            self.core.adjust.self_tograve_flag = true;
         }
         if code64 == c::EVENT_DETACH_MATERIAL {
-            self.core.detach_event = true;
+            self.core.adjust.detach_event = true;
         }
         let single = kind & ty(c::EFFECT_TYPE_SINGLE) != 0;
         if single && flag & FLAG_SINGLE_RANGE == 0 {
@@ -263,8 +263,8 @@ impl Duel {
         }
         if copying {
             e.copy_id = self.infos.copy_id;
-            e.reset_flag |= self.core.copy_reset;
-            e.reset_count = self.core.copy_reset_count;
+            e.reset_flag |= self.core.counts.copy_reset;
+            e.reset_count = self.core.counts.copy_reset_count;
         }
         if e.flag[0] & FLAG_COPY_INHERIT != 0 {
             if let Some(re) = self.core.reason_effect {
@@ -418,8 +418,10 @@ impl Duel {
         }
         let seq = self.cards[mat.0 as usize].sequence as usize;
         self.cards[target.0 as usize].xyz_materials.remove(seq);
-        if !self.core.current_chain.is_empty() && !self.core.just_sent_cards.contains(&mat) {
-            self.core.just_sent_cards.push(mat);
+        if !self.core.chains.current_chain.is_empty()
+            && !self.core.chains.just_sent_cards.contains(&mat)
+        {
+            self.core.chains.just_sent_cards.push(mat);
         }
         let k = &mut self.cards[mat.0 as usize];
         k.previous.controller = k.controller;
@@ -984,9 +986,9 @@ impl Duel {
 
     /// Upstream: `field::reset_chain`.
     pub(crate) fn reset_chain(&mut self) {
-        let limits = std::mem::take(&mut self.core.chain_limit_p);
+        let limits = std::mem::take(&mut self.core.chains.chain_limit_p);
         self.release_chain_limits(&limits);
-        self.core.effect_count_code_chain.clear();
+        self.core.counts.effect_count_code_chain.clear();
         // upstream's `cheff` is an `unordered_set<effect*>`: libstdc++ iterates distinct buckets newest first
         let mut list = self.field.effects.cheff.clone();
         list.reverse();
@@ -1182,13 +1184,13 @@ impl Duel {
                 self.cards[owner.0 as usize].data.card_type;
         }
         if code64 == c::EFFECT_REMOVE_BRAINWASHING && kind & ty(c::EFFECT_TYPE_ACTIONS) == 0 {
-            self.core.brainwashing_check = true;
+            self.core.adjust.brainwashing_check = true;
         }
         if code64 == c::EFFECT_REVERSE_DECK && kind & ty(c::EFFECT_TYPE_ACTIONS) == 0 {
-            self.core.deck_reverse_check = true;
+            self.core.adjust.deck_reverse_check = true;
         }
         if code64 == c::EVENT_DETACH_MATERIAL {
-            self.core.detach_event = true;
+            self.core.adjust.detach_event = true;
         }
         let fe = &mut self.field.effects;
         let t = |x: u64| kind & ty(x) != 0;
@@ -1392,10 +1394,10 @@ impl Duel {
         let pos = k.unique_pos;
         k.unique_fieldid = 0;
         if pos[0] != 0 {
-            self.core.unique_cards[usize::from(con.id())].insert(card_id);
+            self.core.adjust.unique_cards[usize::from(con.id())].insert(card_id);
         }
         if pos[1] != 0 {
-            self.core.unique_cards[usize::from(con.opponent().id())].insert(card_id);
+            self.core.adjust.unique_cards[usize::from(con.opponent().id())].insert(card_id);
         }
     }
 
@@ -1405,10 +1407,10 @@ impl Duel {
         let Some(con) = k.controller else { return };
         let pos = k.unique_pos;
         if pos[0] != 0 {
-            self.core.unique_cards[usize::from(con.id())].remove(&card_id);
+            self.core.adjust.unique_cards[usize::from(con.id())].remove(&card_id);
         }
         if pos[1] != 0 {
-            self.core.unique_cards[usize::from(con.opponent().id())].remove(&card_id);
+            self.core.adjust.unique_cards[usize::from(con.opponent().id())].remove(&card_id);
         }
     }
 
@@ -1592,12 +1594,12 @@ impl Duel {
                 self.cards[id.0 as usize].location,
                 self.cards[id.0 as usize].reason,
             );
-            if !self.core.shuffle_check_disabled {
+            if !self.core.adjust.shuffle_check_disabled {
                 if loc == crate::field::DECK && sequence > 1 {
-                    self.core.shuffle_deck_check[usize::from(player.id())] = true;
+                    self.core.adjust.shuffle_deck_check[usize::from(player.id())] = true;
                 }
                 if loc == crate::field::HAND && reason & c::REASON_DRAW as u32 == 0 {
-                    self.core.shuffle_hand_check[usize::from(player.id())] = true;
+                    self.core.adjust.shuffle_hand_check[usize::from(player.id())] = true;
                 }
             }
             if loc == crate::field::HAND {
@@ -1627,13 +1629,15 @@ impl Duel {
         );
         self.field.remove_card(&mut self.cards, id);
         // a card leaving the deck asks for a shuffle, and every removal during a chain is "just sent"
-        if loc == crate::field::DECK && !self.core.shuffle_check_disabled {
+        if loc == crate::field::DECK && !self.core.adjust.shuffle_check_disabled {
             if let Some(p) = ctl {
-                self.core.shuffle_deck_check[usize::from(p.id())] = true;
+                self.core.adjust.shuffle_deck_check[usize::from(p.id())] = true;
             }
         }
-        if !self.core.current_chain.is_empty() && !self.core.just_sent_cards.contains(&id) {
-            self.core.just_sent_cards.push(id);
+        if !self.core.chains.current_chain.is_empty()
+            && !self.core.chains.just_sent_cards.contains(&id)
+        {
+            self.core.chains.just_sent_cards.push(id);
         }
     }
 }

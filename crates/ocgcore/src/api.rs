@@ -492,6 +492,7 @@ impl Duel {
     pub(crate) fn chain_handler_codes(&mut self) -> Vec<u32> {
         let effects: Vec<_> = self
             .core
+            .chains
             .current_chain
             .iter()
             .map(|c| c.triggering_effect)
@@ -526,7 +527,7 @@ impl Duel {
             return false;
         }
         let limit = self.summon_count_limit(self.core.reason_player);
-        self.core.summon_count[p] < limit
+        self.core.summoning.summon_count[p] < limit
     }
 
     pub(crate) fn increase_summoned_count(&mut self, card: Option<CardId>) -> Result<(), String> {
@@ -540,7 +541,7 @@ impl Duel {
             }
         }
         let p = usize::from(self.core.reason_player);
-        if let Some(n) = self.core.summon_count.get_mut(p) {
+        if let Some(n) = self.core.summoning.summon_count.get_mut(p) {
             *n += 1;
         }
         Ok(())
@@ -569,13 +570,14 @@ impl Duel {
             }
         }
         let core = &mut self.core;
-        if core.win_player == 5 {
-            core.win_player = playerid;
-            core.win_reason = reason;
-        } else if (core.win_player == 0 && playerid == 1) || (core.win_player == 1 && playerid == 0)
+        if core.adjust.win_player == 5 {
+            core.adjust.win_player = playerid;
+            core.adjust.win_reason = reason;
+        } else if (core.adjust.win_player == 0 && playerid == 1)
+            || (core.adjust.win_player == 1 && playerid == 0)
         {
-            core.win_player = 2;
-            core.win_reason = reason;
+            core.adjust.win_player = 2;
+            core.adjust.win_reason = reason;
         }
     }
 
@@ -726,7 +728,7 @@ impl Duel {
     }
 
     pub(crate) fn extra_summon_available(&self, player: u8) -> bool {
-        !self.core.extra_summon[usize::from(player)]
+        !self.core.summoning.extra_summon[usize::from(player)]
     }
 
     pub(crate) fn script_card_column_zone(
@@ -896,7 +898,7 @@ impl Duel {
             .reason_effect
             .and_then(|e| self.effect_get_handler(e))
             .ok_or("Duel.Readjust needs a reason effect with a handler")?;
-        let n = self.core.readjust_map.entry(handler).or_insert(0);
+        let n = self.core.adjust.readjust_map.entry(handler).or_insert(0);
         *n += 1;
         if *n > 3 {
             // upstream: `send_to(adjcard, nullptr, REASON_RULE, reason_player, PLAYER_NONE, LOCATION_GRAVE, 0, POS_FACEUP)`, then yields
@@ -910,7 +912,7 @@ impl Duel {
             );
             return Ok(true);
         }
-        self.core.re_adjust = true;
+        self.core.adjust.re_adjust = true;
         Ok(false)
     }
 
@@ -978,6 +980,7 @@ impl Duel {
     ) {
         let chain_id = self
             .core
+            .chains
             .current_chain
             .iter()
             .rev()
@@ -996,6 +999,7 @@ impl Duel {
     ) {
         let chain_id = self
             .core
+            .chains
             .current_chain
             .iter()
             .rev()
@@ -1123,7 +1127,7 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        self.core.summon_cancelable = false;
+        self.core.summoning.summon_cancelable = false;
         let unit = if set {
             crate::processor::Unit::MonsterSet {
                 player: p,
@@ -1148,15 +1152,15 @@ impl Duel {
             }
         };
         self.proc.emplace(unit);
-        if !self.core.current_chain.is_empty() {
+        if !self.core.chains.current_chain.is_empty() {
             self.core.reserved = self.proc.pop_subunit();
-            self.core.summoning_card = Some(card);
+            self.core.summoning.summoning_card = Some(card);
         }
     }
 
     /// Upstream: `field::special_summon_rule`.
     pub(crate) fn queue_special_summon_rule(&mut self, player: u8, card: CardId, summon_type: u32) {
-        self.core.summon_cancelable = false;
+        self.core.summoning.summon_cancelable = false;
         self.proc.emplace(crate::processor::Unit::SpSummonRule {
             sumplayer: player,
             target: card,
@@ -1166,9 +1170,9 @@ impl Duel {
             group: None,
             it: 0,
         });
-        if !self.core.current_chain.is_empty() {
+        if !self.core.chains.current_chain.is_empty() {
             self.core.reserved = self.proc.pop_subunit();
-            self.core.summoning_card = Some(card);
+            self.core.summoning.summoning_card = Some(card);
         }
     }
 
@@ -1182,10 +1186,10 @@ impl Duel {
         minc: u32,
         maxc: u32,
     ) {
-        self.core.must_use_mats = must.map(|m| self.new_event_group(m));
-        self.core.only_use_mats = only.map(|m| self.new_event_group(m));
-        self.core.forced_summon_minc = minc;
-        self.core.forced_summon_maxc = maxc;
+        self.core.selection.must_use_mats = must.map(|m| self.new_event_group(m));
+        self.core.selection.only_use_mats = only.map(|m| self.new_event_group(m));
+        self.core.selection.forced_summon_minc = minc;
+        self.core.selection.forced_summon_maxc = maxc;
         self.queue_special_summon_rule(player, card, summon_type);
     }
 
@@ -1202,16 +1206,16 @@ impl Duel {
         if self.cards[card.0 as usize].data.card_type & card_type == 0 {
             return None;
         }
-        self.core.must_use_mats = must.map(|m| self.new_event_group(m));
-        self.core.only_use_mats = only.map(|m| self.new_event_group(m));
-        self.core.forced_summon_minc = minc;
-        self.core.forced_summon_maxc = maxc;
+        self.core.selection.must_use_mats = must.map(|m| self.new_event_group(m));
+        self.core.selection.only_use_mats = only.map(|m| self.new_event_group(m));
+        self.core.selection.forced_summon_minc = minc;
+        self.core.selection.forced_summon_maxc = maxc;
         let player = self.core.reason_player;
         let result = self.card_is_special_summonable(card, player, summon_type);
-        self.core.must_use_mats = None;
-        self.core.only_use_mats = None;
-        self.core.forced_summon_minc = 0;
-        self.core.forced_summon_maxc = 0;
+        self.core.selection.must_use_mats = None;
+        self.core.selection.only_use_mats = None;
+        self.core.selection.forced_summon_minc = 0;
+        self.core.selection.forced_summon_maxc = 0;
         Some(result)
     }
 
@@ -1401,7 +1405,7 @@ impl Duel {
     }
 
     pub(crate) fn set_fusion_materials(&mut self, cards: Vec<CardId>) {
-        self.core.fusion_materials = cards;
+        self.core.selection.fusion_materials = cards;
     }
 
     pub(crate) fn is_player_can_procedure_summon_group(
@@ -1416,15 +1420,15 @@ impl Duel {
 
     /// Upstream: `field::special_summon_rule_group`.
     pub(crate) fn queue_procedure_summon_group(&mut self, player: u8, summon_type: u32) {
-        self.core.summon_cancelable = false;
+        self.core.summoning.summon_cancelable = false;
         self.proc
             .emplace(crate::processor::Unit::SpSummonRuleGroup {
                 sumplayer: player,
                 summon_type,
             });
-        if !self.core.current_chain.is_empty() {
+        if !self.core.chains.current_chain.is_empty() {
             self.core.reserved = self.proc.pop_subunit();
-            self.core.summoning_proc_group_type = summon_type;
+            self.core.summoning.summoning_proc_group_type = summon_type;
         }
     }
 
@@ -1438,7 +1442,7 @@ impl Duel {
     }
 
     pub(crate) fn in_effect_damage_step(&self) -> bool {
-        self.core.effect_damage_step != 0
+        self.core.battle.effect_damage_step != 0
     }
 
     pub(crate) fn calculate_damage(
@@ -1460,7 +1464,7 @@ impl Duel {
     }
 
     pub(crate) fn summon_cancelable(&self) -> bool {
-        self.core.summon_cancelable
+        self.core.summoning.summon_cancelable
     }
 
     pub(crate) fn field_counter(&self, player: u8, own: bool, opponent: bool, kind: u16) -> u32 {
@@ -1482,7 +1486,7 @@ impl Duel {
 
     pub(crate) fn card_by_card_id(&self, id: u32) -> Option<CardId> {
         let idx = id.checked_sub(2)? as usize;
-        (idx < self.cards.len() && self.core.temp_card != Some(CardId(idx as u32)))
+        (idx < self.cards.len() && self.core.adjust.temp_card != Some(CardId(idx as u32)))
             .then_some(CardId(idx as u32))
     }
 
@@ -1737,7 +1741,7 @@ impl Duel {
         neglect_loc: bool,
         neglect_target: bool,
     ) -> bool {
-        let evt = self.core.nil_event.clone();
+        let evt = self.core.triggers.nil_event.clone();
         self.effect_is_activateable(
             effect,
             player,
@@ -1809,7 +1813,7 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        self.core.select_cards_codes = codes
+        self.core.selection.select_cards_codes = codes
             .iter()
             .enumerate()
             .map(|(i, &c)| (c, i as u32 + 1))
@@ -1823,7 +1827,7 @@ impl Duel {
     }
 
     pub(crate) fn return_card_codes(&self) -> (bool, Vec<(u32, u32)>) {
-        self.core.return_card_codes.clone()
+        self.core.selection.return_card_codes.clone()
     }
 
     pub(crate) fn release_candidates(
@@ -1961,7 +1965,7 @@ impl Duel {
             return false;
         }
         let mut has_oneof = false;
-        for id in self.core.must_select_cards.clone() {
+        for id in self.core.selection.must_select_cards.clone() {
             if let Some(at) = relcard.iter().position(|&x| x == id) {
                 relcard.remove(at);
             } else if !has_oneof && oneof.contains(&id) {
@@ -1992,9 +1996,9 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        self.core.release_cards = lists.release;
-        self.core.release_cards_ex = lists.ex_list;
-        self.core.release_cards_ex_oneof = lists.oneof;
+        self.core.selection.release_cards = lists.release;
+        self.core.selection.release_cards_ex = lists.ex_list;
+        self.core.selection.release_cards_ex_oneof = lists.oneof;
         self.proc.emplace(crate::processor::Unit::SelectRelease {
             player: p,
             cancelable,
@@ -2045,9 +2049,9 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        self.core.release_cards = lists.release;
-        self.core.release_cards_ex = lists.ex_list;
-        self.core.release_cards_ex_oneof = lists.oneof;
+        self.core.selection.release_cards = lists.release;
+        self.core.selection.release_cards_ex = lists.ex_list;
+        self.core.selection.release_cards_ex_oneof = lists.oneof;
         self.proc.emplace(crate::processor::Unit::SelectTribute {
             player: p,
             cancelable,
@@ -2074,8 +2078,8 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        self.core.select_cards = select;
-        self.core.unselect_cards = unselect;
+        self.core.selection.select_cards = select;
+        self.core.selection.unselect_cards = unselect;
         self.proc
             .emplace(crate::processor::Unit::SelectUnselectCard {
                 player: p,
@@ -2114,7 +2118,7 @@ impl Duel {
     }
 
     pub(crate) fn battled_count(&self, player: u8) -> u32 {
-        self.core.battled_count[usize::from(player)]
+        self.core.battle.battled_count[usize::from(player)]
     }
 
     pub(crate) fn card_overlay_cards(&self, card: CardId) -> Vec<CardId> {
@@ -2213,7 +2217,7 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        self.core.select_options = options;
+        self.core.selection.select_options = options;
         self.proc
             .emplace(crate::processor::Unit::AnnounceCard { player: p });
     }
@@ -2231,7 +2235,7 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        self.core.select_options = options;
+        self.core.selection.select_options = options;
         self.proc
             .emplace(crate::processor::Unit::AnnounceNumber { player: p });
     }
@@ -2377,7 +2381,7 @@ impl Duel {
             6 => crate::processor::ACT_BATTLE_PHASE,
             _ => return None,
         };
-        Some(self.core.activity[usize::from(player)][idx])
+        Some(self.core.counts.activity[usize::from(player)][idx])
     }
 
     /// Upstream: `field::is_able_to_enter_bp`.
@@ -2428,8 +2432,10 @@ impl Duel {
     }
 
     pub(crate) fn script_special_summon_complete(&mut self) -> bool {
-        if self.core.special_summoning.is_empty() && self.core.ss_tograve_set.is_empty() {
-            self.core.operated_set.clear();
+        if self.core.summoning.special_summoning.is_empty()
+            && self.core.summoning.ss_tograve_set.is_empty()
+        {
+            self.core.selection.operated_set.clear();
             return false;
         }
         Duel::special_summon_complete(self);
@@ -2464,7 +2470,7 @@ impl Duel {
     }
 
     pub(crate) fn operated_cards(&self) -> Vec<CardId> {
-        self.core.operated_set.clone()
+        self.core.selection.operated_set.clone()
     }
 
     pub(crate) fn effect_check_count(&mut self, effect: crate::ids::EffectId, player: u8) -> bool {
@@ -2868,7 +2874,7 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        self.core.select_cards = cards;
+        self.core.selection.select_cards = cards;
         self.proc.emplace(crate::processor::Unit::DiscardHand {
             player: p,
             min,
@@ -3038,12 +3044,15 @@ impl Duel {
     }
 
     pub(crate) fn current_fusion_materials(&self) -> Vec<CardId> {
-        self.core.fusion_materials.clone()
+        self.core.selection.fusion_materials.clone()
     }
 
     pub(crate) fn rd_complete(&mut self) {
         for unit in std::mem::take(&mut self.core.recover_damage_reserve) {
-            self.proc.emplace_at(unit, crate::processor::Step::index(crate::processor::LpChangeStep::Apply));
+            self.proc.emplace_at(
+                unit,
+                crate::processor::Step::index(crate::processor::LpChangeStep::Apply),
+            );
         }
     }
 
@@ -3155,7 +3164,7 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        self.core.select_cards = cards;
+        self.core.selection.select_cards = cards;
         // upstream narrows `min` and `max` to `uint8_t` in the unit
         self.proc.emplace(crate::processor::Unit::SelectCard {
             player: p,
@@ -3166,11 +3175,11 @@ impl Duel {
     }
 
     pub(crate) fn must_select_cards(&self) -> Vec<CardId> {
-        self.core.must_select_cards.clone()
+        self.core.selection.must_select_cards.clone()
     }
 
     pub(crate) fn set_must_select_cards(&mut self, cards: Vec<CardId>) {
-        self.core.must_select_cards = cards;
+        self.core.selection.must_select_cards = cards;
     }
 
     pub(crate) fn start_select_sum(
@@ -3185,8 +3194,8 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        self.core.sum_params = cards.iter().copied().collect();
-        self.core.select_cards = cards.into_iter().skip(mcount).map(|(c, _)| c).collect();
+        self.core.selection.sum_params = cards.iter().copied().collect();
+        self.core.selection.select_cards = cards.into_iter().skip(mcount).map(|(c, _)| c).collect();
         self.proc.emplace(crate::processor::Unit::SelectSum {
             player: p,
             acc,
@@ -3239,13 +3248,13 @@ impl Duel {
         if let Some(e) = effect {
             return k.relate_effect.iter().any(|&(x, _)| x == e);
         }
-        let n = self.core.current_chain.len();
+        let n = self.core.chains.current_chain.len();
         let ct = if usize::from(chain_count) > n || chain_count < 1 {
             n
         } else {
             usize::from(chain_count)
         };
-        let ch = &self.core.current_chain[ct - 1]; // upstream indexes an empty chain here (undefined behaviour)
+        let ch = &self.core.chains.current_chain[ct - 1]; // upstream indexes an empty chain here (undefined behaviour)
         k.relate_effect
             .contains(&(ch.triggering_effect, ch.chain_id))
     }
@@ -3351,13 +3360,13 @@ impl Duel {
             return;
         };
         let pi = usize::from(player);
-        let in_chain = !self.core.current_chain.is_empty();
+        let in_chain = !self.core.chains.current_chain.is_empty();
         let grave = self.field.players[pi].grave.clone();
         let main = self.field.players[pi].main.clone();
         for (list, loc) in [(&grave, c::LOCATION_GRAVE), (&main, c::LOCATION_DECK)] {
             for &id in list {
-                if in_chain && !self.core.just_sent_cards.contains(&id) {
-                    self.core.just_sent_cards.push(id);
+                if in_chain && !self.core.chains.just_sent_cards.contains(&id) {
+                    self.core.chains.just_sent_cards.push(id);
                 }
                 let k = &mut self.cards[id.0 as usize];
                 k.previous.location = loc as u8;
@@ -3749,19 +3758,19 @@ impl Duel {
     }
 
     pub(crate) fn coin_results(&self) -> Vec<bool> {
-        self.core.coin_results.clone()
+        self.core.selection.coin_results.clone()
     }
 
     pub(crate) fn set_coin_results(&mut self, results: Vec<bool>) {
-        self.core.coin_results = results;
+        self.core.selection.coin_results = results;
     }
 
     pub(crate) fn set_dice_results(&mut self, results: Vec<u8>) {
-        self.core.dice_results = results;
+        self.core.selection.dice_results = results;
     }
 
     pub(crate) fn dice_results(&self) -> Vec<u8> {
-        self.core.dice_results.clone()
+        self.core.selection.dice_results.clone()
     }
 
     pub(crate) fn script_sort_deck(
@@ -3789,7 +3798,7 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        self.core.select_options = options;
+        self.core.selection.select_options = options;
         self.proc
             .emplace(crate::processor::Unit::SelectOption { player: p });
     }
@@ -3800,7 +3809,7 @@ impl Duel {
             r,
             usize::try_from(r)
                 .ok()
-                .and_then(|i| self.core.select_options.get(i).copied()),
+                .and_then(|i| self.core.selection.select_options.get(i).copied()),
         )
     }
 
@@ -3810,7 +3819,7 @@ impl Duel {
 
     pub(crate) fn confirm_cards(&mut self, player: u8, cards: Vec<CardId>) {
         use crate::types::constants as c;
-        let reason = if self.core.chain_solving {
+        let reason = if self.core.chains.chain_solving {
             c::REASON_EFFECT as u32
         } else {
             c::REASON_COST as u32
@@ -3969,9 +3978,9 @@ impl Duel {
 
     pub(crate) fn current_chain_count(&self, real: bool) -> i32 {
         if real {
-            self.core.real_chain_count
+            self.core.chains.real_chain_count
         } else {
-            i32::try_from(self.core.current_chain.len()).unwrap_or(i32::MAX)
+            i32::try_from(self.core.chains.current_chain.len()).unwrap_or(i32::MAX)
         }
     }
 
@@ -3990,7 +3999,7 @@ impl Duel {
     }
 
     pub(crate) fn temp_card(&self) -> Option<CardId> {
-        self.core.temp_card
+        self.core.adjust.temp_card
     }
 
     pub(crate) fn next_card_id(&self) -> CardId {
@@ -4002,7 +4011,7 @@ impl Duel {
         let mut card = Card::new(CardData::default(), Player::One);
         card.lua = handle;
         self.cards.push(card);
-        self.core.temp_card = Some(id);
+        self.core.adjust.temp_card = Some(id);
         id
     }
 
@@ -4324,7 +4333,7 @@ impl Duel {
     }
 
     pub(crate) fn set_shuffle_check_disabled(&mut self, disabled: bool) {
-        self.core.shuffle_check_disabled = disabled;
+        self.core.adjust.shuffle_check_disabled = disabled;
     }
 
     pub(crate) fn hint_selection(&mut self, cards: &[CardId], selection: bool) {
@@ -4350,7 +4359,7 @@ impl Duel {
         use crate::types::constants as c;
         let main = &self.field.players[usize::from(player)].main;
         let count = (count as usize).min(main.len());
-        if self.core.deck_reversed && main.len() > count {
+        if self.core.adjust.deck_reversed && main.len() > count {
             let ptop = main[main.len() - 1 - count];
             self.emit_deck_top(player, count as u32, ptop);
         }
@@ -4408,7 +4417,7 @@ impl Duel {
     }
 
     pub(crate) fn set_selfdes_disabled(&mut self, disabled: bool) {
-        self.core.selfdes_disabled = disabled;
+        self.core.adjust.selfdes_disabled = disabled;
     }
 
     pub(crate) fn discard_deck(&mut self, player: u8, count: u16, reason: u32) {
@@ -4704,19 +4713,20 @@ impl Duel {
     }
 
     pub(crate) fn card_attackable_targets(&mut self, card: CardId) -> (Vec<CardId>, bool) {
-        let chain_attack = self.core.chain_attacker_id == self.cards[card.0 as usize].fieldid;
+        let chain_attack =
+            self.core.battle.chain_attacker_id == self.cards[card.0 as usize].fieldid;
         let (_, targets) = self.get_attack_target(card, chain_attack, true);
         (targets, self.cards[card.0 as usize].direct_attackable)
     }
 
     pub(crate) fn assume_property(&mut self, card: CardId, kind: u32, value: u64) {
         self.cards[card.0 as usize].assume.insert(kind, value);
-        self.core.assumes.insert(card);
+        self.core.adjust.assumes.insert(card);
     }
 
     /// Upstream: `duel::restore_assumes`.
     pub(crate) fn assume_reset(&mut self) {
-        for id in std::mem::take(&mut self.core.assumes) {
+        for id in std::mem::take(&mut self.core.adjust.assumes) {
             self.cards[id.0 as usize].assume.clear();
         }
     }
@@ -4853,9 +4863,12 @@ impl Duel {
         }
         let copying = c::STATUS_COPYING_EFFECT as u32;
         self.cards[card.0 as usize].status |= copying;
-        let (cr, crc) = (self.core.copy_reset, self.core.copy_reset_count);
-        self.core.copy_reset = reset;
-        self.core.copy_reset_count = u16::from(count);
+        let (cr, crc) = (
+            self.core.counts.copy_reset,
+            self.core.counts.copy_reset_count,
+        );
+        self.core.counts.copy_reset = reset;
+        self.core.counts.copy_reset_count = u16::from(count);
         let handle = self.cards[card.0 as usize].lua.clone();
         self.ensure_card_class(code);
         let mut errors = Vec::new();
@@ -4872,8 +4885,8 @@ impl Duel {
         }
         self.infos.copy_id += 1;
         self.cards[card.0 as usize].status &= !copying;
-        self.core.copy_reset = cr;
-        self.core.copy_reset_count = crc;
+        self.core.counts.copy_reset = cr;
+        self.core.counts.copy_reset_count = crc;
         let card_type = u64::from(self.cards[card.0 as usize].data.card_type);
         if card_type & c::TYPE_MONSTER != 0 && card_type & c::TYPE_EFFECT == 0 {
             let owner = self
@@ -4930,9 +4943,12 @@ impl Duel {
                 self.card_remove_effect(card, e)?;
             }
         }
-        let (cr, crc) = (self.core.copy_reset, self.core.copy_reset_count);
-        self.core.copy_reset = reset;
-        self.core.copy_reset_count = u16::from(count);
+        let (cr, crc) = (
+            self.core.counts.copy_reset,
+            self.core.counts.copy_reset_count,
+        );
+        self.core.counts.copy_reset = reset;
+        self.core.counts.copy_reset_count = u16::from(count);
         let initializing = c::STATUS_INITIALIZING as u32;
         let copying = c::STATUS_COPYING_EFFECT as u32;
         self.cards[card.0 as usize].status |= initializing;
@@ -4954,8 +4970,8 @@ impl Duel {
             self.host.log(LogKind::Error, &e);
         }
         self.cards[card.0 as usize].status &= !(initializing | copying);
-        self.core.copy_reset = cr;
-        self.core.copy_reset_count = crc;
+        self.core.counts.copy_reset = cr;
+        self.core.counts.copy_reset_count = crc;
         self.infos.copy_id += 1;
         self.cards[card.0 as usize].status |= c::STATUS_EFFECT_REPLACED as u32;
         let card_type = u64::from(self.cards[card.0 as usize].data.card_type);
@@ -4987,7 +5003,7 @@ impl Duel {
     /// Upstream: `for(auto& peffect : pduel->uncopy) pduel->delete_effect(peffect); pduel->uncopy.clear();`: the Lua
     /// handles of the effects `CopyEffect` / `ReplaceEffect` refused to register (the caller marks them deleted).
     pub(crate) fn take_uncopied_effect_handles(&mut self) -> Vec<crate::script::lua::ObjHandle> {
-        std::mem::take(&mut self.core.uncopy)
+        std::mem::take(&mut self.core.counts.uncopy)
             .into_iter()
             .map(|e| std::mem::take(&mut self.effects[e.0 as usize].lua))
             .collect()
@@ -5085,9 +5101,9 @@ impl Duel {
     }
 
     pub(crate) fn force_attack(&mut self, attacker: CardId, target: CardId) {
-        self.core.set_forced_attack = true;
-        self.core.forced_attacker = Some(attacker);
-        self.core.forced_attack_target = Some(target);
+        self.core.battle.set_forced_attack = true;
+        self.core.battle.forced_attacker = Some(attacker);
+        self.core.battle.forced_attack_target = Some(target);
     }
 
     /// Upstream: `Debug.ReloadFieldBegin(flag, rule, build)`: `duel::clear()` (every card, effect and the field are
@@ -5153,8 +5169,8 @@ impl Duel {
     /// Upstream: `Debug.ReloadFieldEnd()` before its yield: the shuffle checks are cleared and `field::reload_field_info`
     /// queues `MSG_RELOAD_FIELD`.
     pub(crate) fn debug_reload_field_end(&mut self) {
-        self.core.shuffle_hand_check = [false; 2];
-        self.core.shuffle_deck_check = [false; 2];
+        self.core.adjust.shuffle_hand_check = [false; 2];
+        self.core.adjust.shuffle_deck_check = [false; 2];
         self.reload_field_info();
     }
 
@@ -5286,7 +5302,7 @@ impl Duel {
     }
 
     pub(crate) fn chain_solving(&self) -> bool {
-        self.core.chain_solving
+        self.core.chains.chain_solving
     }
 
     pub(crate) fn phase_action(&self) -> bool {
@@ -5468,7 +5484,7 @@ impl Duel {
         sumtype: u32,
         data: CardData,
     ) -> bool {
-        let temp = match self.core.temp_card {
+        let temp = match self.core.adjust.temp_card {
             Some(t) => t,
             None => {
                 let id = CardId(u32::try_from(self.cards.len()).expect("card count fits u32"));
@@ -5477,7 +5493,7 @@ impl Duel {
                     l.register_object(crate::script::lua::ObjKind::Card, id.0, false)
                 });
                 self.cards.push(card);
-                self.core.temp_card = Some(id);
+                self.core.adjust.temp_card = Some(id);
                 id
             }
         };
@@ -5542,8 +5558,8 @@ impl Duel {
         if cancel {
             self.cards[card.0 as usize].status &= !st;
         } else {
-            if !self.core.leave_confirmed.contains(&card) {
-                self.core.leave_confirmed.push(card);
+            if !self.core.chains.leave_confirmed.contains(&card) {
+                self.core.chains.leave_confirmed.push(card);
             }
             self.cards[card.0 as usize].status |= st;
         }
@@ -5807,23 +5823,23 @@ impl Duel {
 
     pub(crate) fn card_relate_to_battle(&self, card: CardId) -> bool {
         let id = self.cards[card.0 as usize].fieldid_r;
-        id == self.core.pre_field[0] || id == self.core.pre_field[1]
+        id == self.core.battle.pre_field[0] || id == self.core.battle.pre_field[1]
     }
 
     pub(crate) fn battle_flags(&self) -> (u8, bool, [u32; 2]) {
         (
-            self.core.attack_cost_paid,
-            self.core.damage_calculated,
-            self.core.battle_damage,
+            self.core.battle.attack_cost_paid,
+            self.core.battle.damage_calculated,
+            self.core.battle.battle_damage,
         )
     }
 
     pub(crate) fn set_attack_cost_paid(&mut self, paid: u8) {
-        self.core.attack_cost_paid = paid;
+        self.core.battle.attack_cost_paid = paid;
     }
 
     pub(crate) fn set_battle_damage(&mut self, player: u8, amount: u32) {
-        self.core.battle_damage[usize::from(player)] = amount;
+        self.core.battle.battle_damage[usize::from(player)] = amount;
     }
 
     pub(crate) fn set_unique_on_field(
@@ -5867,7 +5883,7 @@ impl Duel {
         ignore: Option<CardId>,
     ) -> bool {
         use crate::types::constants as c;
-        let ucards: Vec<CardId> = self.core.unique_cards[usize::from(controller)]
+        let ucards: Vec<CardId> = self.core.adjust.unique_cards[usize::from(controller)]
             .iter()
             .copied()
             .collect();
@@ -5971,7 +5987,7 @@ impl Duel {
         if u64::from(self.cards[card.0 as usize].location) != c::LOCATION_DECK {
             return;
         }
-        self.core.deck_reverse_check = true;
+        self.core.adjust.deck_reverse_check = true;
         let k = &mut self.cards[card.0 as usize];
         k.position = c::POS_FACEUP_DEFENSE as u32;
         let (Some(ctrl), seq, code, pos) = (k.controller, k.sequence, k.data.code, k.position)
@@ -6057,7 +6073,7 @@ impl Duel {
 
     pub(crate) fn equip_complete(&mut self) -> bool {
         use crate::types::constants as c;
-        let cards = self.core.equiping_cards.clone();
+        let cards = self.core.summoning.equiping_cards.clone();
         let mut targets: Vec<CardId> = Vec::new();
         for &e in &cards {
             if self.cards[e.0 as usize].position & c::POS_FACEUP as u32 != 0 {
@@ -6141,7 +6157,7 @@ impl Duel {
     }
 
     pub(crate) fn battle_cards(&self) -> (Option<CardId>, Option<CardId>) {
-        (self.core.attacker, self.core.attack_target)
+        (self.core.battle.attacker, self.core.battle.attack_target)
     }
 
     pub(crate) fn card_controller(&self, card: CardId) -> u8 {
@@ -6195,7 +6211,7 @@ impl Duel {
         let Some(slot) = crate::processor::counter_index(activity) else {
             return false;
         };
-        let counters = &mut self.core.custom_counters[slot];
+        let counters = &mut self.core.counts.custom_counters[slot];
         if counters.iter().any(|(i, _)| *i == id) {
             return false;
         }
@@ -6213,7 +6229,7 @@ impl Duel {
         let Some(slot) = crate::processor::counter_index(activity) else {
             return 0;
         };
-        self.core.custom_counters[slot]
+        self.core.counts.custom_counters[slot]
             .iter()
             .find(|(i, _)| *i == id)
             .map_or(0, |(_, v)| v.amount[usize::from(player & 1)])
@@ -6225,9 +6241,9 @@ impl Duel {
             player: self.core.reason_player,
         };
         if till_chain_end {
-            self.core.chain_limit_p.push(limit);
+            self.core.chains.chain_limit_p.push(limit);
         } else {
-            self.core.chain_limit.push(limit);
+            self.core.chains.chain_limit.push(limit);
         }
     }
 
@@ -6252,7 +6268,7 @@ impl Duel {
     }
 
     pub(crate) fn script_is_chain_disablable(&mut self, chaincount: u8) -> bool {
-        !self.core.chain_solving || Self::is_chain_disablable(self, chaincount)
+        !self.core.chains.chain_solving || Self::is_chain_disablable(self, chaincount)
     }
 
     /// Upstream: `field::check_lp_cost`.
@@ -6340,7 +6356,7 @@ impl Duel {
     }
 }
 
-/// Where `field::get_chain` found a link: `core.current_chain` or `core.continuous_chain`.
+/// Where `field::get_chain` found a link: `core.chains.current_chain` or `core.chains.continuous_chain`.
 #[derive(Clone, Copy)]
 pub(crate) enum ChainSlot {
     Current(usize),
@@ -6972,14 +6988,16 @@ impl Duel {
     pub(crate) fn chain_index(&self, chain_count: u32) -> Option<ChainSlot> {
         let ct = chain_count as u8; // upstream narrows to `uint8_t`
         if ct == 0
-            && !self.core.continuous_chain.is_empty()
+            && !self.core.chains.continuous_chain.is_empty()
             && self.core.reason_effect.is_some_and(|e| {
                 u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_CONTINUOUS != 0
             })
         {
-            return Some(ChainSlot::Continuous(self.core.continuous_chain.len() - 1));
+            return Some(ChainSlot::Continuous(
+                self.core.chains.continuous_chain.len() - 1,
+            ));
         }
-        let n = self.core.current_chain.len();
+        let n = self.core.chains.current_chain.len();
         if n == 0 {
             return None;
         }
@@ -6992,15 +7010,15 @@ impl Duel {
 
     pub(crate) fn chain_at(&self, slot: ChainSlot) -> &crate::chain::Chain {
         match slot {
-            ChainSlot::Current(i) => &self.core.current_chain[i],
-            ChainSlot::Continuous(i) => &self.core.continuous_chain[i],
+            ChainSlot::Current(i) => &self.core.chains.current_chain[i],
+            ChainSlot::Continuous(i) => &self.core.chains.continuous_chain[i],
         }
     }
 
     pub(crate) fn chain_at_mut(&mut self, slot: ChainSlot) -> &mut crate::chain::Chain {
         match slot {
-            ChainSlot::Current(i) => &mut self.core.current_chain[i],
-            ChainSlot::Continuous(i) => &mut self.core.continuous_chain[i],
+            ChainSlot::Current(i) => &mut self.core.chains.current_chain[i],
+            ChainSlot::Continuous(i) => &mut self.core.chains.continuous_chain[i],
         }
     }
 
@@ -7009,7 +7027,7 @@ impl Duel {
     fn is_related_to_chains(&self, id: CardId) -> bool {
         let card = &self.cards[id.0 as usize];
         card.status & c::STATUS_CHAINING as u32 != 0
-            && self.core.current_chain.iter().any(|ch| {
+            && self.core.chains.current_chain.iter().any(|ch| {
                 self.effect_get_handler(ch.triggering_effect) == Some(id)
                     && card
                         .relate_effect
@@ -7162,8 +7180,8 @@ impl Duel {
             }
             w.u32(pf.extra_p_count);
         }
-        w.u32(u32::try_from(self.core.current_chain.len()).expect("fits"));
-        for ch in &self.core.current_chain {
+        w.u32(u32::try_from(self.core.chains.current_chain.len()).expect("fits"));
+        for ch in &self.core.chains.current_chain {
             let d = &self.effects[ch.triggering_effect.0 as usize];
             // `get_handler()`: the Xyz monster for an Xyz-material effect
             let k = &self.cards[self

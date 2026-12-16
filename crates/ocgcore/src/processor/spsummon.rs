@@ -9,7 +9,9 @@
 //! `EFFECT_SPSUMMON_COST`, `EFFECT_DEVINE_LIGHT`, the special-summon count limits, custom activity
 //! counters and summon materials.
 
-use super::{timing, Flow, Unit, SpSummonSingleStep, SpSummonStep, SpSummonRuleGroupStep, SpSummonRuleStep};
+use super::{
+    timing, Flow, SpSummonRuleGroupStep, SpSummonRuleStep, SpSummonSingleStep, SpSummonStep, Unit,
+};
 use crate::api::Duel;
 use crate::chain::PLAYER_NONE;
 use crate::effects::CArg;
@@ -144,19 +146,19 @@ impl Duel {
         let oath_old = self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD);
         if oath_old {
             if add {
-                self.core.activity[p][super::ACT_SPSUMMON] += 1;
+                self.core.counts.activity[p][super::ACT_SPSUMMON] += 1;
                 if chain {
-                    self.core.spsummon_state_count_rst[p] += 1;
+                    self.core.summoning.spsummon_state_count_rst[p] += 1;
                 }
             } else if chain {
-                self.core.activity[p][super::ACT_SPSUMMON] -=
-                    u32::from(self.core.spsummon_state_count_rst[p]);
-                self.core.spsummon_state_count_rst[p] = 0;
+                self.core.counts.activity[p][super::ACT_SPSUMMON] -=
+                    u32::from(self.core.summoning.spsummon_state_count_rst[p]);
+                self.core.summoning.spsummon_state_count_rst[p] = 0;
             } else {
-                self.core.activity[p][super::ACT_SPSUMMON] -= 1;
+                self.core.counts.activity[p][super::ACT_SPSUMMON] -= 1;
             }
         } else {
-            self.core.activity[p][super::ACT_SPSUMMON] += 1;
+            self.core.counts.activity[p][super::ACT_SPSUMMON] += 1;
         }
         for peffect in self.field.effects.spsummon_count_eff.clone() {
             let Some(pcard) = self.effect_get_handler(peffect) else {
@@ -211,7 +213,7 @@ impl Duel {
     pub(crate) fn check_spsummon_once(&self, card: CardId, player: u8) -> bool {
         let code = self.cards[card.0 as usize].spsummon_code;
         code == 0
-            || self.core.spsummon_once_map[usize::from(player)]
+            || self.core.summoning.spsummon_once_map[usize::from(player)]
                 .get(&code)
                 .is_none_or(|&n| n == 0)
     }
@@ -230,7 +232,7 @@ impl Duel {
             .filter(|&n| n != 0)
             .collect();
         for code in codes {
-            *self.core.spsummon_once_map[usize::from(sp.id())]
+            *self.core.summoning.spsummon_once_map[usize::from(sp.id())]
                 .entry(code)
                 .or_insert(0) += 1;
         }
@@ -489,7 +491,7 @@ impl Duel {
 
     /// Upstream: `field::special_summon_complete`.
     pub(crate) fn special_summon_complete(&mut self) {
-        let cards = std::mem::take(&mut self.core.special_summoning);
+        let cards = std::mem::take(&mut self.core.summoning.special_summoning);
         let group = self.new_readonly_group(cards);
         let (reason_effect, reason_player) = (self.core.reason_effect, self.core.reason_player);
         self.proc.emplace_at(
@@ -566,7 +568,7 @@ impl Duel {
                     <= 0
                 {
                     if u64::from(self.cards[target.0 as usize].location) != c::LOCATION_GRAVE {
-                        self.core.ss_tograve_set.push(target);
+                        self.core.summoning.ss_tograve_set.push(target);
                     }
                     return Flow::goto(SpSummonSingleStep::Fail);
                 }
@@ -597,11 +599,11 @@ impl Duel {
                 Flow::Next
             }
             SpSummonSingleStep::Cost => {
-                for e in std::mem::take(&mut self.core.spsummon_cost_effects) {
+                for e in std::mem::take(&mut self.core.summoning.spsummon_cost_effects) {
                     self.release_oath_relation(e);
                 }
                 if targets.is_none() {
-                    self.core.special_summoning.push(target);
+                    self.core.summoning.special_summoning.push(target);
                 }
                 self.card_enable_field_effect(target, false);
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
@@ -720,9 +722,9 @@ impl Duel {
     /// The `arg.spsummon_cost_effects` bookkeeping of the summon units: the card's `EFFECT_SPSUMMON_COST` effects are
     /// remembered (here on the core, overwritten per card as upstream's per-unit list is) and their operations run.
     fn run_spsummon_cost_operations(&mut self, card: CardId, player: u8) {
-        self.core.spsummon_cost_effects =
+        self.core.summoning.spsummon_cost_effects =
             self.card_filter_effect(card, t(c::EFFECT_SPSUMMON_COST), false);
-        for e in self.core.spsummon_cost_effects.clone() {
+        for e in self.core.summoning.spsummon_cost_effects.clone() {
             if self.effects[e.0 as usize].operation != 0 {
                 self.events
                     .sub_solving_event
@@ -774,18 +776,18 @@ impl Duel {
                 Flow::Next
             }
             SpSummonStep::Prune => {
-                if !self.core.ss_tograve_set.is_empty() {
-                    let set = self.core.ss_tograve_set.clone();
+                if !self.core.summoning.ss_tograve_set.is_empty() {
+                    let set = self.core.summoning.ss_tograve_set.clone();
                     self.send_to_grave(set, c::REASON_RULE as u32, None, None);
                 }
                 Flow::Next
             }
             SpSummonStep::Announce => {
-                self.core.ss_tograve_set.clear();
+                self.core.summoning.ss_tograve_set.clear();
                 let cards = self.groups[targets.0 as usize].container.clone();
                 if cards.is_empty() {
                     self.set_returns_i32(0);
-                    self.core.operated_set.clear();
+                    self.core.selection.operated_set.clear();
                     return Flow::Done;
                 }
                 let (mut tp_seen, mut ntp_seen) = (false, false);
@@ -915,7 +917,7 @@ impl Duel {
             SpSummonStep::Report => {
                 let cards = self.groups[targets.0 as usize].container.clone();
                 self.set_returns_i32(i32::try_from(cards.len()).unwrap_or(i32::MAX));
-                self.core.operated_set = cards;
+                self.core.selection.operated_set = cards;
                 Flow::Done
             }
         }
@@ -938,12 +940,12 @@ impl Duel {
         let mut args = vec![
             CArg::Effect(Some(proc_effect)),
             CArg::Card(card),
-            CArg::Group(self.core.must_use_mats),
-            CArg::Group(self.core.only_use_mats),
+            CArg::Group(self.core.selection.must_use_mats),
+            CArg::Group(self.core.selection.only_use_mats),
         ];
-        if self.core.forced_summon_minc != 0 {
-            args.push(CArg::Int(i64::from(self.core.forced_summon_minc)));
-            args.push(CArg::Int(i64::from(self.core.forced_summon_maxc)));
+        if self.core.selection.forced_summon_minc != 0 {
+            args.push(CArg::Int(i64::from(self.core.selection.forced_summon_minc)));
+            args.push(CArg::Int(i64::from(self.core.selection.forced_summon_maxc)));
         }
         let result = self.check_condition_args(condition, &args);
         self.core.reason_effect = oreason;
@@ -1111,29 +1113,29 @@ impl Duel {
         match state {
             SpSummonRuleStep::Begin => {
                 let saved = (
-                    self.core.must_use_mats,
-                    self.core.only_use_mats,
-                    self.core.forced_summon_minc,
-                    self.core.forced_summon_maxc,
+                    self.core.selection.must_use_mats,
+                    self.core.selection.only_use_mats,
+                    self.core.selection.forced_summon_minc,
+                    self.core.selection.forced_summon_maxc,
                 );
                 let eset = self.card_filter_spsummon_procedure(target, sumplayer, summon_type);
                 let mut eset = eset;
                 eset.extend(self.card_filter_spsummon_procedure_g(target, sumplayer));
                 (
-                    self.core.must_use_mats,
-                    self.core.only_use_mats,
-                    self.core.forced_summon_minc,
-                    self.core.forced_summon_maxc,
+                    self.core.selection.must_use_mats,
+                    self.core.selection.only_use_mats,
+                    self.core.selection.forced_summon_minc,
+                    self.core.selection.forced_summon_maxc,
                 ) = saved;
                 if eset.is_empty() {
                     return Flow::Done;
                 }
-                self.core.select_options = eset
+                self.core.selection.select_options = eset
                     .iter()
                     .map(|&e| self.effects[e.0 as usize].description)
                     .collect();
-                self.core.select_effects = eset;
-                if self.core.select_options.len() == 1 {
+                self.core.selection.select_effects = eset;
+                if self.core.selection.select_options.len() == 1 {
                     self.set_returns_i32(0);
                 } else {
                     self.proc.emplace(Unit::SelectOption { player: sp });
@@ -1144,6 +1146,7 @@ impl Duel {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 let peffect = *self
                     .core
+                    .selection
                     .select_effects
                     .get(choice)
                     .expect("the selected option names a procedure");
@@ -1176,8 +1179,8 @@ impl Duel {
                 self.cards[target.0 as usize].material_cards.clear();
                 if self.effects[proc.0 as usize].operation != 0 {
                     self.core.proc_params = self.forced_material_params(target);
-                    self.core.forced_summon_minc = 0;
-                    self.core.forced_summon_maxc = 0;
+                    self.core.selection.forced_summon_minc = 0;
+                    self.core.selection.forced_summon_maxc = 0;
                     self.events
                         .sub_solving_event
                         .push(crate::chain::TEvent::default());
@@ -1190,8 +1193,8 @@ impl Duel {
                 Flow::Next
             }
             SpSummonRuleStep::Materials => {
-                self.core.must_use_mats = None;
-                self.core.only_use_mats = None;
+                self.core.selection.must_use_mats = None;
+                self.core.selection.only_use_mats = None;
                 let proc = proc_effect.expect("a procedure was chosen");
                 let d = &self.effects[proc.0 as usize];
                 let (mut targetplayer, mut positions) = (sumplayer, c::POS_FACEUP as u32);
@@ -1266,12 +1269,12 @@ impl Duel {
             SpSummonRuleStep::Shuffle => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 for p in [Player::One, Player::Two] {
-                    if self.core.shuffle_hand_check[usize::from(p.id())] {
+                    if self.core.adjust.shuffle_hand_check[usize::from(p.id())] {
                         self.shuffle_hand(p);
                     }
                 }
                 for p in [Player::One, Player::Two] {
-                    if self.core.shuffle_deck_check[usize::from(p.id())] {
+                    if self.core.adjust.shuffle_deck_check[usize::from(p.id())] {
                         self.shuffle_deck(p);
                     }
                 }
@@ -1323,7 +1326,7 @@ impl Duel {
                 Flow::Next
             }
             SpSummonRuleStep::Window => {
-                if self.core.current_chain.is_empty()
+                if self.core.chains.current_chain.is_empty()
                     && self
                         .card_is_affected_by_effect(target, t(c::EFFECT_CANNOT_DISABLE_SPSUMMON))
                         .is_none()
@@ -1361,7 +1364,7 @@ impl Duel {
                     return Flow::goto(SpSummonRuleStep::Oath);
                 }
                 // negated (`Duel.NegateSummon`)
-                for e in self.core.spsummon_cost_effects.clone() {
+                for e in self.core.summoning.spsummon_cost_effects.clone() {
                     self.remove_oath_effect(e);
                 }
                 if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
@@ -1382,7 +1385,7 @@ impl Duel {
             SpSummonRuleStep::Oath => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 self.release_oath_relation(proc);
-                for e in std::mem::take(&mut self.core.spsummon_cost_effects) {
+                for e in std::mem::take(&mut self.core.summoning.spsummon_cost_effects) {
                     self.release_oath_relation(e);
                 }
                 let k = &mut self.cards[target.0 as usize];
@@ -1459,7 +1462,7 @@ impl Duel {
                     0,
                 );
                 self.process_instant_event();
-                if self.core.current_chain.is_empty() {
+                if self.core.chains.current_chain.is_empty() {
                     self.adjust_all();
                     self.core.hint_timing[usize::from(sumplayer)] |= timing::SPSUMMON;
                     self.proc.emplace(Unit::PointEvent {
@@ -1629,7 +1632,7 @@ impl Duel {
                 if self.field.is_flag(c::DUEL_SPSUMMON_ONCE_OLD_NEGATE) {
                     self.count_spsummon_once_codes(sumplayer, &container);
                 }
-                if self.core.current_chain.is_empty() {
+                if self.core.chains.current_chain.is_empty() {
                     let mut cset = Vec::new();
                     for &pcard in &container {
                         let k = &mut self.cards[pcard.0 as usize];
@@ -1688,7 +1691,7 @@ impl Duel {
                         self.remove_oath_effect(proc);
                         self.dec_oath_procedure_count(proc, sumplayer);
                     }
-                    for e in self.core.spsummon_cost_effects.clone() {
+                    for e in self.core.summoning.spsummon_cost_effects.clone() {
                         self.remove_oath_effect(e);
                     }
                     self.proc.emplace(Unit::PointEvent {
@@ -1704,7 +1707,7 @@ impl Duel {
                 let proc = proc_effect.expect("a procedure was chosen");
                 let g = group.expect("the group was created at step 20");
                 self.release_oath_relation(proc);
-                for e in std::mem::take(&mut self.core.spsummon_cost_effects) {
+                for e in std::mem::take(&mut self.core.summoning.spsummon_cost_effects) {
                     self.release_oath_relation(e);
                 }
                 for pcard in self.groups[g.0 as usize].container.clone() {
@@ -1759,7 +1762,7 @@ impl Duel {
                     0,
                 );
                 self.process_instant_event();
-                if self.core.current_chain.is_empty() {
+                if self.core.chains.current_chain.is_empty() {
                     self.adjust_all();
                     self.core.hint_timing[usize::from(sumplayer)] |= timing::SPSUMMON;
                     self.proc.emplace(Unit::PointEvent {
@@ -1774,7 +1777,7 @@ impl Duel {
         }
     }
 
-    /// `++core.spsummon_once_map[player][code]` once per distinct `spsummon_code` among the cards.
+    /// `++core.summoning.spsummon_once_map[player][code]` once per distinct `spsummon_code` among the cards.
     fn count_spsummon_once_codes(&mut self, player: u8, cards: &[CardId]) {
         let mut codes: Vec<u32> = cards
             .iter()
@@ -1784,7 +1787,7 @@ impl Duel {
         codes.sort_unstable();
         codes.dedup();
         for code in codes {
-            *self.core.spsummon_once_map[usize::from(player)]
+            *self.core.summoning.spsummon_once_map[usize::from(player)]
                 .entry(code)
                 .or_insert(0) += 1;
         }
@@ -1896,15 +1899,15 @@ impl Duel {
         match state {
             SpSummonRuleGroupStep::Choose => {
                 let found = self.procedure_group_candidates(sumplayer, summon_type, false);
-                self.core.select_options = found
+                self.core.selection.select_options = found
                     .iter()
                     .map(|&e| self.effects[e.0 as usize].description)
                     .collect();
-                self.core.select_effects = found;
-                if self.core.select_options.is_empty() {
+                self.core.selection.select_effects = found;
+                if self.core.selection.select_options.is_empty() {
                     return Flow::Done;
                 }
-                if self.core.select_options.len() == 1 {
+                if self.core.selection.select_options.len() == 1 {
                     self.set_returns_i32(0);
                 } else {
                     self.proc.emplace(Unit::SelectOption {
@@ -1917,6 +1920,7 @@ impl Duel {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 let peffect = *self
                     .core
+                    .selection
                     .select_effects
                     .get(choice)
                     .expect("the selected option names a procedure");
@@ -1945,15 +1949,15 @@ impl Duel {
     fn forced_material_params(&self, target: CardId) -> Vec<super::ProcParam> {
         let mut v = vec![
             super::ProcParam::Card(target),
-            super::ProcParam::Group(self.core.must_use_mats),
-            super::ProcParam::Group(self.core.only_use_mats),
+            super::ProcParam::Group(self.core.selection.must_use_mats),
+            super::ProcParam::Group(self.core.selection.only_use_mats),
         ];
-        if self.core.forced_summon_minc != 0 {
+        if self.core.selection.forced_summon_minc != 0 {
             v.push(super::ProcParam::Int(i64::from(
-                self.core.forced_summon_minc,
+                self.core.selection.forced_summon_minc,
             )));
             v.push(super::ProcParam::Int(i64::from(
-                self.core.forced_summon_maxc,
+                self.core.selection.forced_summon_maxc,
             )));
         }
         v

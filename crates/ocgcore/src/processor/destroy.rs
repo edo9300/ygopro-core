@@ -5,7 +5,7 @@
 //! `card::check_indestructable_by_effect`, `field::operation_replace`. The battle variant (`Destroy` step 10,
 //! `OperationReplace` steps 10 and up) is not ported: the battle code asserts that no such effect exists.
 
-use super::{timing, Flow, Unit, DestroyReplaceStep, DestroyStep, Step};
+use super::{timing, DestroyReplaceStep, DestroyStep, Flow, Step, Unit};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::chain::PLAYER_NONE;
@@ -128,7 +128,12 @@ impl Duel {
     }
 
     /// Upstream: `field::operation_replace(type, step, targets)`.
-    pub(crate) fn operation_replace(&mut self, code: u64, start: DestroyReplaceStep, group: GroupId) {
+    pub(crate) fn operation_replace(
+        &mut self,
+        code: u64,
+        start: DestroyReplaceStep,
+        group: GroupId,
+    ) {
         let is_destroy = code == c::EFFECT_DESTROY_REPLACE;
         let tp = self.infos.turn_player.id();
         let mut opponents = Vec::new();
@@ -180,7 +185,7 @@ impl Duel {
         let mut chain = crate::chain::Chain::new(e);
         chain.triggering_player = evt.event_player;
         chain.evt = evt.clone();
-        self.core.continuous_chain.push(chain);
+        self.core.chains.continuous_chain.push(chain);
         self.events.solving_event.insert(0, evt.clone());
         self.events.sub_solving_event.push(evt);
         let player = self.effect_handler_player(e);
@@ -199,15 +204,15 @@ impl Duel {
         // step 15 and 16 (`replace_effect` is null) run the operations the battle variant deferred
         if state == DestroyReplaceStep::Deferred || state == DestroyReplaceStep::DeferredPop {
             if state == DestroyReplaceStep::DeferredPop {
-                self.core.continuous_chain.pop();
+                self.core.chains.continuous_chain.pop();
                 return Flow::goto(DestroyReplaceStep::Deferred);
             }
-            if self.core.desrep_chain.is_empty() {
+            if self.core.chains.desrep_chain.is_empty() {
                 return Flow::Done;
             }
-            let chain = self.core.desrep_chain.remove(0);
+            let chain = self.core.chains.desrep_chain.remove(0);
             let (reffect, evt) = (chain.triggering_effect, chain.evt.clone());
-            self.core.continuous_chain.push(chain);
+            self.core.chains.continuous_chain.push(chain);
             if self.effects[reffect.0 as usize].operation == 0 {
                 return Flow::Next;
             }
@@ -258,14 +263,15 @@ impl Duel {
                     }
                 };
                 if !self.effect_is_activateable(replace_effect, hp, &evt, [false; 5])
-                    || (state == DestroyReplaceStep::BattleCheckB && self.effects[replace_effect.0 as usize].value == 0)
+                    || (state == DestroyReplaceStep::BattleCheckB
+                        && self.effects[replace_effect.0 as usize].value == 0)
                 {
                     return Flow::Done;
                 }
                 let mut chain = crate::chain::Chain::new(replace_effect);
                 chain.triggering_player = evt.event_player;
                 chain.evt = evt.clone();
-                self.core.continuous_chain.push(chain);
+                self.core.chains.continuous_chain.push(chain);
                 self.events.sub_solving_event.push(evt);
                 self.proc.emplace(Unit::ExecuteTarget {
                     effect: replace_effect,
@@ -280,26 +286,26 @@ impl Duel {
                         self.group_remove(group, target);
                         self.restore_temp_reason(target);
                         if is_destroy {
-                            self.core.destroy_canceled.push(target);
+                            self.core.chains.destroy_canceled.push(target);
                         }
                     } else {
                         for card in self.group_cards_of(group) {
                             if self.effect_get_value(replace_effect, Some(card), &[]) != 0 {
                                 self.restore_temp_reason(card);
                                 if is_destroy {
-                                    self.core.destroy_canceled.push(card);
+                                    self.core.chains.destroy_canceled.push(card);
                                 }
                                 self.group_remove(group, card);
                             }
                         }
                     }
                     self.effect_dec_count(replace_effect, hp);
-                    if let Some(front) = self.core.continuous_chain.first().cloned() {
-                        self.core.desrep_chain.push(front);
+                    if let Some(front) = self.core.chains.continuous_chain.first().cloned() {
+                        self.core.chains.desrep_chain.push(front);
                     }
                 }
-                if !self.core.continuous_chain.is_empty() {
-                    self.core.continuous_chain.remove(0);
+                if !self.core.chains.continuous_chain.is_empty() {
+                    self.core.chains.continuous_chain.remove(0);
                 }
                 Flow::Done
             }
@@ -334,7 +340,7 @@ impl Duel {
                         self.group_remove(group, target);
                         self.restore_temp_reason(target);
                         if is_destroy {
-                            self.core.destroy_canceled.push(target);
+                            self.core.chains.destroy_canceled.push(target);
                         }
                     }
                     self.effect_dec_count(replace_effect, hp);
@@ -361,7 +367,7 @@ impl Duel {
                 Flow::Next
             }
             DestroyReplaceStep::Pop | DestroyReplaceStep::GroupPop => {
-                self.core.continuous_chain.pop();
+                self.core.chains.continuous_chain.pop();
                 if !self.events.solving_event.is_empty() {
                     self.events.solving_event.remove(0);
                 }
@@ -401,7 +407,7 @@ impl Duel {
                         {
                             self.restore_temp_reason(card);
                             if is_destroy {
-                                self.core.destroy_canceled.push(card);
+                                self.core.chains.destroy_canceled.push(card);
                             }
                             self.group_remove(group, card);
                         }
@@ -412,7 +418,9 @@ impl Duel {
                     Flow::goto(DestroyReplaceStep::GroupPop)
                 }
             }
-            DestroyReplaceStep::Finish | DestroyReplaceStep::Deferred | DestroyReplaceStep::DeferredPop => Flow::Done,
+            DestroyReplaceStep::Finish
+            | DestroyReplaceStep::Deferred
+            | DestroyReplaceStep::DeferredPop => Flow::Done,
         }
     }
 
@@ -502,7 +510,10 @@ impl Duel {
                 is_destroy: true,
             };
             if battle {
-                self.proc.emplace_at(unit, super::Step::index(super::DestroyReplaceStep::BattleCheck));
+                self.proc.emplace_at(
+                    unit,
+                    super::Step::index(super::DestroyReplaceStep::BattleCheck),
+                );
             } else {
                 self.proc.emplace(unit);
             }
@@ -642,7 +653,7 @@ impl Duel {
                         }
                         if sub {
                             self.restore_temp_reason(pcard);
-                            self.core.destroy_canceled.push(pcard);
+                            self.core.chains.destroy_canceled.push(pcard);
                             substituted.push(pcard);
                         }
                     }
@@ -695,7 +706,7 @@ impl Duel {
                 Flow::Next
             }
             DestroyStep::Cancel => {
-                for pcard in std::mem::take(&mut self.core.destroy_canceled) {
+                for pcard in std::mem::take(&mut self.core.chains.destroy_canceled) {
                     self.cards[pcard.0 as usize].status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
                 }
                 Flow::Next
@@ -703,7 +714,7 @@ impl Duel {
             DestroyStep::Check => {
                 if targets.is_empty() {
                     self.set_returns_i32(0);
-                    self.core.operated_set.clear();
+                    self.core.selection.operated_set.clear();
                     return Flow::Done;
                 }
                 let mut cv = targets.clone();
@@ -772,7 +783,11 @@ impl Duel {
                     }
                 }
                 let sendtargets = self.new_event_group(targets.clone());
-                self.operation_replace(c::EFFECT_SEND_REPLACE, DestroyReplaceStep::Group, sendtargets);
+                self.operation_replace(
+                    c::EFFECT_SEND_REPLACE,
+                    DestroyReplaceStep::Group,
+                    sendtargets,
+                );
                 let mut unit = Unit::send_to(
                     targets.clone(),
                     reason_effect,
@@ -783,7 +798,8 @@ impl Duel {
                     *selfdes = u64::from(rp) == c::PLAYER_SELFDES;
                     *group = Some(sendtargets);
                 }
-                self.proc.emplace_at(unit, super::Step::index(super::SendToStep::Replace));
+                self.proc
+                    .emplace_at(unit, super::Step::index(super::SendToStep::Replace));
                 Flow::Next
             }
             DestroyStep::BattleBegin => {
@@ -866,22 +882,26 @@ impl Duel {
                             let handler = self
                                 .effect_get_handler(peff)
                                 .expect("a substitute effect has a handler");
-                            if !self.core.battle_destroy_rep.contains(&handler) {
-                                self.core.battle_destroy_rep.push(handler);
+                            if !self.core.battle.battle_destroy_rep.contains(&handler) {
+                                self.core.battle.battle_destroy_rep.push(handler);
                             }
                             sub = true;
                         }
                     }
                     if sub {
                         self.restore_temp_reason(pcard);
-                        self.core.destroy_canceled.push(pcard);
+                        self.core.chains.destroy_canceled.push(pcard);
                         substituted.push(pcard);
                     }
                 }
                 targets.retain(|k| !gone.contains(k) && !substituted.contains(k));
                 self.groups[g.0 as usize].container = targets.clone();
                 if !targets.is_empty() {
-                    self.operation_replace(c::EFFECT_DESTROY_REPLACE, DestroyReplaceStep::BattleCheckB, g);
+                    self.operation_replace(
+                        c::EFFECT_DESTROY_REPLACE,
+                        DestroyReplaceStep::BattleCheckB,
+                        g,
+                    );
                 }
                 Flow::Next
             }
@@ -897,19 +917,19 @@ impl Duel {
                 Flow::Next
             }
             DestroyStep::BattleCancel => {
-                for pcard in std::mem::take(&mut self.core.destroy_canceled) {
+                for pcard in std::mem::take(&mut self.core.chains.destroy_canceled) {
                     self.cards[pcard.0 as usize].status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
                 }
                 Flow::Done
             }
             DestroyStep::Finish => {
-                self.core.operated_set = targets
+                self.core.selection.operated_set = targets
                     .iter()
                     .copied()
                     .filter(|&id| self.cards[id.0 as usize].reason & c::REASON_REPLACE as u32 == 0)
                     .collect();
                 self.set_returns_i32(
-                    i32::try_from(self.core.operated_set.len()).unwrap_or(i32::MAX),
+                    i32::try_from(self.core.selection.operated_set.len()).unwrap_or(i32::MAX),
                 );
                 Flow::Done
             }

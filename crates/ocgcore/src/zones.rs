@@ -281,7 +281,7 @@ impl Duel {
                 }
                 self.events
                     .sub_solving_event
-                    .push(self.core.nil_event.clone());
+                    .push(self.core.triggers.nil_event.clone());
                 let player = self.effect_handler_player(e);
                 self.proc
                     .emplace(Unit::ExecuteOperation { effect: e, player });
