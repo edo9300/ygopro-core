@@ -9,7 +9,7 @@
 use crate::api::{Duel, Host, LogKind};
 use crate::ids::{CardId, EffectId, GroupId};
 use crate::processor::Flow;
-use crate::processor::Unit;
+use crate::processor::{AddChainStep, SolveChainStep, SolveContinuousStep, Unit};
 use crate::script::lua::{CoroutineStep, ObjHandle, Param};
 use crate::types::constants as c;
 use std::collections::HashMap;
@@ -2065,15 +2065,15 @@ impl Duel {
         &mut self,
         reason_effect: &mut Option<EffectId>,
         reason_player: &mut u8,
-        step: u16,
+        state: SolveContinuousStep,
     ) -> Flow {
         let ends_conti = |d: &crate::script::effect::EffectData| {
             d.flag[0] & eflag::DELAY != 0
                 || (u64::from(d.code) & 0xffff_f000 == 0
                     && u64::from(d.code) & (c::EVENT_PHASE | c::EVENT_PHASE_START) != 0)
         };
-        match step {
-            0 => {
+        match state {
+            SolveContinuousStep::Begin => {
                 let sub = std::mem::take(&mut self.core.sub_solving_continuous);
                 for ch in sub.into_iter().rev() {
                     self.core.solving_continuous.insert(0, ch);
@@ -2105,8 +2105,8 @@ impl Duel {
                 });
                 Flow::Next
             }
-            1 => Flow::Next,
-            2 => {
+            SolveContinuousStep::Wait => Flow::Next,
+            SolveContinuousStep::Select => {
                 let (e, clit_player) = (
                     self.core.solving_continuous[0].triggering_effect,
                     self.core.solving_continuous[0].triggering_player,
@@ -2123,7 +2123,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            3 => {
+            SolveContinuousStep::Resolve => {
                 let e = self.core.solving_continuous[0].triggering_effect;
                 self.core.reason_effect = *reason_effect;
                 self.core.reason_player = *reason_player;
@@ -2136,7 +2136,7 @@ impl Duel {
                 }
                 Flow::Done
             }
-            4 => {
+            SolveContinuousStep::Clean => {
                 let tp = self.infos.turn_player.id();
                 if self.core.conti_player == PLAYER_NONE {
                     self.core.conti_player = tp;
@@ -2175,7 +2175,7 @@ impl Duel {
                 }
                 Flow::Done
             }
-            _ => Flow::Done,
+            SolveContinuousStep::Finish => Flow::Done,
         }
     }
 
@@ -2388,9 +2388,9 @@ impl Duel {
 
     /// Upstream: `field::process(Processors::AddChain&)`, for effects that are not
     /// `EFFECT_TYPE_ACTIVATE`. Step 5 (`SelectOption` of alternatives) is never reached.
-    pub(crate) fn add_chain(&mut self, step: u16) -> Flow {
-        match step {
-            0 => {
+    pub(crate) fn add_chain(&mut self, state: AddChainStep) -> Flow {
+        match state {
+            AddChainStep::Begin => {
                 if self.core.new_chains.is_empty() {
                     return Flow::Done;
                 }
@@ -2398,11 +2398,11 @@ impl Duel {
                 self.core.is_activated_effect = false;
                 // an activation first looks for effects that allow it out of the usual place
                 if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0 {
-                    return Flow::Jump(9);
+                    return Flow::goto(AddChainStep::Continuous);
                 }
                 Flow::Next
             }
-            1 => {
+            AddChainStep::Check => {
                 let player = self.core.new_chains[0].triggering_player;
                 let te = self.core.new_chains[0].triggering_effect;
                 for peff in self.filter_player_effect(player, c::EFFECT_ACTIVATE_COST) {
@@ -2503,7 +2503,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            2 => {
+            AddChainStep::Activate => {
                 let mut clit = self.core.new_chains.remove(0);
                 let e = clit.triggering_effect;
                 let handler = self
@@ -2598,7 +2598,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            3 => {
+            AddChainStep::Limit => {
                 let clit = self.core.current_chain.last().expect("chained");
                 let (player, e) = (clit.triggering_player, clit.triggering_effect);
                 if !self.field.is_flag(c::DUEL_USE_TRAPS_IN_NEW_CHAIN)
@@ -2625,11 +2625,11 @@ impl Duel {
                 }
                 Flow::Next
             }
-            4 => {
+            AddChainStep::Reserve => {
                 if self.returns_i32() == 0 {
                     self.core.select_chains.clear();
                     self.core.select_options.clear();
-                    return Flow::Jump(5);
+                    return Flow::goto(AddChainStep::Cost);
                 }
                 if self.core.select_chains.len() > 1 {
                     let player = self
@@ -2646,7 +2646,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            5 => {
+            AddChainStep::Pick => {
                 // the Continuous Trap's own trigger or quick effect takes the activation's place
                 let picked = usize::try_from(self.returns_i32()).unwrap_or(0);
                 let ch = self.core.select_chains[picked].clone();
@@ -2695,7 +2695,7 @@ impl Duel {
                     .expect("a chain hint effect is always registrable");
                 Flow::Next
             }
-            6 => {
+            AddChainStep::Cost => {
                 let clit = self.core.current_chain.last().expect("chained").clone();
                 let e = clit.triggering_effect;
                 if self.effects[e.0 as usize].cost != 0 {
@@ -2707,7 +2707,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            7 => {
+            AddChainStep::Target => {
                 let clit = self.core.current_chain.last().expect("chained").clone();
                 let e = clit.triggering_effect;
                 if self.effects[e.0 as usize].target != 0 {
@@ -2719,7 +2719,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            8 => {
+            AddChainStep::Announce => {
                 self.break_effect(false);
                 let clit = self.core.current_chain.last().expect("chained").clone();
                 let e = clit.triggering_effect;
@@ -2822,7 +2822,7 @@ impl Duel {
                 self.adjust_all();
                 Flow::Done
             }
-            10 => {
+            AddChainStep::Continuous => {
                 self.core.is_activated_effect = true;
                 let e = self.core.new_chains[0].triggering_effect;
                 let handler = self
@@ -2861,7 +2861,7 @@ impl Duel {
                     }
                 }
                 if ecode == 0 {
-                    return Flow::Jump(0);
+                    return Flow::goto(AddChainStep::Check);
                 }
                 // the out-of-place activation allowances: the ones with a function value or a count limit are offered (and spent) one at a time
                 self.core.select_effects_opt.clear();
@@ -2883,7 +2883,7 @@ impl Duel {
                         }
                     }
                     if self.core.select_options.is_empty() {
-                        return Flow::Jump(0);
+                        return Flow::goto(AddChainStep::Check);
                     }
                     if has_no_side_effect_effs {
                         self.core.select_options.insert(0, 99);
@@ -2899,7 +2899,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            11 => {
+            AddChainStep::Loop => {
                 let e = self.core.new_chains[0].triggering_effect;
                 let handler = self
                     .effect_get_handler(e)
@@ -2921,9 +2921,9 @@ impl Duel {
                         );
                     }
                 }
-                Flow::Jump(0)
+                Flow::goto(AddChainStep::Check)
             }
-            _ => Flow::Done,
+            AddChainStep::Finish => Flow::Done,
         }
     }
 
@@ -2935,17 +2935,17 @@ impl Duel {
         skip_trigger: bool,
         skip_freechain: bool,
         skip_new: bool,
-        step: u16,
+        state: SolveChainStep,
     ) -> Flow {
-        if self.core.current_chain.is_empty() && step == 0 {
+        if self.core.current_chain.is_empty() && state == SolveChainStep::Begin {
             return Flow::Done;
         }
         let Some(cait) = self.core.current_chain.last().cloned() else {
-            return self.solve_chain_tail(skip_trigger, skip_freechain, skip_new, step);
+            return self.solve_chain_tail(skip_trigger, skip_freechain, skip_new, state);
         };
         let e = cait.triggering_effect;
-        match step {
-            0 => {
+        match state {
+            SolveChainStep::Begin => {
                 emit!(self, |w| {
                     w.u8(c::MSG_CHAIN_SOLVING as u8).u8(cait.chain_count);
                 });
@@ -2966,7 +2966,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            1 => {
+            SolveChainStep::Disable => {
                 if cait.flag & CHAIN_DISABLE_ACTIVATE != 0
                     && self.is_chain_negatable(cait.chain_count)
                 {
@@ -3007,7 +3007,7 @@ impl Duel {
                         chaincount,
                     );
                     self.process_instant_event();
-                    return Flow::Jump(9);
+                    return Flow::goto(SolveChainStep::Solved);
                 }
                 self.core
                     .current_chain
@@ -3030,7 +3030,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            2 => {
+            SolveChainStep::Handler => {
                 let handler = self
                     .effect_get_handler(e)
                     .expect("a chained effect has a handler");
@@ -3038,7 +3038,7 @@ impl Duel {
                     .relate_effect
                     .contains(&(e, cait.chain_id));
                 if cait.flag & CHAIN_CONTINUOUS_CARD != 0 && !related {
-                    return Flow::Jump(3);
+                    return Flow::goto(SolveChainStep::Cleanup);
                 }
                 if u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0
                     && related
@@ -3087,12 +3087,12 @@ impl Duel {
                             u32::from(cait.chain_count),
                         );
                         self.process_instant_event();
-                        return Flow::Jump(3);
+                        return Flow::goto(SolveChainStep::Cleanup);
                     }
                 }
                 Flow::Next
             }
-            3 => {
+            SolveChainStep::Operate => {
                 let handler = self
                     .effect_get_handler(e)
                     .expect("a chained effect has a handler");
@@ -3123,7 +3123,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            4 => {
+            SolveChainStep::Cleanup => {
                 // `core.special_summoning.clear(); core.equiping_cards.clear();`
                 self.core.equiping_cards.clear();
                 if cait.backed_up_operation != 0 {
@@ -3144,7 +3144,7 @@ impl Duel {
                 );
                 Flow::Next
             }
-            5 => {
+            SolveChainStep::Finish => {
                 self.core.chain_solving = false;
                 // continuous effects with `EFFECT_FLAG_DELAY` that were queued while the chain link was resolving run now
                 let tp = self.infos.turn_player.id();
@@ -3179,9 +3179,9 @@ impl Duel {
                 );
                 self.adjust_disable_check_list();
                 self.process_instant_event();
-                Flow::Jump(9)
+                Flow::goto(SolveChainStep::Solved)
             }
-            10 => {
+            SolveChainStep::Solved => {
                 emit!(self, |w| {
                     w.u8(c::MSG_CHAIN_SOLVED as u8).u8(cait.chain_count);
                 });
@@ -3259,7 +3259,7 @@ impl Duel {
                 self.release_reserved_summon();
                 Flow::Restart
             }
-            _ => self.solve_chain_tail(skip_trigger, skip_freechain, skip_new, step),
+            _ => self.solve_chain_tail(skip_trigger, skip_freechain, skip_new, state),
         }
     }
 
@@ -3291,10 +3291,10 @@ impl Duel {
         skip_trigger: bool,
         skip_freechain: bool,
         skip_new: bool,
-        step: u16,
+        state: SolveChainStep,
     ) -> Flow {
-        match step {
-            11 => {
+        match state {
+            SolveChainStep::LeaveConfirm => {
                 let cards = &self.cards;
                 self.core.leave_confirmed.retain(|id| {
                     cards[id.0 as usize].status & c::STATUS_LEAVE_CONFIRMED as u32 != 0
@@ -3305,7 +3305,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            12 => {
+            SolveChainStep::Events => {
                 let moved = std::mem::take(&mut self.events.point_event);
                 self.events.used_event.extend(moved);
                 emit!(self, |w| {
@@ -3315,7 +3315,7 @@ impl Duel {
                 self.release_reserved(true);
                 Flow::Next
             }
-            13 => {
+            SolveChainStep::ChainEnd => {
                 self.core.just_sent_cards.clear();
                 self.raise_event(None, c::EVENT_CHAIN_END as u32, None, 0, 0, 0, 0);
                 self.process_instant_event();

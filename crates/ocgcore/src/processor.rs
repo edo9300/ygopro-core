@@ -986,6 +986,26 @@ steps! {
     QuickStep { Begin, Choose, Gate, Run, Finish }
 }
 
+steps! {
+    /// `AddChain`: put the next pending effect on the chain.
+    AddChainStep { Begin, Check, Activate, Limit, Reserve, Pick, Cost, Target, Announce, Continuous = 10, Loop, Finish }
+}
+
+steps! {
+    /// `SolveContinuous`.
+    SolveContinuousStep { Begin, Wait, Select, Resolve, Clean, Finish }
+}
+
+steps! {
+    /// `RefreshLoc`: ask which zones to disable.
+    RefreshLocStep { Begin, Ask, Take, Extra, TakeExtra, Spell, TakeSpell, Finish }
+}
+
+steps! {
+    /// `SolveChain`: resolve the top chain link, then close the chain.
+    SolveChainStep { Begin, Disable, Handler, Operate, Cleanup, Finish, Solved = 10, LeaveConfirm, Events, ChainEnd, Done }
+}
+
 /// What a handler decided. Upstream: the `bool` the handlers return.
 pub(crate) enum Flow {
     /// Unit finished (`TRUE`): pop it.
@@ -1653,12 +1673,12 @@ impl Duel {
     fn run(&mut self, unit: &mut Unit, step: u16) -> Flow {
         match unit {
             Unit::Startup => self.startup(StartupStep::at(step)),
-            Unit::AddChain => self.add_chain(step),
+            Unit::AddChain => self.add_chain(AddChainStep::at(step)),
             Unit::SolveChain {
                 skip_trigger,
                 skip_freechain,
                 skip_new,
-            } => self.solve_chain(*skip_trigger, *skip_freechain, *skip_new, step),
+            } => self.solve_chain(*skip_trigger, *skip_freechain, *skip_new, SolveChainStep::at(step)),
             Unit::ExecuteCost { effect, player } => self.execute_cost(*effect, *player, step),
             Unit::ExecuteOperation { effect, player } => {
                 self.execute_operation(*effect, *player, step)
@@ -1668,7 +1688,7 @@ impl Duel {
             Unit::SolveContinuous {
                 reason_effect,
                 reason_player,
-            } => self.solve_continuous(reason_effect, reason_player, step),
+            } => self.solve_continuous(reason_effect, reason_player, SolveContinuousStep::at(step)),
             Unit::Turn {
                 turn_player,
                 has_performed_second_battle_phase,
@@ -2077,7 +2097,7 @@ impl Duel {
                 disfield,
                 extra_mzone,
                 extra_szone,
-                step,
+                RefreshLocStep::at(step),
             ),
             Unit::TrapMonsterAdjust {
                 to_grave,

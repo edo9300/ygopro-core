@@ -6,7 +6,7 @@
 
 use crate::api::{Duel, Host};
 use crate::ids::{CardId, EffectId};
-use crate::processor::{Flow, Unit};
+use crate::processor::{Flow, RefreshLocStep, Unit};
 use crate::script::lua::Param;
 use crate::types::constants as c;
 use crate::types::Player;
@@ -226,12 +226,12 @@ impl Duel {
         disfield: &mut Vec<EffectId>,
         extra_mzone: &mut Vec<EffectId>,
         extra_szone: &mut Vec<EffectId>,
-        step: u16,
+        state: RefreshLocStep,
     ) -> Flow {
         // `field::field_used_count`: the number of set bits
         let used = |mask: u32| mask.count_ones() as i32;
-        match step {
-            0 => {
+        match state {
+            RefreshLocStep::Begin => {
                 if self.field.is_flag(c::DUEL_3_COLUMNS_FIELD) {
                     self.field.players[0].used_location |= 0x1111;
                     self.field.players[1].used_location |= 0x1111;
@@ -269,15 +269,15 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            RefreshLocStep::Ask => {
                 if disfield.is_empty() {
-                    return Flow::Jump(2);
+                    return Flow::goto(RefreshLocStep::Extra);
                 }
                 let e = disfield.remove(0);
                 *current = Some(e);
                 if self.effects[e.0 as usize].operation == 0 {
                     self.effects[e.0 as usize].value = 0x80;
-                    return Flow::Jump(0);
+                    return Flow::goto(RefreshLocStep::Ask);
                 }
                 self.events
                     .sub_solving_event
@@ -287,7 +287,7 @@ impl Duel {
                     .emplace(Unit::ExecuteOperation { effect: e, player });
                 Flow::Next
             }
-            2 => {
+            RefreshLocStep::Take => {
                 let mut disabled = self.returns_i32() as u32 & 0xff7f_ff7f;
                 if disabled == 0 {
                     disabled = 0x80;
@@ -303,11 +303,11 @@ impl Duel {
                     self.field.players[0].disabled_location |= (disabled >> 16) & 0xff7f;
                 }
                 self.set_returns_i32(disabled as i32);
-                Flow::Jump(0)
+                Flow::goto(RefreshLocStep::Ask)
             }
-            3 => {
+            RefreshLocStep::Extra => {
                 if extra_mzone.is_empty() {
-                    return Flow::Jump(4);
+                    return Flow::goto(RefreshLocStep::Spell);
                 }
                 let e = extra_mzone.remove(0);
                 *current = Some(e);
@@ -315,7 +315,7 @@ impl Duel {
                 let pf = &self.field.players[usize::from(p)];
                 let mzone_flag = (pf.disabled_location | pf.used_location) & 0x1f;
                 if mzone_flag == 0x1f {
-                    return Flow::Jump(4);
+                    return Flow::goto(RefreshLocStep::Spell);
                 }
                 let val = self.effect_get_value(e, None, &[]) as i32;
                 let mut count = (val & 0xffff) - used(((val >> 16) & 0x1f) as u32);
@@ -333,7 +333,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            4 => {
+            RefreshLocStep::TakeExtra => {
                 let mut mzone_flag = 0u32;
                 for i in 0..usize::from(*dis_count) {
                     mzone_flag |= 1u32 << self.returns_byte(i * 3 + 2);
@@ -343,11 +343,11 @@ impl Duel {
                 self.field.players[p].disabled_location |= mzone_flag;
                 let d = &mut self.effects[e.0 as usize];
                 d.value = (d.value as u32 | (mzone_flag << 16)) as i32;
-                Flow::Jump(2)
+                Flow::goto(RefreshLocStep::Extra)
             }
-            5 => {
+            RefreshLocStep::Spell => {
                 if extra_szone.is_empty() {
-                    return Flow::Jump(6);
+                    return Flow::goto(RefreshLocStep::Finish);
                 }
                 let e = extra_szone.remove(0);
                 *current = Some(e);
@@ -355,7 +355,7 @@ impl Duel {
                 let pf = &self.field.players[usize::from(p)];
                 let szone_flag = ((pf.disabled_location | pf.used_location) >> 8) & 0x1f;
                 if szone_flag == 0x1f {
-                    return Flow::Jump(6);
+                    return Flow::goto(RefreshLocStep::Finish);
                 }
                 let val = self.effect_get_value(e, None, &[]) as i32;
                 let mut count = ((val & 0xffff) - used(((val >> 16) & 0x1f) as u32)) as u32;
@@ -373,7 +373,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            6 => {
+            RefreshLocStep::TakeSpell => {
                 let mut szone_flag = 0u32;
                 for i in 0..usize::from(*dis_count) {
                     szone_flag |= 1u32 << self.returns_byte(i * 3 + 2);
@@ -383,9 +383,9 @@ impl Duel {
                 self.field.players[p].disabled_location |= szone_flag << 8;
                 let d = &mut self.effects[e.0 as usize];
                 d.value = (d.value as u32 | (szone_flag << 16)) as i32;
-                Flow::Jump(4)
+                Flow::goto(RefreshLocStep::Spell)
             }
-            _ => {
+            RefreshLocStep::Finish => {
                 let d1 = self.field.players[1].disabled_location;
                 self.field.players[0].disabled_location |=
                     (((d1 >> 5) & 1) << 6) | (((d1 >> 6) & 1) << 5);
