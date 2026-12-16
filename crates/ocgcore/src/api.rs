@@ -3043,7 +3043,7 @@ impl Duel {
 
     pub(crate) fn rd_complete(&mut self) {
         for unit in std::mem::take(&mut self.core.recover_damage_reserve) {
-            self.proc.emplace_at(unit, 1);
+            self.proc.emplace_at(unit, crate::processor::Step::index(crate::processor::LpChangeStep::Apply));
         }
     }
 

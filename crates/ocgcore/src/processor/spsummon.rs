@@ -9,7 +9,7 @@
 //! `EFFECT_SPSUMMON_COST`, `EFFECT_DEVINE_LIGHT`, the special-summon count limits, custom activity
 //! counters and summon materials.
 
-use super::{timing, Flow, Unit, SpSummonSingleStep, SpSummonStep, SpSummonRuleGroupStep};
+use super::{timing, Flow, Unit, SpSummonSingleStep, SpSummonStep, SpSummonRuleGroupStep, SpSummonRuleStep};
 use crate::api::Duel;
 use crate::chain::PLAYER_NONE;
 use crate::effects::CArg;
@@ -1105,11 +1105,11 @@ impl Duel {
         is_mid_chain: bool,
         group: &mut Option<GroupId>,
         it: &mut usize,
-        step: u16,
+        state: SpSummonRuleStep,
     ) -> Flow {
         let sp = Player::from_id(sumplayer).expect("a summoning player is 0 or 1");
-        match step {
-            0 => {
+        match state {
+            SpSummonRuleStep::Begin => {
                 let saved = (
                     self.core.must_use_mats,
                     self.core.only_use_mats,
@@ -1140,7 +1140,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            SpSummonRuleStep::Choice => {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 let peffect = *self
                     .core
@@ -1149,7 +1149,7 @@ impl Duel {
                     .expect("the selected option names a procedure");
                 *proc_effect = Some(peffect);
                 if u64::from(self.effects[peffect.0 as usize].code) == c::EFFECT_SPSUMMON_PROC_G {
-                    return Flow::Jump(19);
+                    return Flow::goto(SpSummonRuleStep::GroupBegin);
                 }
                 self.set_returns_i32(1);
                 if self.effects[peffect.0 as usize].target != 0 {
@@ -1164,14 +1164,14 @@ impl Duel {
                 }
                 Flow::Next
             }
-            2 => {
+            SpSummonRuleStep::Check => {
                 if self.returns_i32() == 0 {
                     return Flow::Done;
                 }
                 self.run_spsummon_cost_operations(target, sumplayer);
                 Flow::Next
             }
-            3 => {
+            SpSummonRuleStep::Prepare => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 self.cards[target.0 as usize].material_cards.clear();
                 if self.effects[proc.0 as usize].operation != 0 {
@@ -1189,7 +1189,7 @@ impl Duel {
                 self.effect_dec_count(proc, sumplayer);
                 Flow::Next
             }
-            4 => {
+            SpSummonRuleStep::Materials => {
                 self.core.must_use_mats = None;
                 self.core.only_use_mats = None;
                 let proc = proc_effect.expect("a procedure was chosen");
@@ -1263,7 +1263,7 @@ impl Duel {
                 self.break_effect(true);
                 Flow::Next
             }
-            5 => {
+            SpSummonRuleStep::Shuffle => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 for p in [Player::One, Player::Two] {
                     if self.core.shuffle_hand_check[usize::from(p.id())] {
@@ -1293,7 +1293,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            6 => {
+            SpSummonRuleStep::Pay => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 let matreason = self.procedure_material_reason(proc);
                 let mats = self.cards[target.0 as usize].material_cards.clone();
@@ -1322,18 +1322,18 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            7 => {
+            SpSummonRuleStep::Window => {
                 if self.core.current_chain.is_empty()
                     && self
                         .card_is_affected_by_effect(target, t(c::EFFECT_CANNOT_DISABLE_SPSUMMON))
                         .is_none()
                 {
-                    Flow::Jump(9)
+                    Flow::goto(SpSummonRuleStep::Summoning)
                 } else {
-                    Flow::Jump(14)
+                    Flow::goto(SpSummonRuleStep::Oath)
                 }
             }
-            10 => {
+            SpSummonRuleStep::Summoning => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 let k = &mut self.cards[target.0 as usize];
                 k.status |= c::STATUS_SUMMONING as u32;
@@ -1355,10 +1355,10 @@ impl Duel {
                 });
                 Flow::Next
             }
-            11 => {
+            SpSummonRuleStep::Negated => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 if self.cards[target.0 as usize].status & c::STATUS_SUMMONING as u32 != 0 {
-                    return Flow::Jump(14);
+                    return Flow::goto(SpSummonRuleStep::Oath);
                 }
                 // negated (`Duel.NegateSummon`)
                 for e in self.core.spsummon_cost_effects.clone() {
@@ -1379,7 +1379,7 @@ impl Duel {
                 });
                 Flow::Done
             }
-            15 => {
+            SpSummonRuleStep::Oath => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 self.release_oath_relation(proc);
                 for e in std::mem::take(&mut self.core.spsummon_cost_effects) {
@@ -1394,7 +1394,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            16 => {
+            SpSummonRuleStep::Summoned => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONED as u8);
@@ -1427,7 +1427,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            17 => {
+            SpSummonRuleStep::Counter => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                     self.set_spsummon_counter(sumplayer, true, false);
@@ -1470,7 +1470,7 @@ impl Duel {
                 }
                 Flow::Done
             }
-            20 => {
+            SpSummonRuleStep::GroupBegin => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 let g = self.new_proc_group();
                 *group = Some(g);
@@ -1491,7 +1491,7 @@ impl Duel {
                 self.effect_dec_count(proc, sumplayer);
                 Flow::Next
             }
-            21 => {
+            SpSummonRuleStep::GroupLoop => {
                 let g = group.expect("the group was created at step 20");
                 for pcard in self.groups[g.0 as usize].container.clone() {
                     let k = &self.cards[pcard.0 as usize];
@@ -1514,7 +1514,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            22 => {
+            SpSummonRuleStep::GroupCheck => {
                 let g = group.expect("the group was created at step 20");
                 if self.groups[g.0 as usize].container.is_empty() {
                     return Flow::Done;
@@ -1523,7 +1523,7 @@ impl Duel {
                 *it = 0;
                 Flow::Next
             }
-            23 => {
+            SpSummonRuleStep::GroupCost => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 let g = group.expect("the group was created at step 20");
                 let container = self.groups[g.0 as usize].container.clone();
@@ -1595,7 +1595,7 @@ impl Duel {
                 self.move_to_field_spsummon(pcard, sp, sp, positions, zone, true);
                 Flow::Next
             }
-            24 => {
+            SpSummonRuleStep::GroupNext => {
                 let g = group.expect("the group was created at step 20");
                 let pcard = self.groups[g.0 as usize].container[*it];
                 *it += 1;
@@ -1615,11 +1615,11 @@ impl Duel {
                 self.set_control(pcard, controller, 0, 0);
                 self.cards[pcard.0 as usize].status |= c::STATUS_SPSUMMON_STEP as u32;
                 if *it != self.groups[g.0 as usize].container.len() {
-                    return Flow::Jump(22);
+                    return Flow::goto(SpSummonRuleStep::GroupCost);
                 }
                 Flow::Next
             }
-            25 => {
+            SpSummonRuleStep::GroupPick => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 let g = group.expect("the group was created at step 20");
                 let container = self.groups[g.0 as usize].container.clone();
@@ -1664,10 +1664,10 @@ impl Duel {
                     for &pcard in &container {
                         self.cards[pcard.0 as usize].status &= !(c::STATUS_SPSUMMON_STEP as u32);
                     }
-                    Flow::Jump(26)
+                    Flow::goto(SpSummonRuleStep::GroupApply)
                 }
             }
-            26 => {
+            SpSummonRuleStep::GroupRun => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 let g = group.expect("the group was created at step 20");
                 let mut cset = Vec::new();
@@ -1700,7 +1700,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            27 => {
+            SpSummonRuleStep::GroupApply => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 let g = group.expect("the group was created at step 20");
                 self.release_oath_relation(proc);
@@ -1718,7 +1718,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            28 => {
+            SpSummonRuleStep::GroupFinish => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 let g = group.expect("the group was created at step 20");
                 let container = self.groups[g.0 as usize].container.clone();
@@ -1770,7 +1770,7 @@ impl Duel {
                 }
                 Flow::Done
             }
-            _ => Flow::Next,
+            SpSummonRuleStep::Finish => Flow::Next,
         }
     }
 

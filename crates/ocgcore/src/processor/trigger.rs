@@ -894,7 +894,7 @@ impl Duel {
                                 priority_player: priority.opponent(),
                                 is_opponent: false,
                             },
-                            step: 1,
+                            step: super::Step::index(super::QuickStep::Choose),
                         });
                     } else {
                         self.core.hint_timing[0] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;

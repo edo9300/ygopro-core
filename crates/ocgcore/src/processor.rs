@@ -1006,6 +1006,31 @@ steps! {
     SolveChainStep { Begin, Disable, Handler, Operate, Cleanup, Finish, Solved = 10, LeaveConfirm, Events, ChainEnd, Done }
 }
 
+steps! {
+    /// `Summon` by rule.
+    SummonRuleStep { Check, Extras, Choice, Tributes, Procedure, Pay, Release, Run, Depth, Position, Gemini, Count, Control, Window, Summoning, Negated, Oath, Summoned, Counter, Finish }
+}
+
+steps! {
+    /// `SpSummonRule`.
+    SpSummonRuleStep { Begin, Choice, Check, Prepare, Materials, Shuffle, Pay, Window, Summoning = 10, Negated, Oath = 15, Summoned, Counter, GroupBegin = 20, GroupLoop, GroupCheck, GroupCost, GroupNext, GroupPick, GroupRun, GroupApply, GroupFinish, Finish }
+}
+
+steps! {
+    /// `BattleCommand`: the Battle Phase.
+    BattleStep { Begin, Choose, Chain, Attacker, Target, DirectAnswer, Confirm, Declare, Announce, SkipCheck, SkipAnswer, Check, ReplayAnswer, Store, Costs, FreeChain, FreeChainPick, DamageBegin = 19, DamageStart, AttackCheckA, RaiseDamage, AttackCheckB, Preview, AttackCheckC, Calculate, AfterCalc, Destroyed, Kept, Mark, Battled, BattledWindow, Cleanup, End, Finish = 39, ClearChain, EndStep, PhaseCheck, PhaseChoice, Done }
+}
+
+steps! {
+    /// `Turn`: one turn, phase by phase.
+    TurnStep { PreDraw, Recharge, DrawCheck, Draw, DrawWindow, Standby, StandbyEvent, Main1, Main1Window, Main1Idle, Main1Answer, Main1Chain, BattleStep, BattleDone, BattleChain, Main2, End, EndChain, EndEvent, TurnEnd, NextTurn, Unported }
+}
+
+steps! {
+    /// `Adjust`: re-check the field: disables, control, grants, equips, positions.
+    AdjustStep { Begin, Disable, TrapMonsters, Control, Grant, SelfDestroy, EquipCheck, Position, Finish }
+}
+
 /// What a handler decided. Upstream: the `bool` the handlers return.
 pub(crate) enum Flow {
     /// Unit finished (`TRUE`): pop it.
@@ -1692,7 +1717,7 @@ impl Duel {
             Unit::Turn {
                 turn_player,
                 has_performed_second_battle_phase,
-            } => self.turn(turn_player, has_performed_second_battle_phase, step),
+            } => self.turn(turn_player, has_performed_second_battle_phase, TurnStep::at(step)),
             Unit::Draw {
                 player,
                 count,
@@ -1911,7 +1936,7 @@ impl Duel {
                 min_tribute,
                 extra,
                 max_allowed,
-                step,
+                SummonRuleStep::at(step),
             ),
             Unit::SpSummonRule {
                 sumplayer,
@@ -1929,7 +1954,7 @@ impl Duel {
                 *is_mid_chain,
                 group,
                 it,
-                step,
+                SpSummonRuleStep::at(step),
             ),
             Unit::SpSummonRuleGroup {
                 sumplayer,
@@ -1994,7 +2019,7 @@ impl Duel {
                 forced_attack_done,
                 repeat_battle_phase,
                 second_battle_phase_is_optional,
-                step,
+                BattleStep::at(step),
             ),
             Unit::ForcedBattle { backup_phase } => self.forced_battle(backup_phase, ForcedBattleStep::at(step)),
             Unit::DamageStep {
@@ -2082,7 +2107,7 @@ impl Duel {
                 *reason_card,
                 LpChangeStep::at(step),
             ),
-            Unit::Adjust => self.adjust_unit(step),
+            Unit::Adjust => self.adjust_unit(AdjustStep::at(step)),
             Unit::RefreshLoc {
                 previously_disabled,
                 current,
@@ -2343,11 +2368,11 @@ impl Duel {
         &mut self,
         turn_player_ref: &mut Player,
         has_performed_second_battle_phase: &mut bool,
-        step: u16,
+        state: TurnStep,
     ) -> Flow {
         let turn_player = *turn_player_ref;
-        match step {
-            0 => {
+        match state {
+            TurnStep::PreDraw => {
                 // Pre Draw: the effects reset since the last turn are freed (scripts still
                 // holding them see a deleted object); per-turn counters reset.
                 self.events.used_event.clear();
@@ -2405,7 +2430,7 @@ impl Duel {
                 self.proc.emplace(Unit::RefreshRelay);
                 Flow::Next
             }
-            1 => {
+            TurnStep::Recharge => {
                 self.core.force_turn_end = false;
                 self.recharge_effects();
                 self.core.hand_adjusted = false;
@@ -2427,7 +2452,7 @@ impl Duel {
                     self.reset_phase(c::PHASE_STANDBY as u32);
                     self.reset_phase(c::PHASE_END as u32);
                     self.adjust_all();
-                    return Flow::Jump(18);
+                    return Flow::goto(TurnStep::TurnEnd);
                 }
                 self.infos.phase = c::PHASE_DRAW as u32;
                 self.core.phase_action = false;
@@ -2445,7 +2470,7 @@ impl Duel {
                 self.adjust_all();
                 Flow::Next
             }
-            2 => {
+            TurnStep::DrawCheck => {
                 self.clear_pending_triggers();
                 if !self
                     .filter_player_effect(turn_player.id(), c::EFFECT_SKIP_DP)
@@ -2454,7 +2479,7 @@ impl Duel {
                 {
                     self.reset_phase(c::PHASE_DRAW as u32);
                     self.adjust_all();
-                    return Flow::Jump(3);
+                    return Flow::goto(TurnStep::DrawWindow);
                 }
                 let phase = self.infos.phase as u16;
                 emit!(self, |w| {
@@ -2485,7 +2510,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            3 => {
+            TurnStep::Draw => {
                 if self.field.is_flag(c::DUEL_1ST_TURN_DRAW) || self.infos.turn_id > 1 {
                     let hand = self.field.players[usize::from(turn_player.id())].hand.len() as u32;
                     let mut count = self.get_draw_count(turn_player.id()).max(0) as u32;
@@ -2515,8 +2540,8 @@ impl Duel {
                 });
                 Flow::Next
             }
-            4 => Flow::Next, // EVENT_PHASE_PRESTART was removed upstream
-            5 => {
+            TurnStep::DrawWindow => Flow::Next, // EVENT_PHASE_PRESTART was removed upstream
+            TurnStep::Standby => {
                 self.infos.phase = c::PHASE_STANDBY as u32;
                 self.core.phase_action = false;
                 self.clear_pending_triggers();
@@ -2528,7 +2553,7 @@ impl Duel {
                 {
                     self.reset_phase(c::PHASE_STANDBY as u32);
                     self.adjust_all();
-                    return Flow::Jump(6);
+                    return Flow::goto(TurnStep::Main1);
                 }
                 let phase = self.infos.phase as u16;
                 emit!(self, |w| {
@@ -2546,7 +2571,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            6 => {
+            TurnStep::StandbyEvent => {
                 // EVENT_PHASE_START + PHASE_STANDBY is a special case (c89642993)
                 let last_is_standby = self.events.instant_event.last().is_some_and(|e| {
                     u64::from(e.event_code) == c::EVENT_PHASE_START + c::PHASE_STANDBY
@@ -2568,7 +2593,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            7 => {
+            TurnStep::Main1 => {
                 self.infos.phase = c::PHASE_MAIN1 as u32;
                 self.core.phase_action = false;
                 self.raise_event(
@@ -2584,8 +2609,8 @@ impl Duel {
                 self.adjust_all();
                 Flow::Next
             }
-            8 => Flow::Next,
-            9 => {
+            TurnStep::Main1Window => Flow::Next,
+            TurnStep::Main1Idle => {
                 self.clear_pending_triggers();
                 let phase = self.infos.phase as u16;
                 emit!(self, |w| {
@@ -2596,10 +2621,10 @@ impl Duel {
                 });
                 Flow::Next
             }
-            10 => {
+            TurnStep::Main1Answer => {
                 // `returns` holds the phase chosen in the idle command
                 if self.returns_i32() == 7 {
-                    return Flow::Jump(15);
+                    return Flow::goto(TurnStep::End);
                 }
                 self.infos.phase = c::PHASE_BATTLE_START as u32;
                 self.core.phase_action = false;
@@ -2618,7 +2643,7 @@ impl Duel {
                     self.reset_phase(c::PHASE_BATTLE_STEP as u32);
                     self.reset_phase(c::PHASE_BATTLE as u32);
                     self.adjust_all();
-                    return Flow::Jump(15);
+                    return Flow::goto(TurnStep::End);
                 }
                 self.raise_event(
                     None,
@@ -2633,7 +2658,7 @@ impl Duel {
                 self.adjust_all();
                 Flow::Next
             }
-            11 => {
+            TurnStep::Main1Chain => {
                 if !self.core.new_fchain.is_empty() || !self.core.new_ochain.is_empty() {
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,
@@ -2648,7 +2673,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            12 => {
+            TurnStep::BattleStep => {
                 self.infos.phase = c::PHASE_BATTLE_STEP as u32;
                 self.clear_pending_triggers();
                 self.core.phase_action = false;
@@ -2663,7 +2688,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            13 => {
+            TurnStep::BattleDone => {
                 if !*has_performed_second_battle_phase
                     && i32::from_le_bytes(
                         self.returns[4..8].try_into().expect("returns has 8 bytes"),
@@ -2688,12 +2713,12 @@ impl Duel {
                             k.battled_cards.clear();
                         }
                     }
-                    return Flow::Jump(9);
+                    return Flow::goto(TurnStep::Main1Answer);
                 }
                 *has_performed_second_battle_phase = false;
                 if self.field.is_flag(c::DUEL_NO_MAIN_PHASE_2) {
                     self.adjust_all();
-                    return Flow::Jump(15);
+                    return Flow::goto(TurnStep::End);
                 }
                 self.core.skip_m2 = self.returns_i32() == 3 || self.core.force_turn_end;
                 self.infos.phase = c::PHASE_MAIN2 as u32;
@@ -2711,7 +2736,7 @@ impl Duel {
                 self.adjust_all();
                 Flow::Next
             }
-            14 => {
+            TurnStep::BattleChain => {
                 if !self.core.new_fchain.is_empty() || !self.core.new_ochain.is_empty() {
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,
@@ -2721,7 +2746,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            15 => {
+            TurnStep::Main2 => {
                 self.clear_pending_triggers();
                 let phase = self.infos.phase as u16;
                 emit!(self, |w| {
@@ -2733,7 +2758,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            16 => {
+            TurnStep::End => {
                 self.infos.phase = c::PHASE_END as u32;
                 self.core.phase_action = false;
                 if !self
@@ -2742,7 +2767,7 @@ impl Duel {
                 {
                     self.reset_phase(c::PHASE_END as u32);
                     self.adjust_all();
-                    return Flow::Jump(18);
+                    return Flow::goto(TurnStep::TurnEnd);
                 }
                 emit!(self, |w| {
                     w.u8(c::MSG_NEW_PHASE as u8).u16(c::PHASE_END as u16);
@@ -2760,7 +2785,7 @@ impl Duel {
                 self.adjust_all();
                 Flow::Next
             }
-            17 => {
+            TurnStep::EndChain => {
                 if !self.core.new_fchain.is_empty() || !self.core.new_ochain.is_empty() {
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,
@@ -2770,7 +2795,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            18 => {
+            TurnStep::EndEvent => {
                 self.clear_pending_triggers();
                 self.proc.emplace(Unit::PhaseEvent {
                     phase: c::PHASE_END as u32,
@@ -2779,7 +2804,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            19 => {
+            TurnStep::TurnEnd => {
                 self.raise_event(
                     None,
                     c::EVENT_TURN_END as u32,
@@ -2793,15 +2818,15 @@ impl Duel {
                 self.adjust_all();
                 Flow::Next
             }
-            20 => {
+            TurnStep::NextTurn => {
                 self.clear_pending_triggers();
                 *turn_player_ref = turn_player.opponent();
                 Flow::Restart
             }
-            _ => {
+            TurnStep::Unported => {
                 self.unsupported(format!(
-                    "Turn step {step}: battle phase and second main phase are not ported yet"
-                ));
+                    "Turn step {}: battle phase and second main phase are not ported yet"
+                , state as u16));
                 Flow::Done
             }
         }

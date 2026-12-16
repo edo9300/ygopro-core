@@ -4,7 +4,7 @@
 //! Summon or Set (a monster of level 5 or more) needs tribute selection, which is not ported:
 //! those steps panic with `unimplemented!`.
 
-use super::{timing, Flow, Unit, FlipSummonStep, ChangePosStep, MonsterSetStep};
+use super::{timing, Flow, Unit, FlipSummonStep, ChangePosStep, MonsterSetStep, SummonRuleStep};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::effects::CArg;
@@ -588,13 +588,13 @@ impl Duel {
         min_arg: &mut u32,
         extra: &mut Option<EffectId>,
         max_allowed: &mut u32,
-        step: u16,
+        state: SummonRuleStep,
     ) -> Flow {
         let p = usize::from(player.id());
         // upstream reads `arg.zone` / `arg.min_tribute` once per call, so step 2's update is seen from the next step on
         let (zone, min_tribute) = (*zone_arg, *min_arg);
-        match step {
-            0 => {
+        match state {
+            SummonRuleStep::Check => {
                 if !self.is_summonable_card(target) {
                     return Flow::Done;
                 }
@@ -692,7 +692,7 @@ impl Duel {
                 self.summon_depth_enter();
                 Flow::Next
             }
-            1 => {
+            SummonRuleStep::Extras => {
                 let extras =
                     self.card_filter_effect(target, c::EFFECT_EXTRA_SUMMON_COUNT as u32, true);
                 if self.cards[target.0 as usize].location == MZONE {
@@ -701,7 +701,7 @@ impl Duel {
                     } else {
                         None
                     };
-                    return Flow::Jump(4);
+                    return Flow::goto(SummonRuleStep::Pay);
                 }
                 if proc_effect.is_none() {
                     let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
@@ -783,7 +783,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            2 => {
+            SummonRuleStep::Choice => {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 let pextra = *self
                     .core
@@ -809,7 +809,7 @@ impl Duel {
                     *zone_arg &= new_zone;
                 }
                 if proc_effect.is_some() {
-                    return Flow::Jump(3);
+                    return Flow::goto(SummonRuleStep::Procedure);
                 }
                 self.core.tributes.clear();
                 let (mut min, mut max) = self.tribute_count(target);
@@ -825,7 +825,7 @@ impl Duel {
                 min = min.max(min_tribute);
                 if max == 0 {
                     self.return_cards = super::cards::ReturnCards::default();
-                    return Flow::Jump(4);
+                    return Flow::goto(SummonRuleStep::Pay);
                 }
                 if self.select_tributes(
                     target,
@@ -839,13 +839,13 @@ impl Duel {
                 ) {
                     return Flow::Next;
                 }
-                Flow::Jump(4)
+                Flow::goto(SummonRuleStep::Pay)
             }
-            3 => {
+            SummonRuleStep::Tributes => {
                 self.optional_tributes_answer(target, player, zone, *max_allowed);
-                Flow::Jump(4)
+                Flow::goto(SummonRuleStep::Pay)
             }
-            4 => {
+            SummonRuleStep::Procedure => {
                 let pe = proc_effect.expect("step 4 runs for a procedure");
                 self.set_returns_i32(1);
                 if self.effects[pe.0 as usize].target != 0 {
@@ -861,7 +861,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            5 => {
+            SummonRuleStep::Pay => {
                 let gemini = self.cards[target.0 as usize].location == MZONE;
                 if gemini {
                     // nothing to pay or release
@@ -891,14 +891,14 @@ impl Duel {
                     }
                 }
                 if gemini {
-                    Flow::Jump(9)
+                    Flow::goto(SummonRuleStep::Gemini)
                 } else if proc_effect.is_some() {
-                    Flow::Jump(6)
+                    Flow::goto(SummonRuleStep::Run)
                 } else {
                     Flow::Next
                 }
             }
-            10 => {
+            SummonRuleStep::Gemini => {
                 // the Gemini summon: the monster stays where it is and gains the Gemini status
                 self.core.summon_depth -= 1;
                 if self.core.summon_depth != 0 {
@@ -918,7 +918,7 @@ impl Duel {
                 self.card_enable_gemini_state(target);
                 Flow::Next
             }
-            11 => {
+            SummonRuleStep::Count => {
                 if ignore_count {
                     return Flow::Next;
                 }
@@ -949,20 +949,20 @@ impl Duel {
                 }
                 Flow::Next
             }
-            13 => {
+            SummonRuleStep::Window => {
                 if self.core.current_chain.is_empty() {
                     if self
                         .card_is_affected_by_effect(target, c::EFFECT_CANNOT_DISABLE_SUMMON as u32)
                         .is_some()
                     {
-                        return Flow::Jump(15);
+                        return Flow::goto(SummonRuleStep::Oath);
                     }
                     Flow::Next
                 } else {
-                    Flow::Jump(15)
+                    Flow::goto(SummonRuleStep::Oath)
                 }
             }
-            6 => {
+            SummonRuleStep::Release => {
                 let tributes = std::mem::take(&mut self.core.tributes);
                 self.spend_decrease_tribute(target, tributes.len());
                 {
@@ -987,9 +987,9 @@ impl Duel {
                 }
                 self.cards[target.0 as usize].reason_effect = None;
                 self.cards[target.0 as usize].reason_player = player.id();
-                Flow::Jump(7)
+                Flow::goto(SummonRuleStep::Depth)
             }
-            7 => {
+            SummonRuleStep::Run => {
                 let pe = proc_effect.expect("step 7 runs for a procedure");
                 let value = self.effect_get_value(pe, Some(target), &[]) as u32;
                 {
@@ -1015,7 +1015,7 @@ impl Duel {
                 self.effect_dec_count(pe, player.id());
                 Flow::Next
             }
-            8 => {
+            SummonRuleStep::Depth => {
                 self.core.summon_depth -= 1;
                 if self.core.summon_depth != 0 {
                     return Flow::Done;
@@ -1051,7 +1051,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            9 => {
+            SummonRuleStep::Position => {
                 let mut positions = if self.field.is_flag(c::DUEL_NORMAL_SUMMON_FACEUP_DEF)
                     || !self
                         .filter_player_effect(player.id(), c::EFFECT_NORMAL_SUMMON_FACEUP_DEFENSE)
@@ -1085,9 +1085,9 @@ impl Duel {
                     zone,
                     crate::zones::LOCATION_REASON_SUMMON,
                 );
-                Flow::Jump(11)
+                Flow::goto(SummonRuleStep::Control)
             }
-            12 => {
+            SummonRuleStep::Control => {
                 if let Some(controller) = self.cards[target.0 as usize].controller {
                     self.set_control(target, controller.id(), 0, 0);
                 }
@@ -1135,7 +1135,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            14 => {
+            SummonRuleStep::Summoning => {
                 let card = &mut self.cards[target.0 as usize];
                 card.status |= c::STATUS_SUMMONING as u32;
                 card.status &= !(c::STATUS_SUMMON_DISABLED as u32);
@@ -1156,9 +1156,9 @@ impl Duel {
                 });
                 Flow::Next
             }
-            15 => {
+            SummonRuleStep::Negated => {
                 if self.cards[target.0 as usize].status & c::STATUS_SUMMONING as u32 != 0 {
-                    return Flow::Jump(15); // still summoning: nothing negated it
+                    return Flow::goto(SummonRuleStep::Oath); // still summoning: nothing negated it
                 }
                 // negated (`Duel.NegateSummon`): the monster goes to the Graveyard
                 if let Some(pe) = *proc_effect {
@@ -1186,7 +1186,7 @@ impl Duel {
                 });
                 Flow::Done
             }
-            16 => {
+            SummonRuleStep::Oath => {
                 if let Some(pe) = *proc_effect {
                     self.release_oath_relation(pe);
                 }
@@ -1199,7 +1199,7 @@ impl Duel {
                 self.card_enable_field_effect(target, true);
                 Flow::Next
             }
-            17 => {
+            SummonRuleStep::Summoned => {
                 emit!(self, |w| {
                     w.u8(c::MSG_SUMMONED as u8);
                 });
@@ -1232,7 +1232,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            18 => {
+            SummonRuleStep::Counter => {
                 if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                     self.core.activity[p][super::ACT_SUMMON] += 1;
                     self.core.activity[p][super::ACT_NORMALSUMMON] += 1;
@@ -1271,7 +1271,7 @@ impl Duel {
                 }
                 Flow::Done
             }
-            _ => Flow::Next, // steps that only look at effects
+            SummonRuleStep::Finish => Flow::Next, // steps that only look at effects
         }
     }
 

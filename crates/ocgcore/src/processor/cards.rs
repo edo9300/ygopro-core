@@ -702,7 +702,7 @@ impl Duel {
                 let g = self.new_event_group(targets.clone());
                 *group = Some(g);
                 if reason & c::REASON_RULE as u32 == 0 {
-                    self.operation_replace(c::EFFECT_SEND_REPLACE, 5, g);
+                    self.operation_replace(c::EFFECT_SEND_REPLACE, super::DestroyReplaceStep::Group, g);
                 }
                 Flow::Next
             }
@@ -1727,7 +1727,7 @@ impl Duel {
                 let g = self.new_event_group(targets.clone());
                 *group = Some(g);
                 if reason & c::REASON_RULE as u32 == 0 {
-                    self.operation_replace(c::EFFECT_RELEASE_REPLACE, 5, g);
+                    self.operation_replace(c::EFFECT_RELEASE_REPLACE, super::DestroyReplaceStep::Group, g);
                 }
                 Flow::Next
             }
@@ -1774,7 +1774,7 @@ impl Duel {
                     });
                 }
                 let g = self.new_event_group(targets.clone());
-                self.operation_replace(c::EFFECT_SEND_REPLACE, 5, g);
+                self.operation_replace(c::EFFECT_SEND_REPLACE, super::DestroyReplaceStep::Group, g);
                 let mut unit = Unit::send_to(
                     targets.clone(),
                     reason_effect,
@@ -1784,7 +1784,7 @@ impl Duel {
                 if let Unit::SendTo { group, .. } = &mut unit {
                     *group = Some(g);
                 }
-                self.proc.emplace_at(unit, 1);
+                self.proc.emplace_at(unit, super::Step::index(super::SendToStep::Replace));
                 Flow::Next
             }
             ReleaseStep::Send => {

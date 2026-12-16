@@ -4,7 +4,7 @@
 //! and `Adjust`'s win check, effect-free. The six-step Battle Step and the single-chain Damage
 //! Step flags are not ported.
 
-use super::{timing, Flow, Frame, PromptState, Stage, Unit, ForcedBattleStep, DamageStepStep, UniqueDestroyStep};
+use super::{timing, Flow, Frame, PromptState, Stage, Unit, ForcedBattleStep, DamageStepStep, UniqueDestroyStep, BattleStep, AdjustStep};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::field::{GRAVE, MZONE};
@@ -448,12 +448,12 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::Adjust&)`, step 1.
-    pub(super) fn adjust_unit(&mut self, step: u16) -> Flow {
-        if step == 0 {
+    pub(super) fn adjust_unit(&mut self, state: AdjustStep) -> Flow {
+        if state == AdjustStep::Begin {
             self.core.re_adjust = false;
             return Flow::Next;
         }
-        if step == 1 {
+        if state == AdjustStep::Disable {
             self.win_check_inner(true);
             // upstream `Adjust` step 2: every monster and spell/trap is re-checked for disabling
             let tp = usize::from(self.infos.turn_player.id());
@@ -480,7 +480,7 @@ impl Duel {
             });
             return Flow::Next;
         }
-        if step == 2 {
+        if state == AdjustStep::TrapMonsters {
             // upstream step 3: a Trap Monster under `EFFECT_DISABLE_TRAPMONSTER` goes back to the Spell/Trap Zone
             let mut sets: [Vec<CardId>; 2] = [Vec::new(), Vec::new()];
             for p in 0..2usize {
@@ -511,11 +511,11 @@ impl Duel {
             }
             return Flow::Next;
         }
-        if step == 3 {
+        if state == AdjustStep::Control {
             self.control_adjust();
             return Flow::Next;
         }
-        if step == 4 {
+        if state == AdjustStep::Grant {
             self.remove_brainwashing_adjust();
             // upstream step 8: `EFFECT_TYPE_GRANT` effects give and take away their effects
             if self.adjust_grant_effect() {
@@ -523,13 +523,13 @@ impl Duel {
             }
             return Flow::Next;
         }
-        if step == 5 {
+        if state == AdjustStep::SelfDestroy {
             if !self.core.selfdes_disabled {
                 self.adjust_self_destroy_set();
             }
             return Flow::Next;
         }
-        if step == 6 {
+        if state == AdjustStep::EquipCheck {
             // equip check: an equip card whose target no longer satisfies its equip limit is destroyed
             let tp = usize::from(self.infos.turn_player.id());
             let mut destroy_set = Vec::new();
@@ -560,7 +560,7 @@ impl Duel {
             }
             return Flow::Next;
         }
-        if step == 7 {
+        if state == AdjustStep::Position {
             // upstream step 11: `EFFECT_SET_POSITION` forces a monster's battle position
             let mut tp = usize::from(self.infos.turn_player.id());
             let mut adjust: Vec<(CardId, u32)> = Vec::new();
@@ -1470,7 +1470,7 @@ impl Duel {
         forced_attack_done: &mut bool,
         repeat_battle_phase: &mut bool,
         second_battle_phase_is_optional: &mut bool,
-        step: u16,
+        state: BattleStep,
     ) -> Flow {
         let tp = self.infos.turn_player;
         let ti = usize::from(tp.id());
@@ -1478,8 +1478,8 @@ impl Duel {
             !self.field.is_flag(c::DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP),
             "the single-chain Damage Step is not ported",
         );
-        match step {
-            0 => {
+        match state {
+            BattleStep::Begin => {
                 if !self.core.chain_attack {
                     self.core.chain_attacker_id = 0;
                     self.core.chain_attack_target = None;
@@ -1514,7 +1514,7 @@ impl Duel {
                         self.reset_phase(c::PHASE_BATTLE as u32);
                         self.adjust_all();
                     }
-                    return Flow::Jump(41);
+                    return Flow::goto(BattleStep::PhaseCheck);
                 }
                 let nil_event = self.core.nil_event.clone();
                 let activates: Vec<crate::ids::EffectId> = self
@@ -1611,7 +1611,7 @@ impl Duel {
                 self.proc.emplace(Unit::SelectBattleCmd { player: tp });
                 Flow::Next
             }
-            1 => {
+            BattleStep::Choose => {
                 let choice = self.returns_i32();
                 let ctype = choice & 0xffff;
                 if *forced_attack_done || (ctype != 0 && ctype != 1) {
@@ -1632,7 +1632,7 @@ impl Duel {
                     });
                     self.core.priorities[ti] = true;
                     self.core.priorities[usize::from(tp.opponent().id())] = false;
-                    return Flow::Jump(39);
+                    return Flow::goto(BattleStep::ClearChain);
                 }
                 if ctype == 1 {
                     let sel = ((choice as u32) >> 16) as usize;
@@ -1670,7 +1670,7 @@ impl Duel {
                     if costs.len() > 1 {
                         self.core.tpchain = costs;
                         self.proc.emplace(Unit::SortChain { player: tp });
-                        return Flow::Jump(13);
+                        return Flow::goto(BattleStep::Costs);
                     }
                     if let Some(&e) = costs.first() {
                         let nil = self.core.nil_event.clone();
@@ -1681,7 +1681,7 @@ impl Duel {
                         });
                         self.adjust_all();
                     }
-                    return Flow::Jump(2);
+                    return Flow::goto(BattleStep::Attacker);
                 }
                 if ctype == 0 {
                     let sel = ((choice as u32) >> 16) as usize;
@@ -1692,7 +1692,7 @@ impl Duel {
                         let (player, evt) =
                             (self.effect_handler_player(e), self.core.nil_event.clone());
                         self.solve_continuous_effect(player, e, evt);
-                        return Flow::Jump(14);
+                        return Flow::goto(BattleStep::FreeChain);
                     }
                     let handler = self.handler_of(e);
                     chain.flag = 0;
@@ -1735,9 +1735,9 @@ impl Duel {
                 });
                 self.core.priorities[ti] = true;
                 self.core.priorities[usize::from(tp.opponent().id())] = false;
-                Flow::Jump(39)
+                Flow::goto(BattleStep::ClearChain)
             }
-            2 => {
+            BattleStep::Chain => {
                 // the chain started by a battle-command activation resolves, then the command window restarts
                 self.clear_chain_limit();
                 let chained: Vec<CardId> = self
@@ -1756,27 +1756,27 @@ impl Duel {
                 });
                 Flow::Restart
             }
-            3 => {
+            BattleStep::Attacker => {
                 *is_replaying_attack = false;
                 let attacker = self.core.attacker.expect("attacking");
                 if self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0 {
                     *attack_announce_failed = true;
-                    return Flow::Jump(6);
+                    return Flow::goto(BattleStep::Declare);
                 }
                 // cancel the attack cost
                 if self.core.attack_cost_paid != 1 && !self.core.attack_cancelable {
                     if forced_attack {
                         self.set_returns_i32(2);
-                        return Flow::Jump(0);
+                        return Flow::goto(BattleStep::Choose);
                     }
                     return Flow::Restart;
                 }
                 if forced_attack {
-                    return Flow::Jump(6);
+                    return Flow::goto(BattleStep::Declare);
                 }
                 Flow::Next
             }
-            4 => {
+            BattleStep::Target => {
                 // select the attack target (the replay start point)
                 self.core.attack_player = false;
                 self.return_cards = super::cards::ReturnCards::default();
@@ -1792,7 +1792,7 @@ impl Duel {
                 if self.cards[attacker.0 as usize].direct_attackable {
                     if self.core.select_cards.is_empty() {
                         self.set_returns_i32(-2); // direct attack
-                        return Flow::Jump(5);
+                        return Flow::goto(BattleStep::Confirm);
                     }
                     if patrician {
                         self.proc.emplace(Unit::SelectEffectYesNo {
@@ -1810,7 +1810,7 @@ impl Duel {
                 }
                 if self.core.select_cards.is_empty() {
                     *attack_announce_failed = true;
-                    return Flow::Jump(6);
+                    return Flow::goto(BattleStep::Declare);
                 }
                 if patrician || (atype == 3 && different_must.len() != 1) {
                     // the opponent chooses the target
@@ -1838,7 +1838,7 @@ impl Duel {
                             && atype == 3
                             && self.core.must_attack_map.len() != different_must.len()
                         {
-                            return Flow::Jump(15);
+                            return Flow::goto(BattleStep::FreeChainPick);
                         }
                     }
                 } else {
@@ -1856,9 +1856,9 @@ impl Duel {
                         max: 1,
                     });
                 }
-                Flow::Jump(5)
+                Flow::goto(BattleStep::Confirm)
             }
-            5 => {
+            BattleStep::DirectAnswer => {
                 // the answer of "direct attack or not"
                 if self.returns_i32() != 0 {
                     self.set_returns_i32(-2);
@@ -1882,19 +1882,19 @@ impl Duel {
                     });
                 } else {
                     *attack_announce_failed = true;
-                    return Flow::Jump(6);
+                    return Flow::goto(BattleStep::Declare);
                 }
                 Flow::Next
             }
-            6 => {
+            BattleStep::Confirm => {
                 if self.return_cards.canceled {
                     // cancel the attack manually
                     if *is_replaying_attack {
-                        return Flow::Jump(12);
+                        return Flow::goto(BattleStep::Store);
                     }
                     if forced_attack {
                         self.set_returns_i32(2);
-                        return Flow::Jump(0);
+                        return Flow::goto(BattleStep::Choose);
                     }
                     return Flow::Restart;
                 }
@@ -1909,7 +1909,7 @@ impl Duel {
                     .map_or(0, |t| self.cards[t.0 as usize].fieldid_r);
                 Flow::Next
             }
-            7 => {
+            BattleStep::Declare => {
                 let attacker = self.core.attacker.expect("an attacker is selected");
                 if !*is_replaying_attack {
                     self.core.phase_action = true;
@@ -1922,13 +1922,13 @@ impl Duel {
                     self.core.chain_attack = false;
                     if forced_attack {
                         self.set_returns_i32(2);
-                        return Flow::Jump(0);
+                        return Flow::goto(BattleStep::Choose);
                     }
                     return Flow::Restart;
                 }
                 Flow::Next
             }
-            8 => {
+            BattleStep::Announce => {
                 self.core.attack_cancelable = true;
                 let attacker = self.core.attacker.expect("attacking");
                 let (cards, target) = (&self.cards, self.core.attack_target);
@@ -1999,7 +1999,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            9 => {
+            BattleStep::SkipCheck => {
                 let attacker = self.core.attacker.expect("attacking");
                 if !self
                     .filter_player_effect(tp.id(), c::EFFECT_SKIP_BP)
@@ -2008,7 +2008,7 @@ impl Duel {
                         != 0
                     || self.core.attack_rollback
                 {
-                    return Flow::Jump(10);
+                    return Flow::goto(BattleStep::Check);
                 }
                 self.hint_event(24);
                 self.core.hint_timing = [timing::BATTLE_PHASE; 2];
@@ -2018,18 +2018,18 @@ impl Duel {
                         skip_freechain: false,
                         skip_new: false,
                     },
-                    step: 30,
+                    step: super::Step::index(super::PointStep::FreeChainA),
                 });
                 Flow::Next
             }
-            10 => {
+            BattleStep::SkipAnswer => {
                 if self.returns_i32() != 0 {
-                    return Flow::Jump(8);
+                    return Flow::goto(BattleStep::SkipCheck);
                 }
                 self.adjust_all();
                 Flow::Next
             }
-            11 => {
+            BattleStep::Check => {
                 let attacker = self.core.attacker.expect("attacking");
                 if self
                     .card_is_affected_by_effect(attacker, c::EFFECT_ATTACK_DISABLED as u32)
@@ -2051,7 +2051,7 @@ impl Duel {
                     || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED
                         != 0
                 {
-                    return Flow::Jump(12);
+                    return Flow::goto(BattleStep::Store);
                 }
                 // go to the damage step
                 if !self.core.attack_rollback {
@@ -2063,11 +2063,11 @@ impl Duel {
                     k.announce_count += 1;
                     k.announced_cards.add(target);
                     self.attack_all_target_check();
-                    return Flow::Jump(18);
+                    return Flow::goto(BattleStep::DamageBegin);
                 }
                 let (_, cv) = self.get_attack_target(attacker, self.core.chain_attack, true);
                 if cv.is_empty() && !self.cards[attacker.0 as usize].direct_attackable {
-                    return Flow::Jump(12);
+                    return Flow::goto(BattleStep::Store);
                 }
                 // replay
                 if self.field.is_flag(c::DUEL_STORE_ATTACK_REPLAYS) && !self.core.chain_attack {
@@ -2086,16 +2086,16 @@ impl Duel {
                 }
                 Flow::Next
             }
-            12 => {
+            BattleStep::ReplayAnswer => {
                 // the answer of "replay or not"
                 if self.returns_i32() != 0 {
                     *is_replaying_attack = true;
                     *attack_announce_failed = false;
-                    return Flow::Jump(3);
+                    return Flow::goto(BattleStep::Target);
                 }
                 Flow::Next
             }
-            13 => {
+            BattleStep::Store => {
                 let attacker = self.core.attacker.expect("attacking");
                 let store =
                     self.field.is_flag(c::DUEL_STORE_ATTACK_REPLAYS) && !self.core.chain_attack;
@@ -2117,11 +2117,11 @@ impl Duel {
                 self.adjust_all();
                 if forced_attack {
                     self.set_returns_i32(2);
-                    return Flow::Jump(0);
+                    return Flow::goto(BattleStep::Choose);
                 }
                 Flow::Restart
             }
-            14 => {
+            BattleStep::Costs => {
                 // the sorted attack costs
                 for e in std::mem::take(&mut self.core.tpchain) {
                     let nil = self.core.nil_event.clone();
@@ -2132,9 +2132,9 @@ impl Duel {
                     });
                     self.adjust_all();
                 }
-                Flow::Jump(2)
+                Flow::goto(BattleStep::Attacker)
             }
-            15 => {
+            BattleStep::FreeChain => {
                 // after a continuous `EVENT_FREE_CHAIN` effect chosen from the battle list
                 self.adjust_instant();
                 self.proc.emplace(Unit::PointEvent {
@@ -2145,7 +2145,7 @@ impl Duel {
                 Flow::Restart
             }
             // EFFECT_MUST_ATTACK_MONSTER where an effect affects more than 1 monster
-            16 => {
+            BattleStep::FreeChainPick => {
                 let selected = self.return_cards.list[0];
                 let effect = self
                     .core
@@ -2164,7 +2164,7 @@ impl Duel {
                 if same.len() < 2 {
                     self.core.attack_target = Some(selected);
                     self.core.pre_field[1] = self.cards[selected.0 as usize].fieldid_r;
-                    return Flow::Jump(5);
+                    return Flow::goto(BattleStep::Confirm);
                 }
                 self.core.select_cards = same;
                 emit!(self, |w| {
@@ -2180,9 +2180,9 @@ impl Duel {
                     min: 1,
                     max: 1,
                 });
-                Flow::Jump(5)
+                Flow::goto(BattleStep::Confirm)
             }
-            19 => {
+            BattleStep::DamageBegin => {
                 self.infos.phase = c::PHASE_DAMAGE as u32;
                 self.core.chain_attack = false;
                 *is_replaying_attack = false;
@@ -2210,7 +2210,7 @@ impl Duel {
                 self.adjust_all();
                 Flow::Next
             }
-            20 => {
+            BattleStep::DamageStart => {
                 emit!(self, |w| {
                     w.u8(c::MSG_DAMAGE_STEP_START as u8);
                 });
@@ -2254,11 +2254,11 @@ impl Duel {
                 }
                 Flow::Next
             }
-            21 => {
+            BattleStep::AttackCheckA => {
                 if self.core.attacker.is_some_and(|a| {
                     self.cards[a.0 as usize].status & c::STATUS_ATTACK_CANCELED as u32 != 0
                 }) {
-                    return Flow::Jump(33);
+                    return Flow::goto(BattleStep::End);
                 }
                 if let Some(target) = self.core.attack_target {
                     if let Some(a) = self.core.attacker {
@@ -2275,7 +2275,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            22 => {
+            BattleStep::RaiseDamage => {
                 if let Some(a) = self.core.attacker {
                     self.raise_single_event(
                         a,
@@ -2321,17 +2321,17 @@ impl Duel {
                 }
                 Flow::Next
             }
-            23 => {
+            BattleStep::AttackCheckB => {
                 if self.core.attacker.is_some_and(|a| {
                     self.cards[a.0 as usize].status & c::STATUS_ATTACK_CANCELED as u32 != 0
                 }) {
-                    return Flow::Jump(33);
+                    return Flow::goto(BattleStep::End);
                 }
                 self.infos.phase = c::PHASE_DAMAGE_CAL as u32;
                 self.adjust_all();
                 Flow::Next
             }
-            24 => {
+            BattleStep::Preview => {
                 // the damage preview, then EVENT_PRE_DAMAGE_CALCULATE
                 self.damage_calculation(false);
                 let attacker = self.core.attacker.expect("attacking");
@@ -2377,18 +2377,18 @@ impl Duel {
                 });
                 Flow::Next
             }
-            25 => {
+            BattleStep::AttackCheckC => {
                 if self.core.attacker.is_some_and(|a| {
                     self.cards[a.0 as usize].status & c::STATUS_ATTACK_CANCELED as u32 != 0
                 }) {
                     self.reset_phase(c::PHASE_DAMAGE_CAL as u32);
                     self.adjust_all();
                     self.infos.phase = c::PHASE_DAMAGE as u32;
-                    return Flow::Jump(33);
+                    return Flow::goto(BattleStep::End);
                 }
                 Flow::Next
             }
-            26 => {
+            BattleStep::Calculate => {
                 self.damage_calculation(true);
                 self.core.battle_damage_arg = self.core.battle_damage_change;
                 if self.core.battle_damage_change.is_none() {
@@ -2443,7 +2443,7 @@ impl Duel {
                 self.core.damage_calculated = true;
                 Flow::Next
             }
-            27 => {
+            BattleStep::AfterCalc => {
                 self.infos.phase = c::PHASE_DAMAGE as u32;
                 self.core.hint_timing[ti] = 0;
                 {
@@ -2489,7 +2489,7 @@ impl Duel {
                 self.adjust_all();
                 Flow::Next
             }
-            28 => {
+            BattleStep::Destroyed => {
                 // `battle_destroyed` was filled by the calculation; mark the cards to be destroyed
                 let attacker = self.core.attacker.expect("attacking");
                 let target = self.core.attack_target;
@@ -2557,7 +2557,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            29 => {
+            BattleStep::Kept => {
                 // `Destroy` step 10 removed the cards an effect kept on the field
                 if let Some(g) = self.core.battle_destroyed_group.take() {
                     self.core.battle_destroyed = self.groups[g.0 as usize].container.clone();
@@ -2586,7 +2586,7 @@ impl Duel {
                 self.adjust_all();
                 Flow::Next
             }
-            30 => {
+            BattleStep::Mark => {
                 for id in self.core.battle_destroyed.clone() {
                     let card = &mut self.cards[id.0 as usize];
                     card.status |= c::STATUS_BATTLE_DESTROYED as u32;
@@ -2611,7 +2611,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            31 => {
+            BattleStep::Battled => {
                 self.end_flip_delay();
                 // EVENT_BATTLED, then (step 32) the chain window after the damage calculation
                 let attacker = self.core.attacker.expect("attacking");
@@ -2662,9 +2662,9 @@ impl Duel {
                     skip_freechain: false,
                     skip_new: false,
                 });
-                Flow::Jump(32)
+                Flow::goto(BattleStep::Cleanup)
             }
-            32 => {
+            BattleStep::BattledWindow => {
                 self.hint_event(43);
                 self.core.hint_timing[0] |= timing::BATTLED;
                 self.core.hint_timing[1] |= timing::BATTLED;
@@ -2675,7 +2675,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            33 => {
+            BattleStep::Cleanup => {
                 let des: Vec<CardId> = std::mem::take(&mut self.core.battle_destroyed)
                     .into_iter()
                     .filter(|&id| self.cards[id.0 as usize].location == MZONE)
@@ -2689,13 +2689,13 @@ impl Duel {
                             reason: c::REASON_BATTLE as u32,
                             reason_player: crate::chain::PLAYER_NONE,
                         },
-                        step: 3,
+                        step: super::Step::index(super::DestroyStep::Check),
                     });
                 }
                 self.adjust_all();
                 Flow::Next
             }
-            34 => {
+            BattleStep::End => {
                 self.core.damage_calculated = true;
                 self.core.selfdes_disabled = false;
                 self.end_flip_delay();
@@ -2831,9 +2831,9 @@ impl Duel {
                     skip_freechain: false,
                     skip_new: true,
                 });
-                Flow::Jump(38)
+                Flow::goto(BattleStep::Finish)
             }
-            39 => {
+            BattleStep::Finish => {
                 let attacker = self.core.attacker.expect("attacking");
                 for id in [Some(attacker), self.core.attack_target]
                     .into_iter()
@@ -2851,14 +2851,14 @@ impl Duel {
                 self.adjust_all();
                 if forced_attack {
                     *forced_attack_done = true;
-                    return Flow::Jump(0);
+                    return Flow::goto(BattleStep::Choose);
                 }
                 if self.core.effect_damage_step != 0 {
                     return Flow::Done;
                 }
                 Flow::Restart
             }
-            40 => {
+            BattleStep::ClearChain => {
                 self.clear_chain_limit();
                 if !self.core.current_chain.is_empty() {
                     let handlers: Vec<CardId> = self
@@ -2885,7 +2885,7 @@ impl Duel {
                 self.adjust_all();
                 Flow::Next
             }
-            41 => {
+            BattleStep::EndStep => {
                 // normal end of the Battle Step: `EFFECT_BP_TWICE` allows a second Battle Phase (optional only when every effect's value is 1)
                 *second_battle_phase_is_optional = true;
                 let twice = self.filter_player_effect(tp.id(), c::EFFECT_BP_TWICE);
@@ -2907,7 +2907,7 @@ impl Duel {
                 self.adjust_all();
                 Flow::Next
             }
-            42 => {
+            BattleStep::PhaseCheck => {
                 self.core.attacker = None;
                 self.core.attack_target = None;
                 if *repeat_battle_phase && *second_battle_phase_is_optional {
@@ -2924,13 +2924,13 @@ impl Duel {
                 .concat();
                 Flow::Done
             }
-            43 => {
+            BattleStep::PhaseChoice => {
                 let bp_twice = self.returns_i32();
                 self.returns =
                     [(*phase_to_change_to).to_le_bytes(), bp_twice.to_le_bytes()].concat();
                 Flow::Done
             }
-            _ => Flow::Next,
+            BattleStep::Done => Flow::Next,
         }
     }
 

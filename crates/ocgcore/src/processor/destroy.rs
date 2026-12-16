@@ -5,7 +5,7 @@
 //! `card::check_indestructable_by_effect`, `field::operation_replace`. The battle variant (`Destroy` step 10,
 //! `OperationReplace` steps 10 and up) is not ported: the battle code asserts that no such effect exists.
 
-use super::{timing, Flow, Unit, DestroyReplaceStep, DestroyStep};
+use super::{timing, Flow, Unit, DestroyReplaceStep, DestroyStep, Step};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::chain::PLAYER_NONE;
@@ -128,7 +128,7 @@ impl Duel {
     }
 
     /// Upstream: `field::operation_replace(type, step, targets)`.
-    pub(crate) fn operation_replace(&mut self, code: u64, step: u16, group: GroupId) {
+    pub(crate) fn operation_replace(&mut self, code: u64, start: DestroyReplaceStep, group: GroupId) {
         let is_destroy = code == c::EFFECT_DESTROY_REPLACE;
         let tp = self.infos.turn_player.id();
         let mut opponents = Vec::new();
@@ -146,7 +146,7 @@ impl Duel {
                         target: None,
                         is_destroy,
                     },
-                    step,
+                    start.index(),
                 );
             } else {
                 opponents.push(e);
@@ -160,7 +160,7 @@ impl Duel {
                     target: None,
                     is_destroy,
                 },
-                step,
+                start.index(),
             );
         }
     }
@@ -502,7 +502,7 @@ impl Duel {
                 is_destroy: true,
             };
             if battle {
-                self.proc.emplace_at(unit, 10);
+                self.proc.emplace_at(unit, super::Step::index(super::DestroyReplaceStep::BattleCheck));
             } else {
                 self.proc.emplace(unit);
             }
@@ -680,7 +680,7 @@ impl Duel {
                 }
                 let g = self.new_event_group(targets.clone());
                 *group = Some(g);
-                self.operation_replace(c::EFFECT_DESTROY_REPLACE, 5, g);
+                self.operation_replace(c::EFFECT_DESTROY_REPLACE, DestroyReplaceStep::Group, g);
                 Flow::Next
             }
             DestroyStep::Replace => {
@@ -772,7 +772,7 @@ impl Duel {
                     }
                 }
                 let sendtargets = self.new_event_group(targets.clone());
-                self.operation_replace(c::EFFECT_SEND_REPLACE, 5, sendtargets);
+                self.operation_replace(c::EFFECT_SEND_REPLACE, DestroyReplaceStep::Group, sendtargets);
                 let mut unit = Unit::send_to(
                     targets.clone(),
                     reason_effect,
@@ -783,7 +783,7 @@ impl Duel {
                     *selfdes = u64::from(rp) == c::PLAYER_SELFDES;
                     *group = Some(sendtargets);
                 }
-                self.proc.emplace_at(unit, 1);
+                self.proc.emplace_at(unit, super::Step::index(super::SendToStep::Replace));
                 Flow::Next
             }
             DestroyStep::BattleBegin => {
@@ -881,7 +881,7 @@ impl Duel {
                 targets.retain(|k| !gone.contains(k) && !substituted.contains(k));
                 self.groups[g.0 as usize].container = targets.clone();
                 if !targets.is_empty() {
-                    self.operation_replace(c::EFFECT_DESTROY_REPLACE, 12, g);
+                    self.operation_replace(c::EFFECT_DESTROY_REPLACE, DestroyReplaceStep::BattleCheckB, g);
                 }
                 Flow::Next
             }
