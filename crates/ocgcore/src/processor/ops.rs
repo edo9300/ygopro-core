@@ -3,7 +3,7 @@
 //! Upstream: `Processors::SpellSet`, `MoveToField`, `SelectPlace`, `SelectPosition`, and
 //! `field::move_card`, effect-free.
 
-use super::{emit, timing, Flow, PromptState, Unit};
+use super::{emit, timing, Flow, FusionState, PromptState, RpsState, SortChainState, Unit};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
 use crate::field::{DECK, HAND, MZONE, SZONE};
@@ -1555,18 +1555,18 @@ impl Duel {
         repeat: bool,
         hand0: &mut u8,
         asking: &mut Player,
-        step: u16,
+        state: RpsState,
     ) -> Flow {
         let valid = |d: &Self| (1..=3).contains(&d.returns_i32());
-        match step {
-            0 => {
+        match state {
+            RpsState::AskFirst => {
                 *asking = Player::One;
                 emit!(self, |w| {
                     w.u8(c::MSG_ROCK_PAPER_SCISSORS as u8).u8(0);
                 });
                 Flow::Next
             }
-            1 => {
+            RpsState::TakeFirst => {
                 if !valid(self) {
                     emit!(self, |w| {
                         w.u8(c::MSG_RETRY as u8);
@@ -1580,7 +1580,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            _ => {
+            RpsState::TakeSecond => {
                 if !valid(self) {
                     emit!(self, |w| {
                         w.u8(c::MSG_RETRY as u8);
@@ -1825,10 +1825,10 @@ impl Duel {
         chkf: u64,
         forced: Option<crate::ids::GroupId>,
         card: CardId,
-        step: u16,
+        state: FusionState,
     ) -> Flow {
-        match step {
-            0 => {
+        match state {
+            FusionState::Collect => {
                 let eset = self.card_fusion_effects(card, fusion, forced, chkf, false);
                 self.core.select_effects.clear();
                 self.core.select_options.clear();
@@ -1848,7 +1848,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            FusionState::Run => {
                 self.core.fusion_materials.clear();
                 let chosen = self.core.select_effects[self.returns_i32() as usize];
                 self.events.sub_solving_event.push(crate::chain::TEvent {
@@ -1868,15 +1868,15 @@ impl Duel {
                 });
                 Flow::Next
             }
-            _ => Flow::Done,
+            FusionState::Finish => Flow::Done,
         }
     }
 
     /// Upstream: `field::process(Processors::SortChain&)`.
-    pub(super) fn sort_chain(&mut self, player: Player, step: u16) -> Flow {
+    pub(super) fn sort_chain(&mut self, player: Player, state: SortChainState) -> Flow {
         let is_turn_player = player == self.infos.turn_player;
-        match step {
-            0 => {
+        match state {
+            SortChainState::Ask => {
                 let chains = if is_turn_player {
                     self.core.tpchain.clone()
                 } else {
@@ -1889,7 +1889,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            _ => {
+            SortChainState::Apply => {
                 if self.returns_byte(0) as i8 == -1 {
                     return Flow::Done;
                 }

@@ -715,6 +715,67 @@ impl DrawState {
     }
 }
 
+/// Where a `RockPaperScissors` unit is. A bad hand retries the question that was asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RpsState {
+    /// Ask the first player.
+    AskFirst,
+    /// Take the first player's hand and ask the second.
+    TakeFirst,
+    /// Take the second player's hand and decide.
+    TakeSecond,
+}
+
+impl RpsState {
+    pub(crate) fn at(step: u16) -> Self {
+        match step {
+            0 => Self::AskFirst,
+            1 => Self::TakeFirst,
+            _ => Self::TakeSecond,
+        }
+    }
+}
+
+/// Where a `SelectFusion` unit is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FusionState {
+    /// Collect the fusion effects and, if there are several, ask which.
+    Collect,
+    /// Run the chosen effect's operation.
+    Run,
+    /// Nothing left to do.
+    Finish,
+}
+
+impl FusionState {
+    pub(crate) fn at(step: u16) -> Self {
+        match step {
+            0 => Self::Collect,
+            1 => Self::Run,
+            _ => Self::Finish,
+        }
+    }
+}
+
+/// Where a `SortChain` unit is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SortChainState {
+    /// Ask for an order of the chain links.
+    Ask,
+    /// Apply the order that was given.
+    Apply,
+}
+
+impl SortChainState {
+    pub(crate) fn at(step: u16) -> Self {
+        if step == 0 {
+            Self::Ask
+        } else {
+            Self::Apply
+        }
+    }
+}
+
 /// What a handler decided. Upstream: the `bool` the handlers return.
 pub(crate) enum Flow {
     /// Unit finished (`TRUE`): pop it.
@@ -1440,7 +1501,7 @@ impl Duel {
             } => self.select_effect_yes_no(*player, *description, *card, PromptState::at(step)),
             Unit::SelectOption { player } => self.select_option(*player, PromptState::at(step)),
             Unit::SortCard { player, is_chain } => self.sort_card(*player, *is_chain, PromptState::at(step)),
-            Unit::SortChain { player } => self.sort_chain(*player, step),
+            Unit::SortChain { player } => self.sort_chain(*player, SortChainState::at(step)),
             Unit::SelectFusion {
                 player,
                 fusion_materials,
@@ -1453,7 +1514,7 @@ impl Duel {
                 *chkf,
                 *forced_materials,
                 *card,
-                step,
+                FusionState::at(step),
             ),
             Unit::RefreshRelay => {
                 if step < 2 && self.field.players[usize::from(step as u8)].recharge {
@@ -1476,7 +1537,7 @@ impl Duel {
                 repeat,
                 hand0,
                 asking,
-            } => self.rock_paper_scissors(*repeat, hand0, asking, step),
+            } => self.rock_paper_scissors(*repeat, hand0, asking, RpsState::at(step)),
             Unit::AnnounceCard { player } => self.announce_card(*player, PromptState::at(step)),
             Unit::RemoveOverlay {
                 reason,
