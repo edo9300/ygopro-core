@@ -17,6 +17,8 @@ macro_rules! emit {
 }
 
 pub mod api;
+#[cfg(any(test, feature = "byte-api"))]
+mod byte_api;
 pub mod card;
 mod card_link;
 mod card_props;
@@ -28,9 +30,8 @@ mod gate;
 pub mod ids;
 pub mod message;
 mod processor;
-#[cfg(any(test, feature = "byte-api"))]
-mod byte_api;
 pub mod protocol;
+pub mod protocol_wire;
 pub mod record;
 mod zones;
 pub use processor::Status;

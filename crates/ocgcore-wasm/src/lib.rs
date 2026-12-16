@@ -200,8 +200,10 @@ struct State {
     duel: Option<Duel>,
     /// The buffers the last `OCG_DuelGetMessage` / query call returned (valid until the next call).
     out: Vec<u8>,
-    /// A panic killed the duel.
+    /// A panic or an unsupported rule killed the duel.
     dead: bool,
+    /// Why the last `OCGX_Answer` was refused (valid until the next call).
+    last_error: String,
 }
 
 impl State {
@@ -260,6 +262,18 @@ pub unsafe extern "C" fn OCG_GetVersion(major: *mut c_int, minor: *mut c_int) {
     }
 }
 
+/// The host a duel built from `o` talks to.
+fn host_for(o: &OcgDuelOptions, handle: *mut c_void) -> WasmHost {
+    WasmHost {
+        card_reader: o.card_reader.expect("checked by the caller"),
+        card_reader_done: o.card_reader_done,
+        script_reader: o.script_reader.expect("checked by the caller"),
+        log_handler: o.log_handler,
+        payload: [o.payload1, o.payload2, o.payload3, o.payload4],
+        handle,
+    }
+}
+
 /// `OCG_CreateDuel`: 0 on success, else an `OCG_DuelCreationStatus`.
 #[no_mangle]
 pub unsafe extern "C" fn OCG_CreateDuel(
@@ -270,12 +284,12 @@ pub unsafe extern "C" fn OCG_CreateDuel(
     let (Some(out), Some(o)) = (unsafe { out.as_mut() }, unsafe { options.as_ref() }) else {
         return 1;
     };
-    let Some(card_reader) = o.card_reader else {
+    if o.card_reader.is_none() {
         return 3;
-    };
-    let Some(script_reader) = o.script_reader else {
+    }
+    if o.script_reader.is_none() {
         return 4;
-    };
+    }
     if o.seed == [0; 4] {
         return 6;
     }
@@ -283,15 +297,9 @@ pub unsafe extern "C" fn OCG_CreateDuel(
         duel: None,
         out: Vec::new(),
         dead: false,
+        last_error: String::new(),
     }));
-    let host = WasmHost {
-        card_reader,
-        card_reader_done: o.card_reader_done,
-        script_reader,
-        log_handler: o.log_handler,
-        payload: [o.payload1, o.payload2, o.payload3, o.payload4],
-        handle: state.cast(),
-    };
+    let host = host_for(o, state.cast());
     let player = |p: OcgPlayer| PlayerConfig {
         life_points: p.starting_lp,
         starting_draw: p.starting_draw_count,
@@ -643,6 +651,167 @@ impl OcgNewCardInfo {
             loc,
             seq,
             pos,
+        }
+    }
+}
+
+// ---- The typed interface: compact binary, see `ocgcore::protocol_wire` ---------------------------------------------------
+//
+// `OCG_DuelProcess` / `OCG_DuelGetMessage` / `OCG_DuelSetResponse` above are upstream's byte API. The `OCGX_*` functions
+// drive the same duel through `Duel::next` / `Duel::answer`: the engine reports every prompt as one buffer and checks every
+// answer, so the host never builds response bytes. Use one API or the other on a duel, not both. Create the duel,
+// add its cards and call `OCG_StartDuel` as usual.
+
+/// `OCGX_Next`: runs the duel to the next prompt or its end. The buffer is `0` + a `Progress` (`protocol_wire`), or `2` + a
+/// UTF-8 reason when the duel stopped on a rule the engine does not model (the duel is then dead). Valid until the next
+/// call on this duel; null if the handle is dead.
+#[no_mangle]
+pub unsafe extern "C" fn OCGX_Next(duel: *mut c_void, length: *mut u32) -> *mut c_void {
+    // SAFETY: the C API's contract.
+    let Some(s) = (unsafe { state(duel) }) else {
+        return std::ptr::null_mut();
+    };
+    let Some(result) = s.guarded("next", Duel::next) else {
+        return std::ptr::null_mut();
+    };
+    let bytes = match result {
+        Ok(progress) => {
+            let mut b = vec![0];
+            b.extend(progress.to_wire());
+            b
+        }
+        Err(e) => {
+            s.dead = true;
+            let text = e.to_string();
+            if let Some(d) = s.duel.as_mut() {
+                d.host_mut()
+                    .log(LogKind::Error, &format!("ocgcore stopped the duel: {text}"));
+            }
+            let mut b = vec![2];
+            b.extend(text.into_bytes());
+            b
+        }
+    };
+    // SAFETY: `length` is the caller's out parameter.
+    unsafe { give(s, bytes, length) }
+}
+
+/// `OCGX_Answer`: answers the pending prompt with a `Response` (`protocol_wire`). 0 if accepted; 1 no prompt is pending, 2 the
+/// answer is of the wrong kind, 3 it breaks a rule of the prompt, 4 the buffer is not a response, 5 the duel is dead. After
+/// 1..=4 the prompt stays pending, so the host can answer again; `OCGX_LastError` says why.
+#[no_mangle]
+pub unsafe extern "C" fn OCGX_Answer(
+    duel: *mut c_void,
+    buffer: *const c_void,
+    length: u32,
+) -> c_int {
+    use ocgcore::protocol::{InvalidResponse, Response};
+    // SAFETY: the C API's contract.
+    let Some(s) = (unsafe { state(duel) }) else {
+        return 5;
+    };
+    let bytes = if buffer.is_null() || length == 0 {
+        &[][..]
+    } else {
+        // SAFETY: `length` readable bytes at `buffer`.
+        unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), length as usize) }
+    };
+    let response = match Response::from_wire(bytes) {
+        Ok(r) => r,
+        Err(e) => {
+            s.last_error = e.to_string();
+            return 4;
+        }
+    };
+    match s.guarded("answer", |d| d.answer(&response)) {
+        None => 5,
+        Some(Ok(())) => 0,
+        Some(Err(e)) => {
+            s.last_error = e.to_string();
+            match e {
+                InvalidResponse::NoRequest => 1,
+                InvalidResponse::WrongKind { .. } => 2,
+                InvalidResponse::Illegal(_) => 3,
+            }
+        }
+    }
+}
+
+/// `OCGX_LastError`: the reason the last `OCGX_Answer` was refused, as UTF-8; valid until the next call on this duel.
+#[no_mangle]
+pub unsafe extern "C" fn OCGX_LastError(duel: *mut c_void, length: *mut u32) -> *mut c_void {
+    // SAFETY: the C API's contract.
+    let Some(s) = (unsafe { state(duel) }) else {
+        return std::ptr::null_mut();
+    };
+    let text = s.last_error.clone().into_bytes();
+    // SAFETY: `length` is the caller's out parameter.
+    unsafe { give(s, text, length) }
+}
+
+/// `OCGX_Record`: the duel so far as a `DuelRecord` (seed, rules, players and every input). Keep it to save the game; valid
+/// until the next call on this duel.
+#[no_mangle]
+pub unsafe extern "C" fn OCGX_Record(duel: *mut c_void, length: *mut u32) -> *mut c_void {
+    // SAFETY: the C API's contract.
+    let Some(s) = (unsafe { state(duel) }) else {
+        return std::ptr::null_mut();
+    };
+    let Some(bytes) = s.guarded("record", |d| d.record().encode()) else {
+        return std::ptr::null_mut();
+    };
+    // SAFETY: `length` is the caller's out parameter.
+    unsafe { give(s, bytes, length) }
+}
+
+/// `OCGX_Restore`: rebuilds a duel from an `OCGX_Record` buffer by replaying it, then hands it out like `OCG_CreateDuel`.
+/// `options` supplies only the callbacks (readers and log handler): the seed, rules and players come from the record, and
+/// the host must give the same card data and scripts as the original. 0 on success, else an `OCG_DuelCreationStatus`
+/// (1 bad argument, 2 the record cannot be replayed, 3 no card reader, 4 no script reader, 7 not a record).
+#[no_mangle]
+pub unsafe extern "C" fn OCGX_Restore(
+    out: *mut *mut c_void,
+    options: *const OcgDuelOptions,
+    record: *const c_void,
+    length: u32,
+) -> c_int {
+    use ocgcore::record::DuelRecord;
+    // SAFETY: the C API's contract for the pointers.
+    let (Some(out), Some(o)) = (unsafe { out.as_mut() }, unsafe { options.as_ref() }) else {
+        return 1;
+    };
+    if record.is_null() {
+        return 1;
+    }
+    if o.card_reader.is_none() {
+        return 3;
+    }
+    if o.script_reader.is_none() {
+        return 4;
+    }
+    // SAFETY: `length` readable bytes at `record`.
+    let bytes = unsafe { std::slice::from_raw_parts(record.cast::<u8>(), length as usize) };
+    let Ok(record) = DuelRecord::decode(bytes) else {
+        return 7;
+    };
+    let state = Box::into_raw(Box::new(State {
+        duel: None,
+        out: Vec::new(),
+        dead: false,
+        last_error: String::new(),
+    }));
+    let host = host_for(o, state.cast());
+    match catch_unwind(AssertUnwindSafe(|| Duel::restore(&record, host))) {
+        Ok(Ok(duel)) => {
+            // SAFETY: `state` came from `Box::into_raw` above and nothing else holds it.
+            unsafe { (*state).duel = Some(duel) };
+            *out = state.cast();
+            0
+        }
+        _ => {
+            // SAFETY: as above; the duel was not handed out.
+            drop(unsafe { Box::from_raw(state) });
+            2
         }
     }
 }

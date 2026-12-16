@@ -174,5 +174,53 @@ assert.deepEqual(got, ['still alive 8000']);
 assert.equal(ocg.OCG_DuelQueryCount(duel, 1, 0x2), 5, 'player 2 drew five too');
 assert.equal(ocg.OCG_DuelProcess(duel), 1, 'still awaiting the same response');
 
+// the typed exports (OCGX_*): prompts as one buffer, answers checked by the engine, save and restore by replay
+{
+  const create = () => {
+    assert.equal(ocg.OCG_CreateDuel(out, opts), 0);
+    const h = dv().getUint32(out, true);
+    for (let team = 0; team < 2; team++) {
+      for (let i = 0; i < 10; i++) {
+        const d = dv();
+        d.setUint8(info, team);
+        d.setUint32(info + 4, 100000 + team * 100 + i, true);
+        d.setUint8(info + 8, team);
+        d.setUint32(info + 12, 0x01, true);
+        d.setUint32(info + 16, i, true);
+        d.setUint32(info + 20, 0x8, true);
+        ocg.OCG_DuelNewCard(h, info);
+      }
+    }
+    ocg.OCG_StartDuel(h);
+    return h;
+  };
+  const take = (p) => new Uint8Array(ocg.memory.buffer.slice(p, p + dv().getUint32(len, true)));
+  const answer = (h, bytes) => {
+    const b = alloc(bytes.length);
+    new Uint8Array(ocg.memory.buffer).set(bytes, b);
+    return ocg.OCGX_Answer(h, b, bytes.length);
+  };
+  const t = create();
+  const first = take(ocg.OCGX_Next(t, len));
+  assert.equal(first[0], 0, 'a progress, not an error');
+  assert.equal(first[1], 0, 'the duel stops at a prompt');
+  assert.equal(answer(t, [250]), 4, 'not a response');
+  assert.equal(answer(t, [13, 1]), 2, 'a yes/no answer does not fit the idle menu');
+  assert.equal(answer(t, [0, 0xe7, 0x03, 0, 0]), 3, 'Summon(999) is out of range');
+  assert.ok(take(ocg.OCGX_LastError(t, len)).length > 0, 'the reason is available');
+  assert.equal(answer(t, [0, 0, 0, 0, 0]), 0, 'Summon(0) is legal');
+  assert.equal(answer(t, [0, 0, 0, 0, 0]), 1, 'no prompt is pending any more');
+  const record = take(ocg.OCGX_Record(t, len)).slice();
+  const second = take(ocg.OCGX_Next(t, len)).slice();
+  const rec = alloc(record.length);
+  new Uint8Array(ocg.memory.buffer).set(record, rec);
+  assert.equal(ocg.OCGX_Restore(out, opts, rec, record.length), 0, 'OCGX_Restore');
+  const restored = dv().getUint32(out, true);
+  assert.deepEqual(take(ocg.OCGX_Next(restored, len)), second, 'the restored duel is in the same state');
+  ocg.OCG_DestroyDuel(restored);
+  ocg.OCG_DestroyDuel(t);
+  console.log(`typed: prompt ${first.length} bytes, answers checked, restored from a ${record.length}-byte record`);
+}
+
 ocg.OCG_DestroyDuel(duel);
 console.log(`ok (${bytes.length} bytes, no imports)`);

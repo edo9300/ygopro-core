@@ -110,3 +110,82 @@ fn creation_rejects_what_the_c_core_rejects() {
     let no_scripts = OcgDuelOptions::for_test([1; 4], Some(card_reader), p, None, p, None, p, None);
     assert_eq!(unsafe { OCG_CreateDuel(&mut duel, &no_scripts) }, 4);
 }
+
+/// A duel with ten vanilla cards a side, started.
+fn started_duel(scripts: &mut Vec<String>, logs: &mut Vec<(i32, String)>) -> (OcgDuelOptions, *mut c_void) {
+    let opts = OcgDuelOptions::for_test(
+        [1, 2, 3, 4],
+        Some(card_reader),
+        (scripts as *mut Vec<String>).cast(),
+        Some(script_reader),
+        (scripts as *mut Vec<String>).cast(),
+        Some(log),
+        (logs as *mut Vec<(i32, String)>).cast(),
+        Some(done),
+    );
+    let mut duel = std::ptr::null_mut();
+    assert_eq!(unsafe { OCG_CreateDuel(&mut duel, &opts) }, 0);
+    for team in 0..2u8 {
+        for i in 0..10u32 {
+            let info = OcgNewCardInfo::for_test(team, 100_000 + u32::from(team) * 100 + i, 0x01, i, 0x8);
+            unsafe { OCG_DuelNewCard(duel, &info) };
+        }
+    }
+    unsafe { OCG_StartDuel(duel) };
+    (opts, duel)
+}
+
+fn next(duel: *mut c_void) -> Vec<u8> {
+    let mut len = 0u32;
+    let p = unsafe { OCGX_Next(duel, &mut len) };
+    assert!(!p.is_null());
+    unsafe { std::slice::from_raw_parts(p.cast::<u8>(), len as usize) }.to_vec()
+}
+
+#[test]
+fn a_duel_runs_through_the_typed_exports_and_can_be_saved_and_restored() {
+    use ocgcore::protocol::{Progress, Response};
+    let (mut scripts, mut logs) = (Vec::new(), Vec::new());
+    let (opts, duel) = started_duel(&mut scripts, &mut logs);
+
+    let first = next(duel);
+    assert_eq!(first[0], 0, "a progress, not an error: {logs:?}");
+    let Progress::Prompt { events, request } = Progress::from_wire(&first[1..]).expect("a progress") else {
+        panic!("the duel should stop at a prompt");
+    };
+    assert!(!events.is_empty());
+
+    // an answer that is not a response, one of the wrong kind and one out of range are refused and leave the prompt pending
+    assert_eq!(unsafe { OCGX_Answer(duel, [250u8].as_ptr().cast(), 1) }, 4);
+    let bad = Response::Bool(true).to_wire();
+    assert_eq!(unsafe { OCGX_Answer(duel, bad.as_ptr().cast(), bad.len() as u32) }, 2);
+    let out_of_range = Response::Summon(999).to_wire();
+    assert_eq!(unsafe { OCGX_Answer(duel, out_of_range.as_ptr().cast(), out_of_range.len() as u32) }, 3);
+    let mut len = 0u32;
+    let why = unsafe { OCGX_LastError(duel, &mut len) };
+    assert!(!why.is_null() && len > 0);
+
+    // a legal one is accepted
+    let legal = match request.shape {
+        ocgcore::protocol::Shape::Idle { counts, .. } if counts[0] > 0 => Response::Summon(0),
+        _ => Response::ToEnd,
+    };
+    let bytes = legal.to_wire();
+    assert_eq!(unsafe { OCGX_Answer(duel, bytes.as_ptr().cast(), bytes.len() as u32) }, 0, "{logs:?}");
+    assert_eq!(unsafe { OCGX_Answer(duel, bytes.as_ptr().cast(), bytes.len() as u32) }, 1, "no prompt is pending any more");
+
+    // save, keep playing, and a restored duel reaches the same next prompt
+    let mut len = 0u32;
+    let rec = unsafe { OCGX_Record(duel, &mut len) };
+    assert!(!rec.is_null() && len > 0);
+    let record = unsafe { std::slice::from_raw_parts(rec.cast::<u8>(), len as usize) }.to_vec();
+    let second = next(duel);
+
+    let mut restored = std::ptr::null_mut();
+    assert_eq!(unsafe { OCGX_Restore(&mut restored, &opts, record.as_ptr().cast(), record.len() as u32) }, 0);
+    assert_eq!(next(restored), second, "the restored duel is in the same state");
+    assert_eq!(unsafe { OCGX_Restore(&mut restored, &opts, [1u8, 2, 3].as_ptr().cast(), 3) }, 7, "not a record");
+
+    unsafe { OCG_DestroyDuel(restored) };
+    unsafe { OCG_DestroyDuel(duel) };
+}

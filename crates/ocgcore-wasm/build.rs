@@ -20,6 +20,11 @@ fn main() {
         "_OCG_DuelQuery",
         "_OCG_DuelQueryLocation",
         "_OCG_DuelQueryField",
+        "_OCGX_Next",
+        "_OCGX_Answer",
+        "_OCGX_LastError",
+        "_OCGX_Record",
+        "_OCGX_Restore",
         "_main",
     ];
     for arg in [
