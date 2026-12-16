@@ -696,21 +696,23 @@ impl PromptState {
     }
 }
 
-/// Where a `Draw` unit is: it draws and raises the events, then (after the events resolved) reports the result.
+/// The two stages of a unit that does its work, queues events, and finishes once those events have resolved
+/// (draw, coin and dice tosses, destroy/send checks and the like).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DrawState {
-    /// Move the cards and queue the draw events.
-    Draw,
-    /// Hand the drawn set and the count to whoever pushed the unit.
-    Report,
+pub(crate) enum Stage {
+    /// Do the work and queue the events.
+    Run,
+    /// The events have resolved: report the result and finish.
+    Settle,
 }
 
-impl DrawState {
+impl Stage {
+    /// The stage of a unit at the numeric `step` the processor counts.
     pub(crate) fn at(step: u16) -> Self {
         if step == 0 {
-            Self::Draw
+            Self::Run
         } else {
-            Self::Report
+            Self::Settle
         }
     }
 }
@@ -1470,7 +1472,7 @@ impl Duel {
                 *reason_effect,
                 *reason_player,
                 drawn_set,
-                DrawState::at(step),
+                Stage::at(step),
             ),
             Unit::IdleCommand { phase_to_change_to } => self.idle_command(phase_to_change_to, step),
             Unit::SelectIdleCmd { player } => self.select_idle_cmd(*player, PromptState::at(step)),
@@ -1561,7 +1563,7 @@ impl Duel {
                 replaced,
                 step,
             ),
-            Unit::AttackDisable => self.attack_disable(step),
+            Unit::AttackDisable => self.attack_disable(Stage::at(step)),
             Unit::Equip {
                 equip_player,
                 equip_card,
@@ -1610,13 +1612,13 @@ impl Duel {
                 cancelable,
                 min,
                 max,
-            } => self.select_card_codes(*player, *cancelable, min, max, step),
+            } => self.select_card_codes(*player, *cancelable, min, max, PromptState::at(step)),
             Unit::TossCoin {
                 reason_effect,
                 reason_player,
                 player,
                 count,
-            } => self.toss_coin(*reason_effect, *reason_player, *player, *count, step),
+            } => self.toss_coin(*reason_effect, *reason_player, *player, *count, Stage::at(step)),
             Unit::TossDice {
                 reason_effect,
                 reason_player,
@@ -1629,14 +1631,14 @@ impl Duel {
                 *player,
                 *count1,
                 *count2,
-                step,
+                Stage::at(step),
             ),
             Unit::SortDeck {
                 sort_player,
                 target_player,
                 count,
                 bottom,
-            } => self.sort_deck(*sort_player, *target_player, *count, *bottom, step),
+            } => self.sort_deck(*sort_player, *target_player, *count, *bottom, Stage::at(step)),
             Unit::SelectYesNo {
                 player,
                 description,
@@ -1734,13 +1736,13 @@ impl Duel {
                 cancelable,
                 min,
                 max,
-            } => self.select_card(*player, *cancelable, min, max, step),
+            } => self.select_card(*player, *cancelable, min, max, PromptState::at(step)),
             Unit::SelectSum {
                 player,
                 acc,
                 min,
                 max,
-            } => self.select_sum(*player, *acc, *min, *max, step),
+            } => self.select_sum(*player, *acc, *min, *max, PromptState::at(step)),
             Unit::BattleCommand {
                 phase_to_change_to,
                 is_replaying_attack,
@@ -1797,7 +1799,7 @@ impl Duel {
                 min,
                 max,
                 reason,
-            } => self.discard_hand(*player, *min, *max, *reason, step),
+            } => self.discard_hand(*player, *min, *max, *reason, Stage::at(step)),
             Unit::RemoveCounter {
                 card,
                 rplayer,
@@ -1866,8 +1868,8 @@ impl Duel {
                 to_grave,
                 oppo_selection,
             } => self.trap_monster_adjust_unit(to_grave, oppo_selection, step),
-            Unit::SelfDestroy => self.self_destroy_unit(step),
-            Unit::SelfToGrave => self.self_to_grave_unit(step),
+            Unit::SelfDestroy => self.self_destroy_unit(Stage::at(step)),
+            Unit::SelfToGrave => self.self_to_grave_unit(Stage::at(step)),
             Unit::SelfDestroyUnique {
                 unique_card,
                 playerid,
@@ -1900,7 +1902,7 @@ impl Duel {
                 cancelable,
                 min,
                 max,
-            } => self.select_tribute_p(*player, *cancelable, min, max, step),
+            } => self.select_tribute_p(*player, *cancelable, min, max, PromptState::at(step)),
             Unit::DiscardDeck {
                 player,
                 count,
@@ -2861,9 +2863,9 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::DiscardHand&)`.
-    fn discard_hand(&mut self, player: Player, min: u16, max: u16, reason: u32, step: u16) -> Flow {
-        match step {
-            0 => {
+    fn discard_hand(&mut self, player: Player, min: u16, max: u16, reason: u32, stage: Stage) -> Flow {
+        match stage {
+            Stage::Run => {
                 let description = if reason & c::REASON_DISCARD as u32 != 0 {
                     501
                 } else {
@@ -2883,7 +2885,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            _ => {
+            Stage::Settle => {
                 if self.return_cards.list.is_empty() {
                     self.set_returns_i32(0);
                 } else {
@@ -3302,9 +3304,9 @@ impl Duel {
         reason_effect: Option<crate::ids::EffectId>,
         reason_player: u8,
         drawn_set: &mut Vec<CardId>,
-        state: DrawState,
+        state: Stage,
     ) -> Flow {
-        if state == DrawState::Report {
+        if state == Stage::Settle {
             self.core.operated_set = std::mem::take(drawn_set);
             self.set_returns_i32(*count as i32);
             return Flow::Done;

@@ -4,7 +4,7 @@
 //! and `Adjust`'s win check, effect-free. The six-step Battle Step and the single-chain Damage
 //! Step flags are not ported.
 
-use super::{timing, Flow, Frame, Unit, PromptState};
+use super::{timing, Flow, Frame, PromptState, Stage, Unit};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::field::{GRAVE, MZONE};
@@ -282,9 +282,9 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::SelfToGrave&)`.
-    pub(super) fn self_to_grave_unit(&mut self, step: u16) -> Flow {
-        match step {
-            0 => {
+    pub(super) fn self_to_grave_unit(&mut self, stage: Stage) -> Flow {
+        match stage {
+            Stage::Run => {
                 let Some(id) = self.core.self_tograve_set.pop_first() else {
                     return Flow::Next;
                 };
@@ -310,7 +310,7 @@ impl Duel {
                 }
                 Flow::Restart
             }
-            _ => {
+            Stage::Settle => {
                 self.set_returns_i32(0);
                 self.core.operated_set.clear();
                 Flow::Done
@@ -319,9 +319,9 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::SelfDestroy&)`.
-    pub(super) fn self_destroy_unit(&mut self, step: u16) -> Flow {
-        match step {
-            0 => {
+    pub(super) fn self_destroy_unit(&mut self, stage: Stage) -> Flow {
+        match stage {
+            Stage::Run => {
                 let Some(id) = self.core.self_destroy_set.pop_first() else {
                     return Flow::Next;
                 };
@@ -343,7 +343,7 @@ impl Duel {
                 }
                 Flow::Restart
             }
-            _ => {
+            Stage::Settle => {
                 self.set_returns_i32(0);
                 self.core.operated_set.clear();
                 Flow::Done

@@ -3,7 +3,7 @@
 //! Upstream: `Processors::SpellSet`, `MoveToField`, `SelectPlace`, `SelectPosition`, and
 //! `field::move_card`, effect-free.
 
-use super::{emit, timing, Flow, FusionState, PromptState, RpsState, SortChainState, Unit};
+use super::{emit, timing, Flow, FusionState, PromptState, RpsState, SortChainState, Stage, Unit};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
 use crate::field::{DECK, HAND, MZONE, SZONE};
@@ -530,10 +530,10 @@ impl Duel {
         rp: u8,
         player: u8,
         count: u8,
-        step: u16,
+        stage: Stage,
     ) -> Flow {
-        match step {
-            0 => {
+        match stage {
+            Stage::Run => {
                 self.core.coin_results.clear();
                 let ce = &self.field.effects.continuous;
                 let plain = ce.range(c::EFFECT_TOSS_COIN_REPLACE as u32).is_empty()
@@ -562,7 +562,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            _ => {
+            Stage::Settle => {
                 let heads = self.core.coin_results.iter().filter(|r| **r).count() as u32;
                 let tails = self.core.coin_results.len() as u32 - heads;
                 self.raise_event(
@@ -588,11 +588,11 @@ impl Duel {
         player: u8,
         count1: u8,
         count2: u8,
-        step: u16,
+        stage: Stage,
     ) -> Flow {
         let value = u32::from(count1) + (u32::from(count2) << 16);
-        match step {
-            0 => {
+        match stage {
+            Stage::Run => {
                 self.core.dice_results.clear();
                 let ce = &self.field.effects.continuous;
                 let plain = ce.range(c::EFFECT_TOSS_DICE_REPLACE as u32).is_empty()
@@ -634,7 +634,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            _ => {
+            Stage::Settle => {
                 self.raise_event(None, c::EVENT_TOSS_DICE as u32, re, 0, rp, player, value);
                 self.process_instant_event();
                 Flow::Done
@@ -708,9 +708,9 @@ impl Duel {
     /// Upstream: `field::process(Processors::XyzOverlay&)`. Equips on the materials and the
     /// deck-top message for `GLOBALFLAG_DECK_REVERSE_CHECK` are not modelled.
     /// Upstream: `field::process(Processors::AttackDisable&)`.
-    pub(super) fn attack_disable(&mut self, step: u16) -> Flow {
-        match step {
-            0 => {
+    pub(super) fn attack_disable(&mut self, stage: Stage) -> Flow {
+        match stage {
+            Stage::Run => {
                 let re = self.core.reason_effect;
                 let ok = self.core.effect_damage_step == 0
                     && self.core.attacker.is_some_and(|a| {
@@ -757,7 +757,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            _ => {
+            Stage::Settle => {
                 self.set_returns_i32(1);
                 Flow::Done
             }
@@ -1922,13 +1922,13 @@ impl Duel {
         target_player: Player,
         count: u16,
         bottom: bool,
-        step: u16,
+        stage: Stage,
     ) -> Flow {
         let tp = usize::from(target_player.id());
         let len = self.field.players[tp].main.len();
         let count = usize::from(count).min(len);
-        match step {
-            0 => {
+        match stage {
+            Stage::Run => {
                 let list = &self.field.players[tp].main;
                 self.core.select_cards = if bottom {
                     list[..count].to_vec()
@@ -1941,7 +1941,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            _ => {
+            Stage::Settle => {
                 if self.returns_byte(0) as i8 == -1 || count == 0 {
                     return Flow::Done;
                 }

@@ -269,9 +269,9 @@ impl Duel {
         cancelable: bool,
         min: &mut u16,
         max: &mut u16,
-        step: u16,
+        state: PromptState,
     ) -> Flow {
-        if step == 0 {
+        if state == PromptState::Ask {
             self.core.return_card_codes = (false, Vec::new());
             self.returns.clear();
             if *max == 0 || self.core.select_cards_codes.is_empty() {
@@ -381,9 +381,9 @@ impl Duel {
         cancelable: bool,
         min: &mut u8,
         max: &mut u8,
-        step: u16,
+        state: PromptState,
     ) -> Flow {
-        if step == 0 {
+        if state == PromptState::Ask {
             self.return_cards = ReturnCards::default();
             self.returns.clear();
             if *max == 0 || self.core.select_cards.is_empty() {
@@ -471,9 +471,9 @@ impl Duel {
         acc: u32,
         min: i32,
         max: i32,
-        step: u16,
+        state: PromptState,
     ) -> Flow {
-        if step == 0 {
+        if state == PromptState::Ask {
             self.return_cards = ReturnCards::default();
             self.returns.clear();
             if self.core.select_cards.is_empty() {
@@ -2037,9 +2037,9 @@ impl Duel {
         cancelable: bool,
         min: &mut u8,
         max: &mut u8,
-        step: u16,
+        state: PromptState,
     ) -> Flow {
-        if step == 0 {
+        if state == PromptState::Ask {
             self.return_cards = ReturnCards::default();
             self.returns.clear();
             if *max == 0 || self.core.select_cards.is_empty() {
