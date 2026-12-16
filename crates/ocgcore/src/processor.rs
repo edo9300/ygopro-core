@@ -12,6 +12,44 @@
 // fit the narrower wire fields they are written to.
 #![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
 
+/// Declares the named states of a unit's step machine. Variants are in step order; a step number past the last one
+/// is the last variant (upstream's `default:` arm), and `Flow::goto` jumps to a state by name.
+macro_rules! steps {
+    ($(#[$meta:meta])* $name:ident { $($variant:ident $(= $n:literal)?),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub(crate) enum $name {
+            $($variant $(= $n)?),+
+        }
+
+        impl Step for $name {
+            const ALL: &'static [Self] = &[$(Self::$variant),+];
+
+            fn index(self) -> u16 {
+                self as u16
+            }
+        }
+    };
+}
+
+/// A unit's named states, see `steps!`.
+pub(crate) trait Step: Copy + 'static {
+    /// Every state, in step order.
+    const ALL: &'static [Self];
+
+    /// The step number of this state.
+    fn index(self) -> u16;
+
+    /// The state at numeric `step`; a number no state has is the last state (the `default:` arm).
+    fn at(step: u16) -> Self {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|s| s.index() == step)
+            .unwrap_or(Self::ALL[Self::ALL.len() - 1])
+    }
+}
+
 mod battle;
 mod cards;
 mod control;
@@ -778,6 +816,56 @@ impl SortChainState {
     }
 }
 
+steps! {
+    /// `RemoveCounter`: choose how to pay (the counters or a replace effect), take the counters, raise the event.
+    RemoveCounter { Plan, Pick, Pay, Raise, Finish }
+}
+
+steps! {
+    /// `Startup`: raise the startup event, then deal the opening hands.
+    StartupStep { Raise, DealHands, Finish }
+}
+
+steps! {
+    /// `LpChange`: run replace effects, apply the change, report the amount (or 0 when it was replaced).
+    LpChangeStep { Begin, Apply, Succeed, Fail }
+}
+
+steps! {
+    /// `PayLpCost`: offer cost-change effects, then pay.
+    PayLpStep { Plan, Pick, Finish }
+}
+
+steps! {
+    /// `ActivateEffect`: announce the activation, then settle the chain link.
+    ActivateEffectStep { Begin, Finish }
+}
+
+steps! {
+    /// `SwapControl`: pair up the cards, swap each pair (asking for a zone when needed), then report.
+    SwapControlStep { Validate, NextPair, TakeZone, Swap, Settle, Succeed, Fail = 10, Finish }
+}
+
+steps! {
+    /// `GetControl`: filter the targets, take control of each, destroy the ones that must go, report.
+    GetControlStep { Filter, Prune, Reset, Loop, Take, Reason, Destroy, Finish }
+}
+
+steps! {
+    /// `TrapMonsterAdjust`: send Trap Monsters with no free zone to the Graveyard.
+    TrapAdjustStep { Begin, Count, AfterSelect, AfterSend, Finish }
+}
+
+steps! {
+    /// `DestroyReplace`: offer and run destroy-replace effects (per card, per group, and the battle variants).
+    DestroyReplaceStep { Check, Confirm, Operate, Pop, Group = 5, GroupCheck, GroupOperate, GroupPop, BattleCheck = 10, BattleApply, BattleCheckB, BattleApplyB, Deferred = 15, DeferredPop, Finish }
+}
+
+steps! {
+    /// `Destroy`: find substitutes and replacements, then send the survivors to the Graveyard.
+    DestroyStep { Begin, Replace, Cancel, Check, Send, BattleBegin = 10, BattleReplace, BattleCancel, Finish }
+}
+
 /// What a handler decided. Upstream: the `bool` the handlers return.
 pub(crate) enum Flow {
     /// Unit finished (`TRUE`): pop it.
@@ -788,6 +876,13 @@ pub(crate) enum Flow {
     Jump(u16),
     /// `arg.step = Processors::restart; return FALSE`: step 0 runs next time.
     Restart,
+}
+
+impl Flow {
+    /// Run `state` next time (`arg.step = n; return FALSE` where the step after `n` is `state`).
+    pub(crate) fn goto<S: Step>(state: S) -> Self {
+        Self::Jump(state.index().wrapping_sub(1))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1437,7 +1532,7 @@ impl Duel {
 
     fn run(&mut self, unit: &mut Unit, step: u16) -> Flow {
         match unit {
-            Unit::Startup => self.startup(step),
+            Unit::Startup => self.startup(StartupStep::at(step)),
             Unit::AddChain => self.add_chain(step),
             Unit::SolveChain {
                 skip_trigger,
@@ -1448,7 +1543,7 @@ impl Duel {
             Unit::ExecuteOperation { effect, player } => {
                 self.execute_operation(*effect, *player, step)
             }
-            Unit::ActivateEffect { effect } => self.activate_effect_unit(*effect, step),
+            Unit::ActivateEffect { effect } => self.activate_effect_unit(*effect, ActivateEffectStep::at(step)),
             Unit::ExecuteTarget { effect, player } => self.execute_target(*effect, *player, step),
             Unit::SolveContinuous {
                 reason_effect,
@@ -1780,7 +1875,7 @@ impl Duel {
                 *reason_effect,
                 *reason,
                 *reason_player,
-                step,
+                DestroyStep::at(step),
             ),
             Unit::SendToReplace { group, target } => self.send_to_replace_unit(*group, *target),
             Unit::DestroyReplace {
@@ -1793,7 +1888,7 @@ impl Duel {
                 group,
                 target,
                 is_destroy,
-            } => self.operation_replace_unit(*effect, *group, *target, *is_destroy, step),
+            } => self.operation_replace_unit(*effect, *group, *target, *is_destroy, DestroyReplaceStep::at(step)),
             Unit::DiscardHand {
                 player,
                 min,
@@ -1815,7 +1910,7 @@ impl Duel {
                 *countertype,
                 *count,
                 *reason,
-                step,
+                RemoveCounter::at(step),
             ),
             Unit::SelectCounter {
                 player,
@@ -1824,7 +1919,7 @@ impl Duel {
                 own,
                 opponent,
             } => self.select_counter(*player, *countertype, *count, (*own, *opponent), PromptState::at(step)),
-            Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, cost, step),
+            Unit::PayLpCost { player, cost } => self.pay_lp_cost(*player, cost, PayLpStep::at(step)),
             Unit::LpChange {
                 player,
                 amount,
@@ -1845,7 +1940,7 @@ impl Duel {
                 *is_step,
                 reflected,
                 *reason_card,
-                step,
+                LpChangeStep::at(step),
             ),
             Unit::Adjust => self.adjust_unit(step),
             Unit::RefreshLoc {
@@ -1867,7 +1962,7 @@ impl Duel {
             Unit::TrapMonsterAdjust {
                 to_grave,
                 oppo_selection,
-            } => self.trap_monster_adjust_unit(to_grave, oppo_selection, step),
+            } => self.trap_monster_adjust_unit(to_grave, oppo_selection, TrapAdjustStep::at(step)),
             Unit::SelfDestroy => self.self_destroy_unit(Stage::at(step)),
             Unit::SelfToGrave => self.self_to_grave_unit(Stage::at(step)),
             Unit::SelfDestroyUnique {
@@ -1926,7 +2021,7 @@ impl Duel {
                 *reset_count,
                 self_selected_sequence,
                 index,
-                step,
+                SwapControlStep::at(step),
             ),
             Unit::GetControl {
                 reason_effect,
@@ -1948,7 +2043,7 @@ impl Duel {
                 *zone,
                 destroy_set,
                 index,
-                step,
+                GetControlStep::at(step),
             ),
             Unit::Release {
                 targets,
@@ -2067,16 +2162,16 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::Startup&)`.
-    fn startup(&mut self, step: u16) -> Flow {
-        match step {
-            0 => {
+    fn startup(&mut self, state: StartupStep) -> Flow {
+        match state {
+            StartupStep::Raise => {
                 self.core.shuffle_hand_check = [false; 2];
                 self.core.shuffle_deck_check = [false; 2];
                 self.raise_event(None, c::EVENT_STARTUP as u32, None, 0, 0, 0, 0);
                 self.process_instant_event();
                 Flow::Next
             }
-            1 => {
+            StartupStep::DealHands => {
                 self.core.shuffle_hand_check = [false; 2];
                 self.core.shuffle_deck_check = [false; 2];
                 for player in [Player::One, Player::Two] {
@@ -2099,7 +2194,7 @@ impl Duel {
                 });
                 Flow::Done
             }
-            _ => Flow::Done,
+            StartupStep::Finish => Flow::Done,
         }
     }
 
@@ -2634,13 +2729,13 @@ impl Duel {
         is_step: bool,
         reflected: &mut bool,
         reason_card: Option<CardId>,
-        step: u16,
+        state: LpChangeStep,
     ) -> Flow {
         use crate::effects::CArg;
         let rdamage = c::REASON_RDAMAGE as u32;
         let rrecover = c::REASON_RRECOVER as u32;
-        match step {
-            0 => {
+        match state {
+            LpChangeStep::Begin => {
                 self.set_returns_i32(*amount as i32);
                 if *amount == 0 {
                     return Flow::Done;
@@ -2666,7 +2761,7 @@ impl Duel {
                                     reflected: false,
                                     reason_card,
                                 });
-                                return Flow::Jump(2);
+                                return Flow::goto(LpChangeStep::Fail);
                             }
                         }
                     }
@@ -2706,7 +2801,7 @@ impl Duel {
                                 reflected: false,
                                 reason_card,
                             });
-                            return Flow::Jump(2);
+                            return Flow::goto(LpChangeStep::Fail);
                         }
                     }
                 }
@@ -2757,7 +2852,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            LpChangeStep::Apply => {
                 // a reflected damage hits the other player
                 let target = if *reflected && !recover {
                     player.id() ^ 1
@@ -2846,16 +2941,16 @@ impl Duel {
                 }
                 self.process_instant_event();
                 if jump {
-                    Flow::Jump(2)
+                    Flow::goto(LpChangeStep::Fail)
                 } else {
                     Flow::Next
                 }
             }
-            2 => {
+            LpChangeStep::Succeed => {
                 self.set_returns_i32(*amount as i32);
                 Flow::Done
             }
-            _ => {
+            LpChangeStep::Fail => {
                 self.set_returns_i32(0);
                 Flow::Done
             }
@@ -2952,10 +3047,10 @@ impl Duel {
         countertype: u16,
         count: u16,
         reason: u32,
-        step: u16,
+        state: RemoveCounter,
     ) -> Flow {
-        match step {
-            0 => {
+        match state {
+            RemoveCounter::Plan => {
                 self.core.select_options.clear();
                 self.core.select_effects_opt.clear();
                 let available = match card {
@@ -3007,7 +3102,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            RemoveCounter::Pick => {
                 let pick = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 if let Some(Some(peff)) = self.core.select_effects_opt.get(pick).copied() {
                     let evt = crate::chain::TEvent {
@@ -3020,13 +3115,13 @@ impl Duel {
                         ..Default::default()
                     };
                     self.solve_continuous_effect(rplayer, peff, evt);
-                    return Flow::Jump(3);
+                    return Flow::goto(RemoveCounter::Finish);
                 }
                 match card {
                     Some(card) => {
                         let removed = self.card_remove_counter(card, countertype, count);
                         self.set_returns_i32(i32::from(removed));
-                        Flow::Jump(3)
+                        Flow::goto(RemoveCounter::Finish)
                     }
                     None => {
                         self.proc.emplace(Unit::SelectCounter {
@@ -3040,7 +3135,7 @@ impl Duel {
                     }
                 }
             }
-            2 => {
+            RemoveCounter::Pay => {
                 for (i, id) in self.core.select_cards.clone().into_iter().enumerate() {
                     let n = self
                         .returns
@@ -3052,7 +3147,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            3 => {
+            RemoveCounter::Raise => {
                 let reason_effect = self.core.reason_effect;
                 self.raise_event(
                     None,
@@ -3066,7 +3161,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            _ => {
+            RemoveCounter::Finish => {
                 self.set_returns_i32(1);
                 Flow::Done
             }
@@ -3193,10 +3288,10 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::PayLPCost&)`: `EFFECT_LPCOST_CHANGE` rewrites the cost, `EFFECT_LPCOST_REPLACE` effects are offered.
-    fn pay_lp_cost(&mut self, player: Player, cost: &mut u32, step: u16) -> Flow {
+    fn pay_lp_cost(&mut self, player: Player, cost: &mut u32, state: PayLpStep) -> Flow {
         let p = usize::from(player.id());
-        match step {
-            0 => {
+        match state {
+            PayLpStep::Plan => {
                 let reason_effect = self.core.reason_effect;
                 let mut val = *cost as i32;
                 for peff in self.filter_player_effect(player.id(), c::EFFECT_LPCOST_CHANGE) {
@@ -3256,7 +3351,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            PayLpStep::Pick => {
                 let pick = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 let peff = self.core.select_effects_opt[pick];
                 let reason_effect = self.core.reason_effect;
@@ -3290,7 +3385,7 @@ impl Duel {
                 self.solve_continuous_effect(player.id(), peff, evt);
                 Flow::Done
             }
-            _ => Flow::Done,
+            PayLpStep::Finish => Flow::Done,
         }
     }
 
@@ -3854,9 +3949,9 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::ActivateEffect&)`.
-    fn activate_effect_unit(&mut self, e: crate::ids::EffectId, step: u16) -> Flow {
-        match step {
-            0 => {
+    fn activate_effect_unit(&mut self, e: crate::ids::EffectId, state: ActivateEffectStep) -> Flow {
+        match state {
+            ActivateEffectStep::Begin => {
                 let handler = self
                     .effect_get_handler(e)
                     .expect("an activated effect has a handler");
@@ -3893,7 +3988,7 @@ impl Duel {
                 self.core.priorities = [false; 2];
                 Flow::Next
             }
-            _ => {
+            ActivateEffectStep::Finish => {
                 self.clear_chain_limit();
                 let chained: Vec<CardId> = self
                     .core

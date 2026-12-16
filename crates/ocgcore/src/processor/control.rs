@@ -6,7 +6,7 @@
 //! `SelectCard` is ported, `filter_disable_related_cards` (nothing the gate admits is disable-related),
 //! `SwapControl` and `ControlAdjust`.
 
-use super::{Flow, Unit};
+use super::{Flow, Unit, SwapControlStep, GetControlStep, TrapAdjustStep};
 use crate::api::Duel;
 use crate::chain::PLAYER_NONE;
 use crate::field::{MZONE, ONFIELD};
@@ -283,21 +283,21 @@ impl Duel {
         reset_count: u8,
         self_selected_sequence: &mut u8,
         index: &mut usize,
-        step: u16,
+        state: SwapControlStep,
     ) -> Flow {
-        match step {
-            0 => {
+        match state {
+            SwapControlStep::Validate => {
                 if targets1.is_empty() || targets2.is_empty() || targets1.len() != targets2.len() {
-                    return Flow::Jump(9);
+                    return Flow::goto(SwapControlStep::Fail);
                 }
                 let (Some(p1), Some(p2)) = (
                     self.cards[targets1[0].0 as usize].controller,
                     self.cards[targets2[0].0 as usize].controller,
                 ) else {
-                    return Flow::Jump(9);
+                    return Flow::goto(SwapControlStep::Fail);
                 };
                 if p1 == p2 {
-                    return Flow::Jump(9);
+                    return Flow::goto(SwapControlStep::Fail);
                 }
                 for (list, owner) in [(targets1.clone(), p1), (targets2.clone(), p2)] {
                     for card in list {
@@ -307,11 +307,11 @@ impl Duel {
                             || k.location != MZONE
                             || !self.card_is_capable_change_control(card)
                         {
-                            return Flow::Jump(9);
+                            return Flow::goto(SwapControlStep::Fail);
                         }
                         if let Some(e) = reason_effect {
                             if !self.card_is_affected_by(card, Some(e)) {
-                                return Flow::Jump(9);
+                                return Flow::goto(SwapControlStep::Fail);
                             }
                         }
                     }
@@ -332,7 +332,7 @@ impl Duel {
                         .filter(|&&t| self.cards[t.0 as usize].sequence >= 5)
                         .count() as i32;
                     if ct < 0 {
-                        return Flow::Jump(9);
+                        return Flow::goto(SwapControlStep::Fail);
                     }
                 }
                 for &t in targets1.iter().chain(targets2.iter()) {
@@ -342,11 +342,11 @@ impl Duel {
                     }
                 }
                 *index = 0;
-                Flow::Jump(0)
+                Flow::goto(SwapControlStep::NextPair)
             }
-            1 => {
+            SwapControlStep::NextPair => {
                 if *index >= targets1.len() {
-                    return Flow::Jump(3);
+                    return Flow::goto(SwapControlStep::Settle);
                 }
                 let (card1, card2) = (targets1[*index], targets2[*index]);
                 let k1 = &self.cards[card1.0 as usize];
@@ -377,7 +377,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            2 => {
+            SwapControlStep::TakeZone => {
                 *self_selected_sequence = self.returns_byte(2);
                 let (card1, card2) = (targets1[*index], targets2[*index]);
                 let k2 = &self.cards[card2.0 as usize];
@@ -408,7 +408,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            3 => {
+            SwapControlStep::Swap => {
                 let (card1, card2) = (targets1[*index], targets2[*index]);
                 let (p1, p2) = (
                     self.cards[card1.0 as usize]
@@ -427,9 +427,9 @@ impl Duel {
                 self.cards[card1.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
                 self.cards[card2.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
                 *index += 1;
-                Flow::Jump(0)
+                Flow::goto(SwapControlStep::NextPair)
             }
-            4 => {
+            SwapControlStep::Settle => {
                 targets1.extend(targets2.iter().copied());
                 targets1.sort_unstable();
                 for &card in targets1.iter() {
@@ -483,17 +483,17 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            5 => {
+            SwapControlStep::Succeed => {
                 self.core.operated_set = targets1.clone();
                 self.set_returns_i32(1);
                 Flow::Done
             }
-            10 => {
+            SwapControlStep::Fail => {
                 self.core.operated_set.clear();
                 self.set_returns_i32(0);
                 Flow::Done
             }
-            _ => Flow::Done,
+            SwapControlStep::Finish => Flow::Done,
         }
     }
 
@@ -510,11 +510,11 @@ impl Duel {
         zone: u32,
         destroy_set: &mut Vec<CardId>,
         index: &mut usize,
-        step: u16,
+        state: GetControlStep,
     ) -> Flow {
         let pid = player.id();
-        match step {
-            0 => {
+        match state {
+            GetControlStep::Filter => {
                 destroy_set.clear();
                 let mut kept = Vec::new();
                 for &card in targets.iter() {
@@ -564,7 +564,7 @@ impl Duel {
                     .0;
                 if fcount <= 0 {
                     std::mem::swap(destroy_set, targets);
-                    return Flow::Jump(5);
+                    return Flow::goto(GetControlStep::Destroy);
                 }
                 if targets.len() as i32 > fcount {
                     self.core.select_cards = targets.clone();
@@ -583,10 +583,10 @@ impl Duel {
                     });
                     Flow::Next
                 } else {
-                    Flow::Jump(1)
+                    Flow::goto(GetControlStep::Reset)
                 }
             }
-            1 => {
+            GetControlStep::Prune => {
                 let returned = self.return_cards.list.clone();
                 destroy_set.extend(returned.iter().copied());
                 targets.retain(|t| !returned.contains(t));
@@ -598,14 +598,14 @@ impl Duel {
                 }
                 Flow::Next
             }
-            2 => {
+            GetControlStep::Reset => {
                 *index = 0;
                 Flow::Next
             }
-            3 => {
+            GetControlStep::Loop => {
                 if *index >= targets.len() {
                     self.adjust_instant();
-                    return Flow::Jump(4);
+                    return Flow::goto(GetControlStep::Reason);
                 }
                 let card = targets[*index];
                 let position = self.cards[card.0 as usize].position;
@@ -617,15 +617,15 @@ impl Duel {
                 self.move_to_field(card, mover, player, MZONE, position, false, zone);
                 Flow::Next
             }
-            4 => {
+            GetControlStep::Take => {
                 let card = targets[*index];
                 self.cards[card.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
                 self.set_control(card, pid, reset_phase, reset_count);
                 self.card_reset(card, c::RESET_CONTROL as u32, c::RESET_EVENT as u32);
                 *index += 1;
-                Flow::Jump(2)
+                Flow::goto(GetControlStep::Loop)
             }
-            5 => {
+            GetControlStep::Reason => {
                 let reason_player = if chose_player == PLAYER_NONE {
                     PLAYER_NONE
                 } else {
@@ -685,7 +685,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            6 => {
+            GetControlStep::Destroy => {
                 if !destroy_set.is_empty() {
                     self.destroy_cards(
                         std::mem::take(destroy_set),
@@ -697,7 +697,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            _ => {
+            GetControlStep::Finish => {
                 self.core.operated_set = targets.clone();
                 self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));
                 Flow::Done
@@ -711,7 +711,7 @@ impl Duel {
         &mut self,
         to_grave: &mut Vec<CardId>,
         oppo_selection: &mut bool,
-        step: u16,
+        state: TrapAdjustStep,
     ) -> Flow {
         let check_player = |this: &Self, oppo: bool| {
             if oppo {
@@ -720,15 +720,15 @@ impl Duel {
                 this.infos.turn_player
             }
         };
-        match step {
-            0 => {
+        match state {
+            TrapAdjustStep::Begin => {
                 if !self.field.is_flag(c::DUEL_TRAP_MONSTERS_NOT_USE_ZONE) {
-                    return Flow::Jump(3);
+                    return Flow::goto(TrapAdjustStep::Finish);
                 }
                 to_grave.clear();
                 Flow::Next
             }
-            1 => {
+            TrapAdjustStep::Count => {
                 let cp = check_player(self, *oppo_selection);
                 let ci = usize::from(cp.id());
                 self.refresh_location_info_instant();
@@ -739,7 +739,7 @@ impl Duel {
                     to_grave.extend(std::mem::take(&mut self.core.trap_monster_adjust_set[ci]));
                     to_grave.sort_unstable();
                     to_grave.dedup();
-                    Flow::Jump(2)
+                    Flow::goto(TrapAdjustStep::AfterSend)
                 } else if self.core.trap_monster_adjust_set[ci].len() as i32 > fcount {
                     let ct =
                         u8::try_from(self.core.trap_monster_adjust_set[ci].len() as i32 - fcount)
@@ -759,11 +759,11 @@ impl Duel {
                     });
                     Flow::Next
                 } else {
-                    Flow::Jump(2)
+                    Flow::goto(TrapAdjustStep::AfterSend)
                 }
             }
-            2 | 3 => {
-                if step == 2 {
+            TrapAdjustStep::AfterSelect | TrapAdjustStep::AfterSend => {
+                if state == TrapAdjustStep::AfterSelect {
                     let ci = usize::from(check_player(self, *oppo_selection).id());
                     for card in self.return_cards.list.clone() {
                         if !to_grave.contains(&card) {
@@ -775,11 +775,11 @@ impl Duel {
                 }
                 if !*oppo_selection {
                     *oppo_selection = true;
-                    return Flow::Jump(0);
+                    return Flow::goto(TrapAdjustStep::Count);
                 }
                 Flow::Next
             }
-            _ => {
+            TrapAdjustStep::Finish => {
                 let mut tp = self.infos.turn_player;
                 for _ in 0..2 {
                     for card in

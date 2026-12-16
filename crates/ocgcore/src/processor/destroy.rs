@@ -5,7 +5,7 @@
 //! `card::check_indestructable_by_effect`, `field::operation_replace`. The battle variant (`Destroy` step 10,
 //! `OperationReplace` steps 10 and up) is not ported: the battle code asserts that no such effect exists.
 
-use super::{timing, Flow, Unit};
+use super::{timing, Flow, Unit, DestroyReplaceStep, DestroyStep};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::chain::PLAYER_NONE;
@@ -194,13 +194,13 @@ impl Duel {
         group: Option<GroupId>,
         target: Option<CardId>,
         is_destroy: bool,
-        step: u16,
+        state: DestroyReplaceStep,
     ) -> Flow {
         // step 15 and 16 (`replace_effect` is null) run the operations the battle variant deferred
-        if step == 15 || step == 16 {
-            if step == 16 {
+        if state == DestroyReplaceStep::Deferred || state == DestroyReplaceStep::DeferredPop {
+            if state == DestroyReplaceStep::DeferredPop {
                 self.core.continuous_chain.pop();
-                return Flow::Jump(14);
+                return Flow::goto(DestroyReplaceStep::Deferred);
             }
             if self.core.desrep_chain.is_empty() {
                 return Flow::Done;
@@ -222,9 +222,9 @@ impl Duel {
         let replace_effect = replace_effect.expect("steps below 15 have an effect");
         let group = group.expect("steps below 15 have a group");
         let hp = self.effect_handler_player(replace_effect);
-        match step {
-            10 | 12 => {
-                let evt = if step == 10 {
+        match state {
+            DestroyReplaceStep::BattleCheck | DestroyReplaceStep::BattleCheckB => {
+                let evt = if state == DestroyReplaceStep::BattleCheck {
                     let target = target.expect("the per-card form has a target");
                     if self.returns_i32() != 0
                         || self.effects[replace_effect.0 as usize].target == 0
@@ -258,7 +258,7 @@ impl Duel {
                     }
                 };
                 if !self.effect_is_activateable(replace_effect, hp, &evt, [false; 5])
-                    || (step == 12 && self.effects[replace_effect.0 as usize].value == 0)
+                    || (state == DestroyReplaceStep::BattleCheckB && self.effects[replace_effect.0 as usize].value == 0)
                 {
                     return Flow::Done;
                 }
@@ -273,9 +273,9 @@ impl Duel {
                 });
                 Flow::Next
             }
-            11 | 13 => {
+            DestroyReplaceStep::BattleApply | DestroyReplaceStep::BattleApplyB => {
                 if self.returns_i32() != 0 {
-                    if step == 11 {
+                    if state == DestroyReplaceStep::BattleApply {
                         let target = target.expect("the per-card form has a target");
                         self.group_remove(group, target);
                         self.restore_temp_reason(target);
@@ -303,7 +303,7 @@ impl Duel {
                 }
                 Flow::Done
             }
-            0 => {
+            DestroyReplaceStep::Check => {
                 let target = target.expect("the per-card form has a target");
                 if self.returns_i32() != 0 || self.effects[replace_effect.0 as usize].target == 0 {
                     return Flow::Done;
@@ -324,7 +324,7 @@ impl Duel {
                 self.push_replace_chain(replace_effect, evt);
                 Flow::Next
             }
-            1 => {
+            DestroyReplaceStep::Confirm => {
                 let target = target.expect("the per-card form has a target");
                 if self.returns_i32() != 0 {
                     let self_destroy = self.cards[target.0 as usize]
@@ -340,10 +340,10 @@ impl Duel {
                     self.effect_dec_count(replace_effect, hp);
                     Flow::Next
                 } else {
-                    Flow::Jump(2)
+                    Flow::goto(DestroyReplaceStep::Pop)
                 }
             }
-            2 | 7 => {
+            DestroyReplaceStep::Operate | DestroyReplaceStep::GroupOperate => {
                 if self.effects[replace_effect.0 as usize].operation == 0 {
                     return Flow::Next;
                 }
@@ -360,14 +360,14 @@ impl Duel {
                 });
                 Flow::Next
             }
-            3 | 8 => {
+            DestroyReplaceStep::Pop | DestroyReplaceStep::GroupPop => {
                 self.core.continuous_chain.pop();
                 if !self.events.solving_event.is_empty() {
                     self.events.solving_event.remove(0);
                 }
                 Flow::Done
             }
-            5 => {
+            DestroyReplaceStep::Group => {
                 let cards = self.group_cards_of(group);
                 let Some(&pc) = cards.first() else {
                     return Flow::Done;
@@ -390,7 +390,7 @@ impl Duel {
                 self.push_replace_chain(replace_effect, evt);
                 Flow::Next
             }
-            6 => {
+            DestroyReplaceStep::GroupCheck => {
                 if self.returns_i32() != 0 {
                     for card in self.group_cards_of(group) {
                         let self_destroy = self.cards[card.0 as usize]
@@ -409,10 +409,10 @@ impl Duel {
                     self.effect_dec_count(replace_effect, hp);
                     Flow::Next
                 } else {
-                    Flow::Jump(7)
+                    Flow::goto(DestroyReplaceStep::GroupPop)
                 }
             }
-            _ => Flow::Done,
+            DestroyReplaceStep::Finish | DestroyReplaceStep::Deferred | DestroyReplaceStep::DeferredPop => Flow::Done,
         }
     }
 
@@ -518,17 +518,17 @@ impl Duel {
         reason_effect: Option<EffectId>,
         reason: u32,
         reason_player: u8,
-        step: u16,
+        state: DestroyStep,
     ) -> Flow {
         let rp = reason_player;
         // the sub-units edit the shared group; this unit's list follows it
-        if step >= 1 {
+        if state != DestroyStep::Begin {
             if let Some(g) = *group {
                 *targets = self.group_cards_of(g);
             }
         }
-        match step {
-            0 => {
+        match state {
+            DestroyStep::Begin => {
                 let mut extra: Vec<CardId> = Vec::new();
                 let mut indestructable_set: Vec<CardId> = Vec::new();
                 let mut indestructable_effects: Vec<EffectId> = Vec::new();
@@ -683,7 +683,7 @@ impl Duel {
                 self.operation_replace(c::EFFECT_DESTROY_REPLACE, 5, g);
                 Flow::Next
             }
-            1 => {
+            DestroyStep::Replace => {
                 let g = group.expect("step 0 made the group");
                 for pcard in targets.clone() {
                     self.proc.emplace(Unit::DestroyReplace {
@@ -694,13 +694,13 @@ impl Duel {
                 }
                 Flow::Next
             }
-            2 => {
+            DestroyStep::Cancel => {
                 for pcard in std::mem::take(&mut self.core.destroy_canceled) {
                     self.cards[pcard.0 as usize].status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
                 }
                 Flow::Next
             }
-            3 => {
+            DestroyStep::Check => {
                 if targets.is_empty() {
                     self.set_returns_i32(0);
                     self.core.operated_set.clear();
@@ -743,7 +743,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            4 => {
+            DestroyStep::Send => {
                 for &id in targets.iter() {
                     let card = &mut self.cards[id.0 as usize];
                     card.status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
@@ -786,7 +786,7 @@ impl Duel {
                 self.proc.emplace_at(unit, 1);
                 Flow::Next
             }
-            10 => {
+            DestroyStep::BattleBegin => {
                 let g = group.expect("the battle code made the group");
                 let mut substituted: Vec<CardId> = Vec::new();
                 let mut gone: Vec<CardId> = Vec::new();
@@ -885,7 +885,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            11 => {
+            DestroyStep::BattleReplace => {
                 let g = group.expect("the battle code made the group");
                 for pcard in targets.clone() {
                     self.proc.emplace(Unit::DestroyReplace {
@@ -896,13 +896,13 @@ impl Duel {
                 }
                 Flow::Next
             }
-            12 => {
+            DestroyStep::BattleCancel => {
                 for pcard in std::mem::take(&mut self.core.destroy_canceled) {
                     self.cards[pcard.0 as usize].status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
                 }
                 Flow::Done
             }
-            _ => {
+            DestroyStep::Finish => {
                 self.core.operated_set = targets
                     .iter()
                     .copied()
