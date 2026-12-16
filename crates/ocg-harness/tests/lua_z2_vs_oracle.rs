@@ -116,7 +116,7 @@ fn the_state_keeps_working_after_a_handled_memory_error() {
         "after memory error",
         &format!(
             "Debug.Message('first', pcall(string.rep, 'x', {HUGE}))
-    Debug.Message('count', Duel.GetFieldGroupCount(tp, LOCATION_MZONE, 0), ('ab'):rep(3), #tostring(mz))
+    Debug.Message('count', Duel.GetFieldGroupCount(tp, LOCATION_MZONE, 0), ('ab'):rep(3), #tostring(mz):gsub('0x%x+', '0x'))
     local t = {{}}
     for i = 1, 100 do t[i] = ('x'):rep(i) end
     Debug.Message('built', #t, #t[100])"

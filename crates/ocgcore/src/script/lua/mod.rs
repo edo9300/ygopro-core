@@ -108,6 +108,7 @@ impl State {
             )
         };
         assert!(!l.is_null(), "lua: out of memory creating state");
+        alloc.start_counting();
         let open = |name: &CStr, f: ffi::lua_CFunction| {
             // SAFETY: `l` is a valid state; library openers only allocate. The module table
             // left by `luaL_requiref` is popped.

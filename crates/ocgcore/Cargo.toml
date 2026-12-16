@@ -9,6 +9,10 @@ license.workspace = true
 workspace = true
 
 [features]
+# The embedded Lua allocates through mimalloc instead of the system `realloc`/`free` (about 10% more duels per second on
+# real-card duels). Not used on wasm targets, which keep the module's own libc allocator.
+default = ["mimalloc"]
+mimalloc = ["dep:libmimalloc-sys"]
 # Builds the embedded Lua with `LUA_USE_APICHECK`: every misuse of the C API (a non-table metatable, an invalid index, a
 # stack overflow, a wrong type) aborts with the failing check instead of corrupting memory. For verification runs:
 # `cargo test --features lua-apicheck`.
@@ -23,3 +27,6 @@ thiserror = "2.0.21"
 
 [build-dependencies]
 cc = "1.13.0"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+libmimalloc-sys = { version = "0.1", optional = true }

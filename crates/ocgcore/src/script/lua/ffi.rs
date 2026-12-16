@@ -48,8 +48,8 @@ pub type LuaWriter =
 pub type lua_KFunction = unsafe extern "C-unwind" fn(*mut lua_State, c_int, isize) -> c_int;
 
 extern "C-unwind" {
-    fn luaL_newstate() -> *mut lua_State;
-    fn lua_setallocf(l: *mut lua_State, f: super::alloc::LuaAlloc, ud: *mut c_void);
+    fn lua_newstate(f: super::alloc::LuaAlloc, ud: *mut c_void) -> *mut lua_State;
+    fn lua_atpanic(l: *mut lua_State, f: lua_CFunction) -> lua_CFunction;
     pub fn lua_absindex(l: *mut lua_State, idx: c_int) -> c_int;
     pub fn lua_rawseti(l: *mut lua_State, idx: c_int, n: i64);
     pub fn luaL_requiref(
@@ -259,15 +259,33 @@ pub unsafe fn setglobal_p(l: *mut lua_State, name: *const c_char) -> bool {
 
 // ---- Protected-call wrappers (see `alloc`): inside these Lua can recover from an allocation failure ----
 
-/// `luaL_newstate` (so the panic function and the warning setup are upstream's), then the allocator is replaced by
-/// [`super::alloc::alloc`] over `ud` (it wraps the same `realloc` / `free`). The few blocks made before the swap are not counted.
+/// Upstream's `panic` (`lauxlib.c`): the message of an error raised outside any protected call, then a return to Lua, which
+/// aborts.
+unsafe extern "C-unwind" fn panic(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Lua with the error object on top of the stack.
+    let msg = unsafe {
+        let p = lua_tolstring(l, -1, std::ptr::null_mut());
+        if p.is_null() {
+            "error object is not a string".into()
+        } else {
+            std::ffi::CStr::from_ptr(p).to_string_lossy()
+        }
+    };
+    eprintln!("PANIC: unprotected error in call to Lua API ({msg})");
+    0
+}
+
+/// `luaL_newstate` done with our allocator from the first block: every block the state ever holds comes from
+/// [`super::alloc::alloc`] over `ud` (the heap must be one: a block made by the C library's `realloc` cannot be resized or
+/// freed by mimalloc), and all of them are counted. The panic function is upstream's; upstream also installs a warning
+/// handler that starts switched off, which here is no handler (`warn("@on")` prints nothing to stderr).
 ///
 /// # Safety
 /// `ud` must stay valid until the state is closed.
 pub unsafe fn new_state(ud: *mut c_void) -> *mut lua_State {
-    let l = luaL_newstate();
+    let l = lua_newstate(super::alloc::alloc, ud);
     if !l.is_null() {
-        lua_setallocf(l, super::alloc::alloc, ud);
+        lua_atpanic(l, panic);
     }
     l
 }

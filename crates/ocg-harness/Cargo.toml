@@ -7,10 +7,14 @@ license.workspace = true
 publish = false
 
 [features]
+# Rust-side allocations (messages, vectors) go through mimalloc, as the core's Lua allocator does.
+default = ["mimalloc"]
+mimalloc = ["dep:mimalloc"]
 # Embedded Lua with API checks on (see `ocgcore`'s feature of the same name)
 lua-apicheck = ["ocgcore/lua-apicheck"]
 
 [dependencies]
+mimalloc = { version = "0.1", optional = true }
 libloading = "0.8"
 ocgcore = { version = "0.1.0", path = "../ocgcore", features = ["byte-api"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }

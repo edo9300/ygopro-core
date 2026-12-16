@@ -18,6 +18,12 @@
 use std::cell::Cell;
 use std::ffi::c_void;
 
+/// The heap Lua's blocks come from: mimalloc with the `mimalloc` feature (not on wasm), the C library's otherwise. Both
+/// follow `realloc` / `free` semantics (a NULL `ptr` allocates, `free(NULL)` is a no-op), which is all `l_alloc` needs.
+#[cfg(all(feature = "mimalloc", not(target_arch = "wasm32")))]
+use libmimalloc_sys::{mi_free as free, mi_realloc as realloc};
+
+#[cfg(not(all(feature = "mimalloc", not(target_arch = "wasm32"))))]
 unsafe extern "C" {
     fn realloc(ptr: *mut c_void, size: usize) -> *mut c_void;
     fn free(ptr: *mut c_void);
@@ -35,6 +41,9 @@ pub type LuaAlloc = unsafe extern "C-unwind" fn(
 pub struct AllocState {
     used: Cell<usize>,
     limit: usize,
+    /// False while the state is being created: the blocks `lua_newstate` makes are not counted and not limited, as in
+    /// upstream, whose limit-less `l_alloc` the oracle's memory-limit tests mirror.
+    counting: Cell<bool>,
 }
 
 impl AllocState {
@@ -43,7 +52,13 @@ impl AllocState {
         Box::new(Self {
             used: Cell::new(0),
             limit,
+            counting: Cell::new(false),
         })
+    }
+
+    /// Starts counting (and limiting) bytes; called once the state exists.
+    pub fn start_counting(&self) {
+        self.counting.set(true);
     }
 
     /// Bytes Lua currently holds.
@@ -103,6 +118,15 @@ pub unsafe extern "C-unwind" fn alloc(
     let st = unsafe { &*ud.cast::<AllocState>() };
     // for a NULL `ptr`, `osize` is a type tag, not a size
     let old = if ptr.is_null() { 0 } else { osize };
+    if !st.counting.get() {
+        // SAFETY: as below; the block is neither counted nor limited while the state is created.
+        return if nsize == 0 {
+            unsafe { free(ptr) };
+            std::ptr::null_mut()
+        } else {
+            unsafe { realloc(ptr, nsize) }
+        };
+    }
     if nsize == 0 {
         // SAFETY: `ptr` is NULL or a block this allocator returned.
         unsafe { free(ptr) };
