@@ -4,7 +4,7 @@
 //! Summon or Set (a monster of level 5 or more) needs tribute selection, which is not ported:
 //! those steps panic with `unimplemented!`.
 
-use super::{timing, Flow, Unit};
+use super::{timing, Flow, Unit, FlipSummonStep, ChangePosStep, MonsterSetStep};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::effects::CArg;
@@ -1287,13 +1287,13 @@ impl Duel {
         min_arg: &mut u32,
         extra: &mut Option<EffectId>,
         max_allowed: &mut u32,
-        step: u16,
+        state: MonsterSetStep,
     ) -> Flow {
         let p = usize::from(player.id());
         // upstream reads `arg.zone` / `arg.min_tribute` once per call, so step 2's update is seen from the next step on
         let (zone, min_tribute) = (*zone_arg, *min_arg);
-        match step {
-            0 => {
+        match state {
+            MonsterSetStep::Check => {
                 if self
                     .card_is_affected_by_effect(target, c::EFFECT_UNSUMMONABLE_CARD as u32)
                     .is_some()
@@ -1352,7 +1352,7 @@ impl Duel {
                 self.cards[target.0 as usize].material_cards.clear();
                 Flow::Next
             }
-            1 => {
+            MonsterSetStep::Extras => {
                 let extras =
                     self.card_filter_effect(target, c::EFFECT_EXTRA_SET_COUNT as u32, true);
                 if proc_effect.is_none() {
@@ -1435,7 +1435,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            2 => {
+            MonsterSetStep::Choice => {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 let pextra = *self
                     .core
@@ -1461,7 +1461,7 @@ impl Duel {
                     *zone_arg &= new_zone;
                 }
                 if proc_effect.is_some() {
-                    return Flow::Jump(3);
+                    return Flow::goto(MonsterSetStep::Confirm);
                 }
                 self.core.tributes.clear();
                 let (mut min, mut max) = self.set_tribute_count(target);
@@ -1472,7 +1472,7 @@ impl Duel {
                 }
                 if max == 0 {
                     self.return_cards = super::cards::ReturnCards::default();
-                    return Flow::Jump(3);
+                    return Flow::goto(MonsterSetStep::Confirm);
                 }
                 if self.select_tributes(
                     target,
@@ -1486,13 +1486,13 @@ impl Duel {
                 ) {
                     return Flow::Next;
                 }
-                Flow::Jump(3)
+                Flow::goto(MonsterSetStep::Confirm)
             }
-            3 => {
+            MonsterSetStep::Tributes => {
                 self.optional_tributes_answer(target, player, zone, *max_allowed);
                 Flow::Next
             }
-            4 => {
+            MonsterSetStep::Confirm => {
                 if proc_effect.is_none() {
                     if self.return_cards.canceled {
                         return Flow::Done;
@@ -1513,12 +1513,12 @@ impl Duel {
                     }
                 }
                 if proc_effect.is_some() {
-                    Flow::Jump(5)
+                    Flow::goto(MonsterSetStep::Procedure)
                 } else {
                     Flow::Next
                 }
             }
-            5 => {
+            MonsterSetStep::Release => {
                 let tributes = std::mem::take(&mut self.core.tributes);
                 {
                     let k = &mut self.cards[target.0 as usize];
@@ -1543,9 +1543,9 @@ impl Duel {
                 self.cards[target.0 as usize].summon_player = Some(player);
                 self.cards[target.0 as usize].reason_effect = None;
                 self.cards[target.0 as usize].reason_player = player.id();
-                Flow::Jump(7)
+                Flow::goto(MonsterSetStep::Break)
             }
-            6 => {
+            MonsterSetStep::Procedure => {
                 let pe = proc_effect.expect("step 6 runs for a procedure");
                 self.set_returns_i32(1);
                 if self.effects[pe.0 as usize].target != 0 {
@@ -1561,7 +1561,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            7 => {
+            MonsterSetStep::Run => {
                 let pe = proc_effect.expect("step 7 runs for a procedure");
                 if self.returns_i32() == 0 {
                     return Flow::Done;
@@ -1590,7 +1590,7 @@ impl Duel {
                 self.effect_dec_count(pe, player.id());
                 Flow::Next
             }
-            8 => {
+            MonsterSetStep::Break => {
                 self.break_effect(true);
                 if ignore_count {
                     return Flow::Next;
@@ -1622,7 +1622,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            9 => {
+            MonsterSetStep::Place => {
                 let mut targetplayer = player;
                 let mut positions = c::POS_FACEDOWN_DEFENSE as u32;
                 if let Some(pe) = *proc_effect {
@@ -1647,7 +1647,7 @@ impl Duel {
                 );
                 Flow::Next
             }
-            10 => {
+            MonsterSetStep::Control => {
                 if let Some(controller) = self.cards[target.0 as usize].controller {
                     self.set_control(target, controller.id(), 0, 0);
                 }
@@ -1684,15 +1684,15 @@ impl Duel {
                 }
                 Flow::Done
             }
-            _ => Flow::Next,
+            MonsterSetStep::Finish => Flow::Next,
         }
     }
 
     /// Upstream: `field::process(Processors::FlipSummon&)`, effect-free.
-    pub(super) fn flip_summon(&mut self, player: Player, target: CardId, step: u16) -> Flow {
+    pub(super) fn flip_summon(&mut self, player: Player, target: CardId, state: FlipSummonStep) -> Flow {
         let p = usize::from(player.id());
-        match step {
-            0 => {
+        match state {
+            FlipSummonStep::Check => {
                 let card = &self.cards[target.0 as usize];
                 if card.location != MZONE || card.position & c::POS_FACEDOWN as u32 == 0 {
                     return Flow::Done;
@@ -1710,7 +1710,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            FlipSummonStep::Count => {
                 self.core.phase_action = true;
                 if self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                     self.core.activity[p][super::ACT_FLIPSUMMON] += 1;
@@ -1731,7 +1731,7 @@ impl Duel {
                     .card_is_affected_by_effect(target, c::EFFECT_CANNOT_DISABLE_FLIP_SUMMON as u32)
                     .is_some()
                 {
-                    return Flow::Jump(2);
+                    return Flow::goto(FlipSummonStep::Resolve);
                 }
                 let card = &mut self.cards[target.0 as usize];
                 card.status |= c::STATUS_SUMMONING as u32;
@@ -1753,7 +1753,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            2 => {
+            FlipSummonStep::Negated => {
                 // negated (`Duel.NegateSummon`)
                 if self.cards[target.0 as usize].status & c::STATUS_SUMMONING as u32 != 0 {
                     return Flow::Next;
@@ -1773,14 +1773,14 @@ impl Duel {
                 });
                 Flow::Done
             }
-            3 => {
+            FlipSummonStep::Resolve => {
                 let card = &mut self.cards[target.0 as usize];
                 card.status &= !(c::STATUS_SUMMONING as u32);
                 self.card_enable_field_effect(target, true);
                 self.cards[target.0 as usize].status |= c::STATUS_FLIP_SUMMON_TURN as u32;
                 Flow::Next
             }
-            4 => {
+            FlipSummonStep::Counter => {
                 if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                     self.core.activity[p][super::ACT_FLIPSUMMON] += 1;
                     self.check_card_counter(target, 4, p as u8);
@@ -1833,7 +1833,7 @@ impl Duel {
                 }
                 Flow::Done
             }
-            _ => Flow::Next,
+            FlipSummonStep::Finish => Flow::Next,
         }
     }
 
@@ -1873,10 +1873,10 @@ impl Duel {
         reason_player: u8,
         enable: bool,
         oppo_selection: &mut bool,
-        step: u16,
+        state: ChangePosStep,
     ) -> Flow {
-        match step {
-            0 => {
+        match state {
+            ChangePosStep::Filter => {
                 let mut kept = Vec::with_capacity(targets.len());
                 for &(id, param) in targets.iter() {
                     let card = &self.cards[id.0 as usize];
@@ -1912,7 +1912,7 @@ impl Duel {
             }
             // 1-3: Trap Monsters turned face-down need Spell/Trap Zones: the player of the position change, then the other
             // player (`oppo_selection`), keep as many as there are free zones; the rest go to the Graveyard.
-            1 => {
+            ChangePosStep::Ask => {
                 let playerid = if *oppo_selection {
                     1u8.wrapping_sub(reason_player)
                 } else {
@@ -1933,7 +1933,7 @@ impl Duel {
                     }
                 }
                 if ssets.is_empty() {
-                    return Flow::Jump(2);
+                    return Flow::goto(ChangePosStep::Repeat);
                 }
                 ssets.sort_unstable();
                 self.return_cards = super::cards::ReturnCards::default();
@@ -1953,7 +1953,7 @@ impl Duel {
                         }
                         targets.retain(|t| t.0 != id);
                     }
-                    Flow::Jump(2)
+                    Flow::goto(ChangePosStep::Repeat)
                 } else if ssets.len() as i32 > fcount {
                     let ct = u8::try_from(ssets.len() as i32 - fcount).unwrap_or(u8::MAX);
                     self.core.select_cards = ssets;
@@ -1975,7 +1975,7 @@ impl Duel {
                     Flow::Next
                 }
             }
-            2 => {
+            ChangePosStep::Collect => {
                 for id in self.return_cards.list.clone() {
                     if !self.core.pos_to_grave.contains(&id) {
                         self.core.pos_to_grave.push(id);
@@ -1984,14 +1984,14 @@ impl Duel {
                 }
                 Flow::Next
             }
-            3 => {
+            ChangePosStep::Repeat => {
                 if !*oppo_selection {
                     *oppo_selection = true;
-                    return Flow::Jump(0);
+                    return Flow::goto(ChangePosStep::Ask);
                 }
                 Flow::Next
             }
-            4 => {
+            ChangePosStep::Apply => {
                 let mut cv: Vec<(CardId, u32)> = targets.clone();
                 cv.sort_by(|a, b| self.card_operation_less(a.0, b.0));
                 let (mut flips, mut changed, mut equipings, mut ssets) =
@@ -2171,7 +2171,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            _ => {
+            ChangePosStep::Finish => {
                 self.core.operated_set = targets.iter().map(|t| t.0).collect();
                 self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));
                 Flow::Done

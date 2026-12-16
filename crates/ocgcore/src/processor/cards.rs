@@ -3,7 +3,7 @@
 //! Upstream: `Processors::SelectCard`, `Processors::SendTo` (rule moves to the Graveyard only,
 //! no effects), `field::send_to`, `field::parse_response_cards`.
 
-use super::{emit, timing, Flow, Unit, PromptState, DiscardDeckStep, ReleaseStep, SelectTributeStep};
+use super::{emit, timing, Flow, Unit, PromptState, DiscardDeckStep, ReleaseStep, SelectTributeStep, SendToStep};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::field::{DECK, GRAVE, HAND, MZONE};
@@ -655,10 +655,10 @@ impl Duel {
         group: &mut Option<crate::ids::GroupId>,
         predirect: &mut Option<crate::ids::EffectId>,
         decktop: &mut [bool; 2],
-        step: u16,
+        state: SendToStep,
     ) -> Flow {
         // the replace sub-units edit the shared group; this unit's list follows it
-        if step >= 1 {
+        if state != SendToStep::Begin {
             if let Some(g) = *group {
                 *targets = self.groups[g.0 as usize].container.clone();
             }
@@ -670,8 +670,8 @@ impl Duel {
             reason_player.map_or(crate::chain::PLAYER_NONE, Player::id)
         };
         let card_rp = |k: &crate::card::Card| k.reason_player;
-        match step {
-            0 => {
+        match state {
+            SendToStep::Begin => {
                 let mut kept = Vec::with_capacity(targets.len());
                 for &id in targets.iter() {
                     let card = &self.cards[id.0 as usize];
@@ -706,7 +706,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            SendToStep::Replace => {
                 // `SendToReplace` per target
                 let g = group.expect("a send to has a group by step 1");
                 for &id in targets.iter() {
@@ -717,7 +717,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            2 => {
+            SendToStep::Check => {
                 if targets.is_empty() {
                     self.set_returns_i32(0);
                     self.core.operated_set.clear();
@@ -763,7 +763,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            4 => {
+            SendToStep::Order => {
                 *cv = targets.clone();
                 if cv.len() > 1 {
                     cv.sort_by(|&a, &b| self.card_operation_less(a, b));
@@ -798,7 +798,7 @@ impl Duel {
                 *cvit = 0;
                 Flow::Next
             }
-            3 => {
+            SendToStep::Disable => {
                 for &id in targets.iter() {
                     self.card_enable_field_effect(id, false);
                 }
@@ -855,9 +855,9 @@ impl Duel {
                 }
                 Flow::Next
             }
-            5 => {
+            SendToStep::Next => {
                 if *cvit == cv.len() {
-                    return Flow::Jump(8);
+                    return Flow::goto(SendToStep::DeckTop);
                 }
                 let id = cv[*cvit];
                 *predirect = None;
@@ -887,7 +887,7 @@ impl Duel {
                     self.cards[id.0 as usize].status &= !(c::STATUS_LEAVE_CONFIRMED as u32);
                     leave_field.push(id);
                     *cvit += 1;
-                    return Flow::Jump(4);
+                    return Flow::goto(SendToStep::Next);
                 }
                 // an `EFFECT_TO_GRAVE_REDIRECT_CB` card may be placed in the Spell/Trap Zone instead
                 let controller = self.cards[id.0 as usize]
@@ -916,7 +916,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            6 => {
+            SendToStep::Verify => {
                 if self.returns_i32() != 0 {
                     return Flow::Next;
                 }
@@ -994,9 +994,9 @@ impl Duel {
                     leave_grave.push(id);
                 }
                 *cvit += 1;
-                Flow::Jump(4)
+                Flow::goto(SendToStep::Next)
             }
-            7 => {
+            SendToStep::Zone => {
                 // the Crystal Beast redirection: choose the Spell/Trap Zone
                 let id = cv[*cvit];
                 let controller = self.cards[id.0 as usize]
@@ -1026,7 +1026,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            8 => {
+            SendToStep::Move => {
                 let id = cv[*cvit];
                 let before = self.cards[id.0 as usize].clone();
                 self.begin_msg(); // upstream creates `MSG_MOVE` here and fills the destination in afterwards
@@ -1084,9 +1084,9 @@ impl Duel {
                     });
                 }
                 *cvit += 1;
-                Flow::Jump(4)
+                Flow::goto(SendToStep::Next)
             }
-            9 => {
+            SendToStep::DeckTop => {
                 if self.core.deck_reverse_check {
                     for p in 0..2usize {
                         if !decktop[p] {
@@ -1192,7 +1192,7 @@ impl Duel {
                 self.adjust_instant();
                 Flow::Next
             }
-            10 => {
+            SendToStep::Events => {
                 let (mut tohand, mut todeck, mut tograve, mut remove) =
                     (Vec::new(), Vec::new(), Vec::new(), Vec::new());
                 let (mut discard, mut released, mut destroyed) =
@@ -1322,12 +1322,12 @@ impl Duel {
                 self.adjust_instant();
                 Flow::Next
             }
-            11 => {
+            SendToStep::Report => {
                 self.core.operated_set = targets.clone();
                 self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));
                 Flow::Done
             }
-            _ => Flow::Next, // resets and effect-bearing sub-steps only matter with effects
+            SendToStep::Finish => Flow::Next, // resets and effect-bearing sub-steps only matter with effects
         }
     }
 

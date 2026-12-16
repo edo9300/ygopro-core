@@ -9,7 +9,7 @@
 //! `EFFECT_SPSUMMON_COST`, `EFFECT_DEVINE_LIGHT`, the special-summon count limits, custom activity
 //! counters and summon materials.
 
-use super::{timing, Flow, Unit};
+use super::{timing, Flow, Unit, SpSummonSingleStep, SpSummonStep, SpSummonRuleGroupStep};
 use crate::api::Duel;
 use crate::chain::PLAYER_NONE;
 use crate::effects::CArg;
@@ -509,7 +509,7 @@ impl Duel {
         targets: Option<GroupId>,
         target: CardId,
         zone: u32,
-        step: u16,
+        state: SpSummonSingleStep,
     ) -> Flow {
         let param = self.cards[target.0 as usize].spsummon_param;
         let (playerid, nocheck, positions) = (
@@ -520,8 +520,8 @@ impl Duel {
         let sumplayer = self.cards[target.0 as usize]
             .summon_player
             .expect("a summoned card has a summon player");
-        match step {
-            0 => {
+        match state {
+            SpSummonSingleStep::Check => {
                 let sumtype = self.cards[target.0 as usize].summon_type & 0xff00_ffff;
                 let loc = u64::from(self.cards[target.0 as usize].location);
                 if self
@@ -531,7 +531,7 @@ impl Duel {
                 {
                     let nolimit = (param >> 8) & 0xff != 0;
                     if (!nolimit && loc & 0x38 != 0) || (!nocheck && !nolimit && loc & 0x3 != 0) {
-                        return Flow::Jump(4);
+                        return Flow::goto(SpSummonSingleStep::Fail);
                     }
                 }
                 let reason_effect = self.core.reason_effect;
@@ -551,7 +551,7 @@ impl Duel {
                     )
                     || (!nocheck && not_monster)
                 {
-                    return Flow::Jump(4);
+                    return Flow::goto(SpSummonSingleStep::Fail);
                 }
                 if self
                     .useable_count_card(
@@ -568,7 +568,7 @@ impl Duel {
                     if u64::from(self.cards[target.0 as usize].location) != c::LOCATION_GRAVE {
                         self.core.ss_tograve_set.push(target);
                     }
-                    return Flow::Jump(4);
+                    return Flow::goto(SpSummonSingleStep::Fail);
                 }
                 if !nocheck {
                     let (summon_type, reason) = (
@@ -585,7 +585,7 @@ impl Duel {
                             CArg::Int(i64::from(playerid)),
                         ];
                         if !self.effect_check_value_condition(e, &args) {
-                            return Flow::Jump(4);
+                            return Flow::goto(SpSummonSingleStep::Fail);
                         }
                     }
                 }
@@ -596,7 +596,7 @@ impl Duel {
                 self.run_spsummon_cost_operations(target, sp);
                 Flow::Next
             }
-            1 => {
+            SpSummonSingleStep::Cost => {
                 for e in std::mem::take(&mut self.core.spsummon_cost_effects) {
                     self.release_oath_relation(e);
                 }
@@ -658,7 +658,7 @@ impl Duel {
                 );
                 Flow::Next
             }
-            2 => {
+            SpSummonSingleStep::Move => {
                 let k = &self.cards[target.0 as usize];
                 let code = if u64::from(k.position) & c::POS_FACEDOWN == 0 {
                     k.data.code
@@ -671,7 +671,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            3 => {
+            SpSummonSingleStep::Succeed => {
                 self.set_returns_i32(1);
                 if let Some(controller) = self.cards[target.0 as usize].controller {
                     self.set_control(target, controller.id(), 0, 0);
@@ -679,7 +679,7 @@ impl Duel {
                 self.cards[target.0 as usize].status |= c::STATUS_SPSUMMON_STEP as u32;
                 Flow::Done
             }
-            5 => {
+            SpSummonSingleStep::Fail => {
                 self.set_returns_i32(0);
                 let k = &mut self.cards[target.0 as usize];
                 (k.reason, k.reason_effect, k.reason_player) = k.temp_reason;
@@ -688,7 +688,7 @@ impl Duel {
                 }
                 Flow::Done
             }
-            _ => Flow::Done,
+            SpSummonSingleStep::Finish => Flow::Done,
         }
     }
 
@@ -740,11 +740,11 @@ impl Duel {
         reason_player: u8,
         targets: GroupId,
         zone: u32,
-        step: u16,
+        state: SpSummonStep,
     ) -> Flow {
         let tp = self.infos.turn_player;
-        match step {
-            0 => {
+        match state {
+            SpSummonStep::Plan => {
                 let cards = self.groups[targets.0 as usize].container.clone();
                 let (mut cvs, mut cvo): (Vec<CardId>, Vec<CardId>) = cards
                     .into_iter()
@@ -773,14 +773,14 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            SpSummonStep::Prune => {
                 if !self.core.ss_tograve_set.is_empty() {
                     let set = self.core.ss_tograve_set.clone();
                     self.send_to_grave(set, c::REASON_RULE as u32, None, None);
                 }
                 Flow::Next
             }
-            2 => {
+            SpSummonStep::Announce => {
                 self.core.ss_tograve_set.clear();
                 let cards = self.groups[targets.0 as usize].container.clone();
                 if cards.is_empty() {
@@ -816,7 +816,7 @@ impl Duel {
                 self.adjust_instant();
                 Flow::Next
             }
-            3 => {
+            SpSummonStep::Events => {
                 emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONED as u8);
                 });
@@ -898,7 +898,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            4 => {
+            SpSummonStep::Raise => {
                 let cards = self.groups[targets.0 as usize].container.clone();
                 self.raise_event_cards(
                     Some(cards),
@@ -912,7 +912,7 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            _ => {
+            SpSummonStep::Report => {
                 let cards = self.groups[targets.0 as usize].container.clone();
                 self.set_returns_i32(i32::try_from(cards.len()).unwrap_or(i32::MAX));
                 self.core.operated_set = cards;
@@ -1891,10 +1891,10 @@ impl Duel {
         &mut self,
         sumplayer: u8,
         summon_type: u32,
-        step: u16,
+        state: SpSummonRuleGroupStep,
     ) -> Flow {
-        match step {
-            0 => {
+        match state {
+            SpSummonRuleGroupStep::Choose => {
                 let found = self.procedure_group_candidates(sumplayer, summon_type, false);
                 self.core.select_options = found
                     .iter()
@@ -1913,7 +1913,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            SpSummonRuleGroupStep::Run => {
                 let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 let peffect = *self
                     .core
@@ -1937,7 +1937,7 @@ impl Duel {
                 );
                 Flow::Done
             }
-            _ => Flow::Done,
+            SpSummonRuleGroupStep::Finish => Flow::Done,
         }
     }
 

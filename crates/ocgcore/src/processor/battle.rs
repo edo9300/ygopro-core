@@ -4,7 +4,7 @@
 //! and `Adjust`'s win check, effect-free. The six-step Battle Step and the single-chain Damage
 //! Step flags are not ported.
 
-use super::{timing, Flow, Frame, PromptState, Stage, Unit};
+use super::{timing, Flow, Frame, PromptState, Stage, Unit, ForcedBattleStep, DamageStepStep, UniqueDestroyStep};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::field::{GRAVE, MZONE};
@@ -191,10 +191,10 @@ impl Duel {
         &mut self,
         unique_card: CardId,
         playerid: &mut u8,
-        step: u16,
+        state: UniqueDestroyStep,
     ) -> Flow {
-        match step {
-            0 => {
+        match state {
+            UniqueDestroyStep::Check => {
                 if !self.core.unique_cards[usize::from(*playerid)].contains(&unique_card) {
                     self.core.unique_destroy_set.remove(&unique_card);
                     return Flow::Done;
@@ -248,7 +248,7 @@ impl Duel {
                 self.core.unique_destroy_set.remove(&unique_card);
                 Flow::Done
             }
-            1 => {
+            UniqueDestroyStep::Select => {
                 let cset = self.card_get_unique_target(unique_card, *playerid, None);
                 let mcard = self.return_cards.list[0];
                 self.cards[unique_card.0 as usize].unique_fieldid =
@@ -274,7 +274,7 @@ impl Duel {
                 );
                 Flow::Next
             }
-            _ => {
+            UniqueDestroyStep::Finish => {
                 self.core.unique_destroy_set.remove(&unique_card);
                 Flow::Done
             }
@@ -1228,12 +1228,12 @@ impl Duel {
         attack_target: &mut Option<CardId>,
         new_attack: bool,
         backup_phase: &mut u32,
-        step: u16,
+        state: DamageStepStep,
     ) -> Flow {
         let tp = self.infos.turn_player;
         let ti = usize::from(tp.id());
-        match step {
-            0 => {
+        match state {
+            DamageStepStep::Begin => {
                 if self.core.effect_damage_step != 0 && !new_attack {
                     return Flow::Done;
                 }
@@ -1246,7 +1246,7 @@ impl Duel {
                 if self.cards[a.0 as usize].location != MZONE
                     || t.is_some_and(|t| self.cards[t.0 as usize].location != MZONE)
                 {
-                    return Flow::Jump(2);
+                    return Flow::goto(DamageStepStep::Finish);
                 }
                 if new_attack {
                     self.core.activity[ti][super::ACT_ATTACK] += 1;
@@ -1280,7 +1280,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            DamageStepStep::Calc => {
                 self.infos.phase = c::PHASE_DAMAGE_CAL as u32;
                 self.proc.emplace_at(
                     Unit::BattleCommand {
@@ -1304,7 +1304,7 @@ impl Duel {
                 self.core.reserved_step = 2;
                 Flow::Done
             }
-            2 => {
+            DamageStepStep::Damage => {
                 self.core.effect_damage_step = 2;
                 self.proc.emplace_at(
                     Unit::BattleCommand {
@@ -1320,7 +1320,7 @@ impl Duel {
                 );
                 Flow::Next
             }
-            _ => {
+            DamageStepStep::Finish => {
                 std::mem::swap(&mut self.core.attacker, attacker);
                 std::mem::swap(&mut self.core.attack_target, attack_target);
                 for id in [self.core.attacker, self.core.attack_target]
@@ -1337,10 +1337,10 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::ForcedBattle&)`.
-    pub(super) fn forced_battle(&mut self, backup_phase: &mut u32, step: u16) -> Flow {
+    pub(super) fn forced_battle(&mut self, backup_phase: &mut u32, state: ForcedBattleStep) -> Flow {
         let tp = self.infos.turn_player;
-        match step {
-            0 => {
+        match state {
+            ForcedBattleStep::Begin => {
                 if !self
                     .filter_player_effect(tp.id(), c::EFFECT_CANNOT_BP)
                     .is_empty()
@@ -1428,7 +1428,7 @@ impl Duel {
                 );
                 Flow::Next
             }
-            _ => {
+            ForcedBattleStep::Finish => {
                 self.reset_phase(self.infos.phase);
                 self.infos.phase = *backup_phase;
                 self.clear_pending_triggers_pub();

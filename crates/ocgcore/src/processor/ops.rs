@@ -3,7 +3,7 @@
 //! Upstream: `Processors::SpellSet`, `MoveToField`, `SelectPlace`, `SelectPosition`, and
 //! `field::move_card`, effect-free.
 
-use super::{emit, timing, Flow, FusionState, PromptState, RpsState, SortChainState, Stage, Unit, EquipStep, RemoveOverlayStep, XyzOverlayStep, SelectReleaseStep, SpellSetStep, SpellSetGroupStep};
+use super::{emit, timing, Flow, FusionState, PromptState, RpsState, SortChainState, Stage, Unit, EquipStep, RemoveOverlayStep, XyzOverlayStep, SelectReleaseStep, SpellSetStep, SpellSetGroupStep, MoveToFieldStep};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
 use crate::field::{DECK, HAND, MZONE, SZONE};
@@ -2372,13 +2372,13 @@ impl Duel {
         location_reason: u32,
         pzone: bool,
         rule: bool,
-        step: u16,
+        state: MoveToFieldStep,
     ) -> Flow {
         let card = &self.cards[target.0 as usize];
         let is_field_spell = u64::from(card.data.card_type) & c::TYPE_FIELD != 0
             && u64::from(card.data.card_type) & (c::TYPE_SPELL | c::TYPE_TRAP) != 0;
-        match step {
-            0 => {
+        match state {
+            MoveToFieldStep::Begin => {
                 self.set_returns_i32(0);
                 if ret == 1 {
                     let k = &self.cards[target.0 as usize];
@@ -2508,7 +2508,7 @@ impl Duel {
                         Player::from_id(self.core.reason_player),
                     );
                     self.send_to_grave_by(vec![target], re, c::REASON_RULE as u32, rp, None);
-                    return Flow::Jump(3);
+                    return Flow::goto(MoveToFieldStep::Fail);
                 }
                 if count <= 0 || !flag == 0 {
                     return Flow::Done;
@@ -2581,7 +2581,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            1 => {
+            MoveToFieldStep::Choose => {
                 let mut seq = u32::from(self.returns_byte(2));
                 if location == SZONE && zone == 1 << 5 && is_field_spell {
                     seq = 5;
@@ -2643,7 +2643,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            2 => {
+            MoveToFieldStep::Place => {
                 if self.core.deck_reverse_check && self.cards[target.0 as usize].location == DECK {
                     let k = &self.cards[target.0 as usize];
                     let (curp, curs) = (k.controller.map_or(0, Player::id), k.sequence as usize);
@@ -2776,11 +2776,11 @@ impl Duel {
                 self.adjust_disable_check_list();
                 Flow::Next
             }
-            4 => {
+            MoveToFieldStep::Fail => {
                 self.set_returns_i32(0);
                 Flow::Done
             }
-            _ => {
+            MoveToFieldStep::Succeed => {
                 self.set_returns_i32(1);
                 Flow::Done
             }

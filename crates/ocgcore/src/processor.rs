@@ -911,6 +911,61 @@ steps! {
     SelectTributeStep { Plan, Choose, Confirm, Settle }
 }
 
+steps! {
+    /// `MoveToField`: pick the zone, place the card.
+    MoveToFieldStep { Begin, Choose, Place, Fail = 4, Succeed }
+}
+
+steps! {
+    /// `SendTo`: find replacements, then move each card and raise the events.
+    SendToStep { Begin, Replace, Check, Disable, Order, Next, Verify, Zone, Move, DeckTop, Events, Report, Finish }
+}
+
+steps! {
+    /// `SpSummonStep`.
+    SpSummonSingleStep { Check, Cost, Move, Succeed, Fail = 5, Finish }
+}
+
+steps! {
+    /// `SpSummon`: summon a group.
+    SpSummonStep { Plan, Prune, Announce, Events, Raise, Report }
+}
+
+steps! {
+    /// `SpSummonRuleGroup`.
+    SpSummonRuleGroupStep { Choose, Run, Finish }
+}
+
+steps! {
+    /// `FlipSummon`.
+    FlipSummonStep { Check, Count, Negated, Resolve, Counter, Finish }
+}
+
+steps! {
+    /// `ChangePosition`.
+    ChangePosStep { Filter, Ask, Collect, Repeat, Apply, Finish }
+}
+
+steps! {
+    /// `MonsterSet`.
+    MonsterSetStep { Check, Extras, Choice, Tributes, Confirm, Release, Procedure, Run, Break, Place, Control, Finish }
+}
+
+steps! {
+    /// `ForcedBattle`.
+    ForcedBattleStep { Begin, Finish }
+}
+
+steps! {
+    /// `DamageStep`.
+    DamageStepStep { Begin, Calc, Damage, Finish }
+}
+
+steps! {
+    /// `SelfDestroyUnique`.
+    UniqueDestroyStep { Check, Select, Finish }
+}
+
 /// What a handler decided. Upstream: the `bool` the handlers return.
 pub(crate) enum Flow {
     /// Unit finished (`TRUE`): pop it.
@@ -1783,7 +1838,7 @@ impl Duel {
                 player,
                 description,
             } => self.select_yes_no(*player, *description, PromptState::at(step)),
-            Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, step),
+            Unit::FlipSummon { player, target } => self.flip_summon(*player, *target, FlipSummonStep::at(step)),
             Unit::ChangePos {
                 targets,
                 reason_effect,
@@ -1796,7 +1851,7 @@ impl Duel {
                 *reason_player,
                 *enable,
                 oppo_selection,
-                step,
+                ChangePosStep::at(step),
             ),
             Unit::SummonRule {
                 player,
@@ -1839,18 +1894,18 @@ impl Duel {
             Unit::SpSummonRuleGroup {
                 sumplayer,
                 summon_type,
-            } => self.sp_summon_rule_group(*sumplayer, *summon_type, step),
+            } => self.sp_summon_rule_group(*sumplayer, *summon_type, SpSummonRuleGroupStep::at(step)),
             Unit::SpSummon {
                 reason_effect,
                 reason_player,
                 targets,
                 zone,
-            } => self.sp_summon(*reason_effect, *reason_player, *targets, *zone, step),
+            } => self.sp_summon(*reason_effect, *reason_player, *targets, *zone, SpSummonStep::at(step)),
             Unit::SpSummonStep {
                 targets,
                 target,
                 zone,
-            } => self.sp_summon_step(*targets, *target, *zone, step),
+            } => self.sp_summon_step(*targets, *target, *zone, SpSummonSingleStep::at(step)),
             Unit::MonsterSet {
                 player,
                 target,
@@ -1869,7 +1924,7 @@ impl Duel {
                 min_tribute,
                 extra,
                 max_allowed,
-                step,
+                MonsterSetStep::at(step),
             ),
             Unit::SelectCard {
                 player,
@@ -1901,13 +1956,13 @@ impl Duel {
                 second_battle_phase_is_optional,
                 step,
             ),
-            Unit::ForcedBattle { backup_phase } => self.forced_battle(backup_phase, step),
+            Unit::ForcedBattle { backup_phase } => self.forced_battle(backup_phase, ForcedBattleStep::at(step)),
             Unit::DamageStep {
                 attacker,
                 attack_target,
                 new_attack,
                 backup_phase,
-            } => self.damage_step(attacker, attack_target, *new_attack, backup_phase, step),
+            } => self.damage_step(attacker, attack_target, *new_attack, backup_phase, DamageStepStep::at(step)),
             Unit::Destroy {
                 targets,
                 group,
@@ -2013,7 +2068,7 @@ impl Duel {
             Unit::SelfDestroyUnique {
                 unique_card,
                 playerid,
-            } => self.self_destroy_unique_unit(*unique_card, playerid, step),
+            } => self.self_destroy_unique_unit(*unique_card, playerid, UniqueDestroyStep::at(step)),
             Unit::SelectBattleCmd { player } => self.select_battle_cmd(*player, PromptState::at(step)),
             Unit::SelectTribute {
                 player,
@@ -2133,7 +2188,7 @@ impl Duel {
                 group,
                 predirect,
                 decktop,
-                step,
+                SendToStep::at(step),
             ),
             Unit::SpellSetGroup {
                 setplayer,
@@ -2190,7 +2245,7 @@ impl Duel {
                 *location_reason,
                 *pzone,
                 *rule,
-                step,
+                MoveToFieldStep::at(step),
             ),
             Unit::SelectPlace {
                 player,
