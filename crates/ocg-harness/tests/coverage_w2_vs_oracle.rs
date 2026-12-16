@@ -17,12 +17,24 @@ use std::rc::Rc;
 
 fn setup() -> Option<(OracleLib, Corpus)> {
     let r = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let (lib, cs, cdb) = (r.join("oracle/build/libocgcore.so"), r.join("corpus/CardScripts"), r.join("corpus/BabelCDB/cards.cdb"));
+    let (lib, cs, cdb) = (
+        r.join("oracle/build/libocgcore.so"),
+        r.join("corpus/CardScripts"),
+        r.join("corpus/BabelCDB/cards.cdb"),
+    );
     if !(lib.exists() && cs.exists() && cdb.exists()) {
-        assert!(std::env::var_os("OCG_SKIP_ORACLE_TESTS").is_some(), "oracle or corpus missing: run oracle/build.sh and tools/fetch_corpus.sh");
+        assert!(
+            std::env::var_os("OCG_SKIP_ORACLE_TESTS").is_some(),
+            "oracle or corpus missing: run oracle/build.sh and tools/fetch_corpus.sh"
+        );
         return None;
     }
-    let corpus = Corpus::load(&[&cdb], vec![cs.clone(), cs.join("official"), cs.join("unofficial")]).unwrap().with_card_scripts_hidden();
+    let corpus = Corpus::load(
+        &[&cdb],
+        vec![cs.clone(), cs.join("official"), cs.join("unofficial")],
+    )
+    .unwrap()
+    .with_card_scripts_hidden();
     Some((OracleLib::load(&lib).unwrap(), corpus))
 }
 
@@ -65,7 +77,12 @@ struct Probe<'a> {
 }
 
 fn probe<'a>(name: &'a str, script: &'a str) -> Probe<'a> {
-    Probe { name, script, card_scripts: &[], messages: false }
+    Probe {
+        name,
+        script,
+        card_scripts: &[],
+        messages: false,
+    }
 }
 
 const PRELUDE: &str = "
@@ -79,13 +96,25 @@ fn run(probes: &[Probe]) {
     let Some((lib, base)) = setup() else { return };
     let mut codes: Vec<u32> = base.codes().filter(|c| *c > 100_000).collect();
     codes.sort_unstable();
-    let pick = |pred: &dyn Fn(&ocg_harness::corpus::CardRow) -> bool, skip: usize| -> u32 { *codes.iter().filter(|c| pred(&base.card(**c).unwrap())).nth(skip).unwrap() };
+    let pick = |pred: &dyn Fn(&ocg_harness::corpus::CardRow) -> bool, skip: usize| -> u32 {
+        *codes
+            .iter()
+            .filter(|c| pred(&base.card(**c).unwrap()))
+            .nth(skip)
+            .unwrap()
+    };
     let chosen = [
-        pick(&|r| r.typ & 0x1 != 0 && r.typ & 0x20 == 0 && r.level == 4, 3),
+        pick(
+            &|r| r.typ & 0x1 != 0 && r.typ & 0x20 == 0 && r.level == 4,
+            3,
+        ),
         pick(&|r| r.typ & 0x1 != 0 && r.typ & 0x20 != 0, 1),
         pick(&|r| r.typ & 0x2 != 0 && r.typ & 0x1 == 0, 2),
         pick(&|r| r.typ & 0x1 != 0 && r.level == 7, 5),
-        pick(&|r| r.typ & 0x1 != 0 && r.typ & 0x20 == 0 && r.level == 3, 8),
+        pick(
+            &|r| r.typ & 0x1 != 0 && r.typ & 0x20 == 0 && r.level == 3,
+            8,
+        ),
         pick(&|r| r.typ & 0x4 != 0, 4),
         pick(&|r| r.typ & 0x1 != 0 && r.attack > 2000, 6),
         pick(&|r| r.typ & 0x1 != 0 && r.level == 2, 9),
@@ -94,29 +123,54 @@ fn run(probes: &[Probe]) {
         let mut corpus = base.clone();
         for (idx, text) in p.card_scripts {
             let code = chosen[*idx];
-            corpus = corpus.with_script(&format!("c{code}.lua"), &format!("local s = self_table\n{}", text.replace("CODE", &code.to_string())));
+            corpus = corpus.with_script(
+                &format!("c{code}.lua"),
+                &format!(
+                    "local s = self_table\n{}",
+                    text.replace("CODE", &code.to_string())
+                ),
+            );
         }
-        let script = p.script.replace("CODE7", &chosen[7].to_string()).replace("CODE0", &chosen[0].to_string());
+        let script = p
+            .script
+            .replace("CODE7", &chosen[7].to_string())
+            .replace("CODE0", &chosen[0].to_string());
         let (status, duel) = lib.create_duel(&corpus, [1, 2, 3, 4], 0);
         assert_eq!(status, 0);
         let mut oracle = duel.unwrap();
         assert!(oracle.load_script("constant.lua"), "{:?}", oracle.logs());
-        let cfg = PlayerConfig { life_points: 8000, starting_draw: 5, draw_per_turn: 1 };
+        let cfg = PlayerConfig {
+            life_points: 8000,
+            starting_draw: 5,
+            draw_per_turn: 1,
+        };
         let log = Rc::new(RefCell::new(Vec::new()));
-        let mut rust = Duel::builder(Recording { inner: CorpusHost(corpus.clone()), log: log.clone() })
-            .seed([1, 2, 3, 4])
-            .player(Player::One, cfg)
-            .player(Player::Two, cfg)
-            .build()
-            .unwrap();
+        let mut rust = Duel::builder(Recording {
+            inner: CorpusHost(corpus.clone()),
+            log: log.clone(),
+        })
+        .seed([1, 2, 3, 4])
+        .player(Player::One, cfg)
+        .player(Player::Two, cfg)
+        .build()
+        .unwrap();
         let constants = corpus.script("constant.lua").unwrap();
-        assert!(rust.load_script("constant.lua", &constants), "{:?}", log.borrow());
+        assert!(
+            rust.load_script("constant.lua", &constants),
+            "{:?}",
+            log.borrow()
+        );
         for &(team, idx, loc, seq, pos) in &PLACEMENT {
             oracle.new_card(team, chosen[idx], team, loc, seq, pos);
             let t = Player::from_id(team).unwrap();
             rust.new_card(NewCard {
-                team: t, duelist: 0, controller: t, code: chosen[idx],
-                location: Location::from_bits_truncate(loc as u8), sequence: seq, position: Position::from_bits_truncate(pos as u8),
+                team: t,
+                duelist: 0,
+                controller: t,
+                code: chosen[idx],
+                location: Location::from_bits_truncate(loc as u8),
+                sequence: seq,
+                position: Position::from_bits_truncate(pos as u8),
             })
             .unwrap();
         }
@@ -124,14 +178,25 @@ fn run(probes: &[Probe]) {
             let _ = (oracle.messages(), rust.take_messages());
         }
         let before = (oracle.logs().len(), log.borrow().len());
-        let (o_ok, r_ok) = (oracle.exec(&script, "=probe"), rust.load_script("=probe", script.as_bytes()));
-        let (o_log, r_log) = (oracle.logs()[before.0..].to_vec(), log.borrow()[before.1..].to_vec());
+        let (o_ok, r_ok) = (
+            oracle.exec(&script, "=probe"),
+            rust.load_script("=probe", script.as_bytes()),
+        );
+        let (o_log, r_log) = (
+            oracle.logs()[before.0..].to_vec(),
+            log.borrow()[before.1..].to_vec(),
+        );
         if let Some(i) = (0..o_log.len().max(r_log.len())).find(|&i| o_log.get(i) != r_log.get(i)) {
             panic!("{}: first difference at line {i}\noracle: {:?}\nrust:   {:?}\n(oracle {} lines, rust {} lines)\nall oracle: {o_log:#?}\nall rust: {r_log:#?}", p.name, o_log.get(i), r_log.get(i), o_log.len(), r_log.len());
         }
         assert_eq!(o_ok, r_ok, "{}: load result differs", p.name);
         if p.messages {
-            assert_eq!(oracle.messages(), rust.take_messages(), "{}: the queued messages differ", p.name);
+            assert_eq!(
+                oracle.messages(),
+                rust.take_messages(),
+                "{}: the queued messages differ",
+                p.name
+            );
         }
         if std::env::var_os("OCG_PROBE_PRINT").is_some() {
             eprintln!("{}:\n{}", p.name, o_log.join("\n"));

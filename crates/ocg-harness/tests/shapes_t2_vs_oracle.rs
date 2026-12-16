@@ -7,11 +7,41 @@
 mod common;
 use common::*;
 
-const SPELL_HAND: Card = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
-const MZONE0: Card = Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 };
-const HAND1: Card = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 };
-const HAND2: Card = Card { team: 0, code: 1, location: 0x02, sequence: 2, position: 0x8 };
-const OPP_MZONE0: Card = Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 };
+const SPELL_HAND: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x02,
+    sequence: 0,
+    position: 0x8,
+};
+const MZONE0: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x04,
+    sequence: 0,
+    position: 0x1,
+};
+const HAND1: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x02,
+    sequence: 1,
+    position: 0x8,
+};
+const HAND2: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x02,
+    sequence: 2,
+    position: 0x8,
+};
+const OPP_MZONE0: Card = Card {
+    team: 1,
+    code: 1,
+    location: 0x04,
+    sequence: 0,
+    position: 0x1,
+};
 
 /// A Normal Spell whose activation runs `body` (`e`, `tp` and `c` in scope).
 fn spell_script(prepare: &str, body: &str) -> &'static str {
@@ -67,7 +97,16 @@ fn an_overlay_removal_offers_the_replacement_and_the_replacement_pays_part() {
         name: "overlay replace partial",
         script,
         cards: overlay_cards(),
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(1), vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(1),
+            vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x0c],
         activations: None,
         draws: (0, 0),
@@ -76,13 +115,28 @@ fn an_overlay_removal_offers_the_replacement_and_the_replacement_pays_part() {
 
 #[test]
 fn an_overlay_removal_may_decline_the_replacement() {
-    let script = spell_script(OVERLAY_PREPARE, overlay_body(1, "Debug.Message('removed', Duel.RemoveOverlayCard(tp, 1, 0, 2, 2, REASON_COST))
-    Debug.Message('left', xyz:GetOverlayCount())"));
+    let script = spell_script(
+        OVERLAY_PREPARE,
+        overlay_body(
+            1,
+            "Debug.Message('removed', Duel.RemoveOverlayCard(tp, 1, 0, 2, 2, REASON_COST))
+    Debug.Message('left', xyz:GetOverlayCount())",
+        ),
+    );
     run(&Scenario {
         name: "overlay replace declined",
         script,
         cards: overlay_cards(),
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(0), vec![0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(0),
+            vec![0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x0c],
         activations: None,
         draws: (0, 0),
@@ -91,14 +145,29 @@ fn an_overlay_removal_may_decline_the_replacement() {
 
 #[test]
 fn an_overlay_replacement_that_pays_everything_ends_the_removal() {
-    let script = spell_script(OVERLAY_PREPARE, overlay_body(2, "Debug.Message('removed', Duel.RemoveOverlayCard(tp, 1, 0, 2, 2, REASON_COST))
+    let script = spell_script(
+        OVERLAY_PREPARE,
+        overlay_body(
+            2,
+            "Debug.Message('removed', Duel.RemoveOverlayCard(tp, 1, 0, 2, 2, REASON_COST))
     Debug.Message('left', xyz:GetOverlayCount())
-    Debug.Message('card', xyz:RemoveOverlayCard(tp, 1, 2, REASON_EFFECT))"));
+    Debug.Message('card', xyz:RemoveOverlayCard(tp, 1, 2, REASON_EFFECT))",
+        ),
+    );
     run(&Scenario {
         name: "overlay replace all",
         script,
         cards: overlay_cards(),
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(1), resp(1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(1),
+            resp(1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x0c],
         activations: None,
         draws: (0, 0),
@@ -145,7 +214,23 @@ fn an_lp_cost_may_be_paid_or_replaced() {
     );
     let script = spell_script("", Box::leak(body.into_boxed_str()));
     for (name, answer) in [("lp replace declined", 0), ("lp replace used", 1)] {
-        run(&Scenario { name, script, cards: cards(vec![SPELL_HAND]), responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(answer), resp(-1), resp(-1)], expect: &[0x0b, 0x0c], activations: None, draws: (0, 0) });
+        run(&Scenario {
+            name,
+            script,
+            cards: cards(vec![SPELL_HAND]),
+            responses: &[
+                resp(5),
+                vec![0, 0x08, 0],
+                resp(-1),
+                resp(-1),
+                resp(answer),
+                resp(-1),
+                resp(-1),
+            ],
+            expect: &[0x0b, 0x0c],
+            activations: None,
+            draws: (0, 0),
+        });
     }
 }
 
@@ -158,8 +243,28 @@ fn several_lp_cost_replacements_are_offered_as_options() {
     Debug.Message('lp', Duel.GetLP(tp))"
     );
     let script = spell_script("", Box::leak(body.into_boxed_str()));
-    for (name, answer) in [("lp options plain", 0), ("lp options first", 1), ("lp options second", 2)] {
-        run(&Scenario { name, script, cards: cards(vec![SPELL_HAND]), responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(answer), resp(-1), resp(-1)], expect: &[0x0b, 0x0e], activations: None, draws: (0, 0) });
+    for (name, answer) in [
+        ("lp options plain", 0),
+        ("lp options first", 1),
+        ("lp options second", 2),
+    ] {
+        run(&Scenario {
+            name,
+            script,
+            cards: cards(vec![SPELL_HAND]),
+            responses: &[
+                resp(5),
+                vec![0, 0x08, 0],
+                resp(-1),
+                resp(-1),
+                resp(answer),
+                resp(-1),
+                resp(-1),
+            ],
+            expect: &[0x0b, 0x0e],
+            activations: None,
+            draws: (0, 0),
+        });
     }
 }
 
@@ -175,7 +280,23 @@ fn an_lp_cost_change_rewrites_the_cost_before_the_replacement() {
     Debug.Message('lp', Duel.GetLP(tp))"
     );
     let script = spell_script("", Box::leak(body.into_boxed_str()));
-    run(&Scenario { name: "lp change", script, cards: cards(vec![SPELL_HAND]), responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(0), resp(-1), resp(-1)], expect: &[0x0b, 0x0c], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "lp change",
+        script,
+        cards: cards(vec![SPELL_HAND]),
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(0),
+            resp(-1),
+            resp(-1),
+        ],
+        expect: &[0x0b, 0x0c],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 // ---- EFFECT_CHAIN_MATERIAL ----
@@ -193,7 +314,19 @@ fn a_chain_material_effect_is_found_for_its_player() {
     Duel.RegisterEffect(er, tp)
     Debug.Message('cm', Duel.GetChainMaterial(tp) == er, Duel.GetChainMaterial(1 - tp) == nil, Duel.GetChainMaterial(2))
     Debug.Message('aff', Duel.IsPlayerAffectedByEffect(tp, EFFECT_CHAIN_MATERIAL) == er, Duel.IsPlayerAffectedByEffect(1 - tp, EFFECT_CHAIN_MATERIAL) == nil)";
-    run_with(&Scenario { name: "chain material", script: spell_script("", body), cards: cards(vec![SPELL_HAND]), responses: &[resp(5), vec![0, 0x08, 0], resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) }, true, None);
+    run_with(
+        &Scenario {
+            name: "chain material",
+            script: spell_script("", body),
+            cards: cards(vec![SPELL_HAND]),
+            responses: &[resp(5), vec![0, 0x08, 0], resp(-1)],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
 }
 
 // ---- field-kind EFFECT_SET_CONTROL with a condition ----
@@ -201,7 +334,11 @@ fn a_chain_material_effect_is_found_for_its_player() {
 /// A face-up Spell in the Spell/Trap Zone that takes the opponent's monsters while player 0 has more than 1000 life
 /// points (`flip`: it turns the stolen monster face-down first, which freezes the control into a plain effect).
 fn control_script(flip: bool) -> &'static str {
-    let flip = if flip { "Duel.ChangePosition(tc, POS_FACEDOWN_DEFENSE)" } else { "" };
+    let flip = if flip {
+        "Duel.ChangePosition(tc, POS_FACEDOWN_DEFENSE)"
+    } else {
+        ""
+    };
     let script = format!(
         "function s.initial_effect(c)
   local e0 = Effect.CreateEffect(c)
@@ -239,17 +376,42 @@ end"
 }
 
 fn control_cards() -> &'static [Card] {
-    cards(vec![Card { team: 0, code: 0, location: 0x08, sequence: 0, position: 0x1 }, OPP_MZONE0])
+    cards(vec![
+        Card {
+            team: 0,
+            code: 0,
+            location: 0x08,
+            sequence: 0,
+            position: 0x1,
+        },
+        OPP_MZONE0,
+    ])
 }
 
 #[test]
 fn a_conditional_field_control_effect_follows_its_condition() {
-    run(&Scenario { name: "field control", script: control_script(false), cards: control_cards(), responses: &[vec![0, 0x04, 1], resp(5), resp(-1), resp(-1)], expect: &[0x0b, 0x32], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "field control",
+        script: control_script(false),
+        cards: control_cards(),
+        responses: &[vec![0, 0x04, 1], resp(5), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
 fn turning_a_controlled_monster_face_down_freezes_the_control() {
-    run(&Scenario { name: "field control frozen", script: control_script(true), cards: control_cards(), responses: &[vec![0, 0x04, 1], resp(5), resp(-1), resp(-1)], expect: &[0x0b, 0x32], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "field control frozen",
+        script: control_script(true),
+        cards: control_cards(),
+        responses: &[vec![0, 0x04, 1], resp(5), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x32],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 // ---- EFFECT_DESTROY_REPLACE and field auras with a hand range ----
@@ -277,9 +439,33 @@ fn a_destroy_replacement_in_the_hand_may_take_the_place_of_a_destruction() {
   e2:SetOperation(function(e, tp) Debug.Message('replaced', e:GetHandler():GetLocation()) Duel.SendtoGrave(e:GetHandler(), REASON_EFFECT+REASON_REPLACE) end)
   c:RegisterEffect(e2)
 end";
-    let hand = || Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
-    for (name, answer) in [("hand destroy replace used", 1), ("hand destroy replace declined", 0)] {
-        run(&Scenario { name, script, cards: cards(vec![hand(), MZONE0, OPP_MZONE0]), responses: &[resp(5), resp(-1), resp(-1), resp(answer), resp(-1), resp(-1)], expect: &[0x0b, 0x0c], activations: None, draws: (0, 0) });
+    let hand = || Card {
+        team: 0,
+        code: 0,
+        location: 0x02,
+        sequence: 0,
+        position: 0x8,
+    };
+    for (name, answer) in [
+        ("hand destroy replace used", 1),
+        ("hand destroy replace declined", 0),
+    ] {
+        run(&Scenario {
+            name,
+            script,
+            cards: cards(vec![hand(), MZONE0, OPP_MZONE0]),
+            responses: &[
+                resp(5),
+                resp(-1),
+                resp(-1),
+                resp(answer),
+                resp(-1),
+                resp(-1),
+            ],
+            expect: &[0x0b, 0x0c],
+            activations: None,
+            draws: (0, 0),
+        });
     }
 }
 
@@ -317,8 +503,22 @@ fn field_auras_of_a_card_in_the_hand_apply() {
   e4:SetTargetRange(1, 0)
   c:RegisterEffect(e4)
 end";
-    let hand = || Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
-    run(&Scenario { name: "hand auras", script, cards: cards(vec![hand(), MZONE0, OPP_MZONE0]), responses: &[resp(5), resp(-1), resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    let hand = || Card {
+        team: 0,
+        code: 0,
+        location: 0x02,
+        sequence: 0,
+        position: 0x8,
+    };
+    run(&Scenario {
+        name: "hand auras",
+        script,
+        cards: cards(vec![hand(), MZONE0, OPP_MZONE0]),
+        responses: &[resp(5), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 // ---- field-kind EFFECT_MATERIAL_CHECK ----
@@ -338,7 +538,15 @@ fn a_field_material_check_runs_when_materials_are_set() {
     Debug.Message('set', xyz:GetMaterialCount())
     xyz:SetMaterial(nil)
     Debug.Message('cleared', xyz:GetMaterialCount())";
-    run(&Scenario { name: "field material check", script: spell_script("", body), cards: overlay_cards(), responses: &[resp(5), vec![0, 0x08, 0], resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "field material check",
+        script: spell_script("", body),
+        cards: overlay_cards(),
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1)],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
@@ -353,5 +561,13 @@ fn a_card_owned_field_material_check_runs_from_the_spell_zone() {
     let body = "local xyz = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
     xyz:SetMaterial(Duel.GetFieldGroup(tp, LOCATION_HAND, 0))
     Debug.Message('set', xyz:GetMaterialCount())";
-    run(&Scenario { name: "card field material check", script: spell_script(prepare, body), cards: overlay_cards(), responses: &[resp(5), vec![0, 0x08, 0], resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "card field material check",
+        script: spell_script(prepare, body),
+        cards: overlay_cards(),
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1)],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }

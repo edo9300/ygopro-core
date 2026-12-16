@@ -4,7 +4,7 @@
 //! The Extra Deck summoning rules (`get_useable_count_fromex`, `get_spsummonable_count_fromex`,
 //! the EMZ link checks) take the card being summoned; the `pcard` form of `get_forced_zones` is supported.
 
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::ids::{CardId, EffectId};
 use crate::processor::{Flow, RefreshLocStep, Unit};
 use crate::script::lua::Param;

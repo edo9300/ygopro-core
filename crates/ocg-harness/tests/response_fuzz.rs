@@ -13,12 +13,24 @@ use std::path::PathBuf;
 
 fn setup() -> Option<(OracleLib, Corpus)> {
     let r = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let (lib, cs, cdb) = (r.join("oracle/build/libocgcore.so"), r.join("corpus/CardScripts"), r.join("corpus/BabelCDB/cards.cdb"));
+    let (lib, cs, cdb) = (
+        r.join("oracle/build/libocgcore.so"),
+        r.join("corpus/CardScripts"),
+        r.join("corpus/BabelCDB/cards.cdb"),
+    );
     if !(lib.exists() && cs.exists() && cdb.exists()) {
-        assert!(std::env::var_os("OCG_SKIP_ORACLE_TESTS").is_some(), "oracle or corpus missing: run oracle/build.sh and tools/fetch_corpus.sh");
+        assert!(
+            std::env::var_os("OCG_SKIP_ORACLE_TESTS").is_some(),
+            "oracle or corpus missing: run oracle/build.sh and tools/fetch_corpus.sh"
+        );
         return None;
     }
-    let corpus = Corpus::load(&[&cdb], vec![cs.clone(), cs.join("official"), cs.join("unofficial")]).unwrap().with_card_scripts_hidden();
+    let corpus = Corpus::load(
+        &[&cdb],
+        vec![cs.clone(), cs.join("official"), cs.join("unofficial")],
+    )
+    .unwrap()
+    .with_card_scripts_hidden();
     Some((OracleLib::load(&lib).unwrap(), corpus))
 }
 
@@ -30,13 +42,33 @@ fn fuzz_one(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, response
     assert_eq!(status, 0);
     let mut oracle = duel.unwrap();
     assert!(oracle.load_script("constant.lua") && oracle.load_script("utility.lua"));
-    let cfg = PlayerConfig { life_points: 8000, starting_draw: 5, draw_per_turn: 2 };
-    let mut rust = Duel::builder(CorpusHost(corpus.clone())).seed(duel_seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    let cfg = PlayerConfig {
+        life_points: 8000,
+        starting_draw: 5,
+        draw_per_turn: 2,
+    };
+    let mut rust = Duel::builder(CorpusHost(corpus.clone()))
+        .seed(duel_seed)
+        .flags(flags)
+        .player(Player::One, cfg)
+        .player(Player::Two, cfg)
+        .build()
+        .unwrap();
     for team in 0..2u8 {
         for _ in 0..40 {
-            let code = codes[rng.next_in_range(0, i32::try_from(codes.len()).unwrap() - 1) as usize];
+            let code =
+                codes[rng.next_in_range(0, i32::try_from(codes.len()).unwrap() - 1) as usize];
             oracle.new_card(team, code, team, 0x01, 0, 0x8);
-            rust.new_card(NewCard { team: Player::from_id(team).unwrap(), duelist: 0, controller: Player::from_id(team).unwrap(), code, location: Location::DECK, sequence: 0, position: Position::FACEDOWN_DEFENSE }).unwrap();
+            rust.new_card(NewCard {
+                team: Player::from_id(team).unwrap(),
+                duelist: 0,
+                controller: Player::from_id(team).unwrap(),
+                code,
+                location: Location::DECK,
+                sequence: 0,
+                position: Position::FACEDOWN_DEFENSE,
+            })
+            .unwrap();
         }
     }
     oracle.start();
@@ -70,7 +102,9 @@ fn fuzz_one(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, response
                     let len = [0usize, 1, 2, 3, 5, 8, 13][rng.next_in_range(0, 6) as usize];
                     (0..len).map(|_| rng.next_in_range(0, 255) as u8).collect()
                 }
-                1 => ((rng.next_in_range(0, 12) as u32) | ((rng.next_in_range(0, 9) as u32) << 16)).to_le_bytes().to_vec(),
+                1 => ((rng.next_in_range(0, 12) as u32) | ((rng.next_in_range(0, 9) as u32) << 16))
+                    .to_le_bytes()
+                    .to_vec(),
                 2 => (rng.next_in_range(-3, 3)).to_le_bytes().to_vec(),
                 _ => {
                     let mut v = (rng.next_in_range(0, 3) as u32).to_le_bytes().to_vec();
@@ -93,10 +127,19 @@ fn fuzz_one(lib: &OracleLib, corpus: &Corpus, codes: &[u32], seed: u64, response
 #[test]
 fn random_responses_do_not_break_the_core_or_diverge_from_the_oracle() {
     let Some((lib, corpus)) = setup() else { return };
-    let mut codes: Vec<u32> = corpus.codes().filter(|c| corpus.card(*c).is_some_and(|r| r.typ & 0x1 != 0)).collect();
+    let mut codes: Vec<u32> = corpus
+        .codes()
+        .filter(|c| corpus.card(*c).is_some_and(|r| r.typ & 0x1 != 0))
+        .collect();
     codes.sort_unstable();
-    let n: u64 = std::env::var("OCG_FUZZ_DUELS").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
-    let first: u64 = std::env::var("OCG_FUZZ_FIRST_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let n: u64 = std::env::var("OCG_FUZZ_DUELS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30);
+    let first: u64 = std::env::var("OCG_FUZZ_FIRST_SEED")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1);
     let mut retries = 0;
     for seed in first..first + n {
         retries += fuzz_one(&lib, &corpus, &codes, seed, 300);

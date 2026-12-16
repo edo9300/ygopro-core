@@ -7,14 +7,62 @@
 mod common;
 use common::*;
 
-const MZONE0: Card = Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x1 };
-const MZONE1: Card = Card { team: 0, code: 0, location: 0x04, sequence: 1, position: 0x1 };
-const FILLER_MZONE: Card = Card { team: 0, code: 1, location: 0x04, sequence: 2, position: 0x1 };
-const GRAVE0: Card = Card { team: 0, code: 0, location: 0x10, sequence: 0, position: 0x1 };
-const GRAVE1: Card = Card { team: 0, code: 1, location: 0x10, sequence: 1, position: 0x1 };
-const HAND0: Card = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
-const HAND1: Card = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 };
-const OPP_HAND: Card = Card { team: 1, code: 1, location: 0x02, sequence: 0, position: 0x8 };
+const MZONE0: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x04,
+    sequence: 0,
+    position: 0x1,
+};
+const MZONE1: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x04,
+    sequence: 1,
+    position: 0x1,
+};
+const FILLER_MZONE: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x04,
+    sequence: 2,
+    position: 0x1,
+};
+const GRAVE0: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x10,
+    sequence: 0,
+    position: 0x1,
+};
+const GRAVE1: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x10,
+    sequence: 1,
+    position: 0x1,
+};
+const HAND0: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x02,
+    sequence: 0,
+    position: 0x8,
+};
+const HAND1: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x02,
+    sequence: 1,
+    position: 0x8,
+};
+const OPP_HAND: Card = Card {
+    team: 1,
+    code: 1,
+    location: 0x02,
+    sequence: 0,
+    position: 0x8,
+};
 
 /// Which listener shapes a scenario registers for the event.
 #[derive(Clone, Copy)]
@@ -26,8 +74,20 @@ struct Shapes {
     quick: bool,
 }
 
-const ALL: Shapes = Shapes { single: true, field: true, cont: true, card_cont: true, quick: false };
-const FIELD_ONLY: Shapes = Shapes { single: false, field: true, cont: true, card_cont: true, quick: false };
+const ALL: Shapes = Shapes {
+    single: true,
+    field: true,
+    cont: true,
+    card_cont: true,
+    quick: false,
+};
+const FIELD_ONLY: Shapes = Shapes {
+    single: false,
+    field: true,
+    cont: true,
+    card_cont: true,
+    quick: false,
+};
 
 /// A script whose cards listen to `event` in the chosen shapes (each listener logs what it received) and
 /// whose Main Phase 1 start runs `action` (as a global continuous effect).
@@ -77,17 +137,43 @@ fn check(name: &'static str, script: &'static str, cards: &'static [Card]) {
     check_with(name, script, cards, &[]);
 }
 
-fn check_with(name: &'static str, script: &'static str, cards: &'static [Card], responses: &[Vec<u8>]) {
+fn check_with(
+    name: &'static str,
+    script: &'static str,
+    cards: &'static [Card],
+    responses: &[Vec<u8>],
+) {
     // activate the ignition effect that runs the action, pass the two chain windows of the activation, answer the prompts
     // the operation raises, then pass whatever windows and forced triggers follow until the next idle prompt
     let mut all = vec![resp(5), resp(-1), resp(-1)];
     all.extend(responses.iter().cloned());
     all.push(AUTO_PASS.to_vec());
     let all: &'static [Vec<u8>] = Box::leak(all.into_boxed_slice());
-    run_with(&Scenario { name, script, cards, responses: all, expect: &[0x28], activations: None, draws: (0, 0) }, true, None);
+    run_with(
+        &Scenario {
+            name,
+            script,
+            cards,
+            responses: all,
+            expect: &[0x28],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
 }
 
-const ZONE_CARDS: &[Card] = &[MZONE0, MZONE1, FILLER_MZONE, GRAVE0, GRAVE1, HAND0, HAND1, OPP_HAND];
+const ZONE_CARDS: &[Card] = &[
+    MZONE0,
+    MZONE1,
+    FILLER_MZONE,
+    GRAVE0,
+    GRAVE1,
+    HAND0,
+    HAND1,
+    OPP_HAND,
+];
 
 fn grave_group() -> &'static str {
     "local g = Duel.GetFieldGroup(0, LOCATION_GRAVE, 0)"
@@ -97,22 +183,64 @@ fn grave_group() -> &'static str {
 
 #[test]
 fn leave_grave_by_send_to_hand() {
-    check("leave grave hand", listeners("EVENT_LEAVE_GRAVE", ALL, &format!("{} Duel.SendtoHand(g, nil, REASON_EFFECT)", grave_group())), ZONE_CARDS);
+    check(
+        "leave grave hand",
+        listeners(
+            "EVENT_LEAVE_GRAVE",
+            ALL,
+            &format!("{} Duel.SendtoHand(g, nil, REASON_EFFECT)", grave_group()),
+        ),
+        ZONE_CARDS,
+    );
 }
 
 #[test]
 fn leave_grave_by_special_summon() {
-    check_with("leave grave spsummon", listeners("EVENT_LEAVE_GRAVE", ALL, &format!("{} Duel.SpecialSummon(g, 0, 0, 0, false, false, POS_FACEUP_ATTACK, 0x18)", grave_group())), ZONE_CARDS, &[vec![0, 0x04, 3], vec![0, 0x04, 4]]);
+    check_with(
+        "leave grave spsummon",
+        listeners(
+            "EVENT_LEAVE_GRAVE",
+            ALL,
+            &format!(
+                "{} Duel.SpecialSummon(g, 0, 0, 0, false, false, POS_FACEUP_ATTACK, 0x18)",
+                grave_group()
+            ),
+        ),
+        ZONE_CARDS,
+        &[vec![0, 0x04, 3], vec![0, 0x04, 4]],
+    );
 }
 
 #[test]
 fn leave_grave_by_remove() {
-    check("leave grave remove", listeners("EVENT_LEAVE_GRAVE", ALL, &format!("{} Duel.Remove(g, POS_FACEUP, REASON_EFFECT)", grave_group())), ZONE_CARDS);
+    check(
+        "leave grave remove",
+        listeners(
+            "EVENT_LEAVE_GRAVE",
+            ALL,
+            &format!(
+                "{} Duel.Remove(g, POS_FACEUP, REASON_EFFECT)",
+                grave_group()
+            ),
+        ),
+        ZONE_CARDS,
+    );
 }
 
 #[test]
 fn leave_grave_by_send_to_deck() {
-    check("leave grave deck", listeners("EVENT_LEAVE_GRAVE", ALL, &format!("{} Duel.SendtoDeck(g, nil, SEQ_DECKTOP, REASON_EFFECT)", grave_group())), ZONE_CARDS);
+    check(
+        "leave grave deck",
+        listeners(
+            "EVENT_LEAVE_GRAVE",
+            ALL,
+            &format!(
+                "{} Duel.SendtoDeck(g, nil, SEQ_DECKTOP, REASON_EFFECT)",
+                grave_group()
+            ),
+        ),
+        ZONE_CARDS,
+    );
 }
 
 #[test]
@@ -122,7 +250,18 @@ fn leave_grave_by_move_to_field() {
 
 #[test]
 fn leave_grave_by_single_send_to_hand_step() {
-    check("leave grave step", listeners("EVENT_LEAVE_GRAVE", ALL, &format!("{} local tc = g:GetFirst() Duel.SendtoHand(tc, nil, REASON_EFFECT)", grave_group())), ZONE_CARDS);
+    check(
+        "leave grave step",
+        listeners(
+            "EVENT_LEAVE_GRAVE",
+            ALL,
+            &format!(
+                "{} local tc = g:GetFirst() Duel.SendtoHand(tc, nil, REASON_EFFECT)",
+                grave_group()
+            ),
+        ),
+        ZONE_CARDS,
+    );
 }
 
 // ---- EVENT_TOHAND_CONFIRM (1212) and EVENT_CONFIRM (1211) ----
@@ -134,7 +273,18 @@ const CONFIRM_ON_TO_HAND: &str = "local ep = Effect.CreateEffect(e:GetHandler())
 
 #[test]
 fn tohand_confirm_during_a_to_hand_event() {
-    check("tohand confirm", listeners("EVENT_TOHAND_CONFIRM", ALL, &format!("{CONFIRM_ON_TO_HAND} {} Duel.SendtoHand(g, nil, REASON_EFFECT)", grave_group())), ZONE_CARDS);
+    check(
+        "tohand confirm",
+        listeners(
+            "EVENT_TOHAND_CONFIRM",
+            ALL,
+            &format!(
+                "{CONFIRM_ON_TO_HAND} {} Duel.SendtoHand(g, nil, REASON_EFFECT)",
+                grave_group()
+            ),
+        ),
+        ZONE_CARDS,
+    );
 }
 
 #[test]
@@ -157,7 +307,15 @@ fn tohand_confirm_of_a_single_card_during_a_to_hand_event() {
 
 #[test]
 fn tohand_confirm_is_not_raised_outside_a_to_hand_event() {
-    check("tohand confirm outside", listeners("EVENT_TOHAND_CONFIRM", ALL, "local g = Duel.GetFieldGroup(0, LOCATION_HAND, 0) Duel.ConfirmCards(1, g)"), ZONE_CARDS);
+    check(
+        "tohand confirm outside",
+        listeners(
+            "EVENT_TOHAND_CONFIRM",
+            ALL,
+            "local g = Duel.GetFieldGroup(0, LOCATION_HAND, 0) Duel.ConfirmCards(1, g)",
+        ),
+        ZONE_CARDS,
+    );
 }
 
 #[test]
@@ -167,7 +325,15 @@ fn confirm_by_confirm_cards() {
 
 #[test]
 fn confirm_by_single_card() {
-    check("confirm single", listeners("EVENT_CONFIRM", ALL, "local g = Duel.GetFieldGroup(0, LOCATION_HAND, 0) Duel.ConfirmCards(1, g:GetFirst())"), ZONE_CARDS);
+    check(
+        "confirm single",
+        listeners(
+            "EVENT_CONFIRM",
+            ALL,
+            "local g = Duel.GetFieldGroup(0, LOCATION_HAND, 0) Duel.ConfirmCards(1, g:GetFirst())",
+        ),
+        ZONE_CARDS,
+    );
 }
 
 // ---- EVENT_DISCARD (1018), EVENT_MOVE (1030), EVENT_DRAW (1110) ----
@@ -179,17 +345,42 @@ fn discard_by_send_to_grave() {
 
 #[test]
 fn discard_by_discard_hand() {
-    check_with("discard hand", listeners("EVENT_DISCARD", ALL, "Duel.DiscardHand(0, nil, 1, 1, REASON_EFFECT+REASON_DISCARD, nil)"), ZONE_CARDS, &[ocg_harness::prompt::cards_response(&[0])]);
+    check_with(
+        "discard hand",
+        listeners(
+            "EVENT_DISCARD",
+            ALL,
+            "Duel.DiscardHand(0, nil, 1, 1, REASON_EFFECT+REASON_DISCARD, nil)",
+        ),
+        ZONE_CARDS,
+        &[ocg_harness::prompt::cards_response(&[0])],
+    );
 }
 
 #[test]
 fn discard_by_discard_deck() {
-    check("discard deck", listeners("EVENT_DISCARD", ALL, "Duel.DiscardDeck(0, 2, REASON_EFFECT+REASON_DISCARD)"), ZONE_CARDS);
+    check(
+        "discard deck",
+        listeners(
+            "EVENT_DISCARD",
+            ALL,
+            "Duel.DiscardDeck(0, 2, REASON_EFFECT+REASON_DISCARD)",
+        ),
+        ZONE_CARDS,
+    );
 }
 
 #[test]
 fn move_by_send_to_grave() {
-    check("move grave", listeners("EVENT_MOVE", ALL, "local g = Duel.GetFieldGroup(0, LOCATION_MZONE, 0) Duel.SendtoGrave(g, REASON_EFFECT)"), ZONE_CARDS);
+    check(
+        "move grave",
+        listeners(
+            "EVENT_MOVE",
+            ALL,
+            "local g = Duel.GetFieldGroup(0, LOCATION_MZONE, 0) Duel.SendtoGrave(g, REASON_EFFECT)",
+        ),
+        ZONE_CARDS,
+    );
 }
 
 #[test]
@@ -214,36 +405,90 @@ fn move_by_control_change() {
 
 #[test]
 fn draw_listeners_all_shapes() {
-    check("draw", listeners("EVENT_DRAW", Shapes { quick: true, ..ALL }, "Duel.Draw(0, 2, REASON_EFFECT) Duel.Draw(1, 1, REASON_EFFECT)"), ZONE_CARDS);
+    check(
+        "draw",
+        listeners(
+            "EVENT_DRAW",
+            Shapes { quick: true, ..ALL },
+            "Duel.Draw(0, 2, REASON_EFFECT) Duel.Draw(1, 1, REASON_EFFECT)",
+        ),
+        ZONE_CARDS,
+    );
 }
 
 // ---- toss events (1150-1153) ----
 
 #[test]
 fn toss_coin_events() {
-    check("toss coin", listeners("EVENT_TOSS_COIN", FIELD_ONLY, "local a, b = Duel.TossCoin(0, 2) Debug.Message('coins', a, b)"), ZONE_CARDS);
+    check(
+        "toss coin",
+        listeners(
+            "EVENT_TOSS_COIN",
+            FIELD_ONLY,
+            "local a, b = Duel.TossCoin(0, 2) Debug.Message('coins', a, b)",
+        ),
+        ZONE_CARDS,
+    );
 }
 
 #[test]
 fn toss_dice_events() {
-    check("toss dice", listeners("EVENT_TOSS_DICE", FIELD_ONLY, "local a, b = Duel.TossDice(0, 2) Debug.Message('dice', a, b)"), ZONE_CARDS);
+    check(
+        "toss dice",
+        listeners(
+            "EVENT_TOSS_DICE",
+            FIELD_ONLY,
+            "local a, b = Duel.TossDice(0, 2) Debug.Message('dice', a, b)",
+        ),
+        ZONE_CARDS,
+    );
 }
 
 #[test]
 fn toss_coin_negate_events() {
-    check("toss coin negate", listeners("EVENT_TOSS_COIN_NEGATE", FIELD_ONLY, "local a = Duel.TossCoin(0, 1) Debug.Message('coin', a)"), ZONE_CARDS);
+    check(
+        "toss coin negate",
+        listeners(
+            "EVENT_TOSS_COIN_NEGATE",
+            FIELD_ONLY,
+            "local a = Duel.TossCoin(0, 1) Debug.Message('coin', a)",
+        ),
+        ZONE_CARDS,
+    );
 }
 
 #[test]
 fn toss_dice_negate_events() {
-    check("toss dice negate", listeners("EVENT_TOSS_DICE_NEGATE", FIELD_ONLY, "local a = Duel.TossDice(0, 1) Debug.Message('die', a)"), ZONE_CARDS);
+    check(
+        "toss dice negate",
+        listeners(
+            "EVENT_TOSS_DICE_NEGATE",
+            FIELD_ONLY,
+            "local a = Duel.TossDice(0, 1) Debug.Message('die', a)",
+        ),
+        ZONE_CARDS,
+    );
 }
 
 // ---- phase codes nothing raises (4608 = EVENT_PHASE + PHASE_MAIN2) ----
 
 #[test]
 fn inert_phase_events_are_admitted() {
-    check("phase main2", listeners("EVENT_PHASE+PHASE_MAIN2", Shapes { single: false, field: true, cont: true, card_cont: true, quick: false }, "Debug.Message('main1')"), ZONE_CARDS);
+    check(
+        "phase main2",
+        listeners(
+            "EVENT_PHASE+PHASE_MAIN2",
+            Shapes {
+                single: false,
+                field: true,
+                cont: true,
+                card_cont: true,
+                quick: false,
+            },
+            "Debug.Message('main1')",
+        ),
+        ZONE_CARDS,
+    );
 }
 
 // ---- EVENT_LEVEL_UP, EVENT_DETACH_MATERIAL ----
@@ -264,7 +509,19 @@ fn level_up_is_raised_when_an_update_level_effect_is_registered() {
     );
 }
 
-const OVERLAY_CARDS: &[Card] = &[MZONE0, MZONE1, HAND1, Card { team: 0, code: 1, location: 0x02, sequence: 2, position: 0x8 }, GRAVE1];
+const OVERLAY_CARDS: &[Card] = &[
+    MZONE0,
+    MZONE1,
+    HAND1,
+    Card {
+        team: 0,
+        code: 1,
+        location: 0x02,
+        sequence: 2,
+        position: 0x8,
+    },
+    GRAVE1,
+];
 
 #[test]
 fn detach_material_is_raised_when_overlay_units_are_sent_away() {
@@ -332,12 +589,36 @@ end"
 
 #[test]
 fn a_limit_summon_procedure_replaces_the_ordinary_summon() {
-    run_with(&Scenario { name: "limit summon proc", script: limit_summon_proc(true), cards: &[HAND0, HAND1], responses: &[resp(0), vec![0, 0x04, 0]], expect: &[0x0b], activations: None, draws: (0, 0) }, true, None);
+    run_with(
+        &Scenario {
+            name: "limit summon proc",
+            script: limit_summon_proc(true),
+            cards: &[HAND0, HAND1],
+            responses: &[resp(0), vec![0, 0x04, 0]],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
 }
 
 #[test]
 fn a_failing_limit_summon_procedure_forbids_the_summon() {
-    run_with(&Scenario { name: "limit summon proc fails", script: limit_summon_proc(false), cards: &[HAND0, HAND1], responses: &[resp(0), vec![0, 0x04, 0]], expect: &[0x0b], activations: None, draws: (0, 0) }, true, None);
+    run_with(
+        &Scenario {
+            name: "limit summon proc fails",
+            script: limit_summon_proc(false),
+            cards: &[HAND0, HAND1],
+            responses: &[resp(0), vec![0, 0x04, 0]],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
 }
 
 // ---- EFFECT_SET_SUMMON_COUNT_LIMIT ----
@@ -371,7 +652,16 @@ end",
 
 // ---- EFFECT_ATTACK_COST on the attacker itself, with an operation ----
 
-const ATTACK_COST_CARDS: &[Card] = &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x4 }];
+const ATTACK_COST_CARDS: &[Card] = &[
+    MZONE0,
+    Card {
+        team: 1,
+        code: 1,
+        location: 0x04,
+        sequence: 0,
+        position: 0x4,
+    },
+];
 const TO_BATTLE_AND_ATTACK: [i32; 7] = [7, -1, 7, -1, 6, -1, 1];
 
 fn attack_cost_script(with_player_cost: bool) -> &'static str {
@@ -443,7 +733,20 @@ end"
 }
 
 fn bp_twice_run(name: &'static str, value: &str, responses: &'static [Vec<u8>]) {
-    run_full(&Scenario { name, script: bp_twice_script(value), cards: ATTACK_COST_CARDS, responses, expect: &[0x0b, 0x0a], activations: None, draws: (0, 0) }, false, None, 0x100_0000);
+    run_full(
+        &Scenario {
+            name,
+            script: bp_twice_script(value),
+            cards: ATTACK_COST_CARDS,
+            responses,
+            expect: &[0x0b, 0x0a],
+            activations: None,
+            draws: (0, 0),
+        },
+        false,
+        None,
+        0x100_0000,
+    );
 }
 
 const TO_MY_BATTLE_PHASE: [i32; 5] = [7, -1, 7, -1, 6];
@@ -458,17 +761,29 @@ fn to_battle_phase_then(rest: Vec<u8>) -> &'static [Vec<u8>] {
 
 #[test]
 fn bp_twice_with_a_value_other_than_one_is_not_optional() {
-    bp_twice_run("bp twice value 2", "e1:SetValue(2)", to_battle_phase_then(vec![0xff, 0]));
+    bp_twice_run(
+        "bp twice value 2",
+        "e1:SetValue(2)",
+        to_battle_phase_then(vec![0xff, 0]),
+    );
 }
 
 #[test]
 fn bp_twice_with_an_optional_second_battle_phase() {
-    bp_twice_run("bp twice optional", "e1:SetValue(1)", to_battle_phase_then(vec![0xff, 1]));
+    bp_twice_run(
+        "bp twice optional",
+        "e1:SetValue(1)",
+        to_battle_phase_then(vec![0xff, 1]),
+    );
 }
 
 #[test]
 fn an_optional_second_battle_phase_can_be_declined() {
-    bp_twice_run("bp twice declined", "e1:SetValue(1)", to_battle_phase_then(vec![0xff, 0]));
+    bp_twice_run(
+        "bp twice declined",
+        "e1:SetValue(1)",
+        to_battle_phase_then(vec![0xff, 0]),
+    );
 }
 
 #[test]
@@ -478,10 +793,36 @@ fn bp_twice_without_a_value_forces_the_second_battle_phase() {
 
 #[test]
 fn an_attack_cost_effect_on_the_attacker_runs_its_operation() {
-    run_full(&Scenario { name: "card attack cost", script: attack_cost_script(false), cards: ATTACK_COST_CARDS, responses: attack_responses(false), expect: &[0x0b, 0x0a], activations: None, draws: (0, 0) }, false, None, 0x100_0000);
+    run_full(
+        &Scenario {
+            name: "card attack cost",
+            script: attack_cost_script(false),
+            cards: ATTACK_COST_CARDS,
+            responses: attack_responses(false),
+            expect: &[0x0b, 0x0a],
+            activations: None,
+            draws: (0, 0),
+        },
+        false,
+        None,
+        0x100_0000,
+    );
 }
 
 #[test]
 fn attack_costs_of_the_attacker_and_the_player_are_sorted_then_paid() {
-    run_full(&Scenario { name: "card and player attack cost", script: attack_cost_script(true), cards: ATTACK_COST_CARDS, responses: attack_responses(true), expect: &[0x0b, 0x0a], activations: None, draws: (0, 0) }, false, None, 0x100_0000);
+    run_full(
+        &Scenario {
+            name: "card and player attack cost",
+            script: attack_cost_script(true),
+            cards: ATTACK_COST_CARDS,
+            responses: attack_responses(true),
+            expect: &[0x0b, 0x0a],
+            activations: None,
+            draws: (0, 0),
+        },
+        false,
+        None,
+        0x100_0000,
+    );
 }

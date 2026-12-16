@@ -52,11 +52,13 @@ pub type DataReader = Option<unsafe extern "C" fn(*mut c_void, u32, *mut OcgCard
 /// `OCG_DataReaderDone`.
 pub type DataReaderDone = Option<unsafe extern "C" fn(*mut c_void, *mut OcgCardData)>;
 /// `OCG_ScriptReader`.
-pub type ScriptReader = Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_char) -> c_int>;
+pub type ScriptReader =
+    Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_char) -> c_int>;
 /// `OCG_LogHandler`.
 pub type LogHandler = Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int)>;
 /// `OCG_StatChangeHandler`.
-pub type StatChangeHandler = Option<unsafe extern "C" fn(*mut c_void, u32, u8, u32, u32, u32, u8, i32, i32)>;
+pub type StatChangeHandler =
+    Option<unsafe extern "C" fn(*mut c_void, u32, u8, u32, u32, u32, u8, i32, i32)>;
 
 /// `OCG_DuelOptions`.
 #[repr(C)]
@@ -177,7 +179,9 @@ impl Host for WasmHost {
     }
 
     fn log(&mut self, kind: LogKind, message: &str) {
-        let Some(handler) = self.log_handler else { return };
+        let Some(handler) = self.log_handler else {
+            return;
+        };
         let ty = match kind {
             LogKind::Error => 0,
             LogKind::FromScript => 1,
@@ -216,7 +220,10 @@ impl State {
                     .or_else(|| p.downcast_ref::<String>().cloned())
                     .unwrap_or_else(|| "panic".into());
                 if let Some(d) = self.duel.as_mut() {
-                    d.host_mut().log(LogKind::Error, &format!("panic in ocgcore ({what}): {text}"));
+                    d.host_mut().log(
+                        LogKind::Error,
+                        &format!("panic in ocgcore ({what}): {text}"),
+                    );
                 }
                 None
             }
@@ -255,15 +262,28 @@ pub unsafe extern "C" fn OCG_GetVersion(major: *mut c_int, minor: *mut c_int) {
 
 /// `OCG_CreateDuel`: 0 on success, else an `OCG_DuelCreationStatus`.
 #[no_mangle]
-pub unsafe extern "C" fn OCG_CreateDuel(out: *mut *mut c_void, options: *const OcgDuelOptions) -> c_int {
+pub unsafe extern "C" fn OCG_CreateDuel(
+    out: *mut *mut c_void,
+    options: *const OcgDuelOptions,
+) -> c_int {
     // SAFETY: the C API's contract for both pointers.
-    let (Some(out), Some(o)) = (unsafe { out.as_mut() }, unsafe { options.as_ref() }) else { return 1 };
-    let Some(card_reader) = o.card_reader else { return 3 };
-    let Some(script_reader) = o.script_reader else { return 4 };
+    let (Some(out), Some(o)) = (unsafe { out.as_mut() }, unsafe { options.as_ref() }) else {
+        return 1;
+    };
+    let Some(card_reader) = o.card_reader else {
+        return 3;
+    };
+    let Some(script_reader) = o.script_reader else {
+        return 4;
+    };
     if o.seed == [0; 4] {
         return 6;
     }
-    let state = Box::into_raw(Box::new(State { duel: None, out: Vec::new(), dead: false }));
+    let state = Box::into_raw(Box::new(State {
+        duel: None,
+        out: Vec::new(),
+        dead: false,
+    }));
     let host = WasmHost {
         card_reader,
         card_reader_done: o.card_reader_done,
@@ -272,7 +292,11 @@ pub unsafe extern "C" fn OCG_CreateDuel(out: *mut *mut c_void, options: *const O
         payload: [o.payload1, o.payload2, o.payload3, o.payload4],
         handle: state.cast(),
     };
-    let player = |p: OcgPlayer| PlayerConfig { life_points: p.starting_lp, starting_draw: p.starting_draw_count, draw_per_turn: p.draw_count_per_turn };
+    let player = |p: OcgPlayer| PlayerConfig {
+        life_points: p.starting_lp,
+        starting_draw: p.starting_draw_count,
+        draw_per_turn: p.draw_count_per_turn,
+    };
     let built = catch_unwind(AssertUnwindSafe(|| {
         Duel::builder(host)
             .seed(o.seed)
@@ -311,10 +335,18 @@ pub unsafe extern "C" fn OCG_DestroyDuel(duel: *mut c_void) {
 #[no_mangle]
 pub unsafe extern "C" fn OCG_DuelNewCard(duel: *mut c_void, info: *const OcgNewCardInfo) {
     // SAFETY: the C API's contract.
-    let (Some(s), Some(i)) = (unsafe { state(duel) }, unsafe { info.as_ref() }) else { return };
+    let (Some(s), Some(i)) = (unsafe { state(duel) }, unsafe { info.as_ref() }) else {
+        return;
+    };
     let (Some(team), Some(con)) = (Player::from_id(i.team), Player::from_id(i.con)) else {
         if let Some(d) = s.duel.as_mut() {
-            d.host_mut().log(LogKind::Error, &format!("OCG_DuelNewCard: team {} / controller {} is not a player", i.team, i.con));
+            d.host_mut().log(
+                LogKind::Error,
+                &format!(
+                    "OCG_DuelNewCard: team {} / controller {} is not a player",
+                    i.team, i.con
+                ),
+            );
         }
         return;
     };
@@ -329,7 +361,8 @@ pub unsafe extern "C" fn OCG_DuelNewCard(duel: *mut c_void, info: *const OcgNewC
     };
     if let Some(Err(e)) = s.guarded("new_card", |d| d.new_card(card)) {
         if let Some(d) = s.duel.as_mut() {
-            d.host_mut().log(LogKind::Error, &format!("OCG_DuelNewCard({}): {e}", i.code));
+            d.host_mut()
+                .log(LogKind::Error, &format!("OCG_DuelNewCard({}): {e}", i.code));
         }
     }
 }
@@ -345,15 +378,33 @@ pub unsafe extern "C" fn OCG_StartDuel(duel: *mut c_void) {
 
 /// `OCG_DuelSetStatChangeHandler` (fork extension); a null handler turns it off.
 #[no_mangle]
-pub unsafe extern "C" fn OCG_DuelSetStatChangeHandler(duel: *mut c_void, handler: StatChangeHandler, payload: *mut c_void) {
+pub unsafe extern "C" fn OCG_DuelSetStatChangeHandler(
+    duel: *mut c_void,
+    handler: StatChangeHandler,
+    payload: *mut c_void,
+) {
     // SAFETY: the C API's contract.
-    let Some(s) = (unsafe { state(duel) }) else { return };
+    let Some(s) = (unsafe { state(duel) }) else {
+        return;
+    };
     let Some(d) = s.duel.as_mut() else { return };
     d.set_stat_change_handler(handler.map(|h| {
         Box::new(move |c: &ocgcore::api::StatChange| {
             let kind = u8::from(c.kind == StatKind::Defense);
             // SAFETY: the host's handler with the payload it gave.
-            unsafe { h(payload, c.msg_serial, c.controller, c.location, c.sequence, c.code, kind, c.old_value, c.new_value) };
+            unsafe {
+                h(
+                    payload,
+                    c.msg_serial,
+                    c.controller,
+                    c.location,
+                    c.sequence,
+                    c.code,
+                    kind,
+                    c.old_value,
+                    c.new_value,
+                )
+            };
         }) as ocgcore::api::StatChangeHandler
     }));
 }
@@ -362,7 +413,9 @@ pub unsafe extern "C" fn OCG_DuelSetStatChangeHandler(duel: *mut c_void, handler
 #[no_mangle]
 pub unsafe extern "C" fn OCG_DuelProcess(duel: *mut c_void) -> c_int {
     // SAFETY: the C API's contract.
-    let Some(s) = (unsafe { state(duel) }) else { return 0 };
+    let Some(s) = (unsafe { state(duel) }) else {
+        return 0;
+    };
     // An unsupported rule is an error value, not a panic: it works with `panic = "abort"` too, and the host sees the reason in its log.
     match s.guarded("process", Duel::try_process) {
         Some(Ok(Status::Awaiting)) => 1,
@@ -371,7 +424,8 @@ pub unsafe extern "C" fn OCG_DuelProcess(duel: *mut c_void) -> c_int {
         Some(Err(e)) => {
             s.dead = true;
             if let Some(d) = s.duel.as_mut() {
-                d.host_mut().log(LogKind::Error, &format!("ocgcore stopped the duel: {e}"));
+                d.host_mut()
+                    .log(LogKind::Error, &format!("ocgcore stopped the duel: {e}"));
             }
             0
         }
@@ -382,52 +436,96 @@ pub unsafe extern "C" fn OCG_DuelProcess(duel: *mut c_void) -> c_int {
 #[no_mangle]
 pub unsafe extern "C" fn OCG_DuelGetMessage(duel: *mut c_void, length: *mut u32) -> *mut c_void {
     // SAFETY: the C API's contract.
-    let Some(s) = (unsafe { state(duel) }) else { return std::ptr::null_mut() };
-    let bytes = s.guarded("take_messages", Duel::take_messages).unwrap_or_default();
+    let Some(s) = (unsafe { state(duel) }) else {
+        return std::ptr::null_mut();
+    };
+    let bytes = s
+        .guarded("take_messages", Duel::take_messages)
+        .unwrap_or_default();
     // SAFETY: `length` is the caller's out parameter.
     unsafe { give(s, bytes, length) }
 }
 
 /// `OCG_DuelSetResponse`.
 #[no_mangle]
-pub unsafe extern "C" fn OCG_DuelSetResponse(duel: *mut c_void, buffer: *const c_void, length: u32) {
+pub unsafe extern "C" fn OCG_DuelSetResponse(
+    duel: *mut c_void,
+    buffer: *const c_void,
+    length: u32,
+) {
     // SAFETY: the C API's contract: `length` readable bytes at `buffer`.
-    let Some(s) = (unsafe { state(duel) }) else { return };
-    let bytes = if buffer.is_null() || length == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), length as usize) } };
+    let Some(s) = (unsafe { state(duel) }) else {
+        return;
+    };
+    let bytes = if buffer.is_null() || length == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), length as usize) }
+    };
     s.guarded("respond", |d| d.respond(bytes));
 }
 
 /// `OCG_LoadScript`: 1 if the script ran, else 0. Called from inside the script reader, it hands the source to the host
 /// (see the module docs) and answers 1.
 #[no_mangle]
-pub unsafe extern "C" fn OCG_LoadScript(duel: *mut c_void, buffer: *const c_char, length: u32, name: *const c_char) -> c_int {
+pub unsafe extern "C" fn OCG_LoadScript(
+    duel: *mut c_void,
+    buffer: *const c_char,
+    length: u32,
+    name: *const c_char,
+) -> c_int {
     // SAFETY: `length` readable bytes at `buffer`.
-    let bytes = if buffer.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), length as usize) } };
+    let bytes = if buffer.is_null() {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), length as usize) }
+    };
     if CAPTURING.with(Cell::get) {
         CAPTURED.with(|c| *c.borrow_mut() = Some(bytes.to_vec()));
         return 1;
     }
     // SAFETY: the C API's contract.
-    let Some(s) = (unsafe { state(duel) }) else { return 0 };
+    let Some(s) = (unsafe { state(duel) }) else {
+        return 0;
+    };
     // SAFETY: a C string.
-    let name = if name.is_null() { String::new() } else { unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned() };
-    s.guarded("load_script", |d| d.load_script(&name, bytes)).map_or(0, c_int::from)
+    let name = if name.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(name) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    s.guarded("load_script", |d| d.load_script(&name, bytes))
+        .map_or(0, c_int::from)
 }
 
 /// `OCG_DuelQueryCount`.
 #[no_mangle]
 pub unsafe extern "C" fn OCG_DuelQueryCount(duel: *mut c_void, team: u8, loc: u32) -> u32 {
     // SAFETY: the C API's contract.
-    let Some(s) = (unsafe { state(duel) }) else { return 0 };
-    s.guarded("query_count", |d| d.query_count(team, loc)).unwrap_or(0)
+    let Some(s) = (unsafe { state(duel) }) else {
+        return 0;
+    };
+    s.guarded("query_count", |d| d.query_count(team, loc))
+        .unwrap_or(0)
 }
 
 /// `OCG_DuelQuery`: one card; null when there is none.
 #[no_mangle]
-pub unsafe extern "C" fn OCG_DuelQuery(duel: *mut c_void, length: *mut u32, info: *const OcgQueryInfo) -> *mut c_void {
+pub unsafe extern "C" fn OCG_DuelQuery(
+    duel: *mut c_void,
+    length: *mut u32,
+    info: *const OcgQueryInfo,
+) -> *mut c_void {
     // SAFETY: the C API's contract.
-    let (Some(s), Some(i)) = (unsafe { state(duel) }, unsafe { info.as_ref() }) else { return std::ptr::null_mut() };
-    match s.guarded("query", |d| d.query_card(i.con, i.loc, i.seq, i.flags)).flatten() {
+    let (Some(s), Some(i)) = (unsafe { state(duel) }, unsafe { info.as_ref() }) else {
+        return std::ptr::null_mut();
+    };
+    match s
+        .guarded("query", |d| d.query_card(i.con, i.loc, i.seq, i.flags))
+        .flatten()
+    {
         // SAFETY: `length` is the caller's out parameter.
         Some(b) => unsafe { give(s, b, length) },
         None => {
@@ -442,10 +540,20 @@ pub unsafe extern "C" fn OCG_DuelQuery(duel: *mut c_void, length: *mut u32, info
 
 /// `OCG_DuelQueryLocation`.
 #[no_mangle]
-pub unsafe extern "C" fn OCG_DuelQueryLocation(duel: *mut c_void, length: *mut u32, info: *const OcgQueryInfo) -> *mut c_void {
+pub unsafe extern "C" fn OCG_DuelQueryLocation(
+    duel: *mut c_void,
+    length: *mut u32,
+    info: *const OcgQueryInfo,
+) -> *mut c_void {
     // SAFETY: the C API's contract.
-    let (Some(s), Some(i)) = (unsafe { state(duel) }, unsafe { info.as_ref() }) else { return std::ptr::null_mut() };
-    let b = s.guarded("query_location", |d| d.query_location(i.con, i.loc, i.flags)).unwrap_or_default();
+    let (Some(s), Some(i)) = (unsafe { state(duel) }, unsafe { info.as_ref() }) else {
+        return std::ptr::null_mut();
+    };
+    let b = s
+        .guarded("query_location", |d| {
+            d.query_location(i.con, i.loc, i.flags)
+        })
+        .unwrap_or_default();
     // SAFETY: `length` is the caller's out parameter.
     unsafe { give(s, b, length) }
 }
@@ -454,8 +562,12 @@ pub unsafe extern "C" fn OCG_DuelQueryLocation(duel: *mut c_void, length: *mut u
 #[no_mangle]
 pub unsafe extern "C" fn OCG_DuelQueryField(duel: *mut c_void, length: *mut u32) -> *mut c_void {
     // SAFETY: the C API's contract.
-    let Some(s) = (unsafe { state(duel) }) else { return std::ptr::null_mut() };
-    let b = s.guarded("query_field", |d| d.query_field()).unwrap_or_default();
+    let Some(s) = (unsafe { state(duel) }) else {
+        return std::ptr::null_mut();
+    };
+    let b = s
+        .guarded("query_field", |d| d.query_field())
+        .unwrap_or_default();
     // SAFETY: `length` is the caller's out parameter.
     unsafe { give(s, b, length) }
 }
@@ -495,7 +607,11 @@ impl OcgDuelOptions {
         p3: *mut c_void,
         done: DataReaderDone,
     ) -> Self {
-        let player = OcgPlayer { starting_lp: 8000, starting_draw_count: 5, draw_count_per_turn: 1 };
+        let player = OcgPlayer {
+            starting_lp: 8000,
+            starting_draw_count: 5,
+            draw_count_per_turn: 1,
+        };
         Self {
             seed,
             flags: 0,
@@ -519,6 +635,14 @@ impl OcgNewCardInfo {
     /// A card for `team`, controlled by it.
     #[must_use]
     pub fn for_test(team: u8, code: u32, loc: u32, seq: u32, pos: u32) -> Self {
-        Self { team, duelist: 0, code, con: team, loc, seq, pos }
+        Self {
+            team,
+            duelist: 0,
+            code,
+            con: team,
+            loc,
+            seq,
+            pos,
+        }
     }
 }

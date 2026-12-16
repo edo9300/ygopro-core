@@ -5,7 +5,13 @@ mod common;
 use common::*;
 
 const fn card(team: u8, code: u32, location: u32, sequence: u32, position: u32) -> Card {
-    Card { team, code, location, sequence, position }
+    Card {
+        team,
+        code,
+        location,
+        sequence,
+        position,
+    }
 }
 
 const SPELL: Card = card(0, 0, 0x02, 0, 0x8);
@@ -28,7 +34,27 @@ end"
 }
 
 fn run_spell_flags(name: &str, body: &str, cards: &[Card], flags: u64) {
-    run_full(&Scenario { name, script: spell_script(body), cards, responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)], expect: &[0x0b], activations: Some(1), draws: (0, 0) }, true, None, flags);
+    run_full(
+        &Scenario {
+            name,
+            script: spell_script(body),
+            cards,
+            responses: &[
+                resp(5),
+                vec![0, 0x08, 0],
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+            expect: &[0x0b],
+            activations: Some(1),
+            draws: (0, 0),
+        },
+        true,
+        None,
+        flags,
+    );
 }
 
 fn run_spell(name: &str, body: &str, cards: &[Card]) {
@@ -80,7 +106,10 @@ const FACEUP_FIELD: u64 = 0x100_0000 | 0x400;
 fn faceup_field_ruling_destroys_the_old_field_spell_on_move_to_field() {
     // `MoveToField` step 0: with DUEL_1_FACEUP_FIELD the Field Spell already in the zone is destroyed (`destroy`, REASON_RULE),
     // without it sent to the Graveyard (`send_to`).
-    for (name, flags) in [("faceup field move", FACEUP_FIELD), ("faceup field move off", 0x100_0000)] {
+    for (name, flags) in [
+        ("faceup field move", FACEUP_FIELD),
+        ("faceup field move off", 0x100_0000),
+    ] {
         run_spell_flags(
             name,
             "    local f = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(function(c) return c:IsCode(22702055) end, nil):GetFirst()
@@ -97,7 +126,10 @@ fn faceup_field_ruling_destroys_the_old_field_spell_on_move_to_field() {
 fn faceup_field_ruling_removes_the_opponents_faceup_field_spell_on_activation() {
     // activating a Field Spell with DUEL_1_FACEUP_FIELD: the opponent's face-up Field Spell stops working when the activation
     // starts to resolve (`enable_field_effect(false)`) and is destroyed (REASON_RULE) when it is done.
-    for (name, flags) in [("faceup field activation", FACEUP_FIELD), ("faceup field activation off", 0x100_0000)] {
+    for (name, flags) in [
+        ("faceup field activation", FACEUP_FIELD),
+        ("faceup field activation off", 0x100_0000),
+    ] {
         run_full(
             &Scenario {
                 name,
@@ -119,13 +151,32 @@ fn faceup_field_ruling_removes_the_opponents_faceup_field_spell_on_activation() 
 fn six_step_battle_step_skips_empty_battle_start_and_confirm_windows() {
     // DUEL_6_STEP_BATLLE_STEP (Goat format): the damage-step windows at the start of the damage step and before the damage
     // calculation only open when triggers are pending; the window after the damage calculation (45) opens by itself.
-    for (name, flags) in [("six step", 0x100_0000 | 0x08), ("six step off", 0x100_0000)] {
+    for (name, flags) in [
+        ("six step", 0x100_0000 | 0x08),
+        ("six step off", 0x100_0000),
+    ] {
         run_full(
             &Scenario {
                 name,
                 script: "function s.initial_effect(c) end",
                 cards: &[card(0, 1, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
-                responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+                responses: &[
+                    resp(7),
+                    resp(-1),
+                    resp(7),
+                    resp(-1),
+                    resp(6),
+                    resp(-1),
+                    resp(1),
+                    vec![2, 0, 0, 0, 1, 0, 0, 0, 0],
+                    resp(-1),
+                    resp(-1),
+                    resp(-1),
+                    resp(-1),
+                    resp(-1),
+                    resp(-1),
+                    resp(-1),
+                ],
                 expect: &[0x0b],
                 activations: None,
                 draws: (0, 0),
@@ -141,7 +192,10 @@ fn six_step_battle_step_skips_empty_battle_start_and_confirm_windows() {
 fn six_step_battle_step_opens_the_windows_when_a_trigger_is_pending() {
     // a forced EVENT_BATTLE_START trigger is pending at the start of the damage step, so the windows that the 6-step ruling
     // skips when nothing waits do open (`previous_point_event_had_any_trigger_to_resolve` gates the confirm window).
-    for (name, flags) in [("six step trigger", 0x100_0000 | 0x08), ("six step trigger off", 0x100_0000)] {
+    for (name, flags) in [
+        ("six step trigger", 0x100_0000 | 0x08),
+        ("six step trigger off", 0x100_0000),
+    ] {
         run_full(
             &Scenario {
                 name,
@@ -158,7 +212,23 @@ fn six_step_battle_step_opens_the_windows_when_a_trigger_is_pending() {
   c:RegisterEffect(e2)
 end",
                 cards: &[card(0, 0, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1)],
-                responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+                responses: &[
+                    resp(7),
+                    resp(-1),
+                    resp(7),
+                    resp(-1),
+                    resp(6),
+                    resp(-1),
+                    resp(1),
+                    vec![2, 0, 0, 0, 1, 0, 0, 0, 0],
+                    resp(-1),
+                    resp(-1),
+                    resp(-1),
+                    resp(-1),
+                    resp(-1),
+                    resp(-1),
+                    resp(-1),
+                ],
                 expect: &[0x0b],
                 activations: None,
                 draws: (0, 0),
@@ -206,24 +276,87 @@ fn a_negated_summon_gives_back_the_oath_count_of_its_procedure() {
     // `SpSummonRule` / `SummonRule` negated path (DUEL_CANNOT_SUMMON_OATH_OLD off): an EFFECT_COUNT_CODE_OATH count of the
     // procedure effect is taken back (`dec_effect_code`), so the same procedure is offered again.
     for (name, kind, responses) in [
-        ("oath normal summon proc", "summon", vec![resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(7)]),
-        ("oath special summon proc", "spsummon", vec![resp(1), vec![0, 0x04, 0], resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(7)]),
+        (
+            "oath normal summon proc",
+            "summon",
+            vec![
+                resp(0),
+                vec![0, 0x04, 0],
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(7),
+            ],
+        ),
+        (
+            "oath special summon proc",
+            "spsummon",
+            vec![
+                resp(1),
+                vec![0, 0x04, 0],
+                resp(1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(7),
+            ],
+        ),
     ] {
         let script = Box::leak(oath_proc_script(kind).into_boxed_str());
         let responses: &'static [Vec<u8>] = Box::leak(responses.into_boxed_slice());
-        run(&Scenario { name, script, cards: &[card(0, 0, 0x02, 0, 0x8), card(0, 0, 0x02, 1, 0x8)], responses, expect: &[0x0b], activations: None, draws: (0, 0) });
+        run(&Scenario {
+            name,
+            script,
+            cards: &[card(0, 0, 0x02, 0, 0x8), card(0, 0, 0x02, 1, 0x8)],
+            responses,
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        });
     }
 }
 
-fn run_spell_responses(name: &str, body: &str, cards: &[Card], flags: u64, responses: &'static [Vec<u8>]) {
-    run_full(&Scenario { name, script: spell_script(body), cards, responses, expect: &[0x0b], activations: Some(1), draws: (0, 0) }, true, None, flags);
+fn run_spell_responses(
+    name: &str,
+    body: &str,
+    cards: &[Card],
+    flags: u64,
+    responses: &'static [Vec<u8>],
+) {
+    run_full(
+        &Scenario {
+            name,
+            script: spell_script(body),
+            cards,
+            responses,
+            expect: &[0x0b],
+            activations: Some(1),
+            draws: (0, 0),
+        },
+        true,
+        None,
+        flags,
+    );
 }
 
 #[test]
 fn move_to_field_takes_the_symbolic_monster_and_spell_zones() {
     // `field::move_to_field` turns LOCATION_MMZONE / EMZONE / STZONE into a location and a zone mask before the processor runs
     // (the old port refused these constants); an Extra Monster Zone mask is offered even without the rule bit.
-    let responses: &'static [Vec<u8>] = Box::leak(Box::new([resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 2], vec![0, 0x04, 5], vec![0, 0x04, 6], vec![0, 0x04, 1], resp(-1), resp(-1)]));
+    let responses: &'static [Vec<u8>] = Box::leak(Box::new([
+        resp(5),
+        vec![0, 0x08, 0],
+        resp(-1),
+        resp(-1),
+        vec![0, 0x04, 2],
+        vec![0, 0x04, 5],
+        vec![0, 0x04, 6],
+        vec![0, 0x04, 1],
+        resp(-1),
+        resp(-1),
+    ]));
     run_spell_responses(
         "move to field symbolic",
         "    local hand = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):Filter(function(c) return c ~= e:GetHandler() end, nil)
@@ -246,7 +379,16 @@ fn move_to_field_takes_the_symbolic_spell_pendulum_and_field_zones() {
     // with a Spell already in the Spell/Trap Zone (the destination is compared as given, so the move is not skipped).
     const POT: u32 = 55144522;
     const PENDULUM: u32 = 16178681;
-    let responses: &'static [Vec<u8>] = Box::leak(Box::new([resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x08, 3], vec![0, 0x08, 4], resp(-1), resp(-1)]));
+    let responses: &'static [Vec<u8>] = Box::leak(Box::new([
+        resp(5),
+        vec![0, 0x08, 0],
+        resp(-1),
+        resp(-1),
+        vec![0, 0x08, 3],
+        vec![0, 0x08, 4],
+        resp(-1),
+        resp(-1),
+    ]));
     run_spell_responses(
         "move to field spell zones",
         "    local hand = Duel.GetFieldGroup(tp, LOCATION_HAND, 0)
@@ -335,17 +477,52 @@ end"
 
 fn force_activate(name: &str, value: &str, responses: Vec<Vec<u8>>) {
     let responses: &'static [Vec<u8>] = Box::leak(responses.into_boxed_slice());
-    run_full(&Scenario { name, script: force_activate_script(value, ""), cards: &[SPELL], responses, expect: &[0x0b], activations: None, draws: (0, 0) }, true, None, 0x100_0000);
+    run_full(
+        &Scenario {
+            name,
+            script: force_activate_script(value, ""),
+            cards: &[SPELL],
+            responses,
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+        0x100_0000,
+    );
 }
 
 // EFFECT_FLAG2_FORCE_ACTIVATE_LOCATION: AddChain puts the activated card into the location the effect's value names (a Spell card
 // into the Monster Zone face-up attack, with the zone check of `is_activateable`); a value of 0 ends the step without activating (the oracle then loops forever, so that case has no test).
 #[test]
 fn force_activate_location_into_the_monster_zone() {
-    force_activate("force activate mzone", "LOCATION_MZONE", vec![resp(5), vec![0, 0x04, 2], resp(-1), resp(-1), resp(-1), resp(-1)]);
+    force_activate(
+        "force activate mzone",
+        "LOCATION_MZONE",
+        vec![
+            resp(5),
+            vec![0, 0x04, 2],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+    );
 }
 
 #[test]
 fn force_activate_location_into_the_spell_zone() {
-    force_activate("force activate szone", "LOCATION_SZONE", vec![resp(5), vec![0, 0x08, 2], resp(-1), resp(-1), resp(-1), resp(-1)]);
+    force_activate(
+        "force activate szone",
+        "LOCATION_SZONE",
+        vec![
+            resp(5),
+            vec![0, 0x08, 2],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+    );
 }

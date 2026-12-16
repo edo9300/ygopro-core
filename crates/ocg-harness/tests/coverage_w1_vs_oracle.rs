@@ -11,13 +11,55 @@
 mod common;
 use common::*;
 
-const SPELL_HAND: Card = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
-const MZONE0: Card = Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 };
-const HAND1: Card = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 };
-const HAND2: Card = Card { team: 0, code: 1, location: 0x02, sequence: 2, position: 0x8 };
-const DECK0: Card = Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 };
-const DECK1: Card = Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 };
-const DECK2: Card = Card { team: 0, code: 1, location: 0x01, sequence: 2, position: 0x8 };
+const SPELL_HAND: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x02,
+    sequence: 0,
+    position: 0x8,
+};
+const MZONE0: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x04,
+    sequence: 0,
+    position: 0x1,
+};
+const HAND1: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x02,
+    sequence: 1,
+    position: 0x8,
+};
+const HAND2: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x02,
+    sequence: 2,
+    position: 0x8,
+};
+const DECK0: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x01,
+    sequence: 0,
+    position: 0x8,
+};
+const DECK1: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x01,
+    sequence: 1,
+    position: 0x8,
+};
+const DECK2: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x01,
+    sequence: 2,
+    position: 0x8,
+};
 
 /// A Normal Spell whose activation runs `body` (`e`, `tp` and `c` in scope).
 fn spell_script(body: &str) -> &'static str {
@@ -71,7 +113,15 @@ fn run_spell_summoning(name: &'static str, body: &str, list: Vec<Card>, zones: u
     }
     responses.push(vec![0xff, 0]);
     let responses: &'static [Vec<u8>] = Box::leak(responses.into_boxed_slice());
-    run(&Scenario { name, script: spell_script(body), cards: cards(list), responses, expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name,
+        script: spell_script(body),
+        cards: cards(list),
+        responses,
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 // ---- field::is_player_can_* ----
@@ -115,7 +165,12 @@ const PLAYER_CHECKS: &str = "local m = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
 
 #[test]
 fn player_restrictions_with_target_functions() {
-    run_spell("player checks", PLAYER_CHECKS, vec![SPELL_HAND, MZONE0, HAND1, DECK0, DECK1], 0);
+    run_spell(
+        "player checks",
+        PLAYER_CHECKS,
+        vec![SPELL_HAND, MZONE0, HAND1, DECK0, DECK1],
+        0,
+    );
 }
 
 #[test]
@@ -145,7 +200,12 @@ fn discard_deck_as_cost_sees_graveyard_redirects() {
     d:SetValue(LOCATION_HAND)
     Duel.RegisterEffect(d, tp)
     dump('redirect to hand')";
-    run_spell("discard deck as cost", body, vec![SPELL_HAND, MZONE0, DECK0, DECK1, DECK2], 0);
+    run_spell(
+        "discard deck as cost",
+        body,
+        vec![SPELL_HAND, MZONE0, DECK0, DECK1, DECK2],
+        0,
+    );
 }
 
 // ---- Special Summon counters ----
@@ -171,7 +231,12 @@ const COUNT_LIMIT_BODY: &str = "local function dump(tag) Debug.Message(tag, Duel
 
 #[test]
 fn spsummon_count_limit_counts_special_summons() {
-    run_spell_summoning("count limit", COUNT_LIMIT_BODY, vec![SPELL_HAND, HAND1, HAND2], 2);
+    run_spell_summoning(
+        "count limit",
+        COUNT_LIMIT_BODY,
+        vec![SPELL_HAND, HAND1, HAND2],
+        2,
+    );
 }
 
 #[test]
@@ -223,8 +288,18 @@ fn card_remove_counter_passes_its_reason_to_the_replacement() {
     Debug.Message('left', m:GetCounter(0x1))
     Debug.Message('removed2', m:RemoveCounter(tp, 0x1, 2, REASON_EFFECT))
     Debug.Message('left2', m:GetCounter(0x1))";
-    run_spell("card remove counter reason", body, vec![SPELL_HAND, MZONE0], 1);
-    run_spell("card remove counter reason declined", body, vec![SPELL_HAND, MZONE0], 0);
+    run_spell(
+        "card remove counter reason",
+        body,
+        vec![SPELL_HAND, MZONE0],
+        1,
+    );
+    run_spell(
+        "card remove counter reason declined",
+        body,
+        vec![SPELL_HAND, MZONE0],
+        0,
+    );
 }
 
 // ---- chain and effect helpers ----
@@ -300,7 +375,12 @@ fn overlay_count_attach_and_detach() {
       Duel.GetOverlayGroup(tp, 1, 0):GetCount(), x:GetOverlayCount())
     Debug.Message('can remove', Duel.CheckRemoveOverlayCard(tp, 1, 0, 2, REASON_COST), Duel.CheckRemoveOverlayCard(tp, 1, 0, 3, REASON_COST))
     Debug.Message('left', Duel.GetOverlayCount(tp, 1, 0), x:GetOverlayCount())";
-    run_spell("overlay count", body, vec![SPELL_HAND, MZONE0, HAND1, HAND2], 0);
+    run_spell(
+        "overlay count",
+        body,
+        vec![SPELL_HAND, MZONE0, HAND1, HAND2],
+        0,
+    );
 }
 
 // ---- deck, grave and lifepoints ----
@@ -322,7 +402,12 @@ fn swap_deck_and_grave_damage_and_recover() {
     Debug.Message('reversed recover', Duel.Recover(tp, 400, REASON_EFFECT), Duel.GetLP(tp))
     Debug.Message('zero', Duel.Recover(tp, 0, REASON_EFFECT), Duel.GetLP(tp))
     Debug.Message('lp cost', Duel.CheckLPCost(tp, 100), Duel.CheckLPCost(tp, 100000))";
-    run_spell("swap and lp", body, vec![SPELL_HAND, MZONE0, DECK0, DECK1, DECK2], 0);
+    run_spell(
+        "swap and lp",
+        body,
+        vec![SPELL_HAND, MZONE0, DECK0, DECK1, DECK2],
+        0,
+    );
 }
 
 // ---- zones ----
@@ -332,9 +417,21 @@ fn field_zone_prompt_flags_follow_the_pendulum_zone_layout() {
     // `field::get_pzone_zones_flag` and `has_separate_pzone`: bits 14 and 15 of each side are blocked unless the
     // Pendulum Zones are separate. The prompt after the activation shows the mask in both cores.
     let body = "Duel.SelectFieldZone(tp, 1, LOCATION_SZONE, 0, 0)";
-    for (name, flags) in [("pzone shared", 0x100_0000 | 0x800), ("pzone separate", 0x100_0000 | 0x800 | 0x1000), ("pzone none", 0x100_0000)] {
+    for (name, flags) in [
+        ("pzone shared", 0x100_0000 | 0x800),
+        ("pzone separate", 0x100_0000 | 0x800 | 0x1000),
+        ("pzone none", 0x100_0000),
+    ] {
         run_full(
-            &Scenario { name, script: spell_script(body), cards: cards(vec![SPELL_HAND, MZONE0]), responses: &[resp(5), vec![0, 0x08, 0]], expect: &[0x0b], activations: None, draws: (0, 0) },
+            &Scenario {
+                name,
+                script: spell_script(body),
+                cards: cards(vec![SPELL_HAND, MZONE0]),
+                responses: &[resp(5), vec![0, 0x08, 0]],
+                expect: &[0x0b],
+                activations: None,
+                draws: (0, 0),
+            },
             false,
             None,
             flags,
@@ -356,24 +453,61 @@ fn extra_deck_zone_count_is_capped_by_the_zone_limit() {
     l:SetValue(function(e, fp, rp, r) Debug.Message('max value', fp, rp, r) return 0 end)
     Duel.RegisterEffect(l, tp)
     Debug.Message('limited', Duel.GetLocationCountFromEx(tp, tp, nil, lk), Duel.GetLocationCount(tp, LOCATION_MZONE))";
-    let extra = || Card { team: 0, code: 98978921, location: 0x40, sequence: 0, position: 0x8 };
-    run_spell_flags("fromex rule4", body, vec![SPELL_HAND, MZONE0, extra()], 0, 0x100_0000 | 0x800 | 0x2000);
-    run_spell_flags("fromex without emzone", body, vec![SPELL_HAND, MZONE0, extra()], 0, 0x100_0000);
+    let extra = || Card {
+        team: 0,
+        code: 98978921,
+        location: 0x40,
+        sequence: 0,
+        position: 0x8,
+    };
+    run_spell_flags(
+        "fromex rule4",
+        body,
+        vec![SPELL_HAND, MZONE0, extra()],
+        0,
+        0x100_0000 | 0x800 | 0x2000,
+    );
+    run_spell_flags(
+        "fromex without emzone",
+        body,
+        vec![SPELL_HAND, MZONE0, extra()],
+        0,
+        0x100_0000,
+    );
 }
 
 #[test]
 fn linked_groups_follow_link_monsters() {
     let body = "local lk = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0):GetFirst()
     Debug.Message('linked', Duel.GetLinkedGroupCount(tp, 1, 1), Duel.GetLinkedZone(tp), Duel.GetLinkedGroup(tp, 1, 0):GetCount(), Duel.GetLinkedGroup(tp, 0, 1):GetCount(), lk:GetCode())";
-    let link = Card { team: 0, code: 98978921, location: 0x04, sequence: 0, position: 0x1 };
-    let other = Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 };
-    run_spell_flags("linked cards", body, vec![SPELL_HAND, link, other], 0, 0x100_0000 | 0x800 | 0x2000);
+    let link = Card {
+        team: 0,
+        code: 98978921,
+        location: 0x04,
+        sequence: 0,
+        position: 0x1,
+    };
+    let other = Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: 1,
+        position: 0x1,
+    };
+    run_spell_flags(
+        "linked cards",
+        body,
+        vec![SPELL_HAND, link, other],
+        0,
+        0x100_0000 | 0x800 | 0x2000,
+    );
 }
 
 #[test]
 fn debug_add_card_rejects_an_invalid_sequence() {
     let body = "Debug.Message('added', Debug.AddCard(1, 0, 0, LOCATION_MZONE, 7, POS_FACEUP_ATTACK) ~= nil)";
     run_spell("debug add card", body, vec![SPELL_HAND, MZONE0], 0);
-    let body = "Debug.Message('added', Debug.AddCard(1, 0, 0, LOCATION_SZONE, 8, POS_FACEUP) ~= nil)";
+    let body =
+        "Debug.Message('added', Debug.AddCard(1, 0, 0, LOCATION_SZONE, 8, POS_FACEUP) ~= nil)";
     run_spell("debug add card szone", body, vec![SPELL_HAND, MZONE0], 0);
 }

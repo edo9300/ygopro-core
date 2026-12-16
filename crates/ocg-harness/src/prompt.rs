@@ -98,11 +98,27 @@ pub enum Prompt {
 pub fn is_select(id: u8) -> bool {
     matches!(
         u64::from(id),
-        c::MSG_SELECT_BATTLECMD | c::MSG_SELECT_IDLECMD | c::MSG_SELECT_EFFECTYN | c::MSG_SELECT_YESNO | c::MSG_SELECT_OPTION
-            | c::MSG_SELECT_CARD | c::MSG_SELECT_CHAIN | c::MSG_SELECT_PLACE | c::MSG_SELECT_POSITION | c::MSG_SELECT_TRIBUTE
-            | c::MSG_SORT_CHAIN | c::MSG_SELECT_COUNTER | c::MSG_SELECT_SUM | c::MSG_SELECT_DISFIELD | c::MSG_SORT_CARD
-            | c::MSG_SELECT_UNSELECT_CARD | c::MSG_ANNOUNCE_RACE | c::MSG_ANNOUNCE_ATTRIB | c::MSG_ANNOUNCE_CARD
-            | c::MSG_ANNOUNCE_NUMBER | c::MSG_ROCK_PAPER_SCISSORS
+        c::MSG_SELECT_BATTLECMD
+            | c::MSG_SELECT_IDLECMD
+            | c::MSG_SELECT_EFFECTYN
+            | c::MSG_SELECT_YESNO
+            | c::MSG_SELECT_OPTION
+            | c::MSG_SELECT_CARD
+            | c::MSG_SELECT_CHAIN
+            | c::MSG_SELECT_PLACE
+            | c::MSG_SELECT_POSITION
+            | c::MSG_SELECT_TRIBUTE
+            | c::MSG_SORT_CHAIN
+            | c::MSG_SELECT_COUNTER
+            | c::MSG_SELECT_SUM
+            | c::MSG_SELECT_DISFIELD
+            | c::MSG_SORT_CARD
+            | c::MSG_SELECT_UNSELECT_CARD
+            | c::MSG_ANNOUNCE_RACE
+            | c::MSG_ANNOUNCE_ATTRIB
+            | c::MSG_ANNOUNCE_CARD
+            | c::MSG_ANNOUNCE_NUMBER
+            | c::MSG_ROCK_PAPER_SCISSORS
     )
 }
 
@@ -130,31 +146,65 @@ pub fn decode(frame: &[u8]) -> Result<Prompt, Truncated> {
             let mset = skip_list(&mut r, 10)?;
             let sset = skip_list(&mut r, 10)?;
             let activate = skip_list(&mut r, 19)?;
-            Prompt::Idle { player, summon, spsummon, reposition, mset, sset, activate, to_bp: r.u8()? != 0, to_ep: r.u8()? != 0, shuffle: r.u8()? != 0 }
+            Prompt::Idle {
+                player,
+                summon,
+                spsummon,
+                reposition,
+                mset,
+                sset,
+                activate,
+                to_bp: r.u8()? != 0,
+                to_ep: r.u8()? != 0,
+                shuffle: r.u8()? != 0,
+            }
         }
         c::MSG_SELECT_BATTLECMD => {
             let player = r.u8()?;
             let activate = skip_list(&mut r, 19)?;
             let attackers = skip_list(&mut r, 8)?;
-            Prompt::Battle { player, activate, attackers, to_m2: r.u8()? != 0, to_ep: r.u8()? != 0 }
+            Prompt::Battle {
+                player,
+                activate,
+                attackers,
+                to_m2: r.u8()? != 0,
+                to_ep: r.u8()? != 0,
+            }
         }
-        c::MSG_SELECT_PLACE | c::MSG_SELECT_DISFIELD => Prompt::Place { player: r.u8()?, count: r.u8()?, flag: r.u32()? },
+        c::MSG_SELECT_PLACE | c::MSG_SELECT_DISFIELD => Prompt::Place {
+            player: r.u8()?,
+            count: r.u8()?,
+            flag: r.u32()?,
+        },
         c::MSG_SELECT_POSITION => {
             let player = r.u8()?;
             let _code = r.u32()?;
-            Prompt::Position { player, positions: r.u8()? }
+            Prompt::Position {
+                player,
+                positions: r.u8()?,
+            }
         }
         c::MSG_SELECT_CARD | c::MSG_SELECT_TRIBUTE => {
             let player = r.u8()?;
             let cancelable = r.u8()? != 0;
-            Prompt::Cards { player, cancelable, min: r.u32()?, max: r.u32()?, candidates: r.u32()? }
+            Prompt::Cards {
+                player,
+                cancelable,
+                min: r.u32()?,
+                max: r.u32()?,
+                candidates: r.u32()?,
+            }
         }
         c::MSG_SELECT_CHAIN => {
             let player = r.u8()?;
             let _spe_count = r.u8()?;
             let forced = r.u8()? != 0;
             let (_, _) = (r.u32()?, r.u32()?);
-            Prompt::Chain { player, forced, options: r.u32()? }
+            Prompt::Chain {
+                player,
+                forced,
+                options: r.u32()?,
+            }
         }
         c::MSG_SELECT_YESNO | c::MSG_SELECT_EFFECTYN => Prompt::YesNo { player: r.u8()? },
         _ => Prompt::Other { id },
@@ -166,8 +216,13 @@ impl Prompt {
     #[must_use]
     pub fn player(&self) -> Option<u8> {
         match self {
-            Self::Idle { player, .. } | Self::Battle { player, .. } | Self::Place { player, .. } | Self::Position { player, .. }
-            | Self::Cards { player, .. } | Self::Chain { player, .. } | Self::YesNo { player } => Some(*player),
+            Self::Idle { player, .. }
+            | Self::Battle { player, .. }
+            | Self::Place { player, .. }
+            | Self::Position { player, .. }
+            | Self::Cards { player, .. }
+            | Self::Chain { player, .. }
+            | Self::YesNo { player } => Some(*player),
             Self::Other { .. } => None,
         }
     }
@@ -216,7 +271,18 @@ mod tests {
         f.extend_from_slice(&[0, 1, 0]);
         assert_eq!(
             decode(&f).unwrap(),
-            Prompt::Idle { player: 0, summon: 0, spsummon: 0, reposition: 0, mset: 0, sset: 0, activate: 0, to_bp: false, to_ep: true, shuffle: false }
+            Prompt::Idle {
+                player: 0,
+                summon: 0,
+                spsummon: 0,
+                reposition: 0,
+                mset: 0,
+                sset: 0,
+                activate: 0,
+                to_bp: false,
+                to_ep: true,
+                shuffle: false
+            }
         );
         assert_eq!(decode(&f[..5]), Err(Truncated));
     }

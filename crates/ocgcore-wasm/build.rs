@@ -4,9 +4,23 @@ fn main() {
         return;
     }
     let exports = [
-        "_malloc", "_free", "_OCG_GetVersion", "_OCG_CreateDuel", "_OCG_DestroyDuel", "_OCG_DuelNewCard", "_OCG_StartDuel",
-        "_OCG_DuelSetStatChangeHandler", "_OCG_DuelProcess", "_OCG_DuelGetMessage", "_OCG_DuelSetResponse", "_OCG_LoadScript",
-        "_OCG_DuelQueryCount", "_OCG_DuelQuery", "_OCG_DuelQueryLocation", "_OCG_DuelQueryField", "_main",
+        "_malloc",
+        "_free",
+        "_OCG_GetVersion",
+        "_OCG_CreateDuel",
+        "_OCG_DestroyDuel",
+        "_OCG_DuelNewCard",
+        "_OCG_StartDuel",
+        "_OCG_DuelSetStatChangeHandler",
+        "_OCG_DuelProcess",
+        "_OCG_DuelGetMessage",
+        "_OCG_DuelSetResponse",
+        "_OCG_LoadScript",
+        "_OCG_DuelQueryCount",
+        "_OCG_DuelQuery",
+        "_OCG_DuelQueryLocation",
+        "_OCG_DuelQueryField",
+        "_main",
     ];
     for arg in [
         format!("-sEXPORTED_FUNCTIONS={}", exports.join(",")),

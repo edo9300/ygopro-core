@@ -17,16 +17,35 @@ fn ignition_effect_draws_a_card() {
   e1:SetOperation(function(e, tp) Duel.Draw(tp, 1, REASON_EFFECT) end)
   c:RegisterEffect(e1)
 end",
-        cards: &[Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x1 }],
+        cards: &[Card {
+            team: 0,
+            code: 0,
+            location: 0x04,
+            sequence: 0,
+            position: 0x1,
+        }],
         // skip to the first idle prompt, activate effect 0 (command 5), then pass
         responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
-const MZONE0: Card = Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x1 };
-const MZONE1: Card = Card { team: 0, code: 0, location: 0x04, sequence: 1, position: 0x1 };
+const MZONE0: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x04,
+    sequence: 0,
+    position: 0x1,
+};
+const MZONE1: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x04,
+    sequence: 1,
+    position: 0x1,
+};
 const CHAIN_FLOW: [i32; 4] = [-1, -1, -1, 0];
 
 fn flow(first: i32) -> Vec<Vec<u8>> {
@@ -47,7 +66,8 @@ end",
         cards: &[MZONE0],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: Some(0), draws: (0, 0),
+        activations: Some(0),
+        draws: (0, 0),
     });
 }
 
@@ -95,7 +115,8 @@ end",
         cards: &[MZONE0],
         responses: &flow(5),
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -110,21 +131,62 @@ fn hand_effect_shuffles_the_hand_after_resolving() {
   c:RegisterEffect(e1)
 end",
         cards: &[
-            Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x02, sequence: 2, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 },
+            Card {
+                team: 0,
+                code: 0,
+                location: 0x02,
+                sequence: 0,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x02,
+                sequence: 1,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x02,
+                sequence: 2,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x01,
+                sequence: 0,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x01,
+                sequence: 1,
+                position: 0x8,
+            },
         ],
         responses: &flow(5),
         expect: &[0x0b, 0x46, 0x47, 0x49, 0x4a, 0x21],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
 #[test]
 fn two_effects_are_listed_in_order_and_both_can_be_used() {
-    let responses = vec![resp((1 << 16) | 5), resp(-1), resp(-1), resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1)];
+    let responses = vec![
+        resp((1 << 16) | 5),
+        resp(-1),
+        resp(-1),
+        resp(-1),
+        resp(-1),
+        resp(5),
+        resp(-1),
+        resp(-1),
+        resp(-1),
+    ];
     run(&Scenario {
         name: "two effects",
         script: "function s.initial_effect(c)
@@ -154,7 +216,8 @@ end",
         cards: &[MZONE0],
         responses: &flow(5),
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -168,10 +231,20 @@ fn drawing_from_an_empty_deck_loses() {
   e1:SetOperation(function(e, tp) Debug.Message('drew', Duel.Draw(tp, 10, REASON_EFFECT)) end)
   c:RegisterEffect(e1)
 end",
-        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x1 }],
+        cards: &[
+            MZONE0,
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x02,
+                sequence: 0,
+                position: 0x1,
+            },
+        ],
         responses: &flow(5),
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x5a, 0x05, 0x21],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -185,11 +258,18 @@ end",
         cards: &[MZONE0],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: Some(0), draws: (0, 0),
+        activations: Some(0),
+        draws: (0, 0),
     });
 }
 
-const OPP_MZONE: Card = Card { team: 1, code: 0, location: 0x04, sequence: 0, position: 0x1 };
+const OPP_MZONE: Card = Card {
+    team: 1,
+    code: 0,
+    location: 0x04,
+    sequence: 0,
+    position: 0x1,
+};
 
 #[test]
 fn turn_two_activations_use_the_other_player() {
@@ -227,10 +307,27 @@ fn a_forced_trigger_on_draw_chains_after_the_drawing_effect() {
     run(&Scenario {
         name: "forced draw trigger",
         script: DRAW_TRIGGER_SCRIPT,
-        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 }, Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 }],
+        cards: &[
+            MZONE0,
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x01,
+                sequence: 0,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x01,
+                sequence: 1,
+                position: 0x8,
+            },
+        ],
         responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -255,12 +352,34 @@ fn several_forced_triggers_are_ordered_per_player() {
             MZONE0,
             MZONE1,
             OPP_MZONE,
-            Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x01,
+                sequence: 0,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x01,
+                sequence: 1,
+                position: 0x8,
+            },
         ],
-        responses: &[resp(5), resp(-1), resp(-1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(0),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(2), draws: (0, 0),
+        activations: Some(2),
+        draws: (0, 0),
     });
 }
 
@@ -273,12 +392,34 @@ fn the_second_forced_trigger_can_be_chained_first() {
             MZONE0,
             MZONE1,
             OPP_MZONE,
-            Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x01,
+                sequence: 0,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x01,
+                sequence: 1,
+                position: 0x8,
+            },
         ],
-        responses: &[resp(5), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
-        activations: Some(2), draws: (0, 0),
+        activations: Some(2),
+        draws: (0, 0),
     });
 }
 
@@ -296,32 +437,96 @@ const OPTIONAL_TRIGGER_SCRIPT: &str = "function s.initial_effect(c)
 end";
 
 fn optional_trigger(name: &'static str, cards: &'static [Card], responses: &[Vec<u8>]) {
-    run(&Scenario { name, script: OPTIONAL_TRIGGER_SCRIPT, cards, responses, expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name,
+        script: OPTIONAL_TRIGGER_SCRIPT,
+        cards,
+        responses,
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x5a],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
-const DECK0: Card = Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 };
-const DECK1: Card = Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 };
+const DECK0: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x01,
+    sequence: 0,
+    position: 0x8,
+};
+const DECK1: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x01,
+    sequence: 1,
+    position: 0x8,
+};
 
 #[test]
 fn an_optional_trigger_asks_yes_or_no() {
-    optional_trigger("optional trigger yes", &[MZONE0, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    optional_trigger(
+        "optional trigger yes",
+        &[MZONE0, DECK0, DECK1],
+        &[
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+    );
 }
 
 #[test]
 fn declining_an_optional_trigger_skips_it() {
-    optional_trigger("optional trigger no", &[MZONE0, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(0)]);
+    optional_trigger(
+        "optional trigger no",
+        &[MZONE0, DECK0, DECK1],
+        &[resp(5), resp(-1), resp(-1), resp(0)],
+    );
 }
 
 #[test]
 fn two_optional_triggers_offer_a_chain_selection() {
-    optional_trigger("two optional triggers", &[MZONE0, MZONE1, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(0), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    optional_trigger(
+        "two optional triggers",
+        &[MZONE0, MZONE1, DECK0, DECK1],
+        &[
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(0),
+            resp(0),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+    );
 }
 
 #[test]
 fn optional_triggers_of_both_players_are_asked_in_turn_order() {
-    optional_trigger("optional triggers both players", &[MZONE0, OPP_MZONE, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    optional_trigger(
+        "optional triggers both players",
+        &[MZONE0, OPP_MZONE, DECK0, DECK1],
+        &[
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+    );
 }
-
 
 fn trigger_after_cost_draw(name: &'static str, trigger_type: &'static str, responses: &[Vec<u8>]) {
     let script: &'static str = Box::leak(
@@ -340,30 +545,76 @@ end"
         )
         .into_boxed_str(),
     );
-    run(&Scenario { name, script, cards: &[MZONE0, DECK0, DECK1], responses, expect: &[0x0b, 0x46, 0x47, 0x48, 0x5a], activations: Some(1), draws: (0, 0) });
+    run(&Scenario {
+        name,
+        script,
+        cards: &[MZONE0, DECK0, DECK1],
+        responses,
+        expect: &[0x0b, 0x46, 0x47, 0x48, 0x5a],
+        activations: Some(1),
+        draws: (0, 0),
+    });
 }
 
 #[test]
 fn an_optional_trigger_raised_by_a_cost_misses_its_timing() {
-    trigger_after_cost_draw("optional trigger missed", "EFFECT_TYPE_TRIGGER_O", &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    trigger_after_cost_draw(
+        "optional trigger missed",
+        "EFFECT_TYPE_TRIGGER_O",
+        &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+    );
 }
 
 #[test]
 fn a_forced_trigger_raised_by_a_cost_still_fires() {
-    trigger_after_cost_draw("forced trigger after cost", "EFFECT_TYPE_TRIGGER_F", &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    trigger_after_cost_draw(
+        "forced trigger after cost",
+        "EFFECT_TYPE_TRIGGER_F",
+        &[
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+    );
 }
 
 #[test]
 fn a_forced_trigger_fires_on_the_starting_hand_draw() {
-    run(&Scenario { name: "starting draw trigger", script: DRAW_TRIGGER_SCRIPT, cards: &[MZONE0], responses: &[resp(7)], expect: &[0x5a], activations: None, draws: (1, 0) });
+    run(&Scenario {
+        name: "starting draw trigger",
+        script: DRAW_TRIGGER_SCRIPT,
+        cards: &[MZONE0],
+        responses: &[resp(7)],
+        expect: &[0x5a],
+        activations: None,
+        draws: (1, 0),
+    });
 }
 
 #[test]
 fn a_forced_trigger_fires_on_the_draw_phase_draw() {
-    run(&Scenario { name: "draw phase trigger", script: DRAW_TRIGGER_SCRIPT, cards: &[OPP_MZONE], responses: &[resp(7), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)], expect: &[0x5a, 0x46], activations: None, draws: (0, 1) });
+    run(&Scenario {
+        name: "draw phase trigger",
+        script: DRAW_TRIGGER_SCRIPT,
+        cards: &[OPP_MZONE],
+        responses: &[resp(7), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        expect: &[0x5a, 0x46],
+        activations: None,
+        draws: (0, 1),
+    });
 }
 
-fn custom_trigger(name: &'static str, ignition_op: &str, trigger: &str, cards: &'static [Card], responses: &[Vec<u8>]) {
+fn custom_trigger(
+    name: &'static str,
+    ignition_op: &str,
+    trigger: &str,
+    cards: &'static [Card],
+    responses: &[Vec<u8>],
+) {
     let script: &'static str = Box::leak(
         format!(
             "function s.initial_effect(c)
@@ -378,7 +629,15 @@ end"
         )
         .into_boxed_str(),
     );
-    run(&Scenario { name, script, cards, responses, expect: &[0x0b, 0x46], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name,
+        script,
+        cards,
+        responses,
+        expect: &[0x0b, 0x46],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 const FORCED_DRAW: &str = "e2:SetType(EFFECT_TYPE_FIELD + EFFECT_TYPE_TRIGGER_F) e2:SetCode(EVENT_DRAW) e2:SetRange(LOCATION_MZONE)";
@@ -429,7 +688,21 @@ fn a_trigger_whose_operation_draws_retriggers_until_the_deck_is_empty() {
 
 #[test]
 fn the_opponent_can_accept_their_optional_trigger() {
-    optional_trigger("opponent accepts", &[MZONE0, OPP_MZONE, DECK0, DECK1], &[resp(5), resp(-1), resp(-1), resp(1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    optional_trigger(
+        "opponent accepts",
+        &[MZONE0, OPP_MZONE, DECK0, DECK1],
+        &[
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(1),
+            resp(0),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+    );
 }
 
 const NORMAL_SPELL_DRAW: &str = "function s.initial_effect(c)
@@ -443,7 +716,13 @@ const NORMAL_SPELL_DRAW: &str = "function s.initial_effect(c)
   c:RegisterEffect(e1)
 end";
 
-const SPELL_HAND: Card = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
+const SPELL_HAND: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x02,
+    sequence: 0,
+    position: 0x8,
+};
 
 #[test]
 fn normal_spell_activated_from_the_hand() {
@@ -451,13 +730,27 @@ fn normal_spell_activated_from_the_hand() {
         name: "normal spell",
         script: NORMAL_SPELL_DRAW,
         cards: &[SPELL_HAND],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32, 0x46, 0x47, 0x49, 0x4a, 0x5a],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
-const SPELL_SET: Card = Card { team: 0, code: 0, location: 0x08, sequence: 0, position: 0x8 };
+const SPELL_SET: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x08,
+    sequence: 0,
+    position: 0x8,
+};
 
 #[test]
 fn set_normal_spell_is_flipped_by_activating_it() {
@@ -467,7 +760,8 @@ fn set_normal_spell_is_flipped_by_activating_it() {
         cards: &[SPELL_SET],
         responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x46, 0x47, 0x49, 0x4a, 0x5a, 0x35],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -482,17 +776,39 @@ end";
 
 #[test]
 fn spell_with_a_false_condition_is_not_offered() {
-    run(&Scenario { name: "spell condition false", script: FALSE_CONDITION_SPELL, cards: &[SPELL_HAND], responses: &[resp(7)], expect: &[0x0b], activations: Some(0), draws: (0, 0) });
+    run(&Scenario {
+        name: "spell condition false",
+        script: FALSE_CONDITION_SPELL,
+        cards: &[SPELL_HAND],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(0),
+        draws: (0, 0),
+    });
 }
 
 #[test]
 fn spell_is_not_offered_when_the_spell_zones_are_full() {
     let mut cards = vec![SPELL_HAND];
     for sequence in 0..5 {
-        cards.push(Card { team: 0, code: 1, location: 0x08, sequence, position: 0x8 });
+        cards.push(Card {
+            team: 0,
+            code: 1,
+            location: 0x08,
+            sequence,
+            position: 0x8,
+        });
     }
     let cards: &'static [Card] = Box::leak(cards.into_boxed_slice());
-    run(&Scenario { name: "spell zones full", script: NORMAL_SPELL_DRAW, cards, responses: &[resp(7)], expect: &[0x0b], activations: Some(0), draws: (0, 0) });
+    run(&Scenario {
+        name: "spell zones full",
+        script: NORMAL_SPELL_DRAW,
+        cards,
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: Some(0),
+        draws: (0, 0),
+    });
 }
 
 #[test]
@@ -500,10 +816,17 @@ fn face_up_spell_on_the_field_is_not_offered() {
     run(&Scenario {
         name: "face-up spell",
         script: NORMAL_SPELL_DRAW,
-        cards: &[Card { team: 0, code: 0, location: 0x08, sequence: 0, position: 0x1 }],
+        cards: &[Card {
+            team: 0,
+            code: 0,
+            location: 0x08,
+            sequence: 0,
+            position: 0x1,
+        }],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: Some(0), draws: (0, 0),
+        activations: Some(0),
+        draws: (0, 0),
     });
 }
 
@@ -538,9 +861,17 @@ fn spell_whose_operation_errors_still_goes_to_the_graveyard() {
   c:RegisterEffect(e1)
 end",
         cards: &[SPELL_HAND],
-        responses: &[resp(5), vec![0, 0x08, 2], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 2],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32, 0x46, 0x47, 0x49, 0x4a],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -579,9 +910,17 @@ fn operation_info_hint_and_chain_count_are_visible_to_scripts() {
   c:RegisterEffect(e1)
 end",
         cards: &[SPELL_HAND],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32, 0x46, 0x47, 0x49, 0x4a, 0x02],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -611,9 +950,18 @@ fn spell_selects_a_target_on_the_field() {
         name: "target spell",
         script: TARGET_SPELL,
         cards: &[SPELL_HAND, OPP_MZONE],
-        responses: &[resp(5), vec![0, 0x08, 0], vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            vec![2, 0, 0, 0, 1, 0, 0, 0, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32, 0x46, 0x47, 0x49, 0x4a],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -719,12 +1067,33 @@ end",
         cards: &[
             SPELL_HAND,
             OPP_MZONE,
-            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x02, sequence: 2, position: 0x8 },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x02,
+                sequence: 1,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x02,
+                sequence: 2,
+                position: 0x8,
+            },
         ],
-        responses: &[resp(5), vec![0, 0x08, 0], vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            vec![2, 0, 0, 0, 1, 0, 0, 0, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32, 0x0f, 0x53],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -756,11 +1125,26 @@ end",
         cards: &[
             SPELL_HAND,
             OPP_MZONE,
-            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x02,
+                sequence: 1,
+                position: 0x8,
+            },
         ],
-        responses: &[resp(5), vec![0, 0x08, 0], vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            vec![2, 0, 0, 0, 1, 0, 0, 0, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32, 0x0f, 0x53],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -781,12 +1165,32 @@ fn break_effect_separates_two_draws() {
 end",
         cards: &[
             SPELL_HAND,
-            Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x01,
+                sequence: 0,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x01,
+                sequence: 1,
+                position: 0x8,
+            },
         ],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32, 0x5a],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -806,9 +1210,18 @@ fn yes_no_prompts_return_booleans() {
   c:RegisterEffect(e1)
 end",
         cards: &[SPELL_HAND],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(1), resp(0), resp(1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(1),
+            resp(0),
+            resp(1),
+        ],
         expect: &[0x0b, 0x0c, 0x0d, 0x49],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -830,12 +1243,25 @@ fn confirm_cards_reveals_a_card_and_a_group() {
 end",
         cards: &[
             SPELL_HAND,
-            Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x01,
+                sequence: 0,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x01,
+                sequence: 1,
+                position: 0x8,
+            },
         ],
         responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x1f],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -900,10 +1326,31 @@ fn phase_resets_count_down_by_turn_owner() {
     run(&Scenario {
         name: "flag reset phase",
         script: PHASE_RESET_SCRIPT,
-        cards: &[SPELL_HAND, Card { team: 0, code: 0, location: 0x02, sequence: 1, position: 0x8 }],
-        responses: &[resp((4 << 16) | 5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), resp(7), resp(-1)],
+        cards: &[
+            SPELL_HAND,
+            Card {
+                team: 0,
+                code: 0,
+                location: 0x02,
+                sequence: 1,
+                position: 0x8,
+            },
+        ],
+        responses: &[
+            resp((4 << 16) | 5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(7),
+            resp(-1),
+            resp(7),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -1063,9 +1510,17 @@ fn global_continuous_effects_run_on_chain_events() {
         name: "global continuous",
         script: GLOBAL_EFFECTS_SCRIPT,
         cards: &[SPELL_HAND],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32, 0x46],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -1074,10 +1529,35 @@ fn global_effect_count_limits_recharge_on_the_next_turn() {
     run(&Scenario {
         name: "global count limits",
         script: GLOBAL_EFFECTS_SCRIPT,
-        cards: &[SPELL_HAND, Card { team: 1, code: 0, location: 0x02, sequence: 0, position: 0x8 }],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), resp(5), vec![1, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        cards: &[
+            SPELL_HAND,
+            Card {
+                team: 1,
+                code: 0,
+                location: 0x02,
+                sequence: 0,
+                position: 0x8,
+            },
+        ],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(7),
+            resp(-1),
+            resp(5),
+            vec![1, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32, 0x46],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -1088,9 +1568,17 @@ fn real_pot_of_greed_with_the_real_utility_script() {
             name: "real pot of greed",
             script: "",
             cards: &[SPELL_HAND],
-            responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+            responses: &[
+                resp(5),
+                vec![0, 0x08, 0],
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
             expect: &[0x0b, 0x32, 0x5a],
-            activations: Some(1), draws: (0, 0),
+            activations: Some(1),
+            draws: (0, 0),
         },
         true,
         Some(55_144_522),
@@ -1124,7 +1612,8 @@ end",
         cards: &[MZONE0],
         responses: &responses,
         expect: &[0x0b, 0x46, 0x47, 0x48, 0x49, 0x4a],
-        activations: Some(4), draws: (0, 0),
+        activations: Some(4),
+        draws: (0, 0),
     });
 }
 
@@ -1215,7 +1704,13 @@ end",
 
 #[test]
 fn discard_hand_selects_and_discards() {
-    let second = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 };
+    let second = Card {
+        team: 0,
+        code: 1,
+        location: 0x02,
+        sequence: 1,
+        position: 0x8,
+    };
     run(&Scenario {
         name: "discard hand",
         script: "function s.initial_effect(c)
@@ -1239,8 +1734,20 @@ end",
 
 #[test]
 fn sort_decktop_and_deckbottom_reorder_the_deck() {
-    let d2 = Card { team: 0, code: 1, location: 0x01, sequence: 2, position: 0x8 };
-    let d3 = Card { team: 0, code: 1, location: 0x01, sequence: 3, position: 0x8 };
+    let d2 = Card {
+        team: 0,
+        code: 1,
+        location: 0x01,
+        sequence: 2,
+        position: 0x8,
+    };
+    let d3 = Card {
+        team: 0,
+        code: 1,
+        location: 0x01,
+        sequence: 3,
+        position: 0x8,
+    };
     run(&Scenario {
         name: "sort deck",
         script: "function s.initial_effect(c)
@@ -1259,9 +1766,19 @@ fn sort_decktop_and_deckbottom_reorder_the_deck() {
   c:RegisterEffect(e1)
 end",
         cards: &[SPELL_HAND, DECK0, DECK1, d2, d3],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![2, 0, 1], vec![1, 0], resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            vec![2, 0, 1],
+            vec![1, 0],
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x19, 0x32],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -1293,9 +1810,17 @@ fn toss_coin_and_dice_roll_and_report() {
   c:RegisterEffect(e1)
 end",
         cards: &[SPELL_HAND],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x82, 0x83],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -1359,7 +1884,13 @@ end",
 
 #[test]
 fn move_sequence_moves_within_a_zone() {
-    let m3 = Card { team: 0, code: 1, location: 0x04, sequence: 3, position: 0x1 };
+    let m3 = Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: 3,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "move sequence",
         script: "function s.initial_effect(c)
@@ -1382,9 +1913,17 @@ fn move_sequence_moves_within_a_zone() {
   c:RegisterEffect(e1)
 end",
         cards: &[SPELL_HAND, MZONE0, m3],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -1418,8 +1957,20 @@ end",
 
 #[test]
 fn swap_sequence_swaps_two_monsters() {
-    let m3 = Card { team: 0, code: 1, location: 0x04, sequence: 3, position: 0x1 };
-    let opp = Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 };
+    let m3 = Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: 3,
+        position: 0x1,
+    };
+    let opp = Card {
+        team: 1,
+        code: 1,
+        location: 0x04,
+        sequence: 0,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "swap sequence",
         script: "function s.initial_effect(c)
@@ -1450,8 +2001,20 @@ end",
 
 #[test]
 fn shuffle_set_card_shuffles_facedown_monsters() {
-    let fd = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x8 };
-    let up = Card { team: 0, code: 1, location: 0x04, sequence: 4, position: 0x1 };
+    let fd = |seq| Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: seq,
+        position: 0x8,
+    };
+    let up = Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: 4,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "shuffle set card",
         script: "function s.initial_effect(c)
@@ -1476,14 +2039,27 @@ end",
         cards: &[SPELL_HAND, fd(0), fd(1), fd(3), up],
         responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1)],
         expect: &[0x0b, 0x24],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
 #[test]
 fn swap_deck_and_grave_moves_extra_monsters_to_the_extra_deck() {
-    let deck = |code, seq| Card { team: 0, code, location: 0x01, sequence: seq, position: 0x8 };
-    let grave = |code, seq| Card { team: 0, code, location: 0x10, sequence: seq, position: 0x1 };
+    let deck = |code, seq| Card {
+        team: 0,
+        code,
+        location: 0x01,
+        sequence: seq,
+        position: 0x8,
+    };
+    let grave = |code, seq| Card {
+        team: 0,
+        code,
+        location: 0x10,
+        sequence: seq,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "swap deck and grave",
         script: "function s.initial_effect(c)
@@ -1694,8 +2270,20 @@ end",
 
 #[test]
 fn overlay_attaches_and_detaches_materials() {
-    let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
-    let g = Card { team: 0, code: 1, location: 0x10, sequence: 0, position: 0x1 };
+    let m = |seq| Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: seq,
+        position: 0x1,
+    };
+    let g = Card {
+        team: 0,
+        code: 1,
+        location: 0x10,
+        sequence: 0,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "overlay",
         script: "function s.initial_effect(c)
@@ -1731,7 +2319,13 @@ end",
 
 #[test]
 fn remove_overlay_cards_sends_selected_materials_to_grave() {
-    let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
+    let m = |seq| Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: seq,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "remove_overlay",
         script: "function s.initial_effect(c)
@@ -1760,7 +2354,13 @@ end",
 
 #[test]
 fn check_unique_on_field_counts_matching_cards() {
-    let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
+    let m = |seq| Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: seq,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "unique check",
         script: "function s.initial_effect(c)
@@ -1807,7 +2407,8 @@ end",
         cards: &[SPELL_HAND, MZONE0],
         responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x32],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -1837,7 +2438,13 @@ end",
 
 #[test]
 fn check_equip_target_reads_the_equip_limit() {
-    let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
+    let m = |seq| Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: seq,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "equip limit",
         script: "function s.initial_effect(c)
@@ -1872,7 +2479,13 @@ end",
 
 #[test]
 fn equip_links_a_hand_card_to_a_monster() {
-    let hand = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x1 };
+    let hand = Card {
+        team: 0,
+        code: 1,
+        location: 0x02,
+        sequence: 1,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "equip",
         script: "function s.initial_effect(c)
@@ -1903,7 +2516,13 @@ end",
 
 #[test]
 fn equip_type_effects_apply_to_the_equipped_monster() {
-    let hand = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x1 };
+    let hand = Card {
+        team: 0,
+        code: 1,
+        location: 0x02,
+        sequence: 1,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "equip type effects",
         script: "function s.initial_effect(c)
@@ -1946,7 +2565,13 @@ end",
 
 #[test]
 fn equipped_card_sent_away_unequips() {
-    let hand = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x1 };
+    let hand = Card {
+        team: 0,
+        code: 1,
+        location: 0x02,
+        sequence: 1,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "equipped_card_sent_away_unequips",
         script: "function s.initial_effect(c)
@@ -1976,7 +2601,13 @@ end",
 
 #[test]
 fn equipped_monster_destroyed_destroys_its_equips() {
-    let hand = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x1 };
+    let hand = Card {
+        team: 0,
+        code: 1,
+        location: 0x02,
+        sequence: 1,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "equipped_monster_destroyed_destroys_its_equips",
         script: "function s.initial_effect(c)
@@ -2006,7 +2637,13 @@ end",
 
 #[test]
 fn equipped_monster_set_face_down_destroys_its_equips() {
-    let hand = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x1 };
+    let hand = Card {
+        team: 0,
+        code: 1,
+        location: 0x02,
+        sequence: 1,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "equipped_monster_set_face_down_destroys_its_equips",
         script: "function s.initial_effect(c)
@@ -2036,7 +2673,13 @@ end",
 
 #[test]
 fn confirm_extratop_and_disable_selfdestroy_check() {
-    let ex = |code, seq| Card { team: 0, code, location: 0x40, sequence: seq, position: 0x8 };
+    let ex = |code, seq| Card {
+        team: 0,
+        code,
+        location: 0x40,
+        sequence: seq,
+        position: 0x8,
+    };
     run(&Scenario {
         name: "confirm extratop",
         script: "function s.initial_effect(c)
@@ -2054,16 +2697,28 @@ fn confirm_extratop_and_disable_selfdestroy_check() {
   end)
   c:RegisterEffect(e1)
 end",
-        cards: &[SPELL_HAND, ex(98978921, 0), ex(98978921, 1), ex(98978921, 2)],
+        cards: &[
+            SPELL_HAND,
+            ex(98978921, 0),
+            ex(98978921, 1),
+            ex(98978921, 2),
+        ],
         responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x2a],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
 #[test]
 fn set_and_cancel_card_target_relations() {
-    let m3 = Card { team: 0, code: 1, location: 0x04, sequence: 3, position: 0x1 };
+    let m3 = Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: 3,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "card target",
         script: "function s.initial_effect(c)
@@ -2101,8 +2756,20 @@ end",
 
 #[test]
 fn select_tribute_with_a_full_field() {
-    let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
-    let bewd = Card { team: 0, code: 89631139, location: 0x02, sequence: 1, position: 0x1 };
+    let m = |seq| Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: seq,
+        position: 0x1,
+    };
+    let bewd = Card {
+        team: 0,
+        code: 89631139,
+        location: 0x02,
+        sequence: 1,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "tribute full field",
         script: "function s.initial_effect(c)
@@ -2133,8 +2800,20 @@ end",
 
 #[test]
 fn select_release_group_must_free_a_zone() {
-    let m = |seq| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
-    let bewd = Card { team: 0, code: 89631139, location: 0x02, sequence: 1, position: 0x1 };
+    let m = |seq| Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: seq,
+        position: 0x1,
+    };
+    let bewd = Card {
+        team: 0,
+        code: 89631139,
+        location: 0x02,
+        sequence: 1,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "release frees zone",
         script: "function s.initial_effect(c)
@@ -2166,7 +2845,13 @@ end",
 
 #[test]
 fn group_select_unselect_picks_one_card() {
-    let m3 = Card { team: 0, code: 1, location: 0x04, sequence: 3, position: 0x1 };
+    let m3 = Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: 3,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "select unselect",
         script: "function s.initial_effect(c)
@@ -2190,13 +2875,17 @@ fn group_select_unselect_picks_one_card() {
 end",
         cards: &[SPELL_HAND, MZONE0, MZONE1, m3],
         responses: &[
-            resp(5), vec![0, 0x08, 0], resp(-1), resp(-1),
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
             vec![1, 0, 0, 0, 0, 0, 0, 0],
             vec![1, 0, 0, 0, 2, 0, 0, 0],
             resp(-1),
         ],
         expect: &[0x0b],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -2274,10 +2963,28 @@ fn remove_brainwashing_returns_stolen_monsters_to_their_owners() {
   end)
   c:RegisterEffect(e1)
 end",
-        cards: &[SPELL_HAND, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 1], vec![1, 0x04, 2], resp(-1)],
+        cards: &[
+            SPELL_HAND,
+            Card {
+                team: 1,
+                code: 1,
+                location: 0x04,
+                sequence: 0,
+                position: 0x1,
+            },
+        ],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            vec![0, 0x04, 1],
+            vec![1, 0x04, 2],
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -2306,13 +3013,20 @@ end",
         cards: &[SPELL_HAND, MZONE0],
         responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
 #[test]
 fn check_and_select_tribute() {
-    let bewd = Card { team: 0, code: 89631139, location: 0x02, sequence: 1, position: 0x1 };
+    let bewd = Card {
+        team: 0,
+        code: 89631139,
+        location: 0x02,
+        sequence: 1,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "tribute",
         script: "function s.initial_effect(c)
@@ -2404,13 +3118,17 @@ fn select_cards_from_codes_returns_codes_and_indices() {
 end",
         cards: &[SPELL_HAND],
         responses: &[
-            resp(5), vec![0, 0x08, 0], resp(-1), resp(-1),
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
             vec![2, 0, 0, 0, 2, 0, 0, 0, 0, 2],
             vec![2, 0, 0, 0, 1, 0, 0, 0, 1],
             resp(-1),
         ],
         expect: &[0x0b],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -2469,12 +3187,25 @@ fn announce_natives_prompt_and_report() {
 end",
         cards: &[SPELL_HAND],
         responses: &[
-            resp(5), vec![0, 0x08, 0], resp(-1), resp(-1),
-            1u64.to_le_bytes().to_vec(), resp(0x10), resp(1), resp(2), resp(2), resp(10),
-            resp(1), resp(2), resp(1), resp(0), resp(-1),
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            1u64.to_le_bytes().to_vec(),
+            resp(0x10),
+            resp(1),
+            resp(2),
+            resp(2),
+            resp(10),
+            resp(1),
+            resp(2),
+            resp(1),
+            resp(0),
+            resp(-1),
         ],
         expect: &[0x0b, 0x8c, 0x8d, 0x8f],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -2532,7 +3263,8 @@ end",
         cards: &[SPELL_HAND, HAND_MONSTER],
         responses: &[resp(5), vec![0, 0x08, 0], resp(-1)],
         expect: &[0x0b],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -2554,7 +3286,8 @@ end",
         cards: &[SPELL_HAND],
         responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1)],
         expect: &[0x0b, 0x05],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -2760,14 +3493,46 @@ fn get_tribute_requirement_by_level() {
 end",
         cards: &[
             SPELL_HAND,
-            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
-            Card { team: 0, code: 89631139, location: 0x02, sequence: 2, position: 0x8 },
-            Card { team: 0, code: 46986414, location: 0x02, sequence: 3, position: 0x8 },
-            Card { team: 0, code: 70781052, location: 0x02, sequence: 4, position: 0x8 },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x02,
+                sequence: 1,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 89631139,
+                location: 0x02,
+                sequence: 2,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 46986414,
+                location: 0x02,
+                sequence: 3,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 70781052,
+                location: 0x02,
+                sequence: 4,
+                position: 0x8,
+            },
         ],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -2827,10 +3592,27 @@ fn readjust_and_adjust_instantly_run_without_side_effects() {
   end)
   c:RegisterEffect(e1)
 end",
-        cards: &[SPELL_HAND, Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 }],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        cards: &[
+            SPELL_HAND,
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x02,
+                sequence: 1,
+                position: 0x8,
+            },
+        ],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x05],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -2932,14 +3714,50 @@ fn group_select_with_sum_equal_and_greater() {
 end",
         cards: &[
             SPELL_HAND,
-            Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 },
-            Card { team: 0, code: 89631139, location: 0x02, sequence: 2, position: 0x8 },
-            Card { team: 0, code: 46986414, location: 0x02, sequence: 3, position: 0x8 },
-            Card { team: 0, code: 70781052, location: 0x02, sequence: 4, position: 0x8 },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x02,
+                sequence: 1,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 89631139,
+                location: 0x02,
+                sequence: 2,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 46986414,
+                location: 0x02,
+                sequence: 3,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 70781052,
+                location: 0x02,
+                sequence: 4,
+                position: 0x8,
+            },
         ],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![2, 0, 0, 0, 2, 0, 0, 0, 2, 3], vec![2, 0, 0, 0, 2, 0, 0, 0, 0, 1], vec![2, 0, 0, 0, 1, 0, 0, 0, 0], vec![2, 0, 0, 0, 2, 0, 0, 0, 1, 2], resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            vec![2, 0, 0, 0, 2, 0, 0, 0, 2, 3],
+            vec![2, 0, 0, 0, 2, 0, 0, 0, 0, 1],
+            vec![2, 0, 0, 0, 1, 0, 0, 0, 0],
+            vec![2, 0, 0, 0, 2, 0, 0, 0, 1, 2],
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x17],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -3116,12 +3934,32 @@ fn card_id_turn_id_and_turn_counter() {
 end",
         cards: &[
             SPELL_HAND,
-            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
-            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x04,
+                sequence: 0,
+                position: 0x1,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x04,
+                sequence: 1,
+                position: 0x1,
+            },
         ],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0xa0],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -3249,13 +4087,39 @@ fn card_and_effect_relations() {
 end",
         cards: &[
             SPELL_HAND,
-            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
-            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 },
-            Card { team: 0, code: 1, location: 0x04, sequence: 2, position: 0x1 },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x04,
+                sequence: 0,
+                position: 0x1,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x04,
+                sequence: 1,
+                position: 0x1,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x04,
+                sequence: 2,
+                position: 0x1,
+            },
         ],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -3508,9 +4372,20 @@ fn select_option_chooses_with_and_without_hint() {
   c:RegisterEffect(e1)
 end",
         cards: &[SPELL_HAND],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(2), resp(1), resp(0), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(2),
+            resp(1),
+            resp(0),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32, 0x0e],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -3563,7 +4438,8 @@ end",
         cards: &[MZONE0, MZONE1, OPP_MZONE],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: Some(2), draws: (0, 0),
+        activations: Some(2),
+        draws: (0, 0),
     });
 }
 
@@ -3607,7 +4483,8 @@ end",
         cards: &[MZONE0],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -3629,7 +4506,8 @@ end",
         cards: &[MZONE0],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -3734,8 +4612,20 @@ end",
 
 #[test]
 fn duel_sset_sets_a_group_with_place_prompts() {
-    let s2 = Card { team: 0, code: 0, location: 0x02, sequence: 1, position: 0x8 };
-    let s3 = Card { team: 0, code: 0, location: 0x02, sequence: 2, position: 0x8 };
+    let s2 = Card {
+        team: 0,
+        code: 0,
+        location: 0x02,
+        sequence: 1,
+        position: 0x8,
+    };
+    let s3 = Card {
+        team: 0,
+        code: 0,
+        location: 0x02,
+        sequence: 2,
+        position: 0x8,
+    };
     run(&Scenario {
         name: "duel sset",
         script: "function s.initial_effect(c)
@@ -3752,9 +4642,19 @@ fn duel_sset_sets_a_group_with_place_prompts() {
   c:RegisterEffect(e1)
 end",
         cards: &[SPELL_HAND, s2, s3],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x08, 3], vec![0, 0x08, 1], resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            vec![0, 0x08, 3],
+            vec![0, 0x08, 1],
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32],
-        activations: Some(3), draws: (0, 0),
+        activations: Some(3),
+        draws: (0, 0),
     });
 }
 
@@ -3860,7 +4760,8 @@ end",
         cards: &[MZONE0],
         responses: &[resp(5), resp(-1), resp(-1)],
         expect: &[0x0b, 0x64],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -3955,9 +4856,24 @@ fn rock_paper_scissors_repeats_ties_and_reports_the_winner() {
   c:RegisterEffect(e1)
 end",
         cards: &[SPELL_HAND],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(1), resp(1), resp(1), resp(2), resp(3), resp(3), resp(2), resp(1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(1),
+            resp(1),
+            resp(1),
+            resp(2),
+            resp(3),
+            resp(3),
+            resp(2),
+            resp(1),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -4027,7 +4943,8 @@ end",
         cards: &[MZONE0],
         responses: &[resp(7), resp(-1), resp(7), resp(-1)],
         expect: &[0x0b],
-        activations: Some(0), draws: (0, 0),
+        activations: Some(0),
+        draws: (0, 0),
     });
 }
 
@@ -4157,9 +5074,31 @@ fn battle_damage_raises_event_damage() {
   Duel.RegisterEffect(e2, 0)
 end",
         cards: &[MZONE0],
-        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(7),
+            resp(-1),
+            resp(7),
+            resp(-1),
+            resp(6),
+            resp(-1),
+            resp(1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x5b, 0x5c],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -4258,7 +5197,13 @@ fn battle_damage_variant(name: &'static str, setup: &str, opp_position: u32) {
     battle_damage_variant_ex(name, setup, opp_position, false, &[0x0b, 0x5b]);
 }
 
-fn battle_damage_variant_ex(name: &'static str, setup: &str, opp_position: u32, direct: bool, expect: &'static [u8]) {
+fn battle_damage_variant_ex(
+    name: &'static str,
+    setup: &str,
+    opp_position: u32,
+    direct: bool,
+    expect: &'static [u8],
+) {
     let script: &'static str = Box::leak(
         format!(
             "function s.initial_effect(c)
@@ -4286,28 +5231,118 @@ end"
         .into_boxed_str(),
     );
     let (cards, responses): (&[Card], Vec<Vec<u8>>) = if direct {
-        (&[MZONE0], vec![resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)])
+        (
+            &[MZONE0],
+            vec![
+                resp(7),
+                resp(-1),
+                resp(7),
+                resp(-1),
+                resp(6),
+                resp(-1),
+                resp(1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+        )
     } else {
-        let cards: &'static [Card] = Box::leak(vec![MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: opp_position }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: opp_position }].into_boxed_slice());
-        (cards, vec![resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)])
+        let cards: &'static [Card] = Box::leak(
+            vec![
+                MZONE0,
+                Card {
+                    team: 1,
+                    code: 1,
+                    location: 0x04,
+                    sequence: 0,
+                    position: opp_position,
+                },
+                Card {
+                    team: 1,
+                    code: 1,
+                    location: 0x04,
+                    sequence: 1,
+                    position: opp_position,
+                },
+            ]
+            .into_boxed_slice(),
+        );
+        (
+            cards,
+            vec![
+                resp(7),
+                resp(-1),
+                resp(7),
+                resp(-1),
+                resp(6),
+                resp(-1),
+                resp(1),
+                vec![2, 0, 0, 0, 1, 0, 0, 0, 0],
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+        )
     };
-    run(&Scenario { name, script, cards, responses: &responses, expect, activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name,
+        script,
+        cards,
+        responses: &responses,
+        expect,
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
 fn battle_damage_modifiers_agree_with_the_oracle() {
     // pierce through a defense position monster, plain and doubled
     battle_damage_variant("pierce", "add(mine, EFFECT_PIERCE)", 0x4);
-    battle_damage_variant("pierce double", "add(mine, EFFECT_PIERCE, DOUBLE_DAMAGE)", 0x4);
+    battle_damage_variant(
+        "pierce double",
+        "add(mine, EFFECT_PIERCE, DOUBLE_DAMAGE)",
+        0x4,
+    );
     // direct attacks: the damage modifiers on the attacker and on the players
-    let d = |name: &'static str, setup: &str| battle_damage_variant_ex(name, setup, 0x1, true, &[0x0b, 0x5b]);
-    d("half damage", "add(mine, EFFECT_CHANGE_BATTLE_DAMAGE, function(e, p, c) return HALF_DAMAGE end)");
+    let d = |name: &'static str, setup: &str| {
+        battle_damage_variant_ex(name, setup, 0x1, true, &[0x0b, 0x5b])
+    };
+    d(
+        "half damage",
+        "add(mine, EFFECT_CHANGE_BATTLE_DAMAGE, function(e, p, c) return HALF_DAMAGE end)",
+    );
     d("set damage", "add(mine, EFFECT_CHANGE_BATTLE_DAMAGE, function(e, p, c) Debug.Message('chg', p, c:GetCode()) return 300 end)");
     d("both", "add(mine, EFFECT_BOTH_BATTLE_DAMAGE)");
     d("battle stat", "add(mine, EFFECT_CHANGE_BATTLE_STAT, 5000)");
     d("reflect", "add(mine, EFFECT_REFLECT_BATTLE_DAMAGE, 1)");
     d("also", "add(mine, EFFECT_ALSO_BATTLE_DAMAGE, 1)");
-    battle_damage_variant_ex("no damage", "add(mine, EFFECT_NO_BATTLE_DAMAGE)", 0x1, true, &[0x0b]);
+    battle_damage_variant_ex(
+        "no damage",
+        "add(mine, EFFECT_NO_BATTLE_DAMAGE)",
+        0x1,
+        true,
+        &[0x0b],
+    );
     battle_damage_variant_ex("avoid player", "local pe = Effect.CreateEffect(mine) pe:SetType(EFFECT_TYPE_FIELD) pe:SetCode(EFFECT_AVOID_BATTLE_DAMAGE) pe:SetProperty(EFFECT_FLAG_PLAYER_TARGET) pe:SetTargetRange(0, 1) pe:SetValue(1) Duel.RegisterEffect(pe, 0)", 0x1, true, &[0x0b]);
 }
 
@@ -4318,10 +5353,18 @@ fn battle_damage_that_becomes_effect_damage_and_the_pre_damage_event() {
     local se = Effect.CreateEffect(mine) se:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS) se:SetCode(EVENT_PRE_BATTLE_DAMAGE)
     se:SetOperation(function(e, tp, eg, ep, ev, re, r, rp) Debug.Message('pre single', tp, ep, ev, r, rp) end) mine:RegisterEffect(se)
     ";
-    let d = |name: &'static str, setup: &str| battle_damage_variant_ex(name, setup, 0x1, true, &[0x0b, 0x5b]);
-    d("pre damage", &format!("{listener}add(mine, EFFECT_CHANGE_BATTLE_DAMAGE, 300)"));
+    let d = |name: &'static str, setup: &str| {
+        battle_damage_variant_ex(name, setup, 0x1, true, &[0x0b, 0x5b])
+    };
+    d(
+        "pre damage",
+        &format!("{listener}add(mine, EFFECT_CHANGE_BATTLE_DAMAGE, 300)"),
+    );
     d("to effect", "add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT)");
-    d("to effect listener", &format!("{listener}add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT)"));
+    d(
+        "to effect listener",
+        &format!("{listener}add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT)"),
+    );
     battle_damage_variant_ex("to effect reverse", "add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT) local pe = Effect.CreateEffect(mine) pe:SetType(EFFECT_TYPE_FIELD) pe:SetCode(EFFECT_REVERSE_DAMAGE) pe:SetProperty(EFFECT_FLAG_PLAYER_TARGET) pe:SetTargetRange(0, 1) pe:SetValue(1) Duel.RegisterEffect(pe, 0)", 0x1, true, &[0x0b, 0x5c]);
     battle_damage_variant_ex("to effect monster", &format!("{listener}add(mine, EFFECT_CHANGE_BATTLE_STAT, 5000) add(mine, EFFECT_BATTLE_DAMAGE_TO_EFFECT)"), 0x1, false, &[0x0b, 0x5b]);
 }
@@ -4417,9 +5460,22 @@ fn negate_attack_cancels_a_direct_attack() {
   Duel.RegisterEffect(e3, 0)
 end",
         cards: &[MZONE0],
-        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), resp(-1), resp(-1), resp(2), resp(-1)],
+        responses: &[
+            resp(7),
+            resp(-1),
+            resp(7),
+            resp(-1),
+            resp(6),
+            resp(-1),
+            resp(1),
+            resp(-1),
+            resp(-1),
+            resp(2),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -4462,10 +5518,43 @@ function s.initial_effect(c)
   end)
   Duel.RegisterEffect(e2, 0)
 end",
-        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x02, sequence: 0, position: 0x8 }],
-        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![1, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        cards: &[
+            MZONE0,
+            Card {
+                team: 1,
+                code: 1,
+                location: 0x02,
+                sequence: 0,
+                position: 0x8,
+            },
+        ],
+        responses: &[
+            resp(7),
+            resp(-1),
+            resp(7),
+            resp(-1),
+            resp(6),
+            resp(-1),
+            resp(1),
+            vec![1, 0x04, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(1),
+            vec![2, 0, 0, 0, 1, 0, 0, 0, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -4489,10 +5578,42 @@ function s.initial_effect(c)
   end)
   Duel.RegisterEffect(e2, 0)
 end",
-        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x02, sequence: 0, position: 0x8 }],
-        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![1, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        cards: &[
+            MZONE0,
+            Card {
+                team: 1,
+                code: 1,
+                location: 0x02,
+                sequence: 0,
+                position: 0x8,
+            },
+        ],
+        responses: &[
+            resp(7),
+            resp(-1),
+            resp(7),
+            resp(-1),
+            resp(6),
+            resp(-1),
+            resp(1),
+            vec![1, 0x04, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            vec![2, 0, 0, 0, 1, 0, 0, 0, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -4569,10 +5690,48 @@ function s.initial_effect(c)
   end)
   Duel.RegisterEffect(e2, 0)
 end",
-        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
-        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        cards: &[
+            MZONE0,
+            Card {
+                team: 1,
+                code: 1,
+                location: 0x04,
+                sequence: 0,
+                position: 0x1,
+            },
+            Card {
+                team: 1,
+                code: 1,
+                location: 0x04,
+                sequence: 1,
+                position: 0x1,
+            },
+        ],
+        responses: &[
+            resp(7),
+            resp(-1),
+            resp(7),
+            resp(-1),
+            resp(6),
+            resp(-1),
+            resp(1),
+            vec![2, 0, 0, 0, 1, 0, 0, 0, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -4625,7 +5784,8 @@ end",
         cards: &[MZONE0],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: Some(0), draws: (0, 0),
+        activations: Some(0),
+        draws: (0, 0),
     });
 }
 
@@ -4643,10 +5803,27 @@ fn get_attackable_target_lists_defenders_or_allows_a_direct_attack() {
   end)
   c:RegisterEffect(e)
 end",
-        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
+        cards: &[
+            MZONE0,
+            Card {
+                team: 1,
+                code: 1,
+                location: 0x04,
+                sequence: 0,
+                position: 0x1,
+            },
+            Card {
+                team: 1,
+                code: 1,
+                location: 0x04,
+                sequence: 1,
+                position: 0x1,
+            },
+        ],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: Some(0), draws: (0, 0),
+        activations: Some(0),
+        draws: (0, 0),
     });
 }
 
@@ -4795,10 +5972,44 @@ fn only_be_attacked_limits_the_attack_targets() {
   end)
   Duel.RegisterEffect(e1, 0)
 end",
-        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
-        responses: &[resp(7), resp(-1), resp(7), resp(-1), resp(6), resp(-1), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)],
+        cards: &[
+            MZONE0,
+            Card {
+                team: 1,
+                code: 1,
+                location: 0x04,
+                sequence: 0,
+                position: 0x1,
+            },
+            Card {
+                team: 1,
+                code: 1,
+                location: 0x04,
+                sequence: 1,
+                position: 0x1,
+            },
+        ],
+        responses: &[
+            resp(7),
+            resp(-1),
+            resp(7),
+            resp(-1),
+            resp(6),
+            resp(-1),
+            resp(1),
+            vec![2, 0, 0, 0, 1, 0, 0, 0, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -4877,10 +6088,27 @@ function s.initial_effect(c)
   end)
   Duel.RegisterEffect(e1, 0)
 end",
-        cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
+        cards: &[
+            MZONE0,
+            Card {
+                team: 1,
+                code: 1,
+                location: 0x04,
+                sequence: 0,
+                position: 0x1,
+            },
+            Card {
+                team: 1,
+                code: 1,
+                location: 0x04,
+                sequence: 1,
+                position: 0x1,
+            },
+        ],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -5141,9 +6369,17 @@ fn duel_activate_chains_an_effect_from_a_script() {
   Duel.RegisterEffect(e2, 0)
 end",
         cards: &[SPELL_HAND],
-        responses: &[vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
+        responses: &[
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(7),
+        ],
         expect: &[0x0b, 0x10],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -5275,7 +6511,8 @@ end",
         cards: &[SPELL_HAND],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -5302,7 +6539,8 @@ end",
         cards: &[SPELL_HAND],
         responses: &[resp(7)],
         expect: &[0x0b, 0x26],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -5345,7 +6583,8 @@ end",
         cards: &[SPELL_HAND],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -5579,10 +6818,20 @@ fn rd_complete_runs_the_reserved_step_damage_and_recover() {
   end)
   Duel.RegisterEffect(e2, 0)
 end",
-        cards: &[MZONE0, Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x8 }],
+        cards: &[
+            MZONE0,
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x02,
+                sequence: 0,
+                position: 0x8,
+            },
+        ],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -5631,7 +6880,8 @@ end",
         cards: &[SPELL_HAND],
         responses: &[vec![0, 0x04, 0], resp(1), resp(7)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -6043,16 +7293,37 @@ fn skip_phase_skips_the_end_phase_once() {
   Duel.RegisterEffect(e4, 0)
 end",
         cards: &[SPELL_HAND],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(7)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(7),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
 #[test]
 fn special_summon_step_and_complete_with_a_full_field() {
-    let m = |seq: u32| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
-    let h = |seq: u32| Card { team: 0, code: 1, location: 0x02, sequence: seq, position: 0x8 };
+    let m = |seq: u32| Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: seq,
+        position: 0x1,
+    };
+    let h = |seq: u32| Card {
+        team: 0,
+        code: 1,
+        location: 0x02,
+        sequence: seq,
+        position: 0x8,
+    };
     run(&Scenario {
         name: "special summon step",
         script: "function s.initial_effect(c)
@@ -6106,11 +7377,28 @@ end",
     );
 }
 
-fn summon_trigger_scenario(name: &'static str, trigger_type: &'static str, property: &'static str, responses: &[Vec<u8>]) {
-    summon_event_scenario(name, "EVENT_SUMMON_SUCCESS", trigger_type, property, responses);
+fn summon_trigger_scenario(
+    name: &'static str,
+    trigger_type: &'static str,
+    property: &'static str,
+    responses: &[Vec<u8>],
+) {
+    summon_event_scenario(
+        name,
+        "EVENT_SUMMON_SUCCESS",
+        trigger_type,
+        property,
+        responses,
+    );
 }
 
-fn summon_event_scenario(name: &'static str, event: &'static str, trigger_type: &'static str, property: &'static str, responses: &[Vec<u8>]) {
+fn summon_event_scenario(
+    name: &'static str,
+    event: &'static str,
+    trigger_type: &'static str,
+    property: &'static str,
+    responses: &[Vec<u8>],
+) {
     let script: &'static str = Box::leak(
         format!(
             "function s.initial_effect(c)
@@ -6132,31 +7420,103 @@ end"
     run(&Scenario {
         name,
         script,
-        cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }],
+        cards: &[Card {
+            team: 0,
+            code: 0,
+            location: 0x02,
+            sequence: 0,
+            position: 0x8,
+        }],
         responses,
         expect: &[0x0b, 0x3c],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
 #[test]
 fn a_forced_single_trigger_runs_when_its_card_is_summoned() {
-    summon_trigger_scenario("single trigger f", "EFFECT_TYPE_TRIGGER_F", "", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    summon_trigger_scenario(
+        "single trigger f",
+        "EFFECT_TYPE_TRIGGER_F",
+        "",
+        &[
+            resp(0),
+            vec![0, 0x04, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+    );
 }
 
 #[test]
 fn an_optional_single_trigger_is_offered_when_its_card_is_summoned() {
     // summon, then answer the SELECT_CHAIN for the optional trigger with the first entry
-    summon_trigger_scenario("single trigger o", "EFFECT_TYPE_TRIGGER_O", "", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    summon_trigger_scenario(
+        "single trigger o",
+        "EFFECT_TYPE_TRIGGER_O",
+        "",
+        &[
+            resp(0),
+            vec![0, 0x04, 0],
+            resp(-1),
+            resp(-1),
+            resp(1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+    );
 }
 
 #[test]
 fn a_delayed_single_trigger_runs_when_its_card_is_summoned() {
-    summon_trigger_scenario("single trigger f delay", "EFFECT_TYPE_TRIGGER_F", "e:SetProperty(EFFECT_FLAG_DELAY)", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
-    summon_trigger_scenario("single trigger o delay", "EFFECT_TYPE_TRIGGER_O", "e:SetProperty(EFFECT_FLAG_DELAY)", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    summon_trigger_scenario(
+        "single trigger f delay",
+        "EFFECT_TYPE_TRIGGER_F",
+        "e:SetProperty(EFFECT_FLAG_DELAY)",
+        &[
+            resp(0),
+            vec![0, 0x04, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+    );
+    summon_trigger_scenario(
+        "single trigger o delay",
+        "EFFECT_TYPE_TRIGGER_O",
+        "e:SetProperty(EFFECT_FLAG_DELAY)",
+        &[
+            resp(0),
+            vec![0, 0x04, 0],
+            resp(-1),
+            resp(-1),
+            resp(1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+    );
 }
 
-fn to_grave_trigger_scenario(name: &'static str, event: &'static str, op: &'static str, trigger_type: &'static str, property: &'static str, responses: &[Vec<u8>]) {
+fn to_grave_trigger_scenario(
+    name: &'static str,
+    event: &'static str,
+    op: &'static str,
+    trigger_type: &'static str,
+    property: &'static str,
+    responses: &[Vec<u8>],
+) {
     let script: &'static str = Box::leak(
         format!(
             "function s.initial_effect(c)
@@ -6180,7 +7540,8 @@ end"
         cards: &[MZONE0],
         responses,
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -6189,11 +7550,57 @@ fn a_to_grave_trigger_runs_after_its_card_is_sent_by_an_effect() {
     let act = resp(5);
     for event in ["EVENT_TO_GRAVE", "EVENT_LEAVE_FIELD", "EVENT_MOVE"] {
         let name: &'static str = Box::leak(format!("{event} f").into_boxed_str());
-        to_grave_trigger_scenario(name, event, "Duel.SendtoGrave(e:GetHandler(), REASON_EFFECT)", "EFFECT_TYPE_TRIGGER_F", "", &[act.clone(), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+        to_grave_trigger_scenario(
+            name,
+            event,
+            "Duel.SendtoGrave(e:GetHandler(), REASON_EFFECT)",
+            "EFFECT_TYPE_TRIGGER_F",
+            "",
+            &[
+                act.clone(),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+        );
         let name: &'static str = Box::leak(format!("{event} f delay").into_boxed_str());
-        to_grave_trigger_scenario(name, event, "Duel.SendtoGrave(e:GetHandler(), REASON_EFFECT)", "EFFECT_TYPE_TRIGGER_F", "e:SetProperty(EFFECT_FLAG_DELAY)", &[act.clone(), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+        to_grave_trigger_scenario(
+            name,
+            event,
+            "Duel.SendtoGrave(e:GetHandler(), REASON_EFFECT)",
+            "EFFECT_TYPE_TRIGGER_F",
+            "e:SetProperty(EFFECT_FLAG_DELAY)",
+            &[
+                act.clone(),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+        );
         let name: &'static str = Box::leak(format!("{event} o delay").into_boxed_str());
-        to_grave_trigger_scenario(name, event, "Duel.SendtoGrave(e:GetHandler(), REASON_EFFECT)", "EFFECT_TYPE_TRIGGER_O", "e:SetProperty(EFFECT_FLAG_DELAY)", &[act.clone(), resp(-1), resp(-1), resp(1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+        to_grave_trigger_scenario(
+            name,
+            event,
+            "Duel.SendtoGrave(e:GetHandler(), REASON_EFFECT)",
+            "EFFECT_TYPE_TRIGGER_O",
+            "e:SetProperty(EFFECT_FLAG_DELAY)",
+            &[
+                act.clone(),
+                resp(-1),
+                resp(-1),
+                resp(1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+        );
     }
 }
 
@@ -6201,18 +7608,67 @@ fn a_to_grave_trigger_runs_after_its_card_is_sent_by_an_effect() {
 fn leaving_the_field_triggers_follow_the_operation_that_moves_the_card() {
     let act = resp(5);
     for (event, op) in [
-        ("EVENT_DESTROYED", "Duel.Destroy(e:GetHandler(), REASON_EFFECT)"),
-        ("EVENT_REMOVE", "Duel.Remove(e:GetHandler(), POS_FACEUP, REASON_EFFECT)"),
-        ("EVENT_TO_HAND", "Duel.SendtoHand(e:GetHandler(), nil, REASON_EFFECT)"),
-        ("EVENT_TO_DECK", "Duel.SendtoDeck(e:GetHandler(), nil, 2, REASON_EFFECT)"),
+        (
+            "EVENT_DESTROYED",
+            "Duel.Destroy(e:GetHandler(), REASON_EFFECT)",
+        ),
+        (
+            "EVENT_REMOVE",
+            "Duel.Remove(e:GetHandler(), POS_FACEUP, REASON_EFFECT)",
+        ),
+        (
+            "EVENT_TO_HAND",
+            "Duel.SendtoHand(e:GetHandler(), nil, REASON_EFFECT)",
+        ),
+        (
+            "EVENT_TO_DECK",
+            "Duel.SendtoDeck(e:GetHandler(), nil, 2, REASON_EFFECT)",
+        ),
     ] {
         let name: &'static str = Box::leak(format!("{event} f").into_boxed_str());
-        to_grave_trigger_scenario(name, event, op, "EFFECT_TYPE_TRIGGER_F", "", &[act.clone(), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+        to_grave_trigger_scenario(
+            name,
+            event,
+            op,
+            "EFFECT_TYPE_TRIGGER_F",
+            "",
+            &[
+                act.clone(),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+        );
         let name: &'static str = Box::leak(format!("{event} o delay").into_boxed_str());
         // a card that went to the hand or deck is offered through SELECT_CHAIN, not the yes/no prompt
         let hidden = event == "EVENT_TO_HAND" || event == "EVENT_TO_DECK";
         let take = if hidden { resp(0) } else { resp(1) };
-        to_grave_trigger_scenario(name, event, op, "EFFECT_TYPE_TRIGGER_O", "e:SetProperty(EFFECT_FLAG_DELAY)", &{ let mut r = vec![act.clone(), resp(-1), resp(-1), take, resp(-1), resp(-1), resp(-1), resp(-1)]; if hidden { r.pop(); } r });
+        to_grave_trigger_scenario(
+            name,
+            event,
+            op,
+            "EFFECT_TYPE_TRIGGER_O",
+            "e:SetProperty(EFFECT_FLAG_DELAY)",
+            &{
+                let mut r = vec![
+                    act.clone(),
+                    resp(-1),
+                    resp(-1),
+                    take,
+                    resp(-1),
+                    resp(-1),
+                    resp(-1),
+                    resp(-1),
+                ];
+                if hidden {
+                    r.pop();
+                }
+                r
+            },
+        );
     }
 }
 
@@ -6220,7 +7676,22 @@ fn leaving_the_field_triggers_follow_the_operation_that_moves_the_card() {
 fn single_triggers_on_move_events_fire_on_a_normal_summon() {
     for event in ["EVENT_MOVE"] {
         let name: &'static str = Box::leak(format!("summon {event}").into_boxed_str());
-        summon_event_scenario(name, event, "EFFECT_TYPE_TRIGGER_F", "", &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1), resp(-1), resp(-1)]);
+        summon_event_scenario(
+            name,
+            event,
+            "EFFECT_TYPE_TRIGGER_F",
+            "",
+            &[
+                resp(0),
+                vec![0, 0x04, 0],
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+        );
     }
 }
 
@@ -6256,9 +7727,18 @@ fn a_quick_effect_is_offered_in_phase_windows_and_activated_from_the_idle_list()
         name: "quick free chain",
         script: QUICK_SCRIPT,
         cards: &[MZONE0],
-        responses: &[resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(-1),
+            resp(-1),
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -6268,13 +7748,30 @@ fn quick_effects_of_both_players_chain_on_each_other() {
         name: "quick both sides",
         script: QUICK_SCRIPT,
         cards: &[MZONE0, OPP_MZONE],
-        responses: &[resp(-1), resp(-1), resp(-1), resp(-1), resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(5),
+            resp(0),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
-fn quick_variant(name: &'static str, extra: &'static str, cards: &'static [Card], responses: &[Vec<u8>]) {
+fn quick_variant(
+    name: &'static str,
+    extra: &'static str,
+    cards: &'static [Card],
+    responses: &[Vec<u8>],
+) {
     let script: &'static str = Box::leak(
         format!(
             "function s.initial_effect(c)
@@ -6287,31 +7784,99 @@ end"
         )
         .into_boxed_str(),
     );
-    run(&Scenario { name, script, cards, responses, expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name,
+        script,
+        cards,
+        responses,
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
 fn quick_effect_hint_timing_and_count_limit() {
     // hint timings put the effect in the `spe_count` of the phase windows it is hinted for
-    quick_variant("quick hint", "e1:SetHintTiming(TIMING_DRAW_PHASE, TIMING_STANDBY_PHASE)", &[MZONE0], &[resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    quick_variant(
+        "quick hint",
+        "e1:SetHintTiming(TIMING_DRAW_PHASE, TIMING_STANDBY_PHASE)",
+        &[MZONE0],
+        &[
+            resp(-1),
+            resp(-1),
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+    );
     // after its one activation the effect is neither listed in the windows nor the idle prompt
-    quick_variant("quick count limit", "e1:SetCountLimit(1)", &[MZONE0], &[resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), resp(-1)]);
+    quick_variant(
+        "quick count limit",
+        "e1:SetCountLimit(1)",
+        &[MZONE0],
+        &[
+            resp(-1),
+            resp(-1),
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(7),
+            resp(-1),
+            resp(-1),
+        ],
+    );
 }
 
 #[test]
 fn quick_effects_follow_the_damage_step_restrictions() {
     let m = || resp(-1);
-    let mut r = vec![m(), m(), m(), m(), resp(7), m(), m(), m(), m(), m(), m(), m(), resp(6), m(), m(), m(), resp(1), vec![2, 0, 0, 0, 1, 0, 0, 0, 0]];
+    let mut r = vec![
+        m(),
+        m(),
+        m(),
+        m(),
+        resp(7),
+        m(),
+        m(),
+        m(),
+        m(),
+        m(),
+        m(),
+        m(),
+        resp(6),
+        m(),
+        m(),
+        m(),
+        resp(1),
+        vec![2, 0, 0, 0, 1, 0, 0, 0, 0],
+    ];
     r.extend((0..14).map(|_| m()));
     quick_variant("quick battle", "", &[MZONE0, OPP_MZONE], &r);
 }
 
 #[test]
 fn a_quick_effect_activated_in_a_phase_window_restarts_the_window() {
-    quick_variant("quick in phase window", "e1:SetCountLimit(1)", &[MZONE0], &[resp(0), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    quick_variant(
+        "quick in phase window",
+        "e1:SetCountLimit(1)",
+        &[MZONE0],
+        &[resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
+    );
 }
 
-fn event_quick(name: &'static str, kind: &'static str, code: &'static str, extra: &'static str, cards: &'static [Card], responses: &[Vec<u8>]) {
+fn event_quick(
+    name: &'static str,
+    kind: &'static str,
+    code: &'static str,
+    extra: &'static str,
+    cards: &'static [Card],
+    responses: &[Vec<u8>],
+) {
     let script: &'static str = Box::leak(
         format!(
             "function s.initial_effect(c)
@@ -6324,17 +7889,38 @@ end"
         )
         .into_boxed_str(),
     );
-    run(&Scenario { name, script, cards, responses, expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name,
+        script,
+        cards,
+        responses,
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
-const HAND_MONSTER: Card = Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x8 };
+const HAND_MONSTER: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x02,
+    sequence: 0,
+    position: 0x8,
+};
 
 #[test]
 fn a_quick_effect_keyed_by_an_event_is_offered_when_it_is_raised() {
     let m = || resp(-1);
     let mut r = vec![resp(0), vec![0, 0x04, 0], m(), m(), m(), resp(0)];
     r.extend((0..4).map(|_| m()));
-    event_quick("quick on summon", "EFFECT_TYPE_QUICK_O", "EVENT_SUMMON_SUCCESS", "", &[HAND_MONSTER, OPP_MZONE], &r);
+    event_quick(
+        "quick on summon",
+        "EFFECT_TYPE_QUICK_O",
+        "EVENT_SUMMON_SUCCESS",
+        "",
+        &[HAND_MONSTER, OPP_MZONE],
+        &r,
+    );
 }
 
 #[test]
@@ -6342,10 +7928,24 @@ fn delayed_and_forced_quick_effects_keyed_by_an_event() {
     let m = || resp(-1);
     let mut r = vec![resp(0), vec![0, 0x04, 0], m(), m(), m(), resp(0)];
     r.extend((0..4).map(|_| m()));
-    event_quick("quick on summon delay", "EFFECT_TYPE_QUICK_O", "EVENT_SUMMON_SUCCESS", "e1:SetProperty(EFFECT_FLAG_DELAY)", &[HAND_MONSTER, OPP_MZONE], &r);
+    event_quick(
+        "quick on summon delay",
+        "EFFECT_TYPE_QUICK_O",
+        "EVENT_SUMMON_SUCCESS",
+        "e1:SetProperty(EFFECT_FLAG_DELAY)",
+        &[HAND_MONSTER, OPP_MZONE],
+        &r,
+    );
     let mut r = vec![resp(0), vec![0, 0x04, 0]];
     r.extend((0..6).map(|_| m()));
-    event_quick("quick f on summon", "EFFECT_TYPE_QUICK_F", "EVENT_SUMMON_SUCCESS", "", &[HAND_MONSTER, OPP_MZONE], &r);
+    event_quick(
+        "quick f on summon",
+        "EFFECT_TYPE_QUICK_F",
+        "EVENT_SUMMON_SUCCESS",
+        "",
+        &[HAND_MONSTER, OPP_MZONE],
+        &r,
+    );
 }
 
 const NEGATE_SCRIPT: &str = "function s.initial_effect(c)
@@ -6368,7 +7968,8 @@ fn a_quick_effect_on_chaining_negates_the_activation() {
         cards: &[MZONE0, OPP_MZONE],
         responses: &[resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b, 0x4b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -6389,7 +7990,8 @@ fn global_cannot_inactivate_blocks_the_negation() {
         cards: &[MZONE0, OPP_MZONE],
         responses: &[resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -6418,7 +8020,13 @@ end",
     });
 }
 
-fn negate_variant(name: &'static str, op: &'static str, e1_extra: &'static str, responses: &[Vec<u8>], expect: &'static [u8]) {
+fn negate_variant(
+    name: &'static str,
+    op: &'static str,
+    e1_extra: &'static str,
+    responses: &[Vec<u8>],
+    expect: &'static [u8],
+) {
     let script: &'static str = Box::leak(
         format!(
             "function s.initial_effect(c)
@@ -6436,14 +8044,46 @@ end"
         )
         .into_boxed_str(),
     );
-    run(&Scenario { name, script, cards: &[MZONE0, OPP_MZONE], responses, expect, activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name,
+        script,
+        cards: &[MZONE0, OPP_MZONE],
+        responses,
+        expect,
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
 fn negating_the_effect_disables_the_link_and_negating_restores_oath_counts() {
-    negate_variant("negate effect", "Duel.NegateEffect", "", &[resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)], &[0x0b, 0x4c]);
+    negate_variant(
+        "negate effect",
+        "Duel.NegateEffect",
+        "",
+        &[resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1)],
+        &[0x0b, 0x4c],
+    );
     // a once-per-turn effect (code-counted oath) can be activated again after its activation was negated
-    negate_variant("negate oath", "Duel.NegateActivation", "e1:SetCountLimit(1, id, EFFECT_COUNT_CODE_OATH)", &[resp(5), resp(0), resp(-1), resp(-1), resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1)], &[0x0b, 0x4b]);
+    negate_variant(
+        "negate oath",
+        "Duel.NegateActivation",
+        "e1:SetCountLimit(1, id, EFFECT_COUNT_CODE_OATH)",
+        &[
+            resp(5),
+            resp(0),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
+        &[0x0b, 0x4b],
+    );
 }
 
 #[test]
@@ -6483,13 +8123,29 @@ end"
         )
         .into_boxed_str(),
     );
-    run(&Scenario { name, script, cards: &[MZONE0, OPP_MZONE], responses, expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name,
+        script,
+        cards: &[MZONE0, OPP_MZONE],
+        responses,
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
 fn chain_limits_block_the_opponents_chaining() {
-    chain_limit_variant("chain limit", "Duel.SetChainLimit", &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)]);
-    chain_limit_variant("chain limit till end", "Duel.SetChainLimitTillChainEnd", &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)]);
+    chain_limit_variant(
+        "chain limit",
+        "Duel.SetChainLimit",
+        &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+    );
+    chain_limit_variant(
+        "chain limit till end",
+        "Duel.SetChainLimitTillChainEnd",
+        &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+    );
 }
 
 #[test]
@@ -6507,10 +8163,24 @@ end";
     run(&Scenario {
         name: "custom counters summon",
         script,
-        cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }],
-        responses: &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        cards: &[Card {
+            team: 0,
+            code: 0,
+            location: 0x02,
+            sequence: 0,
+            position: 0x8,
+        }],
+        responses: &[
+            resp(0),
+            vec![0, 0x04, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x3c],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
     let script: &'static str = "function s.initial_effect(c)
   Duel.AddCustomActivityCounter(1001, ACTIVITY_CHAIN, function(re, tp, cid) return false end)
@@ -6519,7 +8189,15 @@ end";
   e1:SetOperation(function(e, tp) Debug.Message('resolved', Duel.GetCustomActivityCount(1001, 0, ACTIVITY_CHAIN), Duel.GetCustomActivityCount(1001, 1, ACTIVITY_CHAIN)) end)
   c:RegisterEffect(e1)
 end";
-    run(&Scenario { name: "custom counters chain", script, cards: &[MZONE0], responses: &[resp(5), resp(-1), resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "custom counters chain",
+        script,
+        cards: &[MZONE0],
+        responses: &[resp(5), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
@@ -6578,21 +8256,41 @@ fn duel_change_position_turns_monsters_and_flips_them_up() {
   end)
   c:RegisterEffect(e1)
 end";
-    for (name, pos) in [("change pos faceup attack", 0x1u32), ("change pos facedown defense", 0x8), ("change pos faceup defense", 0x4)] {
+    for (name, pos) in [
+        ("change pos faceup attack", 0x1u32),
+        ("change pos facedown defense", 0x8),
+        ("change pos faceup defense", 0x4),
+    ] {
         run(&Scenario {
             name,
             script,
-            cards: &[MZONE0, Card { team: 1, code: 1, location: 0x04, sequence: 0, position: pos }],
+            cards: &[
+                MZONE0,
+                Card {
+                    team: 1,
+                    code: 1,
+                    location: 0x04,
+                    sequence: 0,
+                    position: pos,
+                },
+            ],
             responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
             expect: &[0x0b],
-            activations: None, draws: (0, 0),
+            activations: None,
+            draws: (0, 0),
         });
     }
 }
 
 #[test]
 fn discarding_and_shuffling_the_deck() {
-    let deck = |code: u32, sequence: u32| Card { team: 0, code, location: 0x01, sequence, position: 0x8 };
+    let deck = |code: u32, sequence: u32| Card {
+        team: 0,
+        code,
+        location: 0x01,
+        sequence,
+        position: 0x8,
+    };
     run(&Scenario {
         name: "discard deck",
         script: "function s.initial_effect(c)
@@ -6620,7 +8318,13 @@ end",
 
 #[test]
 fn duel_sendto_banishes_and_returns_cards_and_remove_cards_drops_them() {
-    let opp = |sequence: u32| Card { team: 1, code: 1, location: 0x04, sequence, position: 0x1 };
+    let opp = |sequence: u32| Card {
+        team: 1,
+        code: 1,
+        location: 0x04,
+        sequence,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "sendto",
         script: "function s.initial_effect(c)
@@ -6643,7 +8347,8 @@ end",
         cards: &[MZONE0, opp(0), opp(1), opp(2)],
         responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -6696,7 +8401,13 @@ end",
 
 #[test]
 fn hints_confirmations_and_possible_operation_info() {
-    let deck = |sequence: u32| Card { team: 0, code: 1, location: 0x01, sequence, position: 0x8 };
+    let deck = |sequence: u32| Card {
+        team: 0,
+        code: 1,
+        location: 0x01,
+        sequence,
+        position: 0x8,
+    };
     run(&Scenario {
         name: "hints and possible info",
         script: "function s.initial_effect(c)
@@ -6728,7 +8439,13 @@ end",
 
 #[test]
 fn revive_limit_unsummonable_and_spsummon_condition() {
-    let grave = Card { team: 0, code: 0, location: 0x10, sequence: 0, position: 0x1 };
+    let grave = Card {
+        team: 0,
+        code: 0,
+        location: 0x10,
+        sequence: 0,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "revive limit",
         script: "function s.initial_effect(c)
@@ -6787,7 +8504,13 @@ end",
 
 #[test]
 fn field_triggers_on_send_to_events_optional_and_non_delayed() {
-    let victim = Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 };
+    let victim = Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: 1,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "field send-to triggers",
         script: "function s.initial_effect(c)
@@ -6842,22 +8565,53 @@ fn get_control_until_the_end_phase_returns_the_monster() {
         name: "get control",
         script: CONTROL_SCRIPT,
         cards: &[MZONE0, OPP_MZONE],
-        responses: &[resp(5), resp(-1), resp(-1), vec![0, 0x04, 1], resp(0), resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), vec![1, 0x04, 0], resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            resp(-1),
+            resp(-1),
+            vec![0, 0x04, 1],
+            resp(0),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(7),
+            resp(-1),
+            vec![1, 0x04, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
 #[test]
 fn get_control_with_a_full_field_destroys_the_target_by_rule() {
-    let filler = |seq: u32| Card { team: 0, code: 1, location: 0x04, sequence: seq, position: 0x1 };
+    let filler = |seq: u32| Card {
+        team: 0,
+        code: 1,
+        location: 0x04,
+        sequence: seq,
+        position: 0x1,
+    };
     run(&Scenario {
         name: "get control full field",
         script: CONTROL_SCRIPT,
-        cards: &[MZONE0, filler(1), filler(2), filler(3), filler(4), OPP_MZONE],
+        cards: &[
+            MZONE0,
+            filler(1),
+            filler(2),
+            filler(3),
+            filler(4),
+            OPP_MZONE,
+        ],
         responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -6886,9 +8640,25 @@ fn phase_keyed_continuous_and_trigger_effects() {
         name: "phase events",
         script: PHASE_EVENTS_SCRIPT,
         cards: &[MZONE0],
-        responses: &[resp(1), resp(-1), resp(-1), resp(-1), resp(-1), resp(0), resp(-1), resp(-1), resp(-1), resp(-1), resp(7), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(0),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(7),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x46],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -7006,10 +8776,20 @@ fn a_level_effect_changes_the_tributes_an_ordinary_summon_needs() {
   c:RegisterEffect(e)
   Debug.Message('level', c:GetLevel(), c:GetOriginalLevel(), c:IsLevelAbove(7))
 end",
-        cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }, MZONE1],
+        cards: &[
+            Card {
+                team: 0,
+                code: 0,
+                location: 0x02,
+                sequence: 0,
+                position: 0x8,
+            },
+            MZONE1,
+        ],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -7146,14 +8926,41 @@ end",
 
 #[test]
 fn chain_destruction_real_card_is_offered_after_a_summon() {
-    run_with(&Scenario {
-        name: "chain destruction real",
-        script: "",
-        cards: &[Card { team: 0, code: 0, location: 0x08, sequence: 0, position: 0x8 }, Card { team: 0, code: 1, location: 0x02, sequence: 0, position: 0x8 }],
-        responses: &[resp(0), vec![0, 0x04, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
-        expect: &[0x0b],
-        activations: None, draws: (0, 0),
-    }, true, Some(1248895));
+    run_with(
+        &Scenario {
+            name: "chain destruction real",
+            script: "",
+            cards: &[
+                Card {
+                    team: 0,
+                    code: 0,
+                    location: 0x08,
+                    sequence: 0,
+                    position: 0x8,
+                },
+                Card {
+                    team: 0,
+                    code: 1,
+                    location: 0x02,
+                    sequence: 0,
+                    position: 0x8,
+                },
+            ],
+            responses: &[
+                resp(0),
+                vec![0, 0x04, 0],
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        Some(1248895),
+    );
 }
 
 #[test]
@@ -7237,9 +9044,17 @@ fn remain_field_keeps_a_resolved_spell_on_the_field() {
   c:RegisterEffect(e2)
 end",
         cards: &[SPELL_HAND],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b, 0x32, 0x46, 0x47, 0x49, 0x4a],
-        activations: Some(1), draws: (0, 0),
+        activations: Some(1),
+        draws: (0, 0),
     });
 }
 
@@ -7312,7 +9127,8 @@ end",
         cards: &[MZONE0],
         responses: &[resp(7), resp(-1)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -7341,7 +9157,8 @@ end",
         cards: &[SPELL_HAND],
         responses: &[resp(7), resp(-1)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -7398,7 +9215,8 @@ end",
         cards: &[MZONE0],
         responses: &[resp(7), resp(-1)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -7512,9 +9330,21 @@ fn disable_aura_sets_the_disabled_status_and_negates_effects() {
   c:RegisterEffect(e2)
 end",
         cards: &[MZONE0, OPP_MZONE],
-        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -7548,9 +9378,21 @@ fn immune_and_forbidden_effects_agree_with_the_oracle() {
   c:RegisterEffect(e2)
 end",
         cards: &[MZONE0, OPP_MZONE],
-        responses: &[resp(5), resp(-1), resp(-1), resp(-1), resp(-1), resp(5), resp(-1), resp(-1), resp(-1), resp(-1)],
+        responses: &[
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+            resp(-1),
+        ],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -7589,67 +9431,206 @@ end",
 
 #[test]
 fn xyz_summon_from_the_extra_deck_with_two_level_4_materials() {
-    run_with(&Scenario {
-        name: "xyz summon",
-        script: "",
-        cards: &[
-            Card { team: 0, code: 0, location: 0x40, sequence: 0, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
-            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 },
-        ],
-        responses: &[resp(1), vec![1,0,0,0,0,0,0,0], vec![1,0,0,0,0,0,0,0], vec![0, 0x04, 2], resp(1), resp(-1), resp(-1), resp(-1), resp(-1)],
-        expect: &[0x0b],
-        activations: None, draws: (0, 0),
-    }, true, Some(11398059));
+    run_with(
+        &Scenario {
+            name: "xyz summon",
+            script: "",
+            cards: &[
+                Card {
+                    team: 0,
+                    code: 0,
+                    location: 0x40,
+                    sequence: 0,
+                    position: 0x8,
+                },
+                Card {
+                    team: 0,
+                    code: 1,
+                    location: 0x04,
+                    sequence: 0,
+                    position: 0x1,
+                },
+                Card {
+                    team: 0,
+                    code: 1,
+                    location: 0x04,
+                    sequence: 1,
+                    position: 0x1,
+                },
+            ],
+            responses: &[
+                resp(1),
+                vec![1, 0, 0, 0, 0, 0, 0, 0],
+                vec![1, 0, 0, 0, 0, 0, 0, 0],
+                vec![0, 0x04, 2],
+                resp(1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        Some(11398059),
+    );
 }
 
 #[test]
 fn link_summon_from_the_extra_deck_with_two_materials() {
-    run_with(&Scenario {
-        name: "link summon",
-        script: "",
-        cards: &[
-            Card { team: 0, code: 0, location: 0x40, sequence: 0, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 },
-            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 },
-        ],
-        responses: &[resp(1), vec![1,0,0,0,0,0,0,0], vec![1,0,0,0,0,0,0,0], vec![0, 0x04, 2], resp(-1), resp(-1), resp(-1), resp(-1)],
-        expect: &[0x0b],
-        activations: None, draws: (0, 0),
-    }, true, Some(34989413));
+    run_with(
+        &Scenario {
+            name: "link summon",
+            script: "",
+            cards: &[
+                Card {
+                    team: 0,
+                    code: 0,
+                    location: 0x40,
+                    sequence: 0,
+                    position: 0x8,
+                },
+                Card {
+                    team: 0,
+                    code: 1,
+                    location: 0x04,
+                    sequence: 0,
+                    position: 0x1,
+                },
+                Card {
+                    team: 0,
+                    code: 1,
+                    location: 0x04,
+                    sequence: 1,
+                    position: 0x1,
+                },
+            ],
+            responses: &[
+                resp(1),
+                vec![1, 0, 0, 0, 0, 0, 0, 0],
+                vec![1, 0, 0, 0, 0, 0, 0, 0],
+                vec![0, 0x04, 2],
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        Some(34989413),
+    );
 }
 
 #[test]
 fn synchro_summon_from_the_extra_deck_with_a_tuner() {
-    run_with(&Scenario {
-        name: "synchro summon",
-        script: "",
-        cards: &[
-            Card { team: 0, code: 0, location: 0x40, sequence: 0, position: 0x8 },
-            Card { team: 0, code: 135598, location: 0x04, sequence: 0, position: 0x1 },
-            Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 },
-        ],
-        responses: &[resp(1), vec![1,0,0,0,0,0,0,0], vec![1,0,0,0,0,0,0,0], vec![0, 0x04, 2], resp(1), resp(-1), resp(-1), resp(-1), resp(-1)],
-        expect: &[0x0b],
-        activations: None, draws: (0, 0),
-    }, true, Some(26593852));
+    run_with(
+        &Scenario {
+            name: "synchro summon",
+            script: "",
+            cards: &[
+                Card {
+                    team: 0,
+                    code: 0,
+                    location: 0x40,
+                    sequence: 0,
+                    position: 0x8,
+                },
+                Card {
+                    team: 0,
+                    code: 135598,
+                    location: 0x04,
+                    sequence: 0,
+                    position: 0x1,
+                },
+                Card {
+                    team: 0,
+                    code: 1,
+                    location: 0x04,
+                    sequence: 1,
+                    position: 0x1,
+                },
+            ],
+            responses: &[
+                resp(1),
+                vec![1, 0, 0, 0, 0, 0, 0, 0],
+                vec![1, 0, 0, 0, 0, 0, 0, 0],
+                vec![0, 0x04, 2],
+                resp(1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        Some(26593852),
+    );
 }
 
 #[test]
 fn fusion_summon_by_polymerization_with_two_hand_materials() {
-    run_with(&Scenario {
-        name: "fusion summon",
-        script: "-- keep scripts: 24094653, 1641882",
-        cards: &[
-            Card { team: 0, code: 24094653, location: 0x02, sequence: 0, position: 0x8 },
-            Card { team: 0, code: 38142739, location: 0x02, sequence: 1, position: 0x8 },
-            Card { team: 0, code: 83464209, location: 0x02, sequence: 2, position: 0x8 },
-            Card { team: 0, code: 1641882, location: 0x40, sequence: 0, position: 0x8 },
-        ],
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0,0,0,0, 1,0,0,0, 0,0,0,0], vec![1,0,0,0,0,0,0,0], vec![1,0,0,0,0,0,0,0], vec![0, 0x04, 2], resp(1), resp(-1), resp(-1)],
-        expect: &[0x0b],
-        activations: None, draws: (0, 0),
-    }, true, None);
+    run_with(
+        &Scenario {
+            name: "fusion summon",
+            script: "-- keep scripts: 24094653, 1641882",
+            cards: &[
+                Card {
+                    team: 0,
+                    code: 24094653,
+                    location: 0x02,
+                    sequence: 0,
+                    position: 0x8,
+                },
+                Card {
+                    team: 0,
+                    code: 38142739,
+                    location: 0x02,
+                    sequence: 1,
+                    position: 0x8,
+                },
+                Card {
+                    team: 0,
+                    code: 83464209,
+                    location: 0x02,
+                    sequence: 2,
+                    position: 0x8,
+                },
+                Card {
+                    team: 0,
+                    code: 1641882,
+                    location: 0x40,
+                    sequence: 0,
+                    position: 0x8,
+                },
+            ],
+            responses: &[
+                resp(5),
+                vec![0, 0x08, 0],
+                resp(-1),
+                resp(-1),
+                vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+                vec![1, 0, 0, 0, 0, 0, 0, 0],
+                vec![1, 0, 0, 0, 0, 0, 0, 0],
+                vec![0, 0x04, 2],
+                resp(1),
+                resp(-1),
+                resp(-1),
+            ],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
 }
 
 // ---- Trap Monsters: `EFFECT_DISABLE_TRAPMONSTER`, control changes and the zone-choice prompts of `RefreshLoc` ----
@@ -7683,15 +9664,41 @@ end"
 /// The synthetic card in the hand of team 0, the Trap in the hand of `owner`, and `extra`.
 fn trap_cards(owner: u8, extra: &[Card]) -> &'static [Card] {
     let mut cards = vec![
-        Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 },
-        Card { team: owner, code: TRAP_CODE, location: 0x02, sequence: 1, position: 0x8 },
+        Card {
+            team: 0,
+            code: 0,
+            location: 0x02,
+            sequence: 0,
+            position: 0x8,
+        },
+        Card {
+            team: owner,
+            code: TRAP_CODE,
+            location: 0x02,
+            sequence: 1,
+            position: 0x8,
+        },
     ];
-    cards.extend(extra.iter().map(|c| Card { team: c.team, code: c.code, location: c.location, sequence: c.sequence, position: c.position }));
+    cards.extend(extra.iter().map(|c| Card {
+        team: c.team,
+        code: c.code,
+        location: c.location,
+        sequence: c.sequence,
+        position: c.position,
+    }));
     Box::leak(cards.into_boxed_slice())
 }
 
 fn full_spell_zone(team: u8) -> Vec<Card> {
-    (0..5).map(|sequence| Card { team, code: 1, location: 0x08, sequence, position: 0x8 }).collect()
+    (0..5)
+        .map(|sequence| Card {
+            team,
+            code: 1,
+            location: 0x08,
+            sequence,
+            position: 0x8,
+        })
+        .collect()
 }
 
 const DISABLE_TRAPMONSTER: &str = "local e3 = Effect.CreateEffect(me)
@@ -7701,27 +9708,69 @@ const DISABLE_TRAPMONSTER: &str = "local e3 = Effect.CreateEffect(me)
 #[test]
 fn disable_trapmonster_returns_the_trap_monster_to_the_spell_trap_zone() {
     let script = trap_monster_script(0, 0, DISABLE_TRAPMONSTER);
-    run(&Scenario { name: "disable trapmonster", script, cards: trap_cards(0, &[]), responses: &[vec![0, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "disable trapmonster",
+        script,
+        cards: trap_cards(0, &[]),
+        responses: &[vec![0, 0x04, 0], resp(7)],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
 fn disable_trapmonster_of_the_opponents_monster_returns_it_to_their_zone() {
     let script = trap_monster_script(1, 1, DISABLE_TRAPMONSTER);
-    run(&Scenario { name: "disable trapmonster opponent", script, cards: trap_cards(1, &[]), responses: &[vec![1, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "disable trapmonster opponent",
+        script,
+        cards: trap_cards(1, &[]),
+        responses: &[vec![1, 0x04, 0], resp(7)],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 /// `DUEL_TRAP_MONSTERS_NOT_USE_ZONE`: the Trap Monster needs a free Spell/Trap Zone to return to, which it is asked for.
 #[test]
 fn disable_trapmonster_without_zone_reservation_asks_for_the_zone() {
     let script = trap_monster_script(0, 0, DISABLE_TRAPMONSTER);
-    run_full(&Scenario { name: "disable trapmonster notusezone", script, cards: trap_cards(0, &[]), responses: &[vec![0, 0x04, 0], vec![0, 0x08, 2], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, false, None, 0x100_0000 | 0x8000);
+    run_full(
+        &Scenario {
+            name: "disable trapmonster notusezone",
+            script,
+            cards: trap_cards(0, &[]),
+            responses: &[vec![0, 0x04, 0], vec![0, 0x08, 2], resp(7)],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        false,
+        None,
+        0x100_0000 | 0x8000,
+    );
 }
 
 /// With every Spell/Trap Zone taken the Trap Monster is sent to the Graveyard.
 #[test]
 fn disable_trapmonster_without_a_free_zone_sends_it_to_the_graveyard() {
     let script = trap_monster_script(0, 0, DISABLE_TRAPMONSTER);
-    run_full(&Scenario { name: "disable trapmonster full", script, cards: trap_cards(0, &full_spell_zone(0)), responses: &[vec![0, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, false, None, 0x100_0000 | 0x8000);
+    run_full(
+        &Scenario {
+            name: "disable trapmonster full",
+            script,
+            cards: trap_cards(0, &full_spell_zone(0)),
+            responses: &[vec![0, 0x04, 0], resp(7)],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        false,
+        None,
+        0x100_0000 | 0x8000,
+    );
 }
 
 /// Two Trap Monsters and one free zone: the player chooses which one goes back; the other goes to the Graveyard.
@@ -7748,13 +9797,50 @@ fn disable_trapmonster_with_too_few_zones_asks_which_ones_stay() {
   Duel.RegisterEffect(e2, 0)
 end";
     let mut cards = vec![
-        Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 },
-        Card { team: 0, code: TRAP_CODE, location: 0x02, sequence: 1, position: 0x8 },
-        Card { team: 0, code: TRAP_CODE, location: 0x02, sequence: 2, position: 0x8 },
+        Card {
+            team: 0,
+            code: 0,
+            location: 0x02,
+            sequence: 0,
+            position: 0x8,
+        },
+        Card {
+            team: 0,
+            code: TRAP_CODE,
+            location: 0x02,
+            sequence: 1,
+            position: 0x8,
+        },
+        Card {
+            team: 0,
+            code: TRAP_CODE,
+            location: 0x02,
+            sequence: 2,
+            position: 0x8,
+        },
     ];
     cards.extend(full_spell_zone(0).into_iter().take(4));
     let cards: &'static [Card] = Box::leak(cards.into_boxed_slice());
-    run_full(&Scenario { name: "disable trapmonster choose", script, cards, responses: &[vec![0, 0x04, 0], vec![0, 0x04, 1], vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], vec![0, 0x08, 4], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, true, None, 0x100_0000 | 0x8000);
+    run_full(
+        &Scenario {
+            name: "disable trapmonster choose",
+            script,
+            cards,
+            responses: &[
+                vec![0, 0x04, 0],
+                vec![0, 0x04, 1],
+                vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+                vec![0, 0x08, 4],
+                resp(7),
+            ],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+        0x100_0000 | 0x8000,
+    );
 }
 
 const GET_CONTROL_OF_TRAP: &str = "Debug.Message('can', tc:IsControlerCanBeChanged(), tc:IsAbleToChangeControler())
@@ -7763,13 +9849,34 @@ const GET_CONTROL_OF_TRAP: &str = "Debug.Message('can', tc:IsControlerCanBeChang
 #[test]
 fn a_trap_monster_changes_control_while_a_spell_trap_zone_is_free() {
     let script = trap_monster_script(1, 1, GET_CONTROL_OF_TRAP);
-    run(&Scenario { name: "control trap monster", script, cards: trap_cards(1, &[]), responses: &[vec![1, 0x04, 0], vec![0, 0x04, 0], vec![0, 0x08, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "control trap monster",
+        script,
+        cards: trap_cards(1, &[]),
+        responses: &[
+            vec![1, 0x04, 0],
+            vec![0, 0x04, 0],
+            vec![0, 0x08, 0],
+            resp(7),
+        ],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
 fn a_trap_monster_cannot_change_control_without_a_free_spell_trap_zone() {
     let script = trap_monster_script(1, 1, GET_CONTROL_OF_TRAP);
-    run(&Scenario { name: "control trap monster full", script, cards: trap_cards(1, &full_spell_zone(0)), responses: &[vec![1, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "control trap monster full",
+        script,
+        cards: trap_cards(1, &full_spell_zone(0)),
+        responses: &[vec![1, 0x04, 0], resp(7)],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
@@ -7777,9 +9884,32 @@ fn a_trap_monster_can_be_swapped_for_a_monster() {
     let after = "local mine = Duel.GetFieldGroup(0, LOCATION_MZONE, 0):GetFirst()
     Debug.Message('swap', Duel.SwapControl(tc, mine), tc:GetControler(), tc:GetLocation(), tc:GetSequence(), mine:GetControler(), mine:GetSequence())";
     let script = trap_monster_script(1, 1, after);
-    let cards = trap_cards(1, &[Card { team: 0, code: 1, location: 0x04, sequence: 1, position: 0x1 }]);
+    let cards = trap_cards(
+        1,
+        &[Card {
+            team: 0,
+            code: 1,
+            location: 0x04,
+            sequence: 1,
+            position: 0x1,
+        }],
+    );
     // the swap asks both players for the new zones
-    run(&Scenario { name: "swap trap monster", script, cards, responses: &[vec![1, 0x04, 0], vec![1, 0x04, 2], vec![0, 0x04, 3], vec![0, 0x08, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "swap trap monster",
+        script,
+        cards,
+        responses: &[
+            vec![1, 0x04, 0],
+            vec![1, 0x04, 2],
+            vec![0, 0x04, 3],
+            vec![0, 0x08, 0],
+            resp(7),
+        ],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 const RETURN_TRAP_MONSTER: &str = "Debug.Message('rm', Duel.Remove(tc, POS_FACEUP, REASON_EFFECT+REASON_TEMPORARY), tc:GetLocation(), tc:GetType(), tc:IsReason(REASON_TEMPORARY))
@@ -7790,19 +9920,48 @@ const RETURN_TRAP_MONSTER: &str = "Debug.Message('rm', Duel.Remove(tc, POS_FACEU
 fn return_to_field_of_a_temporarily_banished_trap_monster() {
     let script = trap_monster_script(0, 0, RETURN_TRAP_MONSTER);
     // the plain Trap comes back to its Monster Zone and is sent to the Graveyard
-    run(&Scenario { name: "return trap monster", script, cards: trap_cards(0, &[]), responses: &[vec![0, 0x04, 0], vec![0, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "return trap monster",
+        script,
+        cards: trap_cards(0, &[]),
+        responses: &[vec![0, 0x04, 0], vec![0, 0x04, 0], resp(7)],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
 fn return_to_field_of_a_trap_monster_without_zone_reservation() {
     let script = trap_monster_script(0, 0, RETURN_TRAP_MONSTER);
-    run_full(&Scenario { name: "return trap monster notusezone", script, cards: trap_cards(0, &[]), responses: &[vec![0, 0x04, 0], vec![0, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, false, None, 0x100_0000 | 0x8000);
+    run_full(
+        &Scenario {
+            name: "return trap monster notusezone",
+            script,
+            cards: trap_cards(0, &[]),
+            responses: &[vec![0, 0x04, 0], vec![0, 0x04, 0], resp(7)],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        false,
+        None,
+        0x100_0000 | 0x8000,
+    );
 }
 
 #[test]
 fn return_to_field_of_a_trap_monster_of_the_opponent() {
     let script = trap_monster_script(1, 1, RETURN_TRAP_MONSTER);
-    run(&Scenario { name: "return trap monster opponent", script, cards: trap_cards(1, &[]), responses: &[vec![1, 0x04, 0], vec![1, 0x04, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "return trap monster opponent",
+        script,
+        cards: trap_cards(1, &[]),
+        responses: &[vec![1, 0x04, 0], vec![1, 0x04, 0], resp(7)],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 // ---- `RefreshLoc`: zone choices of `EFFECT_DISABLE_FIELD` and the extra-zone effects, and the 3-column `used_location` ----
@@ -7823,7 +9982,13 @@ end"
     Box::leak(script.into_boxed_str())
 }
 
-const REFRESH_CARD: Card = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
+const REFRESH_CARD: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x02,
+    sequence: 0,
+    position: 0x8,
+};
 
 #[test]
 fn a_disable_field_effect_with_an_operation_asks_for_its_zone() {
@@ -7833,7 +9998,15 @@ fn a_disable_field_effect_with_an_operation_asks_for_its_zone() {
     e:SetOperation(function(e, tp) return Duel.SelectDisableField(tp, 1, LOCATION_MZONE, LOCATION_MZONE, 0) end)
     Duel.RegisterEffect(e, 0)",
     );
-    run(&Scenario { name: "disable field operation", script, cards: &[REFRESH_CARD], responses: &[vec![0, 0x04, 2], resp(7)], expect: &[0x0b, 0x18, 0x38], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "disable field operation",
+        script,
+        cards: &[REFRESH_CARD],
+        responses: &[vec![0, 0x04, 2], resp(7)],
+        expect: &[0x0b, 0x18, 0x38],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
@@ -7843,7 +10016,15 @@ fn a_disable_field_effect_without_a_value_disables_a_default_zone() {
     e:SetType(EFFECT_TYPE_FIELD) e:SetCode(EFFECT_DISABLE_FIELD)
     Duel.RegisterEffect(e, 0)",
     );
-    run(&Scenario { name: "disable field default", script, cards: &[REFRESH_CARD], responses: &[resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "disable field default",
+        script,
+        cards: &[REFRESH_CARD],
+        responses: &[resp(7)],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
@@ -7853,7 +10034,15 @@ fn an_extra_monster_zone_effect_asks_for_the_zones_it_reserves() {
     e:SetType(EFFECT_TYPE_FIELD) e:SetCode(EFFECT_USE_EXTRA_MZONE) e:SetValue(2)
     Duel.RegisterEffect(e, 0)",
     );
-    run(&Scenario { name: "extra mzone prompt", script, cards: &[REFRESH_CARD], responses: &[vec![0, 0x04, 1, 0, 0x04, 3], resp(7)], expect: &[0x0b, 0x18, 0x38], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "extra mzone prompt",
+        script,
+        cards: &[REFRESH_CARD],
+        responses: &[vec![0, 0x04, 1, 0, 0x04, 3], resp(7)],
+        expect: &[0x0b, 0x18, 0x38],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
@@ -7863,14 +10052,35 @@ fn an_extra_spell_trap_zone_effect_asks_for_the_zones_it_reserves() {
     e:SetType(EFFECT_TYPE_FIELD) e:SetCode(EFFECT_USE_EXTRA_SZONE) e:SetValue(1)
     Duel.RegisterEffect(e, 0)",
     );
-    run(&Scenario { name: "extra szone prompt", script, cards: &[REFRESH_CARD], responses: &[vec![0, 0x08, 4], resp(7)], expect: &[0x0b, 0x18, 0x38], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "extra szone prompt",
+        script,
+        cards: &[REFRESH_CARD],
+        responses: &[vec![0, 0x08, 4], resp(7)],
+        expect: &[0x0b, 0x18, 0x38],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 /// `DUEL_3_COLUMNS_FIELD` (Speed Duel): `RefreshLoc` marks the outer columns as used.
 #[test]
 fn the_three_column_field_marks_its_outer_zones_as_used() {
     let script = refresh_loc_script("");
-    run_full(&Scenario { name: "three columns", script, cards: &[REFRESH_CARD], responses: &[resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, false, None, 0x100_0000 | 0x40_0000);
+    run_full(
+        &Scenario {
+            name: "three columns",
+            script,
+            cards: &[REFRESH_CARD],
+            responses: &[resp(7)],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        false,
+        None,
+        0x100_0000 | 0x40_0000,
+    );
 }
 
 /// `ChangePos` of Trap Monsters to face-down with fewer free Spell/Trap Zones than monsters: the player chooses which go to the Graveyard.
@@ -7894,16 +10104,69 @@ fn turning_trap_monsters_face_down_with_too_few_zones_asks_which_go_to_the_grave
 end";
     let cards: &'static [Card] = Box::leak(
         vec![
-            Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 },
-            Card { team: 0, code: TRAP_CODE, location: 0x02, sequence: 1, position: 0x8 },
-            Card { team: 0, code: TRAP_CODE, location: 0x02, sequence: 2, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x08, sequence: 2, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x08, sequence: 3, position: 0x8 },
-            Card { team: 0, code: 1, location: 0x08, sequence: 4, position: 0x8 },
+            Card {
+                team: 0,
+                code: 0,
+                location: 0x02,
+                sequence: 0,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: TRAP_CODE,
+                location: 0x02,
+                sequence: 1,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: TRAP_CODE,
+                location: 0x02,
+                sequence: 2,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x08,
+                sequence: 2,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x08,
+                sequence: 3,
+                position: 0x8,
+            },
+            Card {
+                team: 0,
+                code: 1,
+                location: 0x08,
+                sequence: 4,
+                position: 0x8,
+            },
         ]
         .into_boxed_slice(),
     );
-    run_with(&Scenario { name: "trap monsters face-down choose", script, cards, responses: &[vec![0, 0x04, 0], vec![0, 0x04, 1], vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], resp(7)], expect: &[0x0b], activations: None, draws: (0, 0) }, true, None);
+    run_with(
+        &Scenario {
+            name: "trap monsters face-down choose",
+            script,
+            cards,
+            responses: &[
+                vec![0, 0x04, 0],
+                vec![0, 0x04, 1],
+                vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+                resp(7),
+            ],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
 }
 
 #[test]
@@ -7967,7 +10230,16 @@ fn a_limit_set_procedure_replaces_the_ordinary_set() {
   end)
   Duel.RegisterEffect(e3, 0)
 end",
-            cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }, MZONE1],
+            cards: &[
+                Card {
+                    team: 0,
+                    code: 0,
+                    location: 0x02,
+                    sequence: 0,
+                    position: 0x8,
+                },
+                MZONE1,
+            ],
             responses: &[resp(3), vec![0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]],
             expect: &[0x0b, 0x02],
             activations: None,
@@ -7981,10 +10253,31 @@ end",
 // ---- `EFFECT_REVERSE_DECK` and `Card.ReverseInDeck`: the deck-top messages ----
 
 fn reverse_deck_cards() -> &'static [Card] {
-    let mut cards = vec![SPELL_HAND, Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 }];
+    let mut cards = vec![
+        SPELL_HAND,
+        Card {
+            team: 0,
+            code: 1,
+            location: 0x02,
+            sequence: 1,
+            position: 0x8,
+        },
+    ];
     for sequence in 0..5 {
-        cards.push(Card { team: 0, code: 1, location: 0x01, sequence, position: 0x8 });
-        cards.push(Card { team: 1, code: 1, location: 0x01, sequence, position: 0x8 });
+        cards.push(Card {
+            team: 0,
+            code: 1,
+            location: 0x01,
+            sequence,
+            position: 0x8,
+        });
+        cards.push(Card {
+            team: 1,
+            code: 1,
+            location: 0x01,
+            sequence,
+            position: 0x8,
+        });
     }
     Box::leak(cards.into_boxed_slice())
 }
@@ -8023,7 +10316,15 @@ fn a_reversed_deck_shows_its_top_card_after_every_change() {
     Debug.Message('grave', Duel.SendtoGrave(Duel.GetDecktopGroup(1 - tp, 1), REASON_EFFECT))
     Debug.Message('hand', Duel.SendtoHand(Duel.GetDecktopGroup(tp, 1), nil, REASON_EFFECT))";
     let script = reverse_deck_script(REVERSE_DECK_EFFECT, body);
-    run(&Scenario { name: "reverse deck", script, cards: reverse_deck_cards(), responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)], expect: &[0x0b, 0x25, 0x26], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "reverse deck",
+        script,
+        cards: reverse_deck_cards(),
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x25, 0x26],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 #[test]
@@ -8037,7 +10338,15 @@ fn a_card_turned_face_up_in_the_deck_shows_the_top() {
     Debug.Message('todeck', Duel.SendtoDeck(hd, nil, SEQ_DECKTOP, REASON_EFFECT))
     Debug.Message('rev', Duel.GetDecktopGroup(tp, 1):GetFirst():IsPosition(POS_FACEUP_DEFENSE))";
     let script = reverse_deck_script(prepare, body);
-    run(&Scenario { name: "reverse in deck", script, cards: reverse_deck_cards(), responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)], expect: &[0x0b, 0x26], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "reverse in deck",
+        script,
+        cards: reverse_deck_cards(),
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b, 0x26],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 // ---- `DUEL_SIMPLE_AI`: the opponent answers the card, position and zone prompts itself ----
@@ -8066,9 +10375,29 @@ fn the_simple_ai_answers_card_position_and_zone_prompts() {
   end)
   c:RegisterEffect(e1)
 end";
-    let hand = |sequence| Card { team: 1, code: 1, location: 0x02, sequence, position: 0x8 };
-    let cards: &'static [Card] = Box::leak(vec![SPELL_HAND, hand(0), hand(1), hand(2)].into_boxed_slice());
-    run_full(&Scenario { name: "simple ai", script, cards, responses: &[resp(5), vec![0, 0x08, 0], resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) }, false, None, 0x100_0000 | 0x40);
+    let hand = |sequence| Card {
+        team: 1,
+        code: 1,
+        location: 0x02,
+        sequence,
+        position: 0x8,
+    };
+    let cards: &'static [Card] =
+        Box::leak(vec![SPELL_HAND, hand(0), hand(1), hand(2)].into_boxed_slice());
+    run_full(
+        &Scenario {
+            name: "simple ai",
+            script,
+            cards,
+            responses: &[resp(5), vec![0, 0x08, 0], resp(-1)],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 0),
+        },
+        false,
+        None,
+        0x100_0000 | 0x40,
+    );
 }
 
 // ---- field effects whose range includes the hand ----
@@ -8104,7 +10433,21 @@ fn a_continuous_field_effect_in_the_hand_listens_to_events() {
   e3:SetOperation(function(e, tp) Debug.Message('main1', e:GetHandler():GetLocation()) end)
   c:RegisterEffect(e3)",
     );
-    let deck = Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 };
+    let deck = Card {
+        team: 0,
+        code: 1,
+        location: 0x01,
+        sequence: 0,
+        position: 0x8,
+    };
     let cards: &'static [Card] = Box::leak(vec![SPELL_HAND, deck].into_boxed_slice());
-    run(&Scenario { name: "hand continuous", script, cards, responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)], expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name: "hand continuous",
+        script,
+        cards,
+        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1)],
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }

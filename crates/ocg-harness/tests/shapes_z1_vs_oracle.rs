@@ -7,11 +7,35 @@
 mod common;
 use common::*;
 
-const SPELL_HAND: Card = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
-const MZONE0: Card = Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 };
-const HAND1: Card = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 };
+const SPELL_HAND: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x02,
+    sequence: 0,
+    position: 0x8,
+};
+const MZONE0: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x04,
+    sequence: 0,
+    position: 0x1,
+};
+const HAND1: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x02,
+    sequence: 1,
+    position: 0x8,
+};
 /// Blue-Eyes White Dragon: a Level 8 Normal Monster that needs two Tributes.
-const BIG_HAND: Card = Card { team: 0, code: 89_631_139, location: 0x02, sequence: 2, position: 0x8 };
+const BIG_HAND: Card = Card {
+    team: 0,
+    code: 89_631_139,
+    location: 0x02,
+    sequence: 2,
+    position: 0x8,
+};
 
 /// A Normal Spell whose activation runs `body` (`e`, `tp` and `c` in scope).
 fn spell_script(body: &str) -> &'static str {
@@ -47,7 +71,15 @@ fn plain() -> Vec<Vec<u8>> {
 }
 
 fn scenario(name: &'static str, body: &str, list: Vec<Card>, resp_list: Vec<Vec<u8>>) {
-    run(&Scenario { name, script: spell_script(body), cards: cards(list), responses: responses(resp_list), expect: &[0x0b], activations: None, draws: (0, 0) });
+    run(&Scenario {
+        name,
+        script: spell_script(body),
+        cards: cards(list),
+        responses: responses(resp_list),
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 // ---- EFFECT_SPSUMMON_COST with EFFECT_FLAG_SINGLE_RANGE ----
@@ -79,8 +111,18 @@ fn ranged_spsummon_cost_applies_only_in_its_range() {
         v.push(AUTO_PASS.to_vec());
         v
     };
-    scenario("spsummon cost paid", &spsummon_cost_body("true"), vec![SPELL_HAND, HAND1], answers(2));
-    scenario("spsummon cost refused", &spsummon_cost_body("false"), vec![SPELL_HAND, HAND1], answers(1));
+    scenario(
+        "spsummon cost paid",
+        &spsummon_cost_body("true"),
+        vec![SPELL_HAND, HAND1],
+        answers(2),
+    );
+    scenario(
+        "spsummon cost refused",
+        &spsummon_cost_body("false"),
+        vec![SPELL_HAND, HAND1],
+        answers(1),
+    );
 }
 
 // ---- quick effects and field triggers on script-raised events ----
@@ -97,7 +139,18 @@ fn quick_effect_on_a_custom_event() {
     h:RegisterEffect(e)
     Duel.RaiseEvent(c, EVENT_CUSTOM+1234, e1, 0, tp, tp, 5)";
     // the condition runs in both cores; the quick effect is not offered at a chain window opened by the raise
-    scenario("quick custom event", body, vec![SPELL_HAND, HAND1], vec![resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), AUTO_PASS.to_vec()]);
+    scenario(
+        "quick custom event",
+        body,
+        vec![SPELL_HAND, HAND1],
+        vec![
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            AUTO_PASS.to_vec(),
+        ],
+    );
 }
 
 #[test]
@@ -112,7 +165,12 @@ fn field_trigger_on_a_card_id_sized_event() {
     mz:RegisterEffect(e)
     Duel.RaiseEvent(c, 73734821, e1, 0, tp, tp, 3)
     Duel.RaiseEvent(c, 73734821, e1, 0, tp, tp, 4)";
-    scenario("field trigger id event", body, vec![SPELL_HAND, MZONE0], plain());
+    scenario(
+        "field trigger id event",
+        body,
+        vec![SPELL_HAND, MZONE0],
+        plain(),
+    );
 }
 
 // ---- a ranged single continuous / trigger effect ----
@@ -132,7 +190,12 @@ fn ranged_single_continuous_effect_runs_only_in_its_range() {
     reg(LOCATION_GRAVE, 'grave')
     Debug.Message('pos', Duel.ChangePosition(mz, POS_FACEUP_DEFENSE))
     Debug.Message('pos', Duel.ChangePosition(mz, POS_FACEUP_ATTACK))";
-    scenario("ranged single continuous", body, vec![SPELL_HAND, MZONE0], plain());
+    scenario(
+        "ranged single continuous",
+        body,
+        vec![SPELL_HAND, MZONE0],
+        plain(),
+    );
 }
 
 #[test]
@@ -145,7 +208,12 @@ fn ranged_single_trigger_effect_runs_only_in_its_range() {
     e:SetOperation(function(e2, tp2, eg, ep, ev) Debug.Message('ranged trigger', tp2) end)
     mz:RegisterEffect(e)
     Debug.Message('pos', Duel.ChangePosition(mz, POS_FACEUP_DEFENSE))";
-    scenario("ranged single trigger", body, vec![SPELL_HAND, MZONE0], plain());
+    scenario(
+        "ranged single trigger",
+        body,
+        vec![SPELL_HAND, MZONE0],
+        plain(),
+    );
 }
 
 // ---- EFFECT_SWAP_ATTACK_FINAL / EFFECT_SWAP_DEFENSE_FINAL ----
@@ -183,7 +251,12 @@ fn decrease_tribute_set_aura() {
     e:SetValue(0x20002)
     mz:RegisterEffect(e)
     Debug.Message('after', big:IsMSetable(false, nil))";
-    scenario("decrease tribute set", body, vec![SPELL_HAND, MZONE0, BIG_HAND], plain());
+    scenario(
+        "decrease tribute set",
+        body,
+        vec![SPELL_HAND, MZONE0, BIG_HAND],
+        plain(),
+    );
 }
 
 #[test]
@@ -198,7 +271,12 @@ fn cannot_to_grave_as_cost_aura() {
     mz:RegisterEffect(e)
     Debug.Message('after', h:IsAbleToGraveAsCost())
     Debug.Message('discard cost', Duel.SendtoGrave(h, REASON_COST))";
-    scenario("cannot to grave as cost", body, vec![SPELL_HAND, MZONE0, HAND1], plain());
+    scenario(
+        "cannot to grave as cost",
+        body,
+        vec![SPELL_HAND, MZONE0, HAND1],
+        plain(),
+    );
 }
 
 // ---- a summon-conditional property on a field aura ----
@@ -217,7 +295,12 @@ fn field_attribute_change_with_a_summon_condition() {
     Debug.Message('fusion', mz:GetAttribute(c, MATERIAL_FUSION, tp), mz:GetAttribute(c, MATERIAL_FUSION, 1-tp))
     Debug.Message('link', mz:GetAttribute(c, MATERIAL_LINK, tp))
     Debug.Message('plain again', mz:GetAttribute())";
-    scenario("field attribute operation", body, vec![SPELL_HAND, MZONE0], plain());
+    scenario(
+        "field attribute operation",
+        body,
+        vec![SPELL_HAND, MZONE0],
+        plain(),
+    );
 }
 
 // ---- global effects: timing markers, level overrides, material restrictions ----
@@ -232,7 +315,12 @@ fn global_trap_act_in_hand_with_a_chain_reset() {
     e:SetDescription(aux and 0 or 0)
     Duel.RegisterEffect(e, tp)
     Debug.Message('affected', h:IsHasEffect(EFFECT_TRAP_ACT_IN_HAND) ~= nil)";
-    scenario("global trap act in hand", body, vec![SPELL_HAND, HAND1], plain());
+    scenario(
+        "global trap act in hand",
+        body,
+        vec![SPELL_HAND, HAND1],
+        plain(),
+    );
 }
 
 #[test]
@@ -259,7 +347,12 @@ fn global_xyz_level_and_material_restrictions() {
     e3:SetCode(EFFECT_CANNOT_BE_SYNCHRO_MATERIAL)
     Duel.RegisterEffect(e3, tp)
     Debug.Message('synchro material', mz:IsCanBeSynchroMaterial(c))";
-    scenario("global xyz level and materials", body, vec![SPELL_HAND, MZONE0], plain());
+    scenario(
+        "global xyz level and materials",
+        body,
+        vec![SPELL_HAND, MZONE0],
+        plain(),
+    );
 }
 
 // ---- Duel.GetTurnCount(player) ----

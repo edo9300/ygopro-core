@@ -5,7 +5,13 @@ mod common;
 use common::*;
 
 const fn card(team: u8, code: u32, location: u32, sequence: u32, position: u32) -> Card {
-    Card { team, code, location, sequence, position }
+    Card {
+        team,
+        code,
+        location,
+        sequence,
+        position,
+    }
 }
 
 #[test]
@@ -50,8 +56,13 @@ end",
     // The order is address-dependent in the oracle (the pointer hash of an `unordered_map`): when two effects of the card land in
     // one bucket the oracle's order is not newest-first. So the port must match in most tries (newest-first is the common
     // case); an oldest-first port matches only in the rare tries with a collision.
-    let passes = (0..12).filter(|_| std::panic::catch_unwind(|| run(&scenario)).is_ok()).count();
-    assert!(passes >= 8, "the port matched the oracle's remove-hint order in only {passes} of 12 tries");
+    let passes = (0..12)
+        .filter(|_| std::panic::catch_unwind(|| run(&scenario)).is_ok())
+        .count();
+    assert!(
+        passes >= 8,
+        "the port matched the oracle's remove-hint order in only {passes} of 12 tries"
+    );
 }
 
 #[test]

@@ -5,9 +5,21 @@
 mod common;
 use common::*;
 
-const SPELL_HAND: Card = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
+const SPELL_HAND: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x02,
+    sequence: 0,
+    position: 0x8,
+};
 const fn card(team: u8, code: u32, location: u32, sequence: u32, position: u32) -> Card {
-    Card { team, code, location, sequence, position }
+    Card {
+        team,
+        code,
+        location,
+        sequence,
+        position,
+    }
 }
 
 #[test]
@@ -40,7 +52,8 @@ end",
         cards: &[SPELL_HAND, card(0, 1, 0x04, 0, 0x1)],
         responses: &[resp(5), vec![0, 0x08, 0], vec![0xfe]],
         expect: &[0x0b, 0x65, 0x66],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -152,11 +165,23 @@ fn resetting_a_unique_check_effect_clears_the_unique_state() {
   end)
   c:RegisterEffect(e1)
 end",
-        cards: &[SPELL_HAND, card(0, 1, 0x04, 0, 0x1), card(0, 1, 0x04, 1, 0x1)],
+        cards: &[
+            SPELL_HAND,
+            card(0, 1, 0x04, 0, 0x1),
+            card(0, 1, 0x04, 1, 0x1),
+        ],
         // the marker set again at the end violates the uniqueness: the controller chooses which twin to destroy
-        responses: &[resp(5), vec![0, 0x08, 0], vec![0xfe], ocg_harness::prompt::cards_response(&[0]), vec![0xfe], resp(7)],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            vec![0xfe],
+            ocg_harness::prompt::cards_response(&[0]),
+            vec![0xfe],
+            resp(7),
+        ],
         expect: &[0x0b, 0x32],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -175,23 +200,33 @@ fn flip_summon_is_not_offered_against_a_unique_on_field_card() {
   end)
   c:RegisterEffect(e1)
 end";
-    run_with(&Scenario {
-        name: "flip summon unique",
-        script,
-        cards: &[SPELL_HAND, card(0, 1, 0x04, 0, 0x1), card(0, 1, 0x04, 1, 0x8)],
-        responses: &[resp(5), vec![0, 0x08, 0], vec![0xfe], resp(7)],
-        expect: &[0x0b, 0x32],
-        activations: None, draws: (0, 0),
-    }, true, None);
+    run_with(
+        &Scenario {
+            name: "flip summon unique",
+            script,
+            cards: &[
+                SPELL_HAND,
+                card(0, 1, 0x04, 0, 0x1),
+                card(0, 1, 0x04, 1, 0x8),
+            ],
+            responses: &[resp(5), vec![0, 0x08, 0], vec![0xfe], resp(7)],
+            expect: &[0x0b, 0x32],
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
 }
 
 #[test]
 fn a_forced_attack_started_inside_an_attack_declaration() {
     // The opponent answers the attack declaration with a quick effect that calls `Duel.ForceAttack` (Last Turn does):
     // `ForcedBattle` runs at the end of the chain's `PointEvent` and clears `core.attacker` when it ends.
-    run_full(&Scenario {
-        name: "forced attack inside an attack",
-        script: "function s.initial_effect(c)
+    run_full(
+        &Scenario {
+            name: "forced attack inside an attack",
+            script: "function s.initial_effect(c)
   local e1 = Effect.CreateEffect(c)
   e1:SetType(EFFECT_TYPE_QUICK_O)
   e1:SetCode(EVENT_FREE_CHAIN)
@@ -201,11 +236,31 @@ fn a_forced_attack_started_inside_an_attack_declaration() {
   end)
   c:RegisterEffect(e1)
 end",
-        cards: &[card(0, 0, 0x04, 0, 0x1), card(1, 1, 0x04, 0, 0x1), card(1, 1, 0x04, 1, 0x1)],
-        responses: &[vec![0xfe], resp(7), vec![0xfe], resp(6), vec![0xfe], resp(1), ocg_harness::prompt::cards_response(&[0]), resp(-1), resp(0), vec![0xfe]],
-        expect: &[0x0b],
-        activations: None, draws: (0, 1),
-    }, false, None, 0x100_0000);
+            cards: &[
+                card(0, 0, 0x04, 0, 0x1),
+                card(1, 1, 0x04, 0, 0x1),
+                card(1, 1, 0x04, 1, 0x1),
+            ],
+            responses: &[
+                vec![0xfe],
+                resp(7),
+                vec![0xfe],
+                resp(6),
+                vec![0xfe],
+                resp(1),
+                ocg_harness::prompt::cards_response(&[0]),
+                resp(-1),
+                resp(0),
+                vec![0xfe],
+            ],
+            expect: &[0x0b],
+            activations: None,
+            draws: (0, 1),
+        },
+        false,
+        None,
+        0x100_0000,
+    );
 }
 
 #[test]
@@ -213,14 +268,29 @@ fn negate_attack_from_a_chain_link_of_the_attack_declaration() {
     // Raging Storm Dragon - Beaufort IX discards itself on `EVENT_ATTACK_ANNOUNCE` and calls `Duel.NegateAttack`: the attack is
     // canceled while the chain of the declaration resolves, so Battle Command step 9 skips to step 11 (`arg.step = 10`), which
     // sends MSG_ATTACK_DISABLED and ends the attack. (The port went through step 10 and its `adjust_all`.)
-    run_with(&Scenario {
-        name: "negate attack from a chain",
-        script: "-- keep scripts: 8836329",
-        cards: &[card(0, 8836329, 0x02, 0, 0x8), card(1, 1, 0x04, 0, 0x1)],
-        responses: &[vec![0xfe], resp(7), vec![0xfe], resp(6), vec![0xfe], resp(1), resp(-1), resp(0), vec![0xfe]],
-        expect: &[0x0b, 0x70],
-        activations: None, draws: (0, 1),
-    }, true, None);
+    run_with(
+        &Scenario {
+            name: "negate attack from a chain",
+            script: "-- keep scripts: 8836329",
+            cards: &[card(0, 8836329, 0x02, 0, 0x8), card(1, 1, 0x04, 0, 0x1)],
+            responses: &[
+                vec![0xfe],
+                resp(7),
+                vec![0xfe],
+                resp(6),
+                vec![0xfe],
+                resp(1),
+                resp(-1),
+                resp(0),
+                vec![0xfe],
+            ],
+            expect: &[0x0b, 0x70],
+            activations: None,
+            draws: (0, 1),
+        },
+        true,
+        None,
+    );
 }
 
 #[test]
@@ -248,8 +318,22 @@ fn a_chain_option_of_an_xyz_material_effect_is_listed_with_the_xyz_monster() {
   end)
   c:RegisterEffect(e1)
 end",
-            cards: &[SPELL_HAND, card(0, 0, 0x02, 1, 0x8), card(0, 11398059, 0x04, 0, 0x1), card(0, 1, 0x04, 1, 0x1)],
-            responses: &[resp(5), vec![0, 0x08, 0], vec![0xfe], resp(5), vec![0, 0x08, 0], resp(-1), resp(0), vec![0xfe]],
+            cards: &[
+                SPELL_HAND,
+                card(0, 0, 0x02, 1, 0x8),
+                card(0, 11398059, 0x04, 0, 0x1),
+                card(0, 1, 0x04, 1, 0x1),
+            ],
+            responses: &[
+                resp(5),
+                vec![0, 0x08, 0],
+                vec![0xfe],
+                resp(5),
+                vec![0, 0x08, 0],
+                resp(-1),
+                resp(0),
+                vec![0xfe],
+            ],
             expect: &[0x0b, 0x5a],
             activations: None,
             draws: (0, 0),
@@ -284,7 +368,11 @@ fn an_idle_activation_of_an_xyz_material_effect_is_listed_with_the_xyz_monster()
   end)
   c:RegisterEffect(e1)
 end",
-            cards: &[SPELL_HAND, card(0, 11398059, 0x04, 0, 0x1), card(0, 1, 0x04, 1, 0x1)],
+            cards: &[
+                SPELL_HAND,
+                card(0, 11398059, 0x04, 0, 0x1),
+                card(0, 1, 0x04, 1, 0x1),
+            ],
             responses: &[resp(5), vec![0, 0x08, 0], vec![0xfe], resp(7)],
             expect: &[0x0b],
             activations: None,

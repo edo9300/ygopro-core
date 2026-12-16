@@ -1,7 +1,7 @@
 //! Card properties as the scripts see them: the printed value changed by the continuous effects
 //! registered on the card. Upstream: `card::get_code`, `card::get_type` and friends.
 
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::ids::{CardId, EffectId};
 use crate::types::constants as c;
 

@@ -6,8 +6,20 @@
 mod common;
 use common::*;
 
-const SPELL_HAND: Card = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
-const MZONE0: Card = Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 };
+const SPELL_HAND: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x02,
+    sequence: 0,
+    position: 0x8,
+};
+const MZONE0: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x04,
+    sequence: 0,
+    position: 0x1,
+};
 
 fn spell_script(body: &str) -> &'static str {
     let script = format!(
@@ -28,8 +40,17 @@ end"
 
 fn scenario(name: &'static str, body: &str) {
     let cards: &'static [Card] = Box::leak(vec![SPELL_HAND, MZONE0].into_boxed_slice());
-    let responses: &'static [Vec<u8>] = Box::leak(vec![resp(5), vec![0, 0x08, 0], AUTO_PASS.to_vec()].into_boxed_slice());
-    run(&Scenario { name, script: spell_script(body), cards, responses, expect: &[0x0b], activations: None, draws: (0, 0) });
+    let responses: &'static [Vec<u8>] =
+        Box::leak(vec![resp(5), vec![0, 0x08, 0], AUTO_PASS.to_vec()].into_boxed_slice());
+    run(&Scenario {
+        name,
+        script: spell_script(body),
+        cards,
+        responses,
+        expect: &[0x0b],
+        activations: None,
+        draws: (0, 0),
+    });
 }
 
 /// Runs the scenario in a child of this test binary whose address space is limited (`ulimit -v`), so that a 2 GiB `string.rep`
@@ -44,13 +65,29 @@ fn under_address_limit(test: &'static str, name: &'static str, body: &str) {
     }
     let exe = std::env::current_exe().unwrap();
     let out = std::process::Command::new("sh")
-        .args(["-c", "ulimit -v 1800000 && exec \"$0\" --exact \"$1\" --test-threads=1 --nocapture", exe.to_str().unwrap(), test])
+        .args([
+            "-c",
+            "ulimit -v 1800000 && exec \"$0\" --exact \"$1\" --test-threads=1 --nocapture",
+            exe.to_str().unwrap(),
+            test,
+        ])
         .env("OCG_Z2_LIMITED_CHILD", "1")
         .output()
         .unwrap();
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert!(out.status.success(), "child failed ({:?}):\n{text}", out.status);
-    assert!(text.contains("1 passed"), "child did not run the scenario:\n{text}");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.status.success(),
+        "child failed ({:?}):\n{text}",
+        out.status
+    );
+    assert!(
+        text.contains("1 passed"),
+        "child did not run the scenario:\n{text}"
+    );
     eprintln!("{text}");
 }
 

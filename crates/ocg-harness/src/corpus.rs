@@ -38,12 +38,38 @@ const TYPE_LINK: u32 = 0x400_0000;
 impl CardRow {
     /// Decodes a database row the way the EDOPro client does before calling the core.
     #[must_use]
-    #[allow(clippy::too_many_arguments, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    pub fn from_db(code: u32, alias: u32, setcode: i64, typ: u32, atk: i32, def: i32, level: u32, race: u64, attribute: u32) -> Self {
-        let mut row = Self { code, alias, typ, attack: atk, defense: def, race, attribute, ..Self::default() };
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    pub fn from_db(
+        code: u32,
+        alias: u32,
+        setcode: i64,
+        typ: u32,
+        atk: i32,
+        def: i32,
+        level: u32,
+        race: u64,
+        attribute: u32,
+    ) -> Self {
+        let mut row = Self {
+            code,
+            alias,
+            typ,
+            attack: atk,
+            defense: def,
+            race,
+            attribute,
+            ..Self::default()
+        };
         // `setcode` packs four 16-bit sets, lowest first.
         let packed = setcode as u64;
-        row.setcodes = (0..4).map(|i| ((packed >> (16 * i)) & 0xffff) as u16).filter(|&s| s != 0).collect();
+        row.setcodes = (0..4)
+            .map(|i| ((packed >> (16 * i)) & 0xffff) as u16)
+            .filter(|&s| s != 0)
+            .collect();
         row.level = level & 0xff;
         row.lscale = (level >> 24) & 0xff;
         row.rscale = (level >> 16) & 0xff;
@@ -77,7 +103,8 @@ impl Corpus {
     /// lets a test give one card a synthetic script.
     #[must_use]
     pub fn with_script(mut self, name: &str, source: &str) -> Self {
-        self.overrides.insert(name.to_owned(), source.as_bytes().to_vec());
+        self.overrides
+            .insert(name.to_owned(), source.as_bytes().to_vec());
         self
     }
 
@@ -90,16 +117,33 @@ impl Corpus {
         let mut cards = HashMap::new();
         for path in cdbs {
             let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-            let mut st = db.prepare("SELECT id, alias, setcode, type, atk, def, level, race, attribute FROM datas")?;
+            let mut st = db.prepare(
+                "SELECT id, alias, setcode, type, atk, def, level, race, attribute FROM datas",
+            )?;
             let rows = st.query_map([], |r| {
-                Ok(CardRow::from_db(r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get::<_, i64>(7)? as u64, r.get(8)?))
+                Ok(CardRow::from_db(
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get::<_, i64>(7)? as u64,
+                    r.get(8)?,
+                ))
             })?;
             for row in rows {
                 let row = row?;
                 cards.entry(row.code).or_insert(row);
             }
         }
-        Ok(Self { cards: std::sync::Arc::new(cards), script_dirs, card_scripts_hidden: false, overrides: HashMap::new() })
+        Ok(Self {
+            cards: std::sync::Arc::new(cards),
+            script_dirs,
+            card_scripts_hidden: false,
+            overrides: HashMap::new(),
+        })
     }
 
     /// Looks up a card.
@@ -136,10 +180,16 @@ impl Corpus {
         if name.contains("..") {
             return None;
         }
-        if self.card_scripts_hidden && name.starts_with('c') && name.ends_with(".lua") && name[1..name.len() - 4].bytes().all(|b| b.is_ascii_digit()) {
+        if self.card_scripts_hidden
+            && name.starts_with('c')
+            && name.ends_with(".lua")
+            && name[1..name.len() - 4].bytes().all(|b| b.is_ascii_digit())
+        {
             return None;
         }
-        self.script_dirs.iter().find_map(|d| std::fs::read(d.join(name)).ok())
+        self.script_dirs
+            .iter()
+            .find_map(|d| std::fs::read(d.join(name)).ok())
     }
 }
 

@@ -10,7 +10,13 @@ mod common;
 use common::*;
 
 const fn card(team: u8, code: u32, location: u32, sequence: u32, position: u32) -> Card {
-    Card { team, code, location, sequence, position }
+    Card {
+        team,
+        code,
+        location,
+        sequence,
+        position,
+    }
 }
 
 /// A real Xyz Monster (it only needs to sit in the Monster Zone and take Overlay Units).
@@ -38,7 +44,9 @@ const XYZ_PRELUDE: &str = "function s.initial_effect(c)
 ";
 
 fn xyz_script(body: &str) -> &'static str {
-    Box::leak(format!("{XYZ_PRELUDE}{body}\n  end)\n  Duel.RegisterEffect(e3, 0)\nend").into_boxed_str())
+    Box::leak(
+        format!("{XYZ_PRELUDE}{body}\n  end)\n  Duel.RegisterEffect(e3, 0)\nend").into_boxed_str(),
+    )
 }
 
 /// The same prelude, but run from the activation of a Spell in the hand (so that triggers go through a chain).
@@ -190,7 +198,9 @@ const SKIP_PRELUDE: &str = "function s.initial_effect(c)
 ";
 
 fn skip_script(body: &str) -> &'static str {
-    Box::leak(format!("{SKIP_PRELUDE}{body}\n  end)\n  Duel.RegisterEffect(e3, 0)\nend").into_boxed_str())
+    Box::leak(
+        format!("{SKIP_PRELUDE}{body}\n  end)\n  Duel.RegisterEffect(e3, 0)\nend").into_boxed_str(),
+    )
 }
 
 #[test]
@@ -336,7 +346,14 @@ fn a_limit_zone_activation_from_the_hand_is_placed_in_the_allowed_zone() {
             name: "limit zone hand",
             script: limit_zone_script("0x4"),
             cards: &[SPELL_IN_HAND, card(0, 1, 0x01, 6, 0x8)],
-            responses: &[resp(5), vec![0, 0x08, 2], resp(-1), resp(-1), resp(-1), resp(-1)],
+            responses: &[
+                resp(5),
+                vec![0, 0x08, 2],
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
             expect: &[0x0b, 0x32],
             activations: Some(1),
             draws: (0, 0),

@@ -1,7 +1,7 @@
 //! Safe wrapper over `oracle/build/libocgcore.so` (the C++ core's C API).
 
-use libloading::{Library, Symbol};
 use crate::corpus::Corpus;
+use libloading::{Library, Symbol};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::path::Path;
@@ -87,11 +87,30 @@ pub struct StatEvent {
 type RawStatHandler = extern "C" fn(*mut c_void, u32, u8, u32, u32, u32, u8, i32, i32);
 
 #[allow(clippy::too_many_arguments)]
-extern "C" fn stat_handler(payload: *mut c_void, serial: u32, controller: u8, location: u32, sequence: u32, code: u32, kind: u8, old: i32, new: i32) {
+extern "C" fn stat_handler(
+    payload: *mut c_void,
+    serial: u32,
+    controller: u8,
+    location: u32,
+    sequence: u32,
+    code: u32,
+    kind: u8,
+    old: i32,
+    new: i32,
+) {
     // SAFETY: payload is the `Ctx` owned by the `Duel`.
     unsafe {
         let ctx = &*(payload.cast::<Ctx<'_>>());
-        ctx.stats.borrow_mut().push(StatEvent { serial, controller, location, sequence, code, kind, old, new });
+        ctx.stats.borrow_mut().push(StatEvent {
+            serial,
+            controller,
+            location,
+            sequence,
+            code,
+            kind,
+            old,
+            new,
+        });
     }
 }
 
@@ -110,9 +129,18 @@ extern "C" fn card_reader(payload: *mut c_void, code: u32, out: *mut RawCardData
         let ptr = sc.as_ptr() as usize;
         ctx.setcodes.borrow_mut().push(sc);
         *out = RawCardData {
-            code, alias: row.alias, setcodes: ptr, typ: row.typ, level: row.level,
-            attribute: row.attribute, race: row.race, attack: row.attack, defense: row.defense,
-            lscale: row.lscale, rscale: row.rscale, link_marker: row.link_marker,
+            code,
+            alias: row.alias,
+            setcodes: ptr,
+            typ: row.typ,
+            level: row.level,
+            attribute: row.attribute,
+            race: row.race,
+            attack: row.attack,
+            defense: row.defense,
+            lscale: row.lscale,
+            rscale: row.rscale,
+            link_marker: row.link_marker,
         };
     }
 }
@@ -138,7 +166,9 @@ extern "C" fn log_handler(payload: *mut c_void, msg: *const c_char, _ty: c_int) 
     // SAFETY: payload is the `Ctx` owned by the `Duel`; msg is NUL-terminated.
     unsafe {
         let ctx = &*(payload.cast::<Ctx<'_>>());
-        ctx.logs.borrow_mut().push(CStr::from_ptr(msg).to_string_lossy().into_owned());
+        ctx.logs
+            .borrow_mut()
+            .push(CStr::from_ptr(msg).to_string_lossy().into_owned());
     }
 }
 
@@ -191,7 +221,8 @@ impl OracleLib {
     pub fn version(&self) -> (i32, i32) {
         // SAFETY: symbol signature matches ocgapi.h.
         unsafe {
-            let f: Symbol<unsafe extern "C" fn(*mut c_int, *mut c_int)> = self.0.get(b"OCG_GetVersion").unwrap();
+            let f: Symbol<unsafe extern "C" fn(*mut c_int, *mut c_int)> =
+                self.0.get(b"OCG_GetVersion").unwrap();
             let (mut a, mut b) = (0, 0);
             f(&mut a, &mut b);
             (a, b)
@@ -200,37 +231,76 @@ impl OracleLib {
 
     /// Creates a duel backed by `corpus`; returns the creation status code and the duel if any.
     #[must_use]
-    pub fn create_duel<'a>(&'a self, corpus: &'a Corpus, seed: [u64; 4], flags: u64) -> (i32, Option<Duel<'a>>) {
+    pub fn create_duel<'a>(
+        &'a self,
+        corpus: &'a Corpus,
+        seed: [u64; 4],
+        flags: u64,
+    ) -> (i32, Option<Duel<'a>>) {
         self.create_duel_with(corpus, seed, flags, [(8000, 5, 1); 2])
     }
 
     /// Like [`Self::create_duel`] with `(life points, starting draw, draw per turn)` per team.
     #[must_use]
-    pub fn create_duel_with<'a>(&'a self, corpus: &'a Corpus, seed: [u64; 4], flags: u64, teams: [(u32, u32, u32); 2]) -> (i32, Option<Duel<'a>>) {
+    pub fn create_duel_with<'a>(
+        &'a self,
+        corpus: &'a Corpus,
+        seed: [u64; 4],
+        flags: u64,
+        teams: [(u32, u32, u32); 2],
+    ) -> (i32, Option<Duel<'a>>) {
         // SAFETY: symbol signature matches ocgapi.h; the pointer is copied out of the Symbol
         // and stays valid while `self` (the loaded library) lives.
-        let load_script: LoadScriptFn = unsafe { *self.0.get::<LoadScriptFn>(b"OCG_LoadScript").unwrap() };
+        let load_script: LoadScriptFn =
+            unsafe { *self.0.get::<LoadScriptFn>(b"OCG_LoadScript").unwrap() };
         let ctx = Box::new(Ctx {
-            corpus, load_script,
-            setcodes: RefCell::new(Vec::new()), logs: RefCell::new(Vec::new()), missing: RefCell::new(Vec::new()), stats: RefCell::new(Vec::new()),
+            corpus,
+            load_script,
+            setcodes: RefCell::new(Vec::new()),
+            logs: RefCell::new(Vec::new()),
+            missing: RefCell::new(Vec::new()),
+            stats: RefCell::new(Vec::new()),
         });
         let cp: *mut c_void = std::ptr::addr_of!(*ctx).cast_mut().cast();
-        let raw = |(lp, start, per_turn): (u32, u32, u32)| RawPlayer { starting_lp: lp, starting_draw_count: start, draw_count_per_turn: per_turn };
+        let raw = |(lp, start, per_turn): (u32, u32, u32)| RawPlayer {
+            starting_lp: lp,
+            starting_draw_count: start,
+            draw_count_per_turn: per_turn,
+        };
         let (p1, p2) = (raw(teams[0]), raw(teams[1]));
         let opts = RawOptions {
-            seed, flags, team1: p1, team2: p2,
-            card_reader, payload1: cp, script_reader, payload2: cp,
-            log_handler, payload3: cp, card_reader_done, payload4: cp,
+            seed,
+            flags,
+            team1: p1,
+            team2: p2,
+            card_reader,
+            payload1: cp,
+            script_reader,
+            payload2: cp,
+            log_handler,
+            payload3: cp,
+            card_reader_done,
+            payload4: cp,
             enable_unsafe_libraries: 0,
         };
         let mut duel: *mut c_void = std::ptr::null_mut();
         // SAFETY: signatures match ocgapi.h; `opts` outlives the call.
         let status = unsafe {
-            let f: Symbol<unsafe extern "C" fn(*mut *mut c_void, *const RawOptions) -> c_int> = self.0.get(b"OCG_CreateDuel").unwrap();
+            let f: Symbol<unsafe extern "C" fn(*mut *mut c_void, *const RawOptions) -> c_int> =
+                self.0.get(b"OCG_CreateDuel").unwrap();
             f(&mut duel, &opts)
         };
-        if duel.is_null() { return (status, None); }
-        (status, Some(Duel { lib: self, ptr: duel, ctx }))
+        if duel.is_null() {
+            return (status, None);
+        }
+        (
+            status,
+            Some(Duel {
+                lib: self,
+                ptr: duel,
+                ctx,
+            }),
+        )
     }
 }
 
@@ -252,8 +322,20 @@ impl Duel<'_> {
     pub fn enable_stat_changes(&mut self) -> bool {
         // SAFETY: signature matches the fork's ocgapi.h; the payload (the boxed `Ctx`) outlives the duel.
         unsafe {
-            let Ok(f) = self.lib.0.get::<unsafe extern "C" fn(*mut c_void, Option<RawStatHandler>, *mut c_void)>(b"OCG_DuelSetStatChangeHandler") else { return false };
-            f(self.ptr, Some(stat_handler), std::ptr::addr_of!(*self.ctx).cast_mut().cast());
+            let Ok(f) =
+                self.lib
+                    .0
+                    .get::<unsafe extern "C" fn(*mut c_void, Option<RawStatHandler>, *mut c_void)>(
+                        b"OCG_DuelSetStatChangeHandler",
+                    )
+            else {
+                return false;
+            };
+            f(
+                self.ptr,
+                Some(stat_handler),
+                std::ptr::addr_of!(*self.ctx).cast_mut().cast(),
+            );
         }
         true
     }
@@ -273,7 +355,14 @@ impl Duel<'_> {
     pub fn exec(&mut self, source: &str, name: &str) -> bool {
         let cname = std::ffi::CString::new(name).expect("no NUL in chunk name");
         // SAFETY: valid duel pointer; buffers outlive the call.
-        unsafe { (self.ctx.load_script)(self.ptr, source.as_ptr().cast(), u32::try_from(source.len()).unwrap_or(u32::MAX), cname.as_ptr()) != 0 }
+        unsafe {
+            (self.ctx.load_script)(
+                self.ptr,
+                source.as_ptr().cast(),
+                u32::try_from(source.len()).unwrap_or(u32::MAX),
+                cname.as_ptr(),
+            ) != 0
+        }
     }
 
     /// Loads a script the way the host does at duel start; returns the core's result.
@@ -284,20 +373,53 @@ impl Duel<'_> {
         };
         let cname = std::ffi::CString::new(name).expect("no NUL in script name");
         // SAFETY: valid duel pointer; buffers outlive the call.
-        unsafe { (self.ctx.load_script)(self.ptr, src.as_ptr().cast(), u32::try_from(src.len()).unwrap_or(u32::MAX), cname.as_ptr()) != 0 }
+        unsafe {
+            (self.ctx.load_script)(
+                self.ptr,
+                src.as_ptr().cast(),
+                u32::try_from(src.len()).unwrap_or(u32::MAX),
+                cname.as_ptr(),
+            ) != 0
+        }
     }
     /// Adds a card (`OCG_DuelNewCard`).
-    pub fn new_card(&mut self, team: u8, code: u32, controller: u8, location: u32, sequence: u32, position: u32) {
+    pub fn new_card(
+        &mut self,
+        team: u8,
+        code: u32,
+        controller: u8,
+        location: u32,
+        sequence: u32,
+        position: u32,
+    ) {
         self.new_card_duelist(team, 0, code, controller, location, sequence, position);
     }
 
     /// Adds a card of the given duelist of a tag team (`OCG_DuelNewCard` with `duelist` set).
     #[allow(clippy::too_many_arguments)]
-    pub fn new_card_duelist(&mut self, team: u8, duelist: u8, code: u32, controller: u8, location: u32, sequence: u32, position: u32) {
-        let info = RawNewCard { team, duelist, code, con: controller, loc: location, seq: sequence, pos: position };
+    pub fn new_card_duelist(
+        &mut self,
+        team: u8,
+        duelist: u8,
+        code: u32,
+        controller: u8,
+        location: u32,
+        sequence: u32,
+        position: u32,
+    ) {
+        let info = RawNewCard {
+            team,
+            duelist,
+            code,
+            con: controller,
+            loc: location,
+            seq: sequence,
+            pos: position,
+        };
         // SAFETY: valid duel pointer; `info` outlives the call.
         unsafe {
-            let f: Symbol<unsafe extern "C" fn(*mut c_void, *const RawNewCard)> = self.lib.0.get(b"OCG_DuelNewCard").unwrap();
+            let f: Symbol<unsafe extern "C" fn(*mut c_void, *const RawNewCard)> =
+                self.lib.0.get(b"OCG_DuelNewCard").unwrap();
             f(self.ptr, &info);
         }
     }
@@ -306,7 +428,8 @@ impl Duel<'_> {
     pub fn start(&mut self) {
         // SAFETY: valid duel pointer.
         unsafe {
-            let f: Symbol<unsafe extern "C" fn(*mut c_void)> = self.lib.0.get(b"OCG_StartDuel").unwrap();
+            let f: Symbol<unsafe extern "C" fn(*mut c_void)> =
+                self.lib.0.get(b"OCG_StartDuel").unwrap();
             f(self.ptr);
         }
     }
@@ -315,18 +438,28 @@ impl Duel<'_> {
     pub fn process(&mut self) -> Status {
         // SAFETY: valid duel pointer.
         let r = unsafe {
-            let f: Symbol<unsafe extern "C" fn(*mut c_void) -> c_int> = self.lib.0.get(b"OCG_DuelProcess").unwrap();
+            let f: Symbol<unsafe extern "C" fn(*mut c_void) -> c_int> =
+                self.lib.0.get(b"OCG_DuelProcess").unwrap();
             f(self.ptr)
         };
-        match r { 0 => Status::End, 1 => Status::Awaiting, _ => Status::Continue }
+        match r {
+            0 => Status::End,
+            1 => Status::Awaiting,
+            _ => Status::Continue,
+        }
     }
 
     /// Sets the response to the pending prompt (`OCG_DuelSetResponse`).
     pub fn set_response(&mut self, bytes: &[u8]) {
         // SAFETY: valid duel pointer; the core copies the buffer.
         unsafe {
-            let f: Symbol<unsafe extern "C" fn(*mut c_void, *const c_void, u32)> = self.lib.0.get(b"OCG_DuelSetResponse").unwrap();
-            f(self.ptr, bytes.as_ptr().cast(), u32::try_from(bytes.len()).expect("response too large"));
+            let f: Symbol<unsafe extern "C" fn(*mut c_void, *const c_void, u32)> =
+                self.lib.0.get(b"OCG_DuelSetResponse").unwrap();
+            f(
+                self.ptr,
+                bytes.as_ptr().cast(),
+                u32::try_from(bytes.len()).expect("response too large"),
+            );
         }
     }
 
@@ -334,10 +467,15 @@ impl Duel<'_> {
     pub fn query_field(&mut self) -> Vec<u8> {
         // SAFETY: the core returns a pointer valid until the next query call.
         unsafe {
-            let f: Symbol<unsafe extern "C" fn(*mut c_void, *mut u32) -> *mut u8> = self.lib.0.get(b"OCG_DuelQueryField").unwrap();
+            let f: Symbol<unsafe extern "C" fn(*mut c_void, *mut u32) -> *mut u8> =
+                self.lib.0.get(b"OCG_DuelQueryField").unwrap();
             let mut len = 0u32;
             let p = f(self.ptr, &raw mut len);
-            if p.is_null() || len == 0 { Vec::new() } else { std::slice::from_raw_parts(p, len as usize).to_vec() }
+            if p.is_null() || len == 0 {
+                Vec::new()
+            } else {
+                std::slice::from_raw_parts(p, len as usize).to_vec()
+            }
         }
     }
 
@@ -345,7 +483,8 @@ impl Duel<'_> {
     pub fn query_count(&mut self, team: u8, location: u32) -> u32 {
         // SAFETY: valid duel pointer.
         unsafe {
-            let f: Symbol<unsafe extern "C" fn(*mut c_void, u8, u32) -> u32> = self.lib.0.get(b"OCG_DuelQueryCount").unwrap();
+            let f: Symbol<unsafe extern "C" fn(*mut c_void, u8, u32) -> u32> =
+                self.lib.0.get(b"OCG_DuelQueryCount").unwrap();
             f(self.ptr, team, location)
         }
     }
@@ -353,36 +492,88 @@ impl Duel<'_> {
     fn query_with(&mut self, symbol: &[u8], info: &RawQueryInfo) -> Option<Vec<u8>> {
         // SAFETY: the core returns a pointer valid until the next query call (or null).
         unsafe {
-            let f: Symbol<unsafe extern "C" fn(*mut c_void, *mut u32, *const RawQueryInfo) -> *mut u8> = self.lib.0.get(symbol).unwrap();
+            let f: Symbol<
+                unsafe extern "C" fn(*mut c_void, *mut u32, *const RawQueryInfo) -> *mut u8,
+            > = self.lib.0.get(symbol).unwrap();
             let mut len = 0u32;
             let p = f(self.ptr, &raw mut len, info);
-            if p.is_null() { None } else { Some(std::slice::from_raw_parts(p, len as usize).to_vec()) }
+            if p.is_null() {
+                None
+            } else {
+                Some(std::slice::from_raw_parts(p, len as usize).to_vec())
+            }
         }
     }
 
     /// `OCG_DuelQuery`: one card, or `None` if there is none.
-    pub fn query_card(&mut self, team: u8, location: u32, sequence: u32, flags: u32) -> Option<Vec<u8>> {
-        self.query_with(b"OCG_DuelQuery", &RawQueryInfo { flags, con: team, loc: location, seq: sequence, overlay_seq: 0 })
+    pub fn query_card(
+        &mut self,
+        team: u8,
+        location: u32,
+        sequence: u32,
+        flags: u32,
+    ) -> Option<Vec<u8>> {
+        self.query_with(
+            b"OCG_DuelQuery",
+            &RawQueryInfo {
+                flags,
+                con: team,
+                loc: location,
+                seq: sequence,
+                overlay_seq: 0,
+            },
+        )
     }
 
     /// `OCG_DuelQuery` with an overlay sequence (`info.overlay_seq`).
-    pub fn query_card_overlay(&mut self, team: u8, location: u32, sequence: u32, overlay_seq: u32, flags: u32) -> Option<Vec<u8>> {
-        self.query_with(b"OCG_DuelQuery", &RawQueryInfo { flags, con: team, loc: location, seq: sequence, overlay_seq })
+    pub fn query_card_overlay(
+        &mut self,
+        team: u8,
+        location: u32,
+        sequence: u32,
+        overlay_seq: u32,
+        flags: u32,
+    ) -> Option<Vec<u8>> {
+        self.query_with(
+            b"OCG_DuelQuery",
+            &RawQueryInfo {
+                flags,
+                con: team,
+                loc: location,
+                seq: sequence,
+                overlay_seq,
+            },
+        )
     }
 
     /// `OCG_DuelQueryLocation`: a whole location (empty if the arguments are invalid).
     pub fn query_location(&mut self, team: u8, location: u32, flags: u32) -> Vec<u8> {
-        self.query_with(b"OCG_DuelQueryLocation", &RawQueryInfo { flags, con: team, loc: location, seq: 0, overlay_seq: 0 }).unwrap_or_default()
+        self.query_with(
+            b"OCG_DuelQueryLocation",
+            &RawQueryInfo {
+                flags,
+                con: team,
+                loc: location,
+                seq: 0,
+                overlay_seq: 0,
+            },
+        )
+        .unwrap_or_default()
     }
 
     /// Drains the pending message buffer.
     pub fn messages(&mut self) -> Vec<u8> {
         // SAFETY: the core returns a pointer valid until the next call.
         unsafe {
-            let f: Symbol<unsafe extern "C" fn(*mut c_void, *mut u32) -> *mut u8> = self.lib.0.get(b"OCG_DuelGetMessage").unwrap();
+            let f: Symbol<unsafe extern "C" fn(*mut c_void, *mut u32) -> *mut u8> =
+                self.lib.0.get(b"OCG_DuelGetMessage").unwrap();
             let mut len = 0u32;
             let p = f(self.ptr, &mut len);
-            if p.is_null() || len == 0 { Vec::new() } else { std::slice::from_raw_parts(p, len as usize).to_vec() }
+            if p.is_null() || len == 0 {
+                Vec::new()
+            } else {
+                std::slice::from_raw_parts(p, len as usize).to_vec()
+            }
         }
     }
 }
@@ -391,7 +582,8 @@ impl Drop for Duel<'_> {
     fn drop(&mut self) {
         // SAFETY: valid duel pointer, destroyed exactly once.
         unsafe {
-            let f: Symbol<unsafe extern "C" fn(*mut c_void)> = self.lib.0.get(b"OCG_DestroyDuel").unwrap();
+            let f: Symbol<unsafe extern "C" fn(*mut c_void)> =
+                self.lib.0.get(b"OCG_DestroyDuel").unwrap();
             f(self.ptr);
         }
     }

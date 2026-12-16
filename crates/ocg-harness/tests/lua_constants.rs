@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 #[test]
 fn constant_lua_agrees_with_generated_constants() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../corpus/CardScripts/constant.lua");
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../corpus/CardScripts/constant.lua");
     let Ok(src) = std::fs::read(&path) else {
         assert!(
             std::env::var_os("OCG_SKIP_ORACLE_TESTS").is_some(),
@@ -16,7 +17,8 @@ fn constant_lua_agrees_with_generated_constants() {
     };
     let mut lua = State::new();
     // constant.lua ends with Duel.LoadScript calls; the Duel library is not ported yet.
-    lua.exec(b"Duel = { LoadScript = function() end }", "=stub").unwrap();
+    lua.exec(b"Duel = { LoadScript = function() end }", "=stub")
+        .unwrap();
     lua.exec(&src, "=constant.lua").unwrap();
     let checks: &[(&str, u64)] = &[
         ("LOCATION_DECK", c::LOCATION_DECK),
@@ -34,5 +36,8 @@ fn constant_lua_agrees_with_generated_constants() {
             compared += 1;
         }
     }
-    assert!(compared >= 5, "only {compared} constants were defined by constant.lua");
+    assert!(
+        compared >= 5,
+        "only {compared} constants were defined by constant.lua"
+    );
 }

@@ -1514,24 +1514,12 @@ impl Duel {
         self.error.as_ref()
     }
 
-    /// Runs the duel until it has output or needs input. Upstream: `OCG_DuelProcess`.
-    ///
-    /// # Panics
-    /// If the duel meets a rule the processor does not model (see [`try_process`](Self::try_process)): continuing would
-    /// silently diverge from the C++ core.
-    pub fn process(&mut self) -> Status {
-        match self.try_process() {
-            Ok(status) => status,
-            Err(e) => panic!("{e}"),
-        }
-    }
-
-    /// Like [`process`](Self::process), but a rule the processor does not model is an error instead of a panic. After an
+    /// Runs the duel until it has output or needs input. A rule the processor does not model is an error. After an
     /// error the duel is poisoned: every later call returns the same error.
     ///
     /// # Errors
     /// [`DuelError::Unsupported`](crate::api::DuelError::Unsupported) with the reason.
-    pub fn try_process(&mut self) -> Result<Status, crate::api::DuelError> {
+    pub(crate) fn process_inner(&mut self) -> Result<Status, crate::api::DuelError> {
         if let Some(e) = &self.error {
             return Err(e.clone());
         }
@@ -1687,7 +1675,7 @@ impl Duel {
 
     /// The framed messages produced so far, which are cleared. Upstream: `OCG_DuelGetMessage`.
     /// Upstream: `duel::generate_buffer`, `duel::write_buffer` (the framed messages are the buffer).
-    pub fn take_messages(&mut self) -> Vec<u8> {
+    pub(crate) fn drain_output(&mut self) -> Vec<u8> {
         self.out_generated = 0;
         std::mem::take(&mut self.out)
     }
@@ -1733,7 +1721,7 @@ impl Duel {
 
     /// Stores the answer to the pending prompt. Upstream: `OCG_DuelSetResponse`.
     /// Upstream: `duel::set_response`.
-    pub fn respond(&mut self, bytes: &[u8]) {
+    pub(crate) fn push_response(&mut self, bytes: &[u8]) {
         self.record
             .inputs
             .push(crate::record::Input::Respond(bytes.to_vec()));

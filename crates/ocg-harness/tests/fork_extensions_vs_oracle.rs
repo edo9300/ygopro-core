@@ -6,7 +6,13 @@
 mod common;
 use common::*;
 
-const MZONE0: Card = Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x1 };
+const MZONE0: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x04,
+    sequence: 0,
+    position: 0x1,
+};
 
 /// Registers one `EFFECT_TYPE_SINGLE` effect `code` (with `value`) on the card itself, for as long as it stays face-up.
 fn single(code: &str, value: &str) -> String {
@@ -26,16 +32,44 @@ fn idle_only(name: &'static str, script: &'static str, position: u32, team: u8) 
     idle_then(name, script, position, team, &[resp(7)], &[0x0b]);
 }
 
-fn idle_then(name: &'static str, script: &'static str, position: u32, team: u8, responses: &[Vec<u8>], expect: &[u8]) {
+fn idle_then(
+    name: &'static str,
+    script: &'static str,
+    position: u32,
+    team: u8,
+    responses: &[Vec<u8>],
+    expect: &[u8],
+) {
     // (the opponent's card for EFFECT_FORBIDDEN: the port does not offer our own forbidden monster the same idle commands)
     let (mine, theirs) = if team == 0 { (0, 1) } else { (1, 0) };
     run(&Scenario {
         name,
         script,
-        cards: &[Card { team, position, ..MZONE0 }, Card { team: theirs, code: 1, location: 0x04, sequence: 0, position: 0x1 }, Card { team: mine, code: 1, location: 0x04, sequence: 3, position: 0x1 }],
+        cards: &[
+            Card {
+                team,
+                position,
+                ..MZONE0
+            },
+            Card {
+                team: theirs,
+                code: 1,
+                location: 0x04,
+                sequence: 0,
+                position: 0x1,
+            },
+            Card {
+                team: mine,
+                code: 1,
+                location: 0x04,
+                sequence: 3,
+                position: 0x1,
+            },
+        ],
         responses,
         expect,
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -47,8 +81,16 @@ fn cannot_attack_effects_set_the_query_field() {
         ("cannot attack", "EFFECT_CANNOT_ATTACK", ""),
         ("attack disabled", "EFFECT_ATTACK_DISABLED", ""),
         ("forbidden", "EFFECT_FORBIDDEN", ""),
-        ("cannot attack, unstoppable", "EFFECT_CANNOT_ATTACK", "unstoppable"),
-        ("attack disabled, unstoppable", "EFFECT_ATTACK_DISABLED", "unstoppable"),
+        (
+            "cannot attack, unstoppable",
+            "EFFECT_CANNOT_ATTACK",
+            "unstoppable",
+        ),
+        (
+            "attack disabled, unstoppable",
+            "EFFECT_ATTACK_DISABLED",
+            "unstoppable",
+        ),
         ("forbidden, unstoppable", "EFFECT_FORBIDDEN", "unstoppable"),
         ("unstoppable alone", "EFFECT_UNSTOPPABLE_ATTACK", ""),
     ] {
@@ -84,10 +126,20 @@ fn cannot_attack_is_only_set_in_the_monster_zone() {
   e1:SetCode(EFFECT_CANNOT_ATTACK)
   c:RegisterEffect(e1)
 end",
-        cards: &[Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 }, MZONE0],
+        cards: &[
+            Card {
+                team: 0,
+                code: 0,
+                location: 0x02,
+                sequence: 0,
+                position: 0x8,
+            },
+            MZONE0,
+        ],
         responses: &[resp(7)],
         expect: &[0x0b],
-        activations: None, draws: (0, 0),
+        activations: None,
+        draws: (0, 0),
     });
 }
 
@@ -124,9 +176,12 @@ fn stat_changes_between_messages_match_the_fork() {
             cards: &[MZONE0],
             responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
             expect: &[0x0b, 0x5a],
-            activations: Some(1), draws: (0, 0),
+            activations: Some(1),
+            draws: (0, 0),
         },
-        false, None, 0x100_0000,
+        false,
+        None,
+        0x100_0000,
     );
     assert!(n >= 3, "the scenario must produce stat changes (got {n})");
 }
@@ -154,8 +209,18 @@ fn a_card_leaving_and_entering_the_zone_is_a_new_baseline() {
   c:RegisterEffect(e1)
 end";
     run_full(
-        &Scenario { name: "stat baseline", script, cards: &[MZONE0], responses: &[resp(5), resp(-1), resp(-1), vec![0, 4, 0]], expect: &[0x0b, 0x32], activations: Some(1), draws: (0, 0) },
-        false, None, 0x100_0000,
+        &Scenario {
+            name: "stat baseline",
+            script,
+            cards: &[MZONE0],
+            responses: &[resp(5), resp(-1), resp(-1), vec![0, 4, 0]],
+            expect: &[0x0b, 0x32],
+            activations: Some(1),
+            draws: (0, 0),
+        },
+        false,
+        None,
+        0x100_0000,
     );
 }
 
@@ -181,12 +246,31 @@ end";
         &Scenario {
             name: "field stat change",
             script,
-            cards: &[MZONE0, Card { team: 0, code: 1, location: 0x04, sequence: 2, position: 0x1 }, Card { team: 1, code: 1, location: 0x04, sequence: 1, position: 0x1 }],
+            cards: &[
+                MZONE0,
+                Card {
+                    team: 0,
+                    code: 1,
+                    location: 0x04,
+                    sequence: 2,
+                    position: 0x1,
+                },
+                Card {
+                    team: 1,
+                    code: 1,
+                    location: 0x04,
+                    sequence: 1,
+                    position: 0x1,
+                },
+            ],
             responses: &[resp(5), resp(-1), resp(-1), resp(-1)],
             expect: &[0x0b],
-            activations: Some(1), draws: (0, 0),
+            activations: Some(1),
+            draws: (0, 0),
         },
-        false, None, 0x100_0000,
+        false,
+        None,
+        0x100_0000,
     );
     assert!(n >= 3, "three monsters change (got {n})");
 }

@@ -249,7 +249,7 @@ impl Duel {
                     duel.next()
                         .map_err(|e| RestoreError::Replay(e.to_string()))?;
                     duel.pending_request = None;
-                    duel.respond(bytes);
+                    duel.push_response(bytes);
                 }
                 Input::Random { lo, hi } => {
                     duel.next_random(*lo, *hi);

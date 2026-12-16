@@ -5,7 +5,13 @@ mod common;
 use common::*;
 
 const fn card(team: u8, code: u32, location: u32, sequence: u32, position: u32) -> Card {
-    Card { team, code, location, sequence, position }
+    Card {
+        team,
+        code,
+        location,
+        sequence,
+        position,
+    }
 }
 
 #[test]
@@ -18,8 +24,32 @@ fn level_effects_apply_in_effect_id_order_across_update_and_change() {
         &Scenario {
             name: "level effect order",
             script: "",
-            cards: &[card(1, 0, 0x04, 0, 0x1), card(0, 1, 0x04, 0, 0x1), card(0, 1, 0x04, 1, 0x1), card(1, 1, 0x04, 1, 0x1)],
-            responses: &[resp(7), vec![0xfe], resp(5), vec![0xfe], resp(6), resp(-1), resp(0), vec![0xfe], ocg_harness::prompt::cards_response(&[0]), vec![0xfe], resp(3), vec![0xfe], resp(7), vec![0xfe], resp(5), vec![0xfe], resp(6), resp(-1)],
+            cards: &[
+                card(1, 0, 0x04, 0, 0x1),
+                card(0, 1, 0x04, 0, 0x1),
+                card(0, 1, 0x04, 1, 0x1),
+                card(1, 1, 0x04, 1, 0x1),
+            ],
+            responses: &[
+                resp(7),
+                vec![0xfe],
+                resp(5),
+                vec![0xfe],
+                resp(6),
+                resp(-1),
+                resp(0),
+                vec![0xfe],
+                ocg_harness::prompt::cards_response(&[0]),
+                vec![0xfe],
+                resp(3),
+                vec![0xfe],
+                resp(7),
+                vec![0xfe],
+                resp(5),
+                vec![0xfe],
+                resp(6),
+                resp(-1),
+            ],
             expect: &[0x10],
             activations: None,
             draws: (0, 0),
@@ -39,7 +69,15 @@ fn equip_type_self_destroy_effect_destroys_the_equip_card() {
             name: "equip self destroy",
             script: "",
             cards: &[card(0, 0, 0x02, 0, 0x8), card(1, 84013237, 0x04, 0, 0x1)],
-            responses: &[resp(5), ocg_harness::prompt::cards_response(&[0]), vec![0xfe], vec![0, 0x08, 0], vec![0xfe], resp(7), vec![0xfe]],
+            responses: &[
+                resp(5),
+                ocg_harness::prompt::cards_response(&[0]),
+                vec![0xfe],
+                vec![0, 0x08, 0],
+                vec![0xfe],
+                resp(7),
+                vec![0xfe],
+            ],
             expect: &[0x46, 0x5d, 0x32],
             activations: None,
             draws: (0, 0),
@@ -273,7 +311,16 @@ function s.initial_effect(c)
   c:RegisterEffect(e1)
 end",
         cards: &[card(0, 0, 0x04, 0, 0x1)],
-        responses: &[resp(5), resp(-1), resp(-1), resp(1), resp(1), resp(1), resp(2), vec![0xfe]],
+        responses: &[
+            resp(5),
+            resp(-1),
+            resp(-1),
+            resp(1),
+            resp(1),
+            resp(1),
+            resp(2),
+            vec![0xfe],
+        ],
         expect: &[0x0b, 0x85, 0x5b],
         activations: None,
         draws: (0, 0),
@@ -288,7 +335,14 @@ fn identical_copies_keep_the_idle_list_order() {
         &Scenario {
             name: "identical copies idle order",
             script: "-- keep scripts: 57549932, 84013237",
-            cards: &[card(0, 57549932, 0x02, 0, 0x8), card(0, 57549932, 0x02, 1, 0x8), card(0, 57549932, 0x04, 0, 0x1), card(0, 57549932, 0x04, 1, 0x1), card(0, 84013237, 0x40, 0, 0x8), card(0, 84013237, 0x40, 1, 0x8)],
+            cards: &[
+                card(0, 57549932, 0x02, 0, 0x8),
+                card(0, 57549932, 0x02, 1, 0x8),
+                card(0, 57549932, 0x04, 0, 0x1),
+                card(0, 57549932, 0x04, 1, 0x1),
+                card(0, 84013237, 0x40, 0, 0x8),
+                card(0, 84013237, 0x40, 1, 0x8),
+            ],
             responses: &[resp(7), vec![0xfe]],
             expect: &[0x0b],
             activations: None,
@@ -308,8 +362,17 @@ fn copied_pendulum_activation_effect_on_a_monster_is_admitted() {
         &Scenario {
             name: "panther copies a pendulum",
             script: "-- keep scripts: 43237273, 20409757",
-            cards: &[card(0, 43237273, 0x04, 0, 0x1), card(1, 20409757, 0x04, 0, 0x1)],
-            responses: &[resp(5), ocg_harness::prompt::cards_response(&[0]), vec![0xfe], resp(7), vec![0xfe]],
+            cards: &[
+                card(0, 43237273, 0x04, 0, 0x1),
+                card(1, 20409757, 0x04, 0, 0x1),
+            ],
+            responses: &[
+                resp(5),
+                ocg_harness::prompt::cards_response(&[0]),
+                vec![0xfe],
+                resp(7),
+                vec![0xfe],
+            ],
             expect: &[0x0b, 0x46],
             activations: None,
             draws: (0, 0),

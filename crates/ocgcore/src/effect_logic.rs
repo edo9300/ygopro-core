@@ -5,7 +5,7 @@
 //! targets (`get_real_handler`). The per-card immune-effect list is refreshed by
 //! `card_refresh_disable_status`, as upstream.
 
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::effects::EffectContainer;
 use crate::ids::{CardId, EffectId};
 use crate::script::lua::Param;

@@ -6,12 +6,23 @@ use std::path::PathBuf;
 
 fn setup() -> Option<(OracleLib, Corpus)> {
     let r = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let (lib, cs, cdb) = (r.join("oracle/build/libocgcore.so"), r.join("corpus/CardScripts"), r.join("corpus/BabelCDB/cards.cdb"));
+    let (lib, cs, cdb) = (
+        r.join("oracle/build/libocgcore.so"),
+        r.join("corpus/CardScripts"),
+        r.join("corpus/BabelCDB/cards.cdb"),
+    );
     if !(lib.exists() && cs.exists() && cdb.exists()) {
-        assert!(std::env::var_os("OCG_SKIP_ORACLE_TESTS").is_some(), "oracle or corpus missing: run oracle/build.sh and tools/fetch_corpus.sh");
+        assert!(
+            std::env::var_os("OCG_SKIP_ORACLE_TESTS").is_some(),
+            "oracle or corpus missing: run oracle/build.sh and tools/fetch_corpus.sh"
+        );
         return None;
     }
-    let corpus = Corpus::load(&[&cdb], vec![cs.clone(), cs.join("official"), cs.join("unofficial")]).unwrap();
+    let corpus = Corpus::load(
+        &[&cdb],
+        vec![cs.clone(), cs.join("official"), cs.join("unofficial")],
+    )
+    .unwrap();
     Some((OracleLib::load(&lib).unwrap(), corpus))
 }
 
@@ -20,7 +31,14 @@ fn a_vanilla_duel_plays_to_the_end_on_the_oracle() {
     let Some((lib, corpus)) = setup() else { return };
     let mut d = vanilla_oracle_duel(&lib, &corpus, [1, 2, 3, 4], 7);
     let t = play(&mut d, &mut Responder::new(99), 20_000);
-    eprintln!("responses={} ended={} win={:?} bytes={} hash={:016x}", t.responses, t.ended, t.win, t.bytes.len(), t.hash());
+    eprintln!(
+        "responses={} ended={} win={:?} bytes={} hash={:016x}",
+        t.responses,
+        t.ended,
+        t.win,
+        t.bytes.len(),
+        t.hash()
+    );
     assert!(t.ended, "duel did not finish within the response cap");
     assert!(t.win.is_some(), "duel ended without MSG_WIN");
     assert!(t.responses > 10, "suspiciously short duel");
@@ -46,10 +64,22 @@ fn oracle_transcripts_are_identical_across_processes() {
         return;
     }
     let exe = env!("CARGO_BIN_EXE_oracle_run");
-    for (duel_seed, deck_seed, responder_seed) in [(1u64, 7u64, 99u64), (5, 3, 17), (123, 456, 789)] {
+    for (duel_seed, deck_seed, responder_seed) in [(1u64, 7u64, 99u64), (5, 3, 17), (123, 456, 789)]
+    {
         let run = || {
-            let out = std::process::Command::new(exe).args([duel_seed.to_string(), deck_seed.to_string(), responder_seed.to_string()]).output().expect("spawn");
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            let out = std::process::Command::new(exe)
+                .args([
+                    duel_seed.to_string(),
+                    deck_seed.to_string(),
+                    responder_seed.to_string(),
+                ])
+                .output()
+                .expect("spawn");
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
             String::from_utf8(out.stdout).unwrap()
         };
         let runs: Vec<String> = (0..4).map(|_| run()).collect();

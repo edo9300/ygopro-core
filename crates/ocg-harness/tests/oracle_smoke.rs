@@ -21,7 +21,11 @@ fn setup() -> Option<(OracleLib, Corpus)> {
         eprintln!("skipping: OCG_SKIP_ORACLE_TESTS is set");
         return None;
     }
-    let corpus = Corpus::load(&[&cdb], vec![cs.clone(), cs.join("official"), cs.join("unofficial")]).unwrap();
+    let corpus = Corpus::load(
+        &[&cdb],
+        vec![cs.clone(), cs.join("official"), cs.join("unofficial")],
+    )
+    .unwrap();
     Some((OracleLib::load(&lib).unwrap(), corpus))
 }
 
@@ -39,7 +43,12 @@ fn startup_scripts_load_in_the_oracle() {
     assert_eq!(status, 0);
     let mut d = duel.unwrap();
     assert!(d.load_script("constant.lua"), "logs: {:?}", d.logs());
-    assert!(d.load_script("utility.lua"), "logs: {:?} missing: {:?}", d.logs(), d.missing_scripts());
+    assert!(
+        d.load_script("utility.lua"),
+        "logs: {:?} missing: {:?}",
+        d.logs(),
+        d.missing_scripts()
+    );
     let missing = d.missing_scripts();
     assert!(missing.iter().all(|m| m == "c0.lua"), "{missing:?}");
     assert!(d.logs().is_empty(), "{:?}", d.logs());
@@ -50,7 +59,14 @@ fn startup_scripts_load_in_the_oracle() {
 fn run_to_first_prompt(l: &OracleLib, corpus: &Corpus, seed: [u64; 4]) -> (Vec<u8>, Vec<String>) {
     use ocg_harness::oracle::Status;
     // Deterministic deck: first 40 vanilla (normal, non-tuner-ish) monsters by code.
-    let mut codes: Vec<u32> = corpus.codes().filter(|c| corpus.card(*c).is_some_and(|r| r.typ == 0x11 && r.level <= 4 && *c > 100_000)).collect();
+    let mut codes: Vec<u32> = corpus
+        .codes()
+        .filter(|c| {
+            corpus
+                .card(*c)
+                .is_some_and(|r| r.typ == 0x11 && r.level <= 4 && *c > 100_000)
+        })
+        .collect();
     codes.sort_unstable();
     let deck = &codes[..40];
     let (status, duel) = l.create_duel(corpus, seed, 0);
@@ -91,7 +107,9 @@ fn oracle_is_deterministic_for_a_seed() {
 }
 
 /// `Duel.GetLP` as the C++ does for argument handling: count check, then one int parameter.
-fn rust_getlp(cx: &mut ocgcore::script::lua::Cx<'_>) -> Result<ocgcore::script::lua::Flow, ocgcore::script::lua::ScriptError> {
+fn rust_getlp(
+    cx: &mut ocgcore::script::lua::Cx<'_>,
+) -> Result<ocgcore::script::lua::Flow, ocgcore::script::lua::ScriptError> {
     cx.check_count(1)?;
     let _player: u8 = cx.int(1)?;
     cx.push_integer(0);
@@ -118,23 +136,34 @@ fn parameter_errors_are_identical_in_oracle_and_rust() {
         let mut dead = rust.register_object(ObjKind::Effect, 2, false);
         rust.set_global_object("rd", &dead);
         rust.delete_object(&mut dead);
-        assert!(d.exec("og = Group.CreateGroup(); oe = Effect.GlobalEffect(); od = Effect.GlobalEffect()", "=setup"));
+        assert!(d.exec(
+            "og = Group.CreateGroup(); oe = Effect.GlobalEffect(); od = Effect.GlobalEffect()",
+            "=setup"
+        ));
         // a deleted object needs a duel field on the oracle side, so only live ones are compared there
         for (o, r) in [("og", "rg"), ("oe", "re")] {
             let before = d.logs().len();
             assert!(!d.exec(&format!("Duel.GetLP({o})"), "=probe"));
             let om = d.logs()[before..].last().cloned().unwrap();
             let mut rm = None;
-            assert!(!rust.load_script(format!("getlp({r})").as_bytes(), "=probe", &mut |m| rm = Some(m.to_owned())));
+            assert!(
+                !rust.load_script(format!("getlp({r})").as_bytes(), "=probe", &mut |m| rm =
+                    Some(m.to_owned()))
+            );
             assert_eq!(Some(om), rm, "object argument {o}");
         }
         // our deleted marker is reported as "Deleted", as the C++ does for LuaParam::DELETED
         let mut rm = None;
         assert!(!rust.load_script(b"getlp(rd)", "=probe", &mut |m| rm = Some(m.to_owned())));
-        assert_eq!(rm.as_deref(), Some("probe:1: Parameter 1 should be \"Int\" but is \"Deleted\"."));
+        assert_eq!(
+            rm.as_deref(),
+            Some("probe:1: Parameter 1 should be \"Int\" but is \"Deleted\".")
+        );
     }
 
-    let args = ["'x'", "nil", "{}", "print", "", "1, 2", "2.5", "-0.4", "true", "0x1ff"];
+    let args = [
+        "'x'", "nil", "{}", "print", "", "1, 2", "2.5", "-0.4", "true", "0x1ff",
+    ];
     for a in args {
         let before = d.logs().len();
         let oracle_ok = d.exec(&format!("Duel.GetLP({a})"), "=probe");
@@ -142,13 +171,17 @@ fn parameter_errors_are_identical_in_oracle_and_rust() {
         let rust_res = rust.exec(format!("getlp({a})").as_bytes(), "=probe");
         match (oracle_ok, oracle_msg, rust_res) {
             (true, _, Ok(())) => {}
-            (false, Some(om), Err(ocgcore::script::lua::LuaError::Runtime(rm))) => assert_eq!(om, rm, "argument list ({a})"),
+            (false, Some(om), Err(ocgcore::script::lua::LuaError::Runtime(rm))) => {
+                assert_eq!(om, rm, "argument list ({a})")
+            }
             (ok, msg, res) => panic!("({a}): oracle ok={ok} msg={msg:?}, rust={res:?}"),
         }
     }
 }
 
-fn rust_guarded(cx: &mut ocgcore::script::lua::Cx<'_>) -> Result<ocgcore::script::lua::Flow, ocgcore::script::lua::ScriptError> {
+fn rust_guarded(
+    cx: &mut ocgcore::script::lua::Cx<'_>,
+) -> Result<ocgcore::script::lua::Flow, ocgcore::script::lua::ScriptError> {
     cx.check_action_permission()?;
     cx.push_integer(0);
     Ok(ocgcore::script::lua::Flow::Return)
@@ -164,13 +197,23 @@ fn action_guard_message_and_load_errors_match_the_oracle() {
     rust.register("guarded", rust_guarded);
 
     // (oracle chunk, rust chunk): an action-only call, a plain runtime error, a syntax error
-    let cases = [("Duel.Draw(0, 1, 0)", "guarded()"), ("error('boom')", "error('boom')"), ("x =", "x =")];
+    let cases = [
+        ("Duel.Draw(0, 1, 0)", "guarded()"),
+        ("error('boom')", "error('boom')"),
+        ("x =", "x ="),
+    ];
     for (oracle_src, rust_src) in cases {
         let before = d.logs().len();
         assert!(!d.exec(oracle_src, "=probe"));
-        let oracle_msg = d.logs()[before..].last().cloned().expect("oracle logged an error");
+        let oracle_msg = d.logs()[before..]
+            .last()
+            .cloned()
+            .expect("oracle logged an error");
         let mut rust_msg = None;
-        assert!(!rust.load_script(rust_src.as_bytes(), "=probe", &mut |m| rust_msg = Some(m.to_owned())));
+        assert!(
+            !rust.load_script(rust_src.as_bytes(), "=probe", &mut |m| rust_msg =
+                Some(m.to_owned()))
+        );
         assert_eq!(Some(oracle_msg), rust_msg, "case {oracle_src}");
     }
 }
@@ -182,16 +225,41 @@ fn sandbox_globals_match_the_oracle() {
     let mut d = duel.unwrap();
     let mut rust = ocgcore::script::lua::State::new();
     let names = [
-        "_G", "string", "table", "math", "io", "os", "debug", "package", "coroutine", "utf8", "require",
-        "collectgarbage", "dofile", "loadfile", "load", "loadstring", "print", "select", "pcall", "setmetatable",
-        "rawget", "tostring", "next", "unpack", "getmetatable",
+        "_G",
+        "string",
+        "table",
+        "math",
+        "io",
+        "os",
+        "debug",
+        "package",
+        "coroutine",
+        "utf8",
+        "require",
+        "collectgarbage",
+        "dofile",
+        "loadfile",
+        "load",
+        "loadstring",
+        "print",
+        "select",
+        "pcall",
+        "setmetatable",
+        "rawget",
+        "tostring",
+        "next",
+        "unpack",
+        "getmetatable",
     ];
     for n in names {
         let before = d.logs().len();
         assert!(!d.exec(&format!("error(type({n}))"), "=p"));
         let oracle = d.logs()[before..].last().cloned().unwrap();
         let mut got = None;
-        assert!(!rust.load_script(format!("error(type({n}))").as_bytes(), "=p", &mut |m| got = Some(m.to_owned())));
+        assert!(
+            !rust.load_script(format!("error(type({n}))").as_bytes(), "=p", &mut |m| got =
+                Some(m.to_owned()))
+        );
         assert_eq!(Some(oracle), got, "type of global `{n}`");
     }
     // spot-check library contents too: same function sets in string/table/math
@@ -227,7 +295,10 @@ fn rng_stream_matches_the_oracle() {
     for (min, max) in calls {
         let (src, lo) = match min {
             None => (format!("error(tostring(Duel.GetRandomNumber({max})))"), 0),
-            Some(m) => (format!("error(tostring(Duel.GetRandomNumber({m}, {max})))"), m),
+            Some(m) => (
+                format!("error(tostring(Duel.GetRandomNumber({m}, {max})))"),
+                m,
+            ),
         };
         let before = d.logs().len();
         assert!(!d.exec(&src, "=p"));

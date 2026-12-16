@@ -12,6 +12,6 @@ lua-apicheck = ["ocgcore/lua-apicheck"]
 
 [dependencies]
 libloading = "0.8"
-ocgcore = { version = "0.1.0", path = "../ocgcore" }
+ocgcore = { version = "0.1.0", path = "../ocgcore", features = ["byte-api"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 

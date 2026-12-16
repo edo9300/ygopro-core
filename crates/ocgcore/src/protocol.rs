@@ -853,7 +853,7 @@ impl Duel {
     pub fn next(&mut self) -> Result<Progress, EngineError> {
         let mut events = Vec::new();
         loop {
-            match self.try_advance().map_err(EngineError::Unsupported)? {
+            match self.advance_inner().map_err(EngineError::Unsupported)? {
                 crate::api::Step::Messages(m) => events.extend(m),
                 crate::api::Step::Finished => return Ok(Progress::Finished { events }),
                 crate::api::Step::Awaiting(_) => {
@@ -892,7 +892,7 @@ impl Duel {
             .ok_or(InvalidResponse::NoRequest)?
             .encode(response)?;
         self.pending_request = None;
-        self.respond(&bytes);
+        self.push_response(&bytes);
         Ok(())
     }
 }

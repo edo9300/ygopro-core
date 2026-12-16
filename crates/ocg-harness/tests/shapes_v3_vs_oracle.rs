@@ -6,12 +6,48 @@
 mod common;
 use common::*;
 
-const SPELL_HAND: Card = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
-const MZONE0: Card = Card { team: 0, code: 1, location: 0x04, sequence: 0, position: 0x1 };
-const HAND1: Card = Card { team: 0, code: 1, location: 0x02, sequence: 1, position: 0x8 };
-const HAND2: Card = Card { team: 0, code: 1, location: 0x02, sequence: 2, position: 0x8 };
-const DECK0: Card = Card { team: 0, code: 1, location: 0x01, sequence: 0, position: 0x8 };
-const DECK1: Card = Card { team: 0, code: 1, location: 0x01, sequence: 1, position: 0x8 };
+const SPELL_HAND: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x02,
+    sequence: 0,
+    position: 0x8,
+};
+const MZONE0: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x04,
+    sequence: 0,
+    position: 0x1,
+};
+const HAND1: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x02,
+    sequence: 1,
+    position: 0x8,
+};
+const HAND2: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x02,
+    sequence: 2,
+    position: 0x8,
+};
+const DECK0: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x01,
+    sequence: 0,
+    position: 0x8,
+};
+const DECK1: Card = Card {
+    team: 0,
+    code: 1,
+    location: 0x01,
+    sequence: 1,
+    position: 0x8,
+};
 
 /// A Normal Spell whose activation runs `body` (`e`, `tp` and `c` in scope).
 fn spell_script(body: &str) -> &'static str {
@@ -40,7 +76,15 @@ fn run_spell_summoning(name: &'static str, body: &str, list: Vec<Card>, yes: u8)
         name,
         script: spell_script(body),
         cards: cards(list),
-        responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), vec![0, 0x04, 0], resp(1), vec![0xff, yes]],
+        responses: &[
+            resp(5),
+            vec![0, 0x08, 0],
+            resp(-1),
+            resp(-1),
+            vec![0, 0x04, 0],
+            resp(1),
+            vec![0xff, yes],
+        ],
         expect: &[0x0b],
         activations: None,
         draws: (0, 0),
@@ -80,8 +124,18 @@ const RCOUNTER_BODY: &str = "local m = Duel.GetFieldGroup(tp, LOCATION_MZONE, 0)
 
 #[test]
 fn counter_removal_replacement_is_offered_and_may_be_declined() {
-    run_spell("rcounter replace yes", RCOUNTER_BODY, vec![SPELL_HAND, MZONE0], 1);
-    run_spell("rcounter replace no", RCOUNTER_BODY, vec![SPELL_HAND, MZONE0], 0);
+    run_spell(
+        "rcounter replace yes",
+        RCOUNTER_BODY,
+        vec![SPELL_HAND, MZONE0],
+        1,
+    );
+    run_spell(
+        "rcounter replace no",
+        RCOUNTER_BODY,
+        vec![SPELL_HAND, MZONE0],
+        0,
+    );
 }
 
 // ---- counter events ----
@@ -130,7 +184,12 @@ fn global_triggers_fire_on_summon_events() {
     local h = Duel.GetFieldGroup(tp, LOCATION_HAND, 0):GetFirst()
     Debug.Message('summoned', Duel.SpecialSummon(h, 0, tp, tp, false, false, POS_FACEUP))";
     run_spell_summoning("global triggers", body, vec![SPELL_HAND, HAND1, HAND2], 1);
-    run_spell_summoning("global triggers no", body, vec![SPELL_HAND, HAND1, HAND2], 0);
+    run_spell_summoning(
+        "global triggers no",
+        body,
+        vec![SPELL_HAND, HAND1, HAND2],
+        0,
+    );
 }
 
 #[test]
@@ -186,7 +245,12 @@ fn global_auras_of_the_sweep_codes() {
     Duel.RegisterEffect(ts, tp)
     Debug.Message('type after', m:GetType(), h:IsDiscardable(), Duel.IsPlayerCanDiscardDeck(tp, 1), m:IsCanTurnSet())
     Debug.Message('discard', Duel.DiscardDeck(tp, 1, REASON_EFFECT))";
-    run_spell("global auras", body, vec![SPELL_HAND, MZONE0, HAND1, DECK0, DECK1], 0);
+    run_spell(
+        "global auras",
+        body,
+        vec![SPELL_HAND, MZONE0, HAND1, DECK0, DECK1],
+        0,
+    );
 }
 
 #[test]
@@ -204,7 +268,12 @@ fn light_of_intervention_forces_face_up_positions() {
     Debug.Message('position', first:GetPosition(), first:IsFaceup())
     local second = h:GetNext()
     Debug.Message('summonable', second:IsSummonable(true, nil))";
-    run_spell("light of intervention", body, vec![SPELL_HAND, HAND1, HAND2], 0);
+    run_spell(
+        "light of intervention",
+        body,
+        vec![SPELL_HAND, HAND1, HAND2],
+        0,
+    );
 }
 
 // ---- EFFECT_SSET_COST ----
@@ -221,8 +290,18 @@ fn spell_set_cost_effects_are_checked_and_their_operation_runs() {
     Duel.RegisterEffect(sc, tp)
     Debug.Message('setable', h:IsSSetable(true))
     Debug.Message('set', Duel.SSet(tp, h))";
-    run_spell("sset cost", &body.replace("COSTRESULT", "true"), vec![SPELL_HAND, HAND1], 0);
-    run_spell("sset cost refused", &body.replace("COSTRESULT", "false"), vec![SPELL_HAND, HAND1], 0);
+    run_spell(
+        "sset cost",
+        &body.replace("COSTRESULT", "true"),
+        vec![SPELL_HAND, HAND1],
+        0,
+    );
+    run_spell(
+        "sset cost refused",
+        &body.replace("COSTRESULT", "false"),
+        vec![SPELL_HAND, HAND1],
+        0,
+    );
 }
 
 // ---- triggers whose range is the Deck ----

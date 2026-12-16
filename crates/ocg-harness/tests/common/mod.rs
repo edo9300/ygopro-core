@@ -39,9 +39,16 @@ pub struct Scenario<'a> {
 
 pub fn setup() -> Option<(PathBuf, PathBuf, PathBuf)> {
     let r = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let (lib, cs, cdb) = (r.join("oracle/build/libocgcore.so"), r.join("corpus/CardScripts"), r.join("corpus/BabelCDB/cards.cdb"));
+    let (lib, cs, cdb) = (
+        r.join("oracle/build/libocgcore.so"),
+        r.join("corpus/CardScripts"),
+        r.join("corpus/BabelCDB/cards.cdb"),
+    );
     if !(lib.exists() && cs.exists() && cdb.exists()) {
-        assert!(std::env::var_os("OCG_SKIP_ORACLE_TESTS").is_some(), "oracle or corpus missing: run oracle/build.sh and tools/fetch_corpus.sh");
+        assert!(
+            std::env::var_os("OCG_SKIP_ORACLE_TESTS").is_some(),
+            "oracle or corpus missing: run oracle/build.sh and tools/fetch_corpus.sh"
+        );
         return None;
     }
     Some((lib, cs, cdb))
@@ -70,20 +77,45 @@ pub fn run_with(s: &Scenario, utility: bool, real: Option<u32>) {
 /// `run_with` with explicit duel flags (the base is `DUEL_NO_HAND_LIMIT`).
 /// Returns how many stat-change events both cores reported (they agree call by call).
 pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> usize {
-    let Some((lib, cs, cdb)) = setup() else { return 0 };
-    let base = Corpus::load(&[&cdb], vec![cs.clone(), cs.join("official"), cs.join("unofficial")]).unwrap();
-    let mut monsters: Vec<u32> = base.codes().filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ == 0x21 && r.level == 4 && r.attack == 1000)).collect();
+    let Some((lib, cs, cdb)) = setup() else {
+        return 0;
+    };
+    let base = Corpus::load(
+        &[&cdb],
+        vec![cs.clone(), cs.join("official"), cs.join("unofficial")],
+    )
+    .unwrap();
+    let mut monsters: Vec<u32> = base
+        .codes()
+        .filter(|c| {
+            *c > 100_000
+                && base
+                    .card(*c)
+                    .is_some_and(|r| r.typ == 0x21 && r.level == 4 && r.attack == 1000)
+        })
+        .collect();
     monsters.sort_unstable();
     let (mut card, filler) = (monsters[0], monsters[1]);
     // a script that registers an `EFFECT_TYPE_ACTIVATE` effect needs a card that can be activated
     if s.script.contains("EFFECT_TYPE_ACTIVATE") {
-        let mut spells: Vec<u32> = base.codes().filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ == 0x2)).collect();
+        let mut spells: Vec<u32> = base
+            .codes()
+            .filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ == 0x2))
+            .collect();
         spells.sort_unstable();
         card = spells[0];
     }
     // a script marked `-- pendulum` stands in for a Pendulum Effect Monster
     if s.script.contains("-- pendulum") {
-        let mut pend: Vec<u32> = base.codes().filter(|c| *c > 100_000 && base.card(*c).is_some_and(|r| r.typ & 0x100_0021 == 0x100_0021 && r.lscale == 1 && r.rscale == 1)).collect();
+        let mut pend: Vec<u32> = base
+            .codes()
+            .filter(|c| {
+                *c > 100_000
+                    && base.card(*c).is_some_and(|r| {
+                        r.typ & 0x100_0021 == 0x100_0021 && r.lscale == 1 && r.rscale == 1
+                    })
+            })
+            .collect();
         pend.sort_unstable();
         card = pend[0];
     }
@@ -98,7 +130,17 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
             .unwrap_or("")
             .split(',')
             .filter_map(|t| t.trim().parse::<u32>().ok())
-            .map(|code| (code, String::from_utf8_lossy(&base.script(&format!("c{code}.lua")).expect("a listed script exists")).into_owned()))
+            .map(|code| {
+                (
+                    code,
+                    String::from_utf8_lossy(
+                        &base
+                            .script(&format!("c{code}.lua"))
+                            .expect("a listed script exists"),
+                    )
+                    .into_owned(),
+                )
+            })
             .collect();
         let mut c = base.with_card_scripts_hidden();
         for (code, text) in texts {
@@ -107,41 +149,79 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
         // the lines after the `-- keep scripts:` line, when there are any, are the synthetic card's script (next to the real ones)
         let rest: Vec<&str> = list.lines().skip(1).collect();
         if rest.iter().any(|l| !l.trim().is_empty()) {
-            c = c.with_script(&format!("c{card}.lua"), &format!("local s = self_table\n{}", rest.join("\n")));
+            c = c.with_script(
+                &format!("c{card}.lua"),
+                &format!("local s = self_table\n{}", rest.join("\n")),
+            );
         }
         c
     } else if let Some(code) = real {
-        let text = base.script(&format!("c{code}.lua")).expect("the real card has a script");
+        let text = base
+            .script(&format!("c{code}.lua"))
+            .expect("the real card has a script");
         let text = String::from_utf8_lossy(&text).into_owned();
-        base.with_card_scripts_hidden().with_script(&format!("c{code}.lua"), &text)
+        base.with_card_scripts_hidden()
+            .with_script(&format!("c{code}.lua"), &text)
     } else {
-        base.with_card_scripts_hidden().with_script(&format!("c{card}.lua"), &format!("local s = self_table\n{}", s.script))
+        base.with_card_scripts_hidden().with_script(
+            &format!("c{card}.lua"),
+            &format!("local s = self_table\n{}", s.script),
+        )
     };
     let seed = [7u64, 2, 3, 4];
     // One process-wide handle: the scenarios run on parallel test threads, and loading (and later
     // closing) the same shared object once per scenario races with other threads' duels.
     static ORACLE: std::sync::OnceLock<OracleLib> = std::sync::OnceLock::new();
     let lib: &OracleLib = ORACLE.get_or_init(|| OracleLib::load(&lib).unwrap());
-    let (status, duel) = lib.create_duel_with(&corpus, seed, flags, [(8000, s.draws.0, s.draws.1); 2]);
+    let (status, duel) =
+        lib.create_duel_with(&corpus, seed, flags, [(8000, s.draws.0, s.draws.1); 2]);
     assert_eq!(status, 0);
     let mut oracle = duel.unwrap();
-    assert!(oracle.enable_stat_changes(), "oracle/build is not the fork build (no OCG_DuelSetStatChangeHandler): run oracle/build.sh");
+    assert!(
+        oracle.enable_stat_changes(),
+        "oracle/build is not the fork build (no OCG_DuelSetStatChangeHandler): run oracle/build.sh"
+    );
     // utility.lua is loaded only for scenarios that ask for it (`run_with`); the synthetic scripts only
     // need the constants.
     assert!(oracle.load_script("constant.lua"), "{:?}", oracle.logs());
     if utility {
         assert!(oracle.load_script("utility.lua"), "{:?}", oracle.logs());
     }
-    let cfg = PlayerConfig { life_points: 8000, starting_draw: s.draws.0, draw_per_turn: s.draws.1 };
+    let cfg = PlayerConfig {
+        life_points: 8000,
+        starting_draw: s.draws.0,
+        draw_per_turn: s.draws.1,
+    };
     let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut rust = Duel::builder(RecordingHost { inner: CorpusHost(corpus.clone()), log: log.clone() }).seed(seed).flags(flags).player(Player::One, cfg).player(Player::Two, cfg).build().unwrap();
+    let mut rust = Duel::builder(RecordingHost {
+        inner: CorpusHost(corpus.clone()),
+        log: log.clone(),
+    })
+    .seed(seed)
+    .flags(flags)
+    .player(Player::One, cfg)
+    .player(Player::Two, cfg)
+    .build()
+    .unwrap();
     assert!(rust.load_script("constant.lua", &corpus.script("constant.lua").unwrap()));
     if utility {
-        assert!(rust.load_script("utility.lua", &corpus.script("utility.lua").unwrap()), "{:?}", log.borrow());
+        assert!(
+            rust.load_script("utility.lua", &corpus.script("utility.lua").unwrap()),
+            "{:?}",
+            log.borrow()
+        );
     }
-    let code_of = |c: u32| match c { 0 => card, 1 => filler, real => real };
+    let code_of = |c: u32| match c {
+        0 => card,
+        1 => filler,
+        real => real,
+    };
     // a deck so that nobody decks out
-    let mut all: Vec<(u8, u32, u32, u32, u32)> = s.cards.iter().map(|c| (c.team, code_of(c.code), c.location, c.sequence, c.position)).collect();
+    let mut all: Vec<(u8, u32, u32, u32, u32)> = s
+        .cards
+        .iter()
+        .map(|c| (c.team, code_of(c.code), c.location, c.sequence, c.position))
+        .collect();
     for team in 0..2u8 {
         for _ in 0..5 {
             all.push((team, filler, 0x01, 0, 0x8));
@@ -153,8 +233,13 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
         oracle.new_card_duelist(team, duelist, code, team, loc, seq, pos);
         let t = Player::from_id(team).unwrap();
         rust.new_card(NewCard {
-            team: t, duelist, controller: t, code,
-            location: Location::from_bits_truncate(loc as u8), sequence: seq, position: Position::from_bits_truncate(pos as u8),
+            team: t,
+            duelist,
+            controller: t,
+            code,
+            location: Location::from_bits_truncate(loc as u8),
+            sequence: seq,
+            position: Position::from_bits_truncate(pos as u8),
         })
         .unwrap();
     }
@@ -162,8 +247,14 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
     let sink = rust_stats.clone();
     rust.set_stat_change_handler(Some(Box::new(move |c| {
         sink.borrow_mut().push(ocg_harness::oracle::StatEvent {
-            serial: c.msg_serial, controller: c.controller, location: c.location, sequence: c.sequence, code: c.code,
-            kind: u8::from(c.kind == ocgcore::api::StatKind::Defense), old: c.old_value, new: c.new_value,
+            serial: c.msg_serial,
+            controller: c.controller,
+            location: c.location,
+            sequence: c.sequence,
+            code: c.code,
+            kind: u8::from(c.kind == ocgcore::api::StatKind::Defense),
+            old: c.old_value,
+            new: c.new_value,
         });
     })));
     let mut stat_events = 0;
@@ -175,11 +266,19 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
         let mut seen_logs = 0;
         for i in 0..200 {
             let st = oracle.process();
-            let frames = ocgcore::wire::frames(&oracle.messages()).unwrap().iter().map(|f| f.to_vec()).collect::<Vec<_>>();
+            let frames = ocgcore::wire::frames(&oracle.messages())
+                .unwrap()
+                .iter()
+                .map(|f| f.to_vec())
+                .collect::<Vec<_>>();
             let ids: Vec<String> = frames.iter().map(|f| format!("{:#x}", f[0])).collect();
             eprintln!("call {i}: {st:?} {ids:?}");
             let all = oracle.logs();
-            for l in all.iter().skip(seen_logs).filter(|l| !l.contains("error function")) {
+            for l in all
+                .iter()
+                .skip(seen_logs)
+                .filter(|l| !l.contains("error function"))
+            {
                 eprintln!("   log {l}");
             }
             seen_logs = all.len();
@@ -205,10 +304,18 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
         let (ob, rb) = (oracle.messages(), rust.take_messages());
         let label = format!("{}: call {call}", s.name);
         if ob != rb && std::env::var_os("OCG_SHOW_LOGS").is_some() {
-            eprintln!("{label}: oracle logs {:?}\n{label}: rust logs {:?}", oracle.logs(), log.borrow());
+            eprintln!(
+                "{label}: oracle logs {:?}\n{label}: rust logs {:?}",
+                oracle.logs(),
+                log.borrow()
+            );
         }
         if ob != rb {
-            let at = ob.iter().zip(&rb).position(|(a, b)| a != b).unwrap_or(ob.len().min(rb.len()));
+            let at = ob
+                .iter()
+                .zip(&rb)
+                .position(|(a, b)| a != b)
+                .unwrap_or(ob.len().min(rb.len()));
             panic!("{label}: messages differ at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", ob.len(), rb.len(), &ob[at.saturating_sub(8)..ob.len().min(at + 48)], &rb[at.saturating_sub(8)..rb.len().min(at + 48)]);
         }
         // log lines the cores wrote during this call must agree (a Lua error in one core only)
@@ -224,7 +331,10 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
         };
         assert_eq!(os, rname, "{label}: status");
         // the fork's stat-change handler: the same changes, in the same order, with the same message serials
-        let (oe, re) = (oracle.take_stat_changes(), std::mem::take(&mut *rust_stats.borrow_mut()));
+        let (oe, re) = (
+            oracle.take_stat_changes(),
+            std::mem::take(&mut *rust_stats.borrow_mut()),
+        );
         assert_eq!(oe, re, "{label}: stat changes differ");
         stat_events += oe.len();
         for f in ocgcore::wire::frames(&ob).unwrap() {
@@ -236,12 +346,19 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
                 }
             }
             if f[0] == 0x0b && std::env::var_os("OCG_SHOW_LOGS").is_some() {
-                eprintln!("{label}: idle prompt offers {} activations", idle_activations(f));
+                eprintln!(
+                    "{label}: idle prompt offers {} activations",
+                    idle_activations(f)
+                );
             }
             if f[0] == 0x0b && first_idle {
                 first_idle = false;
                 if let Some(n) = s.activations {
-                    assert_eq!(idle_activations(f), n, "{label}: activations offered by the first idle prompt");
+                    assert_eq!(
+                        idle_activations(f),
+                        n,
+                        "{label}: activations offered by the first idle prompt"
+                    );
                 }
             }
         }
@@ -251,13 +368,28 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
         if os == OStatus::Awaiting {
             // the visible state must agree at every prompt
             let (of, rf) = (oracle.query_field(), rust.query_field());
-            let at = of.iter().zip(&rf).position(|(a, b)| a != b).unwrap_or(of.len().min(rf.len()));
+            let at = of
+                .iter()
+                .zip(&rf)
+                .position(|(a, b)| a != b)
+                .unwrap_or(of.len().min(rf.len()));
             assert!(of == rf, "{label}: field query differs at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", of.len(), rf.len(), &of[at.saturating_sub(16)..of.len().min(at + 32)], &rf[at.saturating_sub(16)..rf.len().min(at + 32)]);
             for team in 0..2u8 {
                 for loc in [0x01u32, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40] {
-                    assert_eq!(oracle.query_count(team, loc), rust.query_count(team, loc), "{label}: team {team} location {loc:#x} count");
-                    let (oq, rq) = (oracle.query_location(team, loc, 0x07ff_ffff), rust.query_location(team, loc, 0x07ff_ffff));
-                    let at = oq.iter().zip(&rq).position(|(a, b)| a != b).unwrap_or(oq.len().min(rq.len()));
+                    assert_eq!(
+                        oracle.query_count(team, loc),
+                        rust.query_count(team, loc),
+                        "{label}: team {team} location {loc:#x} count"
+                    );
+                    let (oq, rq) = (
+                        oracle.query_location(team, loc, 0x07ff_ffff),
+                        rust.query_location(team, loc, 0x07ff_ffff),
+                    );
+                    let at = oq
+                        .iter()
+                        .zip(&rq)
+                        .position(|(a, b)| a != b)
+                        .unwrap_or(oq.len().min(rq.len()));
                     assert!(oq == rq, "{label}: team {team} location {loc:#x} query differs at byte {at} (oracle len {}, rust len {})\n oracle {:02x?}\n rust   {:02x?}", oq.len(), rq.len(), &oq[at.saturating_sub(120)..oq.len().min(at + 24)], &rq[at.saturating_sub(120)..rq.len().min(at + 24)]);
                 }
             }
@@ -265,8 +397,15 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
             // that is not a chain window, is dropped: the next response answers that prompt
             if next < s.responses.len() && s.responses[next] == [0xfe] {
                 let frames = ocgcore::wire::frames(&ob).unwrap();
-                let frame = frames.iter().rev().find(|f| ocg_harness::prompt::is_select(f[0])).expect("a prompt frame");
-                if matches!(ocg_harness::prompt::decode(frame), Ok(ocg_harness::prompt::Prompt::Chain { .. })) {
+                let frame = frames
+                    .iter()
+                    .rev()
+                    .find(|f| ocg_harness::prompt::is_select(f[0]))
+                    .expect("a prompt frame");
+                if matches!(
+                    ocg_harness::prompt::decode(frame),
+                    Ok(ocg_harness::prompt::Prompt::Chain { .. })
+                ) {
                     let answer = resp(-1);
                     oracle.set_response(&answer);
                     rust.respond(&answer);
@@ -279,7 +418,18 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
             // (an answer the oracle's prompt does not ask for is dropped: the scenario then has fewer prompts than answers)
             while next < s.responses.len() && s.responses[next].first() == Some(&0xfd) {
                 let frames = ocgcore::wire::frames(&ob).unwrap();
-                let fits = frames.iter().rev().find(|f| ocg_harness::prompt::is_select(f[0])).and_then(|f| ocg_harness::prompt::decode(f).ok()).is_some_and(|p| matches!(p, ocg_harness::prompt::Prompt::Place { .. } | ocg_harness::prompt::Prompt::Position { .. }));
+                let fits = frames
+                    .iter()
+                    .rev()
+                    .find(|f| ocg_harness::prompt::is_select(f[0]))
+                    .and_then(|f| ocg_harness::prompt::decode(f).ok())
+                    .is_some_and(|p| {
+                        matches!(
+                            p,
+                            ocg_harness::prompt::Prompt::Place { .. }
+                                | ocg_harness::prompt::Prompt::Position { .. }
+                        )
+                    });
                 if fits {
                     break;
                 }
@@ -288,14 +438,30 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
             if next < s.responses.len() && s.responses[next].first() == Some(&0xfd) {
                 let which = s.responses[next].get(1).copied().unwrap_or(0);
                 let frames = ocgcore::wire::frames(&ob).unwrap();
-                let frame = frames.iter().rev().find(|f| ocg_harness::prompt::is_select(f[0])).expect("a prompt frame");
+                let frame = frames
+                    .iter()
+                    .rev()
+                    .find(|f| ocg_harness::prompt::is_select(f[0]))
+                    .expect("a prompt frame");
                 let answer = match ocg_harness::prompt::decode(frame).expect("decodable prompt") {
                     ocg_harness::prompt::Prompt::Place { player, flag, .. } => {
-                        let free: Vec<u8> = (0..7u8).filter(|seq| flag & (1u32 << u32::from(*seq)) == 0).collect();
-                        let seq = match which { 0 => free.first(), 1 => free.last(), _ => free.iter().find(|s| **s >= 5).or(free.first()) }.copied().unwrap_or_else(|| panic!("{label}: no free Monster Zone in the mask {flag:#x}"));
+                        let free: Vec<u8> = (0..7u8)
+                            .filter(|seq| flag & (1u32 << u32::from(*seq)) == 0)
+                            .collect();
+                        let seq = match which {
+                            0 => free.first(),
+                            1 => free.last(),
+                            _ => free.iter().find(|s| **s >= 5).or(free.first()),
+                        }
+                        .copied()
+                        .unwrap_or_else(|| {
+                            panic!("{label}: no free Monster Zone in the mask {flag:#x}")
+                        });
                         vec![player, 0x04, seq]
                     }
-                    ocg_harness::prompt::Prompt::Position { positions, .. } => resp(i32::from(positions & positions.wrapping_neg())),
+                    ocg_harness::prompt::Prompt::Position { positions, .. } => {
+                        resp(i32::from(positions & positions.wrapping_neg()))
+                    }
                     other => panic!("{label}: response 0xfd does not fit {other:?}"),
                 };
                 oracle.set_response(&answer);
@@ -305,10 +471,17 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
             }
             // a response `[0xff]` means "pass every chain window (forced ones take the first option) until the next idle prompt";
             // `[0xff, yes]` also answers a yes/no prompt with `yes` and a battle command prompt with "to Main Phase 2"
-            if next < s.responses.len() && s.responses[next].first() == Some(&0xff) && s.responses[next].len() <= 2 {
+            if next < s.responses.len()
+                && s.responses[next].first() == Some(&0xff)
+                && s.responses[next].len() <= 2
+            {
                 let yes = s.responses[next].get(1).copied().unwrap_or(0);
                 let frames = ocgcore::wire::frames(&ob).unwrap();
-                let frame = frames.iter().rev().find(|f| ocg_harness::prompt::is_select(f[0])).expect("a prompt frame");
+                let frame = frames
+                    .iter()
+                    .rev()
+                    .find(|f| ocg_harness::prompt::is_select(f[0]))
+                    .expect("a prompt frame");
                 let answer = match ocg_harness::prompt::decode(frame).expect("decodable prompt") {
                     ocg_harness::prompt::Prompt::Idle { .. } => {
                         next += 1;
@@ -316,7 +489,9 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
                     }
                     ocg_harness::prompt::Prompt::Chain { forced: true, .. } => resp(0),
                     ocg_harness::prompt::Prompt::YesNo { .. } => resp(i32::from(yes)),
-                    ocg_harness::prompt::Prompt::Battle { .. } if s.responses[next].len() > 1 => resp(2),
+                    ocg_harness::prompt::Prompt::Battle { .. } if s.responses[next].len() > 1 => {
+                        resp(2)
+                    }
                     _ => resp(-1),
                 };
                 oracle.set_response(&answer);
@@ -331,10 +506,23 @@ pub fn run_full(s: &Scenario, utility: bool, real: Option<u32>, flags: u64) -> u
             next += 1;
         }
     }
-    assert_eq!(next, s.responses.len(), "{}: responses were not all consumed", s.name);
-    assert!(!seen.contains(&0x01), "{}: the oracle answered a response with MSG_RETRY (a scenario response is invalid)", s.name);
+    assert_eq!(
+        next,
+        s.responses.len(),
+        "{}: responses were not all consumed",
+        s.name
+    );
+    assert!(
+        !seen.contains(&0x01),
+        "{}: the oracle answered a response with MSG_RETRY (a scenario response is invalid)",
+        s.name
+    );
     for m in s.expect {
-        assert!(seen.contains(m), "{}: the oracle never produced message {m:#x} (saw {seen:02x?})", s.name);
+        assert!(
+            seen.contains(m),
+            "{}: the oracle never produced message {m:#x} (saw {seen:02x?})",
+            s.name
+        );
     }
     stat_events
 }

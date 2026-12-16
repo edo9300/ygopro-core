@@ -11,7 +11,7 @@ unsafe_code = "allow"
 missing_docs = "warn"
 
 [dependencies]
-ocgcore = { path = "../ocgcore" }
+ocgcore = { path = "../ocgcore", features = ["byte-api"] }
 
 [lib]
 name = "ocgcore_wasm"

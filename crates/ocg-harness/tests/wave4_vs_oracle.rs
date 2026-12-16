@@ -5,7 +5,13 @@ mod common;
 use common::*;
 
 const fn card(team: u8, code: u32, location: u32, sequence: u32, position: u32) -> Card {
-    Card { team, code, location, sequence, position }
+    Card {
+        team,
+        code,
+        location,
+        sequence,
+        position,
+    }
 }
 
 #[test]
@@ -71,7 +77,26 @@ end"
 }
 
 fn run_spell(name: &str, body: &str, cards: &[Card]) {
-    run_with(&Scenario { name, script: spell_script(body), cards, responses: &[resp(5), vec![0, 0x08, 0], resp(-1), resp(-1), resp(-1), resp(-1)], expect: &[0x0b], activations: Some(1), draws: (0, 0) }, true, None);
+    run_with(
+        &Scenario {
+            name,
+            script: spell_script(body),
+            cards,
+            responses: &[
+                resp(5),
+                vec![0, 0x08, 0],
+                resp(-1),
+                resp(-1),
+                resp(-1),
+                resp(-1),
+            ],
+            expect: &[0x0b],
+            activations: Some(1),
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
 }
 
 #[test]
@@ -264,8 +289,19 @@ fn phase_event_step_26_discards_the_events_still_pending_when_a_phase_ends() {
         run(&Scenario {
             name: "phase event step 26",
             script: phase_script(raise_on),
-            cards: &[card(0, 0, 0x01, 0, 0x8), card(0, 1, 0x01, 1, 0x8), card(1, 1, 0x01, 0, 0x8)],
-            responses: &[resp(7), vec![0xfe], resp(7), vec![0xfe], resp(7), vec![0xfe]],
+            cards: &[
+                card(0, 0, 0x01, 0, 0x8),
+                card(0, 1, 0x01, 1, 0x8),
+                card(1, 1, 0x01, 0, 0x8),
+            ],
+            responses: &[
+                resp(7),
+                vec![0xfe],
+                resp(7),
+                vec![0xfe],
+                resp(7),
+                vec![0xfe],
+            ],
             expect: &[],
             activations: None,
             draws: (0, 1),

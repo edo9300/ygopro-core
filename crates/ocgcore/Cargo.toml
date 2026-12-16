@@ -13,6 +13,9 @@ workspace = true
 # stack overflow, a wrong type) aborts with the failing check instead of corrupting memory. For verification runs:
 # `cargo test --features lua-apicheck`.
 lua-apicheck = []
+# The byte-level API (`process`, `take_messages`, `respond`, `advance`): the shape of upstream's `OCG_Duel*` functions. The
+# harness and the C ABI shim need it; a game should drive the duel with `Duel::next` and `Duel::answer`.
+byte-api = []
 
 [dependencies]
 bitflags = "2.13.2"

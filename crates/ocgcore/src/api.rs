@@ -7275,30 +7275,15 @@ impl Duel {
 
     /// Advances the engine until it has messages for the host or needs an answer.
     ///
-    /// Messages produced by a call that then waits for an answer are returned first; the next
-    /// call returns [`Step::Awaiting`] without running anything. Answer with
-    /// [`respond`](Self::respond) before advancing again.
-    ///
-    /// # Panics
-    /// If the processor meets a rule that is not ported yet (anything involving effects).
-    pub fn advance(&mut self) -> Step {
-        match self.try_advance() {
-            Ok(step) => step,
-            Err(e) => panic!("{e}"),
-        }
-    }
-
-    /// Like [`advance`](Self::advance), but an unsupported rule is an error instead of a panic.
-    ///
     /// # Errors
     /// [`DuelError::Unsupported`], and from then on every call.
-    pub fn try_advance(&mut self) -> Result<Step, DuelError> {
+    pub(crate) fn advance_inner(&mut self) -> Result<Step, DuelError> {
         self.started = true;
         if let Some(player) = self.pending_prompt.take() {
             return Ok(Step::Awaiting(player));
         }
-        let status = self.try_process()?;
-        let bytes = self.take_messages();
+        let status = self.process_inner()?;
+        let bytes = self.drain_output();
         let messages: Vec<Message> = crate::wire::frames(&bytes)
             .expect("the core frames its own output")
             .into_iter()

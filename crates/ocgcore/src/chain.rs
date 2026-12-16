@@ -6,7 +6,7 @@
 //! Everything the activation path touches that is not modelled yet fails loudly, and
 //! [`Duel::effect_is_supported`] keeps unsupported effects out of a running duel.
 
-use crate::api::{Duel, Host, LogKind};
+use crate::api::{Duel, LogKind};
 use crate::ids::{CardId, EffectId, GroupId};
 use crate::processor::Flow;
 use crate::processor::{AddChainStep, SolveChainStep, SolveContinuousStep, Unit};

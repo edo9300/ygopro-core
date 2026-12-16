@@ -6,7 +6,13 @@
 mod common;
 use common::*;
 
-const MZONE0: Card = Card { team: 0, code: 0, location: 0x04, sequence: 0, position: 0x1 };
+const MZONE0: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x04,
+    sequence: 0,
+    position: 0x1,
+};
 
 #[test]
 fn attack_all_allows_one_attack_on_each_opposing_monster() {

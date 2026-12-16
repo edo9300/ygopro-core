@@ -8,7 +8,7 @@ use super::{
     RpsState, SelectReleaseStep, SortChainState, SpellSetGroupStep, SpellSetStep, Stage, Unit,
     XyzOverlayStep,
 };
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::card::CardId;
 use crate::field::{DECK, HAND, MZONE, SZONE};
 use crate::types::constants as c;

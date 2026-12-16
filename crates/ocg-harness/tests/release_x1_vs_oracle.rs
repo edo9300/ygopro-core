@@ -10,7 +10,13 @@ mod common;
 use common::*;
 
 const fn card(team: u8, code: u32, location: u32, sequence: u32, position: u32) -> Card {
-    Card { team, code, location, sequence, position }
+    Card {
+        team,
+        code,
+        location,
+        sequence,
+        position,
+    }
 }
 
 const SYNTH_HAND: Card = card(0, 0, 0x02, 0, 0x8);
@@ -22,7 +28,6 @@ fn mine(sequence: u32) -> Card {
 fn theirs(sequence: u32) -> Card {
     card(1, 1, 0x04, sequence, 0x1)
 }
-
 
 /// The response of a card selection prompt: indexes of the offered cards, one byte each.
 fn pick(indexes: &[u8]) -> Vec<u8> {
@@ -44,7 +49,11 @@ const LEVEL5: &str = "  local e0 = Effect.CreateEffect(c)
 
 /// The extra-release effect on the opponent's monsters: `code` is the constant, `value` the Lua value expression.
 fn extra_effect(code: &str, value: &str, count_limit: bool) -> String {
-    let limit = if count_limit { "ex:SetCountLimit(1)" } else { "" };
+    let limit = if count_limit {
+        "ex:SetCountLimit(1)"
+    } else {
+        ""
+    };
     format!(
         "  local ex = Effect.CreateEffect(c)
   ex:SetType(EFFECT_TYPE_FIELD) ex:SetCode({code}) ex:SetRange(LOCATION_HAND) ex:SetTargetRange(0, LOCATION_MZONE)
@@ -55,7 +64,8 @@ fn extra_effect(code: &str, value: &str, count_limit: bool) -> String {
     )
 }
 
-const VALUE_FN: &str = "function(e, re, r, rp) Debug.Message('value', re ~= nil, r, rp) return true end";
+const VALUE_FN: &str =
+    "function(e, re, r, rp) Debug.Message('value', re ~= nil, r, rp) return true end";
 
 /// A script with `setup` in `initial_effect` and `op` run at the start of Main Phase 1 (`tp` = 0).
 fn script(setup: &str, op: &str) -> &'static str {
@@ -76,8 +86,26 @@ fn leak(s: String) -> &'static str {
     Box::leak(s.into_boxed_str())
 }
 
-fn go(name: &'static str, script: &'static str, cards: &[Card], responses: &[Vec<u8>], expect: &[u8]) {
-    run_with(&Scenario { name, script, cards, responses, expect, activations: None, draws: (0, 0) }, true, None);
+fn go(
+    name: &'static str,
+    script: &'static str,
+    cards: &[Card],
+    responses: &[Vec<u8>],
+    expect: &[u8],
+) {
+    run_with(
+        &Scenario {
+            name,
+            script,
+            cards,
+            responses,
+            expect,
+            activations: None,
+            draws: (0, 0),
+        },
+        true,
+        None,
+    );
 }
 
 const LOG_COUNT: &str = "    Debug.Message('limit left', ex:CheckCountLimit(tp))";
@@ -98,8 +126,20 @@ fn cost_release_through_the_nonsum_card_with_a_limit_of_two() {
 {LOG_COUNT}
     Debug.Message('after', Duel.GetReleaseGroupCount(tp), Duel.CheckReleaseGroup(tp, nil, 2, nil))"
     );
-    for (name, r) in [("limit2 pick opp", vec![unsel(2), unsel(0)]), ("limit2 pick own", vec![unsel(0), unsel(0)])] {
-        go(name, script(&extra_limited("EFFECT_EXTRA_RELEASE_NONSUM", VALUE_FN, 2), &op), &[SYNTH_HAND, mine(0), mine(1), theirs(0), theirs(1)], &r, &[0x1a, 0x32]);
+    for (name, r) in [
+        ("limit2 pick opp", vec![unsel(2), unsel(0)]),
+        ("limit2 pick own", vec![unsel(0), unsel(0)]),
+    ] {
+        go(
+            name,
+            script(
+                &extra_limited("EFFECT_EXTRA_RELEASE_NONSUM", VALUE_FN, 2),
+                &op,
+            ),
+            &[SYNTH_HAND, mine(0), mine(1), theirs(0), theirs(1)],
+            &r,
+            &[0x1a, 0x32],
+        );
     }
 }
 
@@ -111,15 +151,39 @@ fn cost_release_of_the_extra_release_card_with_a_count_limit() {
     Duel.Release(g, REASON_COST)
 {LOG_COUNT}"
     );
-    go("extra release limited", script(&extra_effect("EFFECT_EXTRA_RELEASE", "1", true), &op), &[SYNTH_HAND, mine(0), theirs(0)], &[pick(&[0])], &[0x0f, 0x32]);
+    go(
+        "extra release limited",
+        script(&extra_effect("EFFECT_EXTRA_RELEASE", "1", true), &op),
+        &[SYNTH_HAND, mine(0), theirs(0)],
+        &[pick(&[0])],
+        &[0x0f, 0x32],
+    );
 }
 
 #[test]
 fn nonsum_card_released_by_effect_reason_is_not_offered_through_the_cost_value() {
     let op = "    Debug.Message('cost', Duel.GetReleaseGroupCount(tp), Duel.GetReleaseGroup(tp, false, false, REASON_COST):GetCount())
     Debug.Message('effect', Duel.GetReleaseGroup(tp, false, false, REASON_EFFECT):GetCount(), Duel.GetReleaseGroup(tp, false, false, REASON_SUMMON):GetCount())";
-    go("reason values", script(&extra_effect("EFFECT_EXTRA_RELEASE_NONSUM", VALUE_FN, true), op), &[SYNTH_HAND, mine(0), theirs(0)], &[], &[0x0b]);
-    go("reason values sum", script(&extra_effect("EFFECT_EXTRA_RELEASE_SUM", VALUE_FN, true), op), &[SYNTH_HAND, mine(0), theirs(0)], &[], &[0x0b]);
+    go(
+        "reason values",
+        script(
+            &extra_effect("EFFECT_EXTRA_RELEASE_NONSUM", VALUE_FN, true),
+            op,
+        ),
+        &[SYNTH_HAND, mine(0), theirs(0)],
+        &[],
+        &[0x0b],
+    );
+    go(
+        "reason values sum",
+        script(
+            &extra_effect("EFFECT_EXTRA_RELEASE_SUM", VALUE_FN, true),
+            op,
+        ),
+        &[SYNTH_HAND, mine(0), theirs(0)],
+        &[],
+        &[0x0b],
+    );
 }
 
 #[test]
@@ -128,7 +192,16 @@ fn release_with_a_filter_and_exclusion_keeps_the_extra_cards() {
     Debug.Message('filter', Duel.CheckReleaseGroup(tp, function(c) return c:GetControler() == 1 end, 1, ex), Duel.CheckReleaseGroup(tp, nil, 2, ex), Duel.CheckReleaseGroup(tp, nil, 1, nil, 2))
     local g = Duel.SelectReleaseGroup(tp, function(c) return c:GetControler() == 1 end, 1, 1, ex)
     Debug.Message('selected', g:GetCount())";
-    go("filter except", script(&extra_effect("EFFECT_EXTRA_RELEASE_NONSUM", VALUE_FN, true), op), &[SYNTH_HAND, mine(0), theirs(0), theirs(1)], &[unsel(0)], &[0x1a]);
+    go(
+        "filter except",
+        script(
+            &extra_effect("EFFECT_EXTRA_RELEASE_NONSUM", VALUE_FN, true),
+            op,
+        ),
+        &[SYNTH_HAND, mine(0), theirs(0), theirs(1)],
+        &[unsel(0)],
+        &[0x1a],
+    );
 }
 
 #[test]
@@ -138,8 +211,18 @@ fn ritual_and_fusion_material_lists_with_extra_release_effects() {
     local fg = Duel.GetFusionMaterial(tp)
     Debug.Message('fusion', fg:GetCount())
     Debug.Message('release', Duel.GetReleaseGroupCount(tp))";
-    for code in ["EFFECT_EXTRA_RELEASE", "EFFECT_EXTRA_RELEASE_SUM", "EFFECT_EXTRA_RELEASE_NONSUM"] {
-        go(code, script(&extra_effect(code, "1", true), op), &[SYNTH_HAND, mine(0), theirs(0), theirs(1)], &[], &[0x0b]);
+    for code in [
+        "EFFECT_EXTRA_RELEASE",
+        "EFFECT_EXTRA_RELEASE_SUM",
+        "EFFECT_EXTRA_RELEASE_NONSUM",
+    ] {
+        go(
+            code,
+            script(&extra_effect(code, "1", true), op),
+            &[SYNTH_HAND, mine(0), theirs(0), theirs(1)],
+            &[],
+            &[0x0b],
+        );
     }
 }
 
@@ -150,8 +233,23 @@ fn releasing_ritual_material_from_the_extra_release_list() {
     Duel.ReleaseRitualMaterial(rg)
     Debug.Message('after', Duel.GetFieldGroupCount(tp, LOCATION_MZONE, LOCATION_MZONE))
     Debug.Message('limit', ex:CheckCountLimit(tp))";
-    go("ritual release extra", script(&extra_effect("EFFECT_EXTRA_RELEASE", "1", true), op), &[SYNTH_HAND, mine(0), theirs(0)], &[], &[0x0b, 0x32]);
-    go("ritual release nonsum", script(&extra_effect("EFFECT_EXTRA_RELEASE_NONSUM", VALUE_FN, true), op), &[SYNTH_HAND, mine(0), theirs(0)], &[], &[0x0b, 0x32]);
+    go(
+        "ritual release extra",
+        script(&extra_effect("EFFECT_EXTRA_RELEASE", "1", true), op),
+        &[SYNTH_HAND, mine(0), theirs(0)],
+        &[],
+        &[0x0b, 0x32],
+    );
+    go(
+        "ritual release nonsum",
+        script(
+            &extra_effect("EFFECT_EXTRA_RELEASE_NONSUM", VALUE_FN, true),
+            op,
+        ),
+        &[SYNTH_HAND, mine(0), theirs(0)],
+        &[],
+        &[0x0b, 0x32],
+    );
 }
 
 #[test]
@@ -159,8 +257,18 @@ fn tribute_counts_and_checks_for_the_summoned_card() {
     let op = format!(
         "{HAND_CARD}    Debug.Message('tribute', Duel.GetTributeCount(c), Duel.GetTributeGroup(c):GetCount(), Duel.CheckTribute(c, 1), Duel.CheckTribute(c, 2), Duel.CheckTribute(c, 3), Duel.CheckTribute(c, 1, 2))"
     );
-    for code in ["EFFECT_EXTRA_RELEASE", "EFFECT_EXTRA_RELEASE_SUM", "EFFECT_EXTRA_RELEASE_NONSUM"] {
-        go(code, script(&extra_effect(code, "1", true), &op), &[SYNTH_HAND, mine(0), theirs(0), theirs(1)], &[], &[0x0b]);
+    for code in [
+        "EFFECT_EXTRA_RELEASE",
+        "EFFECT_EXTRA_RELEASE_SUM",
+        "EFFECT_EXTRA_RELEASE_NONSUM",
+    ] {
+        go(
+            code,
+            script(&extra_effect(code, "1", true), &op),
+            &[SYNTH_HAND, mine(0), theirs(0), theirs(1)],
+            &[],
+            &[0x0b],
+        );
     }
 }
 
@@ -172,14 +280,23 @@ fn select_tribute_with_a_sum_card_and_a_limit_of_two() {
     Duel.Release(g, REASON_COST)
 {LOG_COUNT}"
     );
-    go("tribute sum limit2", script(&extra_limited("EFFECT_EXTRA_RELEASE_SUM", "1", 2), &op), &[SYNTH_HAND, mine(0), theirs(0), theirs(1)], &[unsel(1), unsel(0)], &[0x1a, 0x32]);
+    go(
+        "tribute sum limit2",
+        script(&extra_limited("EFFECT_EXTRA_RELEASE_SUM", "1", 2), &op),
+        &[SYNTH_HAND, mine(0), theirs(0), theirs(1)],
+        &[unsel(1), unsel(0)],
+        &[0x1a, 0x32],
+    );
 }
 
 #[test]
 fn an_advance_summon_with_two_level_tributes_and_a_sum_card() {
     // level 7 needs two tributes
     let lvl7 = LEVEL5.replace("SetValue(1)", "SetValue(3)");
-    let setup = format!("{lvl7}{}", extra_effect("EFFECT_EXTRA_RELEASE_SUM", "1", true));
+    let setup = format!(
+        "{lvl7}{}",
+        extra_effect("EFFECT_EXTRA_RELEASE_SUM", "1", true)
+    );
     let s = leak(format!(
         "function s.initial_effect(c)
 {setup}
@@ -195,13 +312,28 @@ fn an_advance_summon_with_two_level_tributes_and_a_sum_card() {
   Duel.RegisterEffect(e4, 0)
 end"
     ));
-    go("advance two with sum", s, &[SYNTH_HAND, mine(0), theirs(0)], &[resp(0)], &[0x0b]);
-    go("advance two with sum pick", s, &[SYNTH_HAND, mine(0), mine(1), theirs(0)], &[resp(0), unsel(0), unsel(1)], &[0x1a, 0x32]);
+    go(
+        "advance two with sum",
+        s,
+        &[SYNTH_HAND, mine(0), theirs(0)],
+        &[resp(0)],
+        &[0x0b],
+    );
+    go(
+        "advance two with sum pick",
+        s,
+        &[SYNTH_HAND, mine(0), mine(1), theirs(0)],
+        &[resp(0), unsel(0), unsel(1)],
+        &[0x1a, 0x32],
+    );
 }
 
 #[test]
 fn an_advance_summon_with_a_nonsum_card_does_not_use_it() {
-    let setup = format!("{LEVEL5}{}", extra_effect("EFFECT_EXTRA_RELEASE_NONSUM", VALUE_FN, true));
+    let setup = format!(
+        "{LEVEL5}{}",
+        extra_effect("EFFECT_EXTRA_RELEASE_NONSUM", VALUE_FN, true)
+    );
     let s = leak(format!(
         "function s.initial_effect(c)
 {setup}
@@ -214,7 +346,13 @@ fn an_advance_summon_with_a_nonsum_card_does_not_use_it() {
 end"
     ));
     go("advance nonsum", s, &[SYNTH_HAND, theirs(0)], &[], &[0x0b]);
-    go("advance nonsum own", s, &[SYNTH_HAND, mine(0), theirs(0)], &[resp(0), pick(&[0])], &[0x14, 0x32]);
+    go(
+        "advance nonsum own",
+        s,
+        &[SYNTH_HAND, mine(0), theirs(0)],
+        &[resp(0), pick(&[0])],
+        &[0x14, 0x32],
+    );
 }
 
 #[test]
@@ -232,9 +370,16 @@ fn an_activated_effect_pays_a_cost_with_the_extra_release_card() {
   e1:SetOperation(function(e, tp) Debug.Message('resolved', ex:CheckCountLimit(tp)) end)
   c:RegisterEffect(e1)
 ",
-        extra_effect("EFFECT_EXTRA_RELEASE_NONSUM", VALUE_FN, true).replace("LOCATION_HAND", "LOCATION_MZONE")
+        extra_effect("EFFECT_EXTRA_RELEASE_NONSUM", VALUE_FN, true)
+            .replace("LOCATION_HAND", "LOCATION_MZONE")
     );
     let s = leak(format!("function s.initial_effect(c)\n{setup}end"));
     let on_field = card(0, 0, 0x04, 0, 0x1);
-    go("cost activation", s, &[on_field, mine(1), theirs(0)], &[resp(5), unsel(1)], &[0x0b, 0x1a, 0x32]);
+    go(
+        "cost activation",
+        s,
+        &[on_field, mine(1), theirs(0)],
+        &[resp(5), unsel(1)],
+        &[0x0b, 0x1a, 0x32],
+    );
 }

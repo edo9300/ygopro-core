@@ -5,8 +5,20 @@
 mod common;
 use common::*;
 
-const HAND: Card = Card { team: 0, code: 0, location: 0x02, sequence: 0, position: 0x8 };
-const MZONE: Card = Card { team: 0, code: 0, location: 0x04, sequence: 1, position: 0x1 };
+const HAND: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x02,
+    sequence: 0,
+    position: 0x8,
+};
+const MZONE: Card = Card {
+    team: 0,
+    code: 0,
+    location: 0x04,
+    sequence: 1,
+    position: 0x1,
+};
 
 #[test]
 fn a_custom_code_field_effect_with_a_range_and_an_operation_is_found_by_the_script() {
@@ -175,7 +187,9 @@ fn a_grant_effect_follows_its_condition() {
     run_with(
         &Scenario {
             name: "grant condition",
-            script: grant_script("ge:SetCondition(function(e) return Duel.GetCurrentPhase() == PHASE_MAIN1 end)"),
+            script: grant_script(
+                "ge:SetCondition(function(e) return Duel.GetCurrentPhase() == PHASE_MAIN1 end)",
+            ),
             cards: &[MZONE],
             responses: &[resp(7), resp(-1)],
             expect: &[0x0b],

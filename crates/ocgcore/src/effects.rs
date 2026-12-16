@@ -6,7 +6,7 @@
 //! rechargeable sets), client hints, copying, grants, and the effect codes that set global flags
 //! or raise events on registration. Disable checks are not tracked (nothing can be disabled yet).
 
-use crate::api::{Duel, Host};
+use crate::api::Duel;
 use crate::card::Card;
 use crate::ids::{CardId, EffectId};
 use crate::script::effect::EffectData;

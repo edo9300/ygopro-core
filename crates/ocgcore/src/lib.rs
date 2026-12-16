@@ -28,6 +28,8 @@ mod gate;
 pub mod ids;
 pub mod message;
 mod processor;
+#[cfg(any(test, feature = "byte-api"))]
+mod byte_api;
 pub mod protocol;
 pub mod record;
 mod zones;
