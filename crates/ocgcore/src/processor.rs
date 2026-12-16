@@ -866,6 +866,51 @@ steps! {
     DestroyStep { Begin, Replace, Cancel, Check, Send, BattleBegin = 10, BattleReplace, BattleCancel, Finish }
 }
 
+steps! {
+    /// `Equip`: check, equip, report.
+    EquipStep { Check, Equip, Succeed, Fail }
+}
+
+steps! {
+    /// `RemoveOverlay`: offer replace effects, choose the materials, send them to the Graveyard.
+    RemoveOverlayStep { Plan, Pick, Choose, Send, Report, Finish }
+}
+
+steps! {
+    /// `XyzOverlay`: detach the materials, then attach them.
+    XyzOverlayStep { Detach, Attach }
+}
+
+steps! {
+    /// `SelectRelease`: choose cards to release.
+    SelectReleaseStep { Plan, Choose, Confirm, Settle }
+}
+
+steps! {
+    /// `SpellSet`: check, move to the field, finish.
+    SpellSetStep { Check, Move, Finish }
+}
+
+steps! {
+    /// `SpellSetGroup`: Set several cards, choosing a zone for each.
+    SpellSetGroupStep { Collect, Pick, Record, Place, Commit, Confirm, Count, Raise, Finish }
+}
+
+steps! {
+    /// `DiscardDeck`.
+    DiscardDeckStep { Check, Discard, Finish }
+}
+
+steps! {
+    /// `Release`: find replacements, then release.
+    ReleaseStep { Begin, Replace, Check, Cost, Send, Finish }
+}
+
+steps! {
+    /// `SelectTribute`.
+    SelectTributeStep { Plan, Choose, Confirm, Settle }
+}
+
 /// What a handler decided. Upstream: the `bool` the handlers return.
 pub(crate) enum Flow {
     /// Unit finished (`TRUE`): pop it.
@@ -1656,7 +1701,7 @@ impl Duel {
                 *max,
                 used_replace,
                 replaced,
-                step,
+                RemoveOverlayStep::at(step),
             ),
             Unit::AttackDisable => self.attack_disable(Stage::at(step)),
             Unit::Equip {
@@ -1665,12 +1710,12 @@ impl Duel {
                 target,
                 faceup,
                 is_step,
-            } => self.equip(*equip_player, *equip_card, *target, *faceup, *is_step, step),
+            } => self.equip(*equip_player, *equip_card, *target, *faceup, *is_step, EquipStep::at(step)),
             Unit::XyzOverlay {
                 target,
                 materials,
                 send_materials_to_grave,
-            } => self.xyz_overlay(*target, materials, *send_materials_to_grave, step),
+            } => self.xyz_overlay(*target, materials, *send_materials_to_grave, XyzOverlayStep::at(step)),
             Unit::SelectUnselectCard {
                 player,
                 cancelable,
@@ -1700,7 +1745,7 @@ impl Duel {
                 *zone,
                 must,
                 extra_release_nonsum_effect,
-                step,
+                SelectReleaseStep::at(step),
             ),
             Unit::SelectCardCodes {
                 player,
@@ -1990,7 +2035,7 @@ impl Duel {
                 *toplayer,
                 must,
                 extra_release_effect,
-                step,
+                SelectTributeStep::at(step),
             ),
             Unit::SelectTributeP {
                 player,
@@ -2002,7 +2047,7 @@ impl Duel {
                 player,
                 count,
                 reason,
-            } => self.discard_deck_unit(*player, *count, *reason, step),
+            } => self.discard_deck_unit(*player, *count, *reason, DiscardDeckStep::at(step)),
             Unit::SwapControl {
                 reason_effect,
                 reason_player,
@@ -2057,7 +2102,7 @@ impl Duel {
                 *reason_effect,
                 *reason,
                 *reason_player,
-                step,
+                ReleaseStep::at(step),
             ),
             Unit::ReleaseReplace { group, target } => self.release_replace_unit(*group, *target),
             Unit::SendTo {
@@ -2112,13 +2157,13 @@ impl Duel {
                 done,
                 used_zones,
                 seqs,
-                step,
+                SpellSetGroupStep::at(step),
             ),
             Unit::SpellSet {
                 setplayer,
                 toplayer,
                 target,
-            } => self.spell_set(*setplayer, *toplayer, *target, step),
+            } => self.spell_set(*setplayer, *toplayer, *target, SpellSetStep::at(step)),
             Unit::MoveToField {
                 target,
                 move_player,

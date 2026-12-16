@@ -3,7 +3,7 @@
 //! Upstream: `Processors::SpellSet`, `MoveToField`, `SelectPlace`, `SelectPosition`, and
 //! `field::move_card`, effect-free.
 
-use super::{emit, timing, Flow, FusionState, PromptState, RpsState, SortChainState, Stage, Unit};
+use super::{emit, timing, Flow, FusionState, PromptState, RpsState, SortChainState, Stage, Unit, EquipStep, RemoveOverlayStep, XyzOverlayStep, SelectReleaseStep, SpellSetStep, SpellSetGroupStep};
 use crate::api::{Duel, Host};
 use crate::card::CardId;
 use crate::field::{DECK, HAND, MZONE, SZONE};
@@ -773,11 +773,11 @@ impl Duel {
         target: CardId,
         faceup: bool,
         is_step: bool,
-        step: u16,
+        state: EquipStep,
     ) -> Flow {
         let (re, rp) = (self.core.reason_effect, self.core.reason_player);
-        match step {
-            0 => {
+        match state {
+            EquipStep::Check => {
                 self.set_returns_i32(0);
                 if !self.card_is_affected_by(equip_card, re) || equip_card == target {
                     return Flow::Done;
@@ -810,7 +810,7 @@ impl Duel {
                     if u64::from(self.cards[equip_card.0 as usize].location) != c::LOCATION_GRAVE {
                         self.send_to_grave(vec![equip_card], c::REASON_RULE as u32, None, None);
                     }
-                    return Flow::Jump(2);
+                    return Flow::goto(EquipStep::Fail);
                 }
                 if let Some(old) = self.cards[equip_card.0 as usize].equiping_target {
                     self.cards[equip_card.0 as usize]
@@ -856,7 +856,7 @@ impl Duel {
                 );
                 Flow::Next
             }
-            1 => {
+            EquipStep::Equip => {
                 self.card_equip(equip_card, target, true);
                 if u64::from(self.cards[equip_card.0 as usize].data.card_type) & c::TYPE_EQUIP == 0
                 {
@@ -946,11 +946,11 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Next
             }
-            2 => {
+            EquipStep::Succeed => {
                 self.set_returns_i32(1);
                 Flow::Done
             }
-            _ => {
+            EquipStep::Fail => {
                 self.set_returns_i32(0);
                 Flow::Done
             }
@@ -970,10 +970,10 @@ impl Duel {
         max: u16,
         used_replace: &mut bool,
         replaced: &mut i32,
-        step: u16,
+        state: RemoveOverlayStep,
     ) -> Flow {
-        match step {
-            0 => {
+        match state {
+            RemoveOverlayStep::Plan => {
                 self.core.select_options.clear();
                 self.core.select_effects_opt.clear();
                 if self
@@ -1024,7 +1024,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            RemoveOverlayStep::Pick => {
                 let pick = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                 if let Some(Some(peff)) = self.core.select_effects_opt.get(pick).copied() {
                     let evt = crate::chain::TEvent {
@@ -1041,7 +1041,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            2 => {
+            RemoveOverlayStep::Choose => {
                 let (mut min, mut max) = (min, max);
                 let mut cancelable = false;
                 if *used_replace {
@@ -1071,18 +1071,18 @@ impl Duel {
                 });
                 Flow::Next
             }
-            3 => {
+            RemoveOverlayStep::Send => {
                 let cards = self.return_cards.list.clone();
                 let effect = self.core.reason_effect;
                 self.send_to_grave_by(cards, effect, reason, Player::from_id(rplayer), None);
                 Flow::Next
             }
-            4 => {
+            RemoveOverlayStep::Report => {
                 let n = self.returns_i32() + *replaced;
                 self.set_returns_i32(n);
                 Flow::Done
             }
-            _ => Flow::Done,
+            RemoveOverlayStep::Finish => Flow::Done,
         }
     }
 
@@ -1091,10 +1091,10 @@ impl Duel {
         target: CardId,
         materials: &[CardId],
         send_to_grave: bool,
-        step: u16,
+        state: XyzOverlayStep,
     ) -> Flow {
-        match step {
-            0 => {
+        match state {
+            XyzOverlayStep::Detach => {
                 for &m in materials {
                     if self.cards[m.0 as usize].overlay_target.is_none() {
                         self.card_enable_field_effect(m, false);
@@ -1117,7 +1117,7 @@ impl Duel {
                 );
                 Flow::Next
             }
-            _ => {
+            XyzOverlayStep::Attach => {
                 let mut cv: Vec<CardId> = materials
                     .iter()
                     .copied()
@@ -1290,7 +1290,7 @@ impl Duel {
         zone: u32,
         must: &mut Option<Vec<CardId>>,
         extra_release_nonsum_effect: &mut Option<crate::ids::EffectId>,
-        step: u16,
+        state: SelectReleaseStep,
     ) -> Flow {
         let hint = |this: &mut Self| {
             emit!(this, |w| {
@@ -1300,8 +1300,8 @@ impl Duel {
                     .u64(500);
             });
         };
-        match step {
-            0 => {
+        match state {
+            SelectReleaseStep::Plan => {
                 if check_field {
                     let reason = crate::zones::LOCATION_REASON_TOFIELD;
                     let zone = zone
@@ -1341,7 +1341,7 @@ impl Duel {
                 let allmust = nex >= usize::from(max) || nrel + noneof == 0;
                 let onlyself = nex + noneof == 0;
                 if (!allminimum && !allmust && !onlyself) || must.is_some() {
-                    return Flow::Jump(1);
+                    return Flow::goto(SelectReleaseStep::Confirm);
                 }
                 let mut sel = self.core.release_cards_ex.clone();
                 let mut smin = min;
@@ -1365,7 +1365,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            1 => {
+            SelectReleaseStep::Choose => {
                 if self.return_cards.canceled {
                     return Flow::Done;
                 }
@@ -1385,7 +1385,7 @@ impl Duel {
                 }
                 Flow::Done
             }
-            2 => {
+            SelectReleaseStep::Confirm => {
                 let must_set = must.clone().unwrap_or_default();
                 self.core.unselect_cards = self.core.operated_set.clone();
                 let mut finishable = self.core.operated_set.len() >= usize::from(min);
@@ -1442,7 +1442,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            _ => {
+            SelectReleaseStep::Settle => {
                 let operated = self.core.operated_set.len();
                 if self.return_cards.canceled && (operated == 0 || operated >= usize::from(min)) {
                     if let Some(e) = *extra_release_nonsum_effect {
@@ -1478,7 +1478,7 @@ impl Duel {
                     }
                     return Flow::Done;
                 }
-                Flow::Jump(1)
+                Flow::goto(SelectReleaseStep::Confirm)
             }
         }
     }
@@ -2018,12 +2018,12 @@ impl Duel {
         setplayer: Player,
         toplayer: Player,
         target: CardId,
-        step: u16,
+        state: SpellSetStep,
     ) -> Flow {
         let card = &self.cards[target.0 as usize];
         let is_field = u64::from(card.data.card_type) & c::TYPE_FIELD != 0;
-        match step {
-            0 => {
+        match state {
+            SpellSetStep::Check => {
                 if !is_field && self.useable_count(toplayer, SZONE, 0xff).count <= 0 {
                     return Flow::Done;
                 }
@@ -2051,7 +2051,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            SpellSetStep::Move => {
                 let zone = if is_field { 1 << 5 } else { 0xff };
                 self.card_enable_field_effect(target, false);
                 self.move_to_field(
@@ -2065,7 +2065,7 @@ impl Duel {
                 );
                 Flow::Next
             }
-            _ => {
+            SpellSetStep::Finish => {
                 self.core.phase_action = true;
                 self.cards[target.0 as usize].status |= c::STATUS_SET_TURN as u32;
                 self.add_monster_sset_type(target);
@@ -2114,10 +2114,10 @@ impl Duel {
         done: &mut Vec<CardId>,
         used_zones: &mut u32,
         seqs: &mut Vec<u8>,
-        step: u16,
+        state: SpellSetGroupStep,
     ) -> Flow {
-        match step {
-            0 => {
+        match state {
+            SpellSetGroupStep::Collect => {
                 self.core.operated_set.clear();
                 for &t in targets {
                     let (ty, location) = (
@@ -2174,7 +2174,7 @@ impl Duel {
                 self.core.phase_action = true;
                 Flow::Next
             }
-            1 => {
+            SpellSetGroupStep::Pick => {
                 let target = set_cards[0];
                 if u64::from(self.cards[target.0 as usize].data.card_type) & c::TYPE_FIELD != 0 {
                     self.set_returns_byte(2, 5);
@@ -2209,18 +2209,18 @@ impl Duel {
                 });
                 Flow::Next
             }
-            2 => {
+            SpellSetGroupStep::Record => {
                 let target = set_cards.remove(0);
                 let seq = self.returns_byte(2);
                 seqs.push(seq);
                 pre_set.push(target);
                 *used_zones |= 1 << seq;
                 if !set_cards.is_empty() {
-                    return Flow::Jump(0);
+                    return Flow::goto(SpellSetGroupStep::Pick);
                 }
                 Flow::Next
             }
-            3 => {
+            SpellSetGroupStep::Place => {
                 let target = pre_set[0];
                 self.card_enable_field_effect(target, false);
                 let zone =
@@ -2250,7 +2250,7 @@ impl Duel {
                 );
                 Flow::Next
             }
-            4 => {
+            SpellSetGroupStep::Commit => {
                 let target = pre_set.remove(0);
                 self.cards[target.0 as usize].status |= c::STATUS_SET_TURN as u32;
                 self.add_monster_sset_type(target);
@@ -2261,11 +2261,11 @@ impl Duel {
                 });
                 done.push(target);
                 if !pre_set.is_empty() {
-                    return Flow::Jump(2);
+                    return Flow::goto(SpellSetGroupStep::Place);
                 }
                 Flow::Next
             }
-            5 => {
+            SpellSetGroupStep::Confirm => {
                 if confirm {
                     let infos: Vec<(u32, u8, u8, u32)> = done
                         .iter()
@@ -2290,7 +2290,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            6 => {
+            SpellSetGroupStep::Count => {
                 self.core.operated_set = done.clone();
                 let mut ct = done.len();
                 if *used_zones & (1 << 5) != 0 {
@@ -2325,7 +2325,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            7 => {
+            SpellSetGroupStep::Raise => {
                 self.adjust_instant();
                 let cards = self.core.operated_set.clone();
                 self.raise_event_cards(
@@ -2349,7 +2349,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            _ => {
+            SpellSetGroupStep::Finish => {
                 self.set_returns_i32(self.core.operated_set.len() as i32);
                 Flow::Done
             }

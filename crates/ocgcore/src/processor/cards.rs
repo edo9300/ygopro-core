@@ -3,7 +3,7 @@
 //! Upstream: `Processors::SelectCard`, `Processors::SendTo` (rule moves to the Graveyard only,
 //! no effects), `field::send_to`, `field::parse_response_cards`.
 
-use super::{emit, timing, Flow, Unit, PromptState};
+use super::{emit, timing, Flow, Unit, PromptState, DiscardDeckStep, ReleaseStep, SelectTributeStep};
 use crate::api::Duel;
 use crate::card::CardId;
 use crate::field::{DECK, GRAVE, HAND, MZONE};
@@ -1356,11 +1356,11 @@ impl Duel {
         player: Player,
         count: u16,
         reason: u32,
-        step: u16,
+        state: DiscardDeckStep,
     ) -> Flow {
         let p = usize::from(player.id());
-        match step {
-            0 => {
+        match state {
+            DiscardDeckStep::Check => {
                 if !self
                     .filter_player_effect(player.id(), c::EFFECT_CANNOT_DISCARD_DECK)
                     .is_empty()
@@ -1398,7 +1398,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            DiscardDeckStep::Discard => {
                 let (mut tohand, mut todeck, mut tograve, mut removed, mut discarded) =
                     (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
                 for _ in 0..count {
@@ -1513,7 +1513,7 @@ impl Duel {
                 self.adjust_instant();
                 Flow::Next
             }
-            _ => {
+            DiscardDeckStep::Finish => {
                 self.core.operated_set = std::mem::take(&mut self.core.discarded_set);
                 self.set_returns_i32(
                     i32::try_from(self.core.operated_set.len()).unwrap_or(i32::MAX),
@@ -1689,17 +1689,17 @@ impl Duel {
         reason_effect: Option<crate::ids::EffectId>,
         reason: u32,
         reason_player: Option<Player>,
-        step: u16,
+        state: ReleaseStep,
     ) -> Flow {
         let rp_id = reason_player.map_or(c::PLAYER_NONE as u8, Player::id);
         // the replace sub-units edit the shared group; this unit's list follows it
-        if step >= 1 {
+        if state != ReleaseStep::Begin {
             if let Some(g) = *group {
                 *targets = self.groups[g.0 as usize].container.clone();
             }
         }
-        match step {
-            0 => {
+        match state {
+            ReleaseStep::Begin => {
                 let mut kept = Vec::with_capacity(targets.len());
                 for &id in targets.iter() {
                     let (status, cur_reason) = (
@@ -1731,7 +1731,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            ReleaseStep::Replace => {
                 let g = group.expect("step 0 made the group");
                 for &id in targets.iter() {
                     self.proc.emplace(Unit::ReleaseReplace {
@@ -1741,7 +1741,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            2 => {
+            ReleaseStep::Check => {
                 if targets.is_empty() {
                     self.set_returns_i32(0);
                     self.core.operated_set.clear();
@@ -1761,7 +1761,7 @@ impl Duel {
                 self.adjust_instant();
                 Flow::Next
             }
-            3 => {
+            ReleaseStep::Cost => {
                 for e in self.core.dec_count_reserve.clone() {
                     let code = self
                         .effect_get_handler(e)
@@ -1787,7 +1787,7 @@ impl Duel {
                 self.proc.emplace_at(unit, 1);
                 Flow::Next
             }
-            4 => {
+            ReleaseStep::Send => {
                 for e in std::mem::take(&mut self.core.dec_count_reserve) {
                     self.effect_dec_count(e, crate::chain::PLAYER_NONE);
                 }
@@ -1795,7 +1795,7 @@ impl Duel {
                 self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));
                 Flow::Done
             }
-            _ => Flow::Next,
+            ReleaseStep::Finish => Flow::Next,
         }
     }
 
@@ -1813,7 +1813,7 @@ impl Duel {
         toplayer: u8,
         must: &mut Vec<CardId>,
         extra_release_effect: &mut Option<crate::ids::EffectId>,
-        step: u16,
+        state: SelectTributeStep,
     ) -> Flow {
         let reason = crate::zones::LOCATION_REASON_TOFIELD;
         let hint = |this: &mut Self| {
@@ -1825,8 +1825,8 @@ impl Duel {
             });
         };
         let (omin, omax) = (u32::from(min), u32::from(max));
-        match step {
-            0 => {
+        match state {
+            SelectTributeStep::Plan => {
                 self.core.operated_set.clear();
                 let zone =
                     zone & 0x1f & self.forced_zones(target, toplayer, MZONE, player.id(), reason);
@@ -1859,7 +1859,7 @@ impl Duel {
                 }
                 Flow::Next
             }
-            1 => {
+            SelectTributeStep::Choose => {
                 let zone =
                     zone & 0x1f & self.forced_zones(target, toplayer, MZONE, player.id(), reason);
                 let (ct, _) =
@@ -1923,9 +1923,9 @@ impl Duel {
                     finishable: false,
                 });
                 *must = mustset;
-                Flow::Jump(2)
+                Flow::goto(SelectTributeStep::Settle)
             }
-            2 => {
+            SelectTributeStep::Confirm => {
                 let operated = self.core.operated_set.clone();
                 let rmin = operated.len() as u32;
                 let rmax: u32 = operated
@@ -1985,7 +1985,7 @@ impl Duel {
                 });
                 Flow::Next
             }
-            _ => {
+            SelectTributeStep::Settle => {
                 if self.return_cards.canceled && self.core.operated_set.is_empty() {
                     return Flow::Done;
                 }
@@ -2025,7 +2025,7 @@ impl Duel {
                     }
                     return Flow::Done;
                 }
-                Flow::Jump(1)
+                Flow::goto(SelectTributeStep::Confirm)
             }
         }
     }
