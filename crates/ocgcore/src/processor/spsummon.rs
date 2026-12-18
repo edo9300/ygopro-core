@@ -670,6 +670,7 @@ impl Duel {
                 emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONING as u8).u32(code);
                     k.write_info_location_summon(w);
+                    w.u32(0);
                 });
                 Flow::Next
             }
@@ -951,6 +952,28 @@ impl Duel {
         self.core.reason_effect = oreason;
         self.core.reason_player = op;
         result
+    }
+
+    /// Fork extension (md A1): which of `card`'s own Special Summon procedures `proc` is, counted from 1 in the
+    /// order the card registered them (`EFFECT_SPSUMMON_PROC` effects whose owner is the card); 0 when `proc` is
+    /// not one of them (a procedure another card granted). The tail of `MSG_SPSUMMONING`, so the host can name
+    /// the card-text effect the summon used.
+    pub(crate) fn own_procedure_ordinal(&self, card: CardId, proc: EffectId) -> u32 {
+        let mut n = 0;
+        for e in self.cards[card.0 as usize]
+            .effects
+            .field
+            .range(t(c::EFFECT_SPSUMMON_PROC))
+        {
+            if self.effects[e.0 as usize].owner != Some(card) {
+                continue;
+            }
+            n += 1;
+            if e == proc {
+                return n;
+            }
+        }
+        0
     }
 
     /// Upstream: `card::filter_spsummon_procedure` (the `EFFECT_SPSUMMON_PROC_G` form is refused by the support gate).
@@ -1284,6 +1307,7 @@ impl Duel {
                 self.set_control(target, controller, 0, 0);
                 self.core.phase_action = true;
                 self.cards[target.0 as usize].reason_effect = Some(proc);
+                let procedure = self.own_procedure_ordinal(target, proc);
                 let k = &self.cards[target.0 as usize];
                 let code = if u64::from(k.position) & c::POS_FACEDOWN == 0 {
                     k.data.code
@@ -1293,6 +1317,7 @@ impl Duel {
                 emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONING as u8).u32(code);
                     k.write_info_location_summon(w);
+                    w.u32(procedure);
                 });
                 Flow::Next
             }
@@ -1611,6 +1636,7 @@ impl Duel {
                 emit!(self, |w| {
                     w.u8(c::MSG_SPSUMMONING as u8).u32(code);
                     k.write_info_location_summon(w);
+                    w.u32(0);
                 });
                 let controller = self.cards[pcard.0 as usize]
                     .controller

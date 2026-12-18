@@ -48,6 +48,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | Stat-change events (order, message serials, baseline on entering the zone) of both cores, every scenario of every `run_full` test, call by call | `tests/common/mod.rs` (`run_full`), `fork_extensions_vs_oracle.rs` |
 | `QUERY_CANNOT_ATTACK` (`EFFECT_CANNOT_ATTACK`, `ATTACK_DISABLED`, `FORBIDDEN`; face-up/face-down, attack/defense, hand) | all location queries at every prompt use flags `0x07ffffff`; `fork_extensions_vs_oracle.rs` |
 | Summon type on the three summon messages | every summon / special summon / flip scenario (the messages are compared byte for byte) |
+| Own procedure on `MSG_SPSUMMONING` (md A1): a `u32` after the summon type, which of the card's own `EFFECT_SPSUMMON_PROC` effects (owner is the card, from 1, registration order) summoned it at the summon-rule site, 0 at the effect and group sites; port only (no oracle side) | ocg-harness transcripts re-recorded (outcomes unchanged, the hashes of the decks with Special Summons change, vanilla unchanged); md-session `procedure_effect` |
 | Player query (`Duel::query_player`, `OCG_DuelQueryPlayer`): `IsPlayerCanSummon` / `CanPlayerSetMonster` / `IsPlayerCanSpecialSummon` and the Normal Summons left; read-only, port only (no oracle side) | `the_player_query_reads_the_player_effects`, `a_duel_runs_through_the_c_abi`; md-session `the_player_query_does_not_change_the_duel` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were
