@@ -519,6 +519,32 @@ pub unsafe extern "C" fn OCG_DuelQueryCount(duel: *mut c_void, team: u8, loc: u3
         .unwrap_or(0)
 }
 
+/// `OCG_DuelQueryPlayer` (fork extension, the player query): writes can summon, can set, can special summon (0 / 1)
+/// and the Normal Summons / Sets left this turn to `out[0..4]`; returns 1, or 0 (nothing written) for a team that is not
+/// a player.
+#[no_mangle]
+pub unsafe extern "C" fn OCG_DuelQueryPlayer(duel: *mut c_void, team: u8, out: *mut u32) -> c_int {
+    // SAFETY: the C API's contract.
+    let Some(s) = (unsafe { state(duel) }) else {
+        return 0;
+    };
+    if out.is_null() {
+        return 0;
+    }
+    let Some(q) = s.guarded("query_player", |d| d.query_player(team)).flatten() else {
+        return 0;
+    };
+    let words = [
+        u32::from(q.can_summon),
+        u32::from(q.can_set),
+        u32::from(q.can_special_summon),
+        q.summons_left,
+    ];
+    // SAFETY: `out` points to four `u32`s (the caller's contract).
+    unsafe { std::ptr::copy_nonoverlapping(words.as_ptr(), out, 4) };
+    1
+}
+
 /// `OCG_DuelQuery`: one card; null when there is none.
 #[no_mangle]
 pub unsafe extern "C" fn OCG_DuelQuery(

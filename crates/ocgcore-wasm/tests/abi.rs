@@ -85,6 +85,10 @@ fn a_duel_runs_through_the_c_abi() {
     let mut len = 0u32;
     let p = unsafe { OCG_DuelQueryField(duel, &mut len) };
     assert!(!p.is_null() && len > 0);
+    let mut words = [9u32; 4];
+    assert_eq!(unsafe { OCG_DuelQueryPlayer(duel, 0, words.as_mut_ptr()) }, 1);
+    assert_eq!(words, [1, 1, 1, 1], "no lock, one Normal Summon left");
+    assert_eq!(unsafe { OCG_DuelQueryPlayer(duel, 2, words.as_mut_ptr()) }, 0);
     unsafe { OCG_DestroyDuel(duel) };
 }
 

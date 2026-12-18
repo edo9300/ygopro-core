@@ -159,6 +159,20 @@ pub struct StatChange {
 /// Receives [`StatChange`]s. See [`Duel::set_stat_change_handler`].
 pub type StatChangeHandler = Box<dyn FnMut(&StatChange)>;
 
+/// What one player may do now (fork extension, the player query: [`Duel::query_player`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerQuery {
+    /// No effect forbids the player to Normal Summon (`Duel.IsPlayerCanSummon(p)`).
+    pub can_summon: bool,
+    /// No effect forbids the player to Set a monster (`Duel.CanPlayerSetMonster(p)`).
+    pub can_set: bool,
+    /// No effect forbids the player to Special Summon, and a Special Summon count limit leaves at least one
+    /// (`Duel.IsPlayerCanSpecialSummon(p)`).
+    pub can_special_summon: bool,
+    /// Normal Summons / Sets left this turn: the summon count limit less the turn's count.
+    pub summons_left: u32,
+}
+
 /// Creates a [`Duel`].
 pub struct DuelBuilder {
     pub(crate) host: Box<dyn Host>,
@@ -6720,6 +6734,25 @@ impl Duel {
         self.place_card(Player::One, id, field::MZONE, 0)
     }
 
+    /// Fork extension, the player query: what `team` may do now, as the player-level checks the scripts make
+    /// (`Duel.IsPlayerCanSummon(p)`, `Duel.CanPlayerSetMonster(p)`, `Duel.IsPlayerCanSpecialSummon(p)`) and the
+    /// Normal Summons / Sets left this turn (`field::get_summon_count_limit` less the turn's count; an additional
+    /// summon granted to some cards, `EFFECT_EXTRA_SUMMON_COUNT`, is not counted). `None` for a team that is not a
+    /// player. Read-only: it runs the checks the scripts run (effect values and conditions), changes no duel
+    /// state, draws nothing from the RNG and writes no message.
+    pub fn query_player(&mut self, team: u8) -> Option<PlayerQuery> {
+        use crate::types::constants as c;
+        let player = Player::from_id(team)?.id();
+        let limit = self.summon_count_limit(player);
+        let used = self.core.summoning.summon_count[usize::from(player)];
+        Some(PlayerQuery {
+            can_summon: self.player_can_action(player, c::EFFECT_CANNOT_SUMMON),
+            can_set: self.player_can_action(player, c::EFFECT_CANNOT_MSET),
+            can_special_summon: self.player_can_spsummon_any(player),
+            summons_left: limit.saturating_sub(used),
+        })
+    }
+
     /// Number of cards in a location. Upstream: `OCG_DuelQueryCount`.
     #[must_use]
     pub fn query_count(&self, team: u8, location: u32) -> u32 {
@@ -8540,6 +8573,46 @@ mod tests {
         assert_eq!((d.card_count(), d.flags()), (1, 7));
         assert_eq!(d.player_config(Player::Two).life_points, 4000);
         assert_eq!(d.player_config(Player::One).life_points, 8000);
+    }
+
+    /// The player query reads the player effects the scripts check: a field effect with the player-target flag
+    /// (`0x800`) on player 0 forbids its Special Summons only; a summon count limit of 2 leaves 2 Normal Summons.
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn the_player_query_reads_the_player_effects() {
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).build().unwrap();
+        let free = PlayerQuery {
+            can_summon: true,
+            can_set: true,
+            can_special_summon: true,
+            summons_left: 1,
+        };
+        assert_eq!(d.query_player(0), Some(free));
+        assert_eq!(d.query_player(2), None);
+        let lock = |code: u32, value: u32| {
+            format!(
+                "local e = Effect.GlobalEffect(); e:SetType(2); e:SetProperty(0x800); e:SetCode({code});
+                 e:SetTargetRange(1, 0); e:SetValue({value}); Duel.RegisterEffect(e, 0)"
+            )
+        };
+        assert!(d.load_script("=sp", lock(22, 0).as_bytes()));
+        assert!(d.load_script("=limit", lock(28, 2).as_bytes()));
+        assert_eq!(
+            d.query_player(0),
+            Some(PlayerQuery {
+                can_special_summon: false,
+                summons_left: 2,
+                ..free
+            })
+        );
+        assert_eq!(d.query_player(1), Some(free));
+        assert!(d.load_script("=ns", lock(20, 0).as_bytes()));
+        assert!(d.load_script("=mset", lock(23, 0).as_bytes()));
+        let q = d.query_player(0).unwrap();
+        assert!(!q.can_summon && !q.can_set);
     }
 }
 

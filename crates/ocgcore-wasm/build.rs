@@ -20,6 +20,7 @@ fn main() {
         "_OCG_DuelQuery",
         "_OCG_DuelQueryLocation",
         "_OCG_DuelQueryField",
+        "_OCG_DuelQueryPlayer",
         "_OCGX_Next",
         "_OCGX_Answer",
         "_OCGX_LastError",
