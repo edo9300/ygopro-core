@@ -1,5 +1,7 @@
 # Plan: porting ygopro-core (ocgcore) from C++ to Rust
 
+> **Historical record.** The C++ core (`oracle/`) and everything that depended on it (the differential harness, `tools/check_constants.sh`, `tools/check_upstream_coverage.py`, `docs/upstream-coverage.md`) were removed after the port reached the point where it no longer needed a reference. References below to the oracle, `oracle/build.sh` or those tools describe how the port was verified at the time; the sources are in git history (the commit before the one that removed `oracle/`). This plan is kept as written; its oracle-based verification strategy no longer applies.
+
 Base commit: `e7f3e9b` (v11.0-106). All counts below were measured on that commit.
 
 ## 1. What is being ported

@@ -1,4 +1,4 @@
-//! Glue to run the Rust core with the same card data and scripts as the oracle.
+//! Glue to run the Rust core with the same card data and scripts.
 
 use crate::corpus::{CardRow, Corpus};
 use ocgcore::api::{CardData, Host};

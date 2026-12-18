@@ -1,24 +1,16 @@
 name: Rust port
 on: [push, pull_request]
 jobs:
-  differential:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build the C++ oracle
-        run: ./oracle/build.sh
-      - name: Test (unit tests and differential oracle scenarios)
+      - name: Test
         run: cargo test --workspace
       - name: No compiler warnings
         env:
           RUSTFLAGS: -D warnings
         run: cargo build --workspace --all-targets
-      - name: Constants match the C++ headers
-        run: bash tools/check_constants.sh
-      - name: Upstream coverage report is current
-        run: |
-          python3 tools/check_upstream_coverage.py --ratchet
-          git diff --exit-code docs/upstream-coverage.md

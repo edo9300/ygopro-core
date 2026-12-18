@@ -1,6 +1,6 @@
 [package]
 name = "ocg-harness"
-description = "Differential test harness: drives the C++ oracle (and later the Rust core)"
+description = "Test harness: test drivers and benchmarks for the Rust core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,7 +15,6 @@ lua-apicheck = ["ocgcore/lua-apicheck"]
 
 [dependencies]
 mimalloc = { version = "0.1", optional = true }
-libloading = "0.8"
 ocgcore = { version = "0.1.0", path = "../ocgcore", features = ["byte-api"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 

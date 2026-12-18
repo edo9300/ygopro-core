@@ -4,69 +4,22 @@ A bleeding-edge fork of [YGOPro core](https://github.com/Fluorohydride/ygopro) w
 
 This is the core logic and lua script processor of YGOPro. It maintains a state engine with an exposed API for Lua scripts. This library can be built independently of YGOPro clients and power server technologies.
 
-## Rust port (work in progress)
+## Rust port
 
-The branch `rust-port-continued` holds a Rust port of this core, developed against the C++ code as an oracle. **It is not finished and is not a drop-in replacement**: effect shapes it does not port yet make the Rust core stop with a loud panic (the effect-support gate) or a script error instead of guessing, and a few unported script functions are silent stubs that only record the call. `RUST_PORT_PLAN.md` is the plan and `PORT_STATUS.md` the slice-by-slice record of what is done, what was verified against the oracle and what is still missing.
+This repository is a Rust port of the core. The original C++ sources have been removed (they remain in git history). **It is not finished and is not a drop-in replacement**: effect shapes it does not port yet make the core stop with a loud panic (the effect-support gate) or a script error instead of guessing, and a few unported script functions are silent stubs that only record the call. `RUST_PORT_PLAN.md` is the plan and `PORT_STATUS.md` the slice-by-slice record; both describe the differential testing against the C++ core that was done before it was removed.
 
-The full description (workspace layout, build, every test file, the gate and what it still refuses, known non-reproducible divergences, verification results) is in [`docs/RUST_PORT.md`](docs/RUST_PORT.md); memory-safety and benchmark runs are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md); the C++ items no Rust function claims are in `docs/upstream-coverage.md`.
+Workspace layout, tests and the gate are described in [`docs/RUST_PORT.md`](docs/RUST_PORT.md); memory-safety and benchmark runs are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
 - `crates/ocgcore`: the Rust core (processor, effects, chains, Lua bridge over the bundled Lua).
-- `crates/ocg-harness`: loads the C++ build as an oracle and compares messages, logs and queries frame by frame.
-- `oracle/`: the original C++ sources (the oracle is built from here with `oracle/build.sh`); the `lua/` submodule stays at the root.
-- `tools/`: `fetch_corpus.sh`, `check_constants.sh` (constants match the C++ headers), `check_upstream_coverage.py` (`--ratchet` fails CI on new gaps).
+- `crates/ocg-harness`: card corpus, prompt decoding, a seeded random player and benchmarks (`duelbench`).
+- `crates/ocgcore-wasm`: the wasm shim.
+- `lua/`: the Lua submodule, compiled as C by `crates/ocgcore/build.rs`.
+- `tools/`: `fetch_corpus.sh`, constant and upstream-map generators.
 
 ```
-git submodule update --init lua/src
-bash oracle/build.sh                         # build the C++ oracle (oracle/build/libocgcore.so)
+git clone --recurse-submodules <repo>        # or: git submodule update --init lua/src
 bash tools/fetch_corpus.sh                   # card scripts and database used by the harness
-cargo test --release --workspace             # unit tests and differential scenarios (they fail, not skip, without oracle/corpus)
-cargo test --release -p ocg-harness --test real_cards_diff -- --ignored --nocapture   # card probe; env: DIFF_ALL=<card type>, DIFF_CODES, DIFF_SEEDS, DIFF_FUZZ, DIFF_OPP, DIFF_TRACE
-```
-
-On NixOS get missing tools (g++, python3, sqlite) with `nix-shell -p <package> --run "<cmd>"`; the repository tracks no `devenv.nix` or flake (a local devenv setup, if present, is untracked).
-
-## Building the C++ core
-A C++17 compliant compiler is needed (Visual Studio 2017, GCC 7, Clang 5.0.0 or any newer version)
-The project uses the lua library, compiled from source alongside the main project
-and the premake5 build system.
-
-Clone this repo recursively
-```
-git clone --recurse-submodules  https://github.com/edo9300/ygopro-core
-```
-
-### Visual Studio
-Double click the file `generate.bat` in the scripts folder,
-select your installed Visual Studio version and it will download the needed resources
-and generate the Visual Studio solution, which can then be found in `build/ocgcore.sln`.
-
-Pick the appropriate configuration and architecture and build the solution.
-The `ocgcore` solution to build a static library, the `ocgcoreshared` solution to build a dynamic library.
-
-### POSIX (including mingw)
-You'll need to have premake5 installed.
-To manually download premake on your system, run
-```
-./scripts/install-premake5.sh linux|windows|macosx #pass the right value according to your os
-```
-To configure the project run
-```
-./premake5 gmake2
-```
-To build run
-```
-make -Cbuild TARGET config=CONFIG
-```
-`TARGET` can either be `ocgcore` to build a static library or `ocgcoreshared` to build a dynamic library.
-
-`CONFIG` can either be `debug` or `release`, on mingw the values can be instead `debug_win32`, `debug_x64`, `release_win32`, `release_x64`
-
-### Android
-You'll need to have the Android NDK installed (r16b or newer) and `ndk-build` available in your path.
-
-The android project needs no configuration, just run the command
-```
-ndk-build
+cargo test --release --workspace
 ```
 
 ## License

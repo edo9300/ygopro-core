@@ -470,7 +470,6 @@ fn run_duel(
                     Progress::Finished { events } => { turns += events.iter().filter(|m| matches!(m, ocgcore::message::Message::NewTurn { .. })).count(); break; }
                     Progress::Prompt { events, request } => {
                         if events.iter().any(|m| matches!(m, ocgcore::message::Message::Retry)) { return Err(format!("MSG_RETRY after {:?}", std::mem::take(&mut last_resp))); }
-                        last_resp = None;
                         turns += events.iter().filter(|m| matches!(m, ocgcore::message::Message::NewTurn { .. })).count();
                         if responses >= cap { won = false; break; }
                         let Some(resp) = typed_answer(&mut r, &request, corpus) else { return Err(format!("no legal answer for {:?}", request.shape)); };

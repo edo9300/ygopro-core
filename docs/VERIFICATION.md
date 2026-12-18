@@ -1,5 +1,7 @@
 # Verification: memory safety and performance
 
+> **Historical record.** The C++ core (`oracle/`) and everything that depended on it (the differential harness, `tools/check_constants.sh`, `tools/check_upstream_coverage.py`, `docs/upstream-coverage.md`) were removed after the port reached the point where it no longer needed a reference. References below to the oracle, `oracle/build.sh` or those tools describe how the port was verified at the time; the sources are in git history (the commit before the one that removed `oracle/`). The Valgrind and benchmark numbers compare against the oracle build and cannot be reproduced from the current tree.
+
 Measured on branch `rust-port-continued` at `865743b` plus the harness changes in this document
 (machine: 14 cores, NixOS, rustc 1.99.1 stable, Valgrind 3.27.1, `rustc 1.102.0-nightly (fb83c26bd 2026-12-12)` with Miri).
 Nothing in `crates/ocgcore` was changed. Everything below is what was actually run; the "not run" sections say what was not.

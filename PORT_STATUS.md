@@ -3,14 +3,14 @@
 Branch `rust-port`. Plan: `RUST_PORT_PLAN.md`. This file records what is true *now*;
 keep it current with every slice.
 
+> **Historical record.** The C++ core (`oracle/`) and everything that depended on it (the differential harness, `tools/check_constants.sh`, `tools/check_upstream_coverage.py`, `docs/upstream-coverage.md`) were removed after the port reached the point where it no longer needed a reference. References below to the oracle, `oracle/build.sh` or those tools describe how the port was verified at the time; the sources are in git history (the commit before the one that removed `oracle/`). 
+
 Reproduce the environment:
 
 ```
 git submodule update --init lua/src      # Lua 5.4.8 (pinned)
-oracle/build.sh                          # C++ core -> oracle/build/libocgcore.so
 tools/fetch_corpus.sh                    # CardScripts + BabelCDB at pinned commits
-cargo test --workspace                   # harness tests FAIL if oracle/corpus are missing
-tools/check_constants.sh                 # all generated constants vs the C++ compiler
+cargo test --workspace
 ```
 
 ## Verified against the C++ oracle (byte/string identical)

@@ -26,7 +26,6 @@ devenv.local.yaml
 # pre-commit
 .pre-commit-config.yaml
 target/
-oracle/build/
 corpus/
 
 # Rust harness binaries live in src/bin
