@@ -48,6 +48,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | Stat-change events (order, message serials, baseline on entering the zone) of both cores, every scenario of every `run_full` test, call by call | `tests/common/mod.rs` (`run_full`), `fork_extensions_vs_oracle.rs` |
 | `QUERY_CANNOT_ATTACK` (`EFFECT_CANNOT_ATTACK`, `ATTACK_DISABLED`, `FORBIDDEN`; face-up/face-down, attack/defense, hand) | all location queries at every prompt use flags `0x07ffffff`; `fork_extensions_vs_oracle.rs` |
 | Summon type on the three summon messages | every summon / special summon / flip scenario (the messages are compared byte for byte) |
+| Player query (`Duel::query_player`, `OCG_DuelQueryPlayer`): `IsPlayerCanSummon` / `CanPlayerSetMonster` / `IsPlayerCanSpecialSummon` and the Normal Summons left; read-only, port only (no oracle side) | `the_player_query_reads_the_player_effects`, `a_duel_runs_through_the_c_abi`; md-session `the_player_query_does_not_change_the_duel` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were
 already ported). Upstream creates `MSG_MOVE` before the card changes place and fills it in afterwards; the port builds it
