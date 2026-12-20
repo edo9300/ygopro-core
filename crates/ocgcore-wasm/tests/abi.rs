@@ -89,6 +89,11 @@ fn a_duel_runs_through_the_c_abi() {
     assert_eq!(unsafe { OCG_DuelQueryPlayer(duel, 0, words.as_mut_ptr()) }, 1);
     assert_eq!(words, [1, 1, 1, 1], "no lock, one Normal Summon left");
     assert_eq!(unsafe { OCG_DuelQueryPlayer(duel, 2, words.as_mut_ptr()) }, 0);
+    let mut ex = [9u32; 6];
+    assert_eq!(unsafe { OCG_DuelQueryPlayerEx(duel, 0, ex.as_mut_ptr(), 6) }, 5);
+    assert_eq!(ex, [1, 1, 1, 1, 0, 9], "no additional summon; the sixth word untouched");
+    assert_eq!(unsafe { OCG_DuelQueryPlayerEx(duel, 0, ex.as_mut_ptr(), 2) }, 2);
+    assert_eq!(unsafe { OCG_DuelQueryPlayerEx(duel, 2, ex.as_mut_ptr(), 6) }, 0);
     unsafe { OCG_DestroyDuel(duel) };
 }
 

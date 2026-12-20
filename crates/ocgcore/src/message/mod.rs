@@ -273,6 +273,9 @@ messages! {
     MatchKill = MSG_MATCH_KILL { code: u32 },
     /// `MSG_REMOVE_CARDS`.
     RemoveCards = MSG_REMOVE_CARDS { cards: Vec<Loc> },
+    /// `MSG_BATTLE_STEP` (fork extension, md): a Battle Phase step the upstream messages do not mark
+    /// (`c::BATTLE_STEP_BEFORE_CALC` .. `c::BATTLE_STEP_END_STEP`).
+    BattleStep = MSG_BATTLE_STEP { step: u8 },
 }
 
 /// The messages that were typed first; a payload cut short is an error for these (every later one
@@ -342,7 +345,7 @@ mod tests {
 
     #[test]
     fn ids_fit_in_a_byte() {
-        assert!(c::MSG_REMOVE_CARDS < 256 && c::MSG_CUSTOM_MSG < 256);
+        assert!(c::MSG_REMOVE_CARDS < 256 && c::MSG_CUSTOM_MSG < 256 && c::MSG_BATTLE_STEP < 256);
     }
 
     /// A deterministic xorshift stream stands in for a fuzzer: arbitrary payloads never panic and,
@@ -480,7 +483,11 @@ mod tests {
         let n = ids.len();
         ids.dedup();
         assert_eq!(ids.len(), n);
-        assert_eq!(n, 84, "typed ids: {n}");
+        assert_eq!(n, 85, "typed ids: {n}");
+        // the fork's Battle Phase step (md): one byte after the id
+        let step = Message::decode(&[id(c::MSG_BATTLE_STEP), c::BATTLE_STEP_CALC]).unwrap();
+        assert_eq!(step, Message::BattleStep { step: c::BATTLE_STEP_CALC });
+        assert_eq!(step.encode(), [id(c::MSG_BATTLE_STEP), c::BATTLE_STEP_CALC]);
     }
 
     #[test]
@@ -489,7 +496,7 @@ mod tests {
         let m = Message::decode(&bytes).unwrap();
         assert!(matches!(m, Message::Raw { .. }));
         assert_eq!(m.encode(), bytes);
-        let unknown = [200u8, 1, 2, 3];
+        let unknown = [250u8, 1, 2, 3];
         assert_eq!(Message::decode(&unknown).unwrap().encode(), unknown);
         // trailing bytes and a short body of a later-typed message fall back to Raw
         let long = [id(c::MSG_SHUFFLE_DECK), 0, 9];

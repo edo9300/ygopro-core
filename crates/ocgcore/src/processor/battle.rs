@@ -1520,6 +1520,9 @@ impl Duel {
                         self.reset_phase(c::PHASE_BATTLE_STEP as u32);
                         self.adjust_all();
                         self.infos.phase = c::PHASE_BATTLE as u32;
+                        emit!(self, |w| {
+                            w.u8(c::MSG_BATTLE_STEP as u8).u8(c::BATTLE_STEP_END_STEP);
+                        });
                         self.proc.emplace(Unit::PhaseEvent {
                             phase: c::PHASE_BATTLE as u32,
                             is_opponent: false,
@@ -2322,6 +2325,9 @@ impl Duel {
                 Flow::Next
             }
             BattleStep::RaiseDamage => {
+                emit!(self, |w| {
+                    w.u8(c::MSG_BATTLE_STEP as u8).u8(c::BATTLE_STEP_BEFORE_CALC);
+                });
                 if let Some(a) = self.core.battle.attacker {
                     self.raise_single_event(
                         a,
@@ -2374,6 +2380,9 @@ impl Duel {
                     return Flow::goto(BattleStep::End);
                 }
                 self.infos.phase = c::PHASE_DAMAGE_CAL as u32;
+                emit!(self, |w| {
+                    w.u8(c::MSG_BATTLE_STEP as u8).u8(c::BATTLE_STEP_CALC);
+                });
                 self.adjust_all();
                 Flow::Next
             }
@@ -2491,6 +2500,9 @@ impl Duel {
             }
             BattleStep::AfterCalc => {
                 self.infos.phase = c::PHASE_DAMAGE as u32;
+                emit!(self, |w| {
+                    w.u8(c::MSG_BATTLE_STEP as u8).u8(c::BATTLE_STEP_AFTER_CALC);
+                });
                 self.core.hint_timing[ti] = 0;
                 {
                     let attacker = self.core.battle.attacker.expect("attacking");
@@ -2742,6 +2754,9 @@ impl Duel {
                 Flow::Next
             }
             BattleStep::End => {
+                emit!(self, |w| {
+                    w.u8(c::MSG_BATTLE_STEP as u8).u8(c::BATTLE_STEP_DAMAGE_END);
+                });
                 self.core.battle.damage_calculated = true;
                 self.core.adjust.selfdes_disabled = false;
                 self.end_flip_delay();
@@ -2946,6 +2961,9 @@ impl Duel {
                 }
                 *repeat_battle_phase = !twice.is_empty();
                 self.infos.phase = c::PHASE_BATTLE as u32;
+                emit!(self, |w| {
+                    w.u8(c::MSG_BATTLE_STEP as u8).u8(c::BATTLE_STEP_END_STEP);
+                });
                 self.proc.emplace(Unit::PhaseEvent {
                     phase: c::PHASE_BATTLE as u32,
                     is_opponent: false,

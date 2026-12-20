@@ -159,6 +159,27 @@ pub struct StatChange {
 /// Receives [`StatChange`]s. See [`Duel::set_stat_change_handler`].
 pub type StatChangeHandler = Box<dyn FnMut(&StatChange)>;
 
+/// The bits of `QUERY_EFFECT_FLAGS` (fork extension, md A9): the md client's card info status icons
+/// (`CardInfoBase.InitStatueIconTable`), each named after its text. See `Duel::query_effect_flags`.
+pub mod card_flags {
+    /// "The effect is negated, or the effect cannot be activated for some duration."
+    pub const NEGATED: u32 = 0x40;
+    /// "Monster was not Special Summoned correctly."
+    pub const CANNOT_REVIVE: u32 = 0x80;
+    /// "Card became a Fusion Material."
+    pub const FUSION_MATERIAL: u32 = 0x100;
+    /// "Cannot attack."
+    pub const CANNOT_ATTACK: u32 = 0x200;
+    /// "Card was temporarily Banished."
+    pub const TEMPORARY_BANISH: u32 = 0x400;
+    /// "Hand is disclosed."
+    pub const HAND_OPEN: u32 = 0x800;
+    /// "Card became a Synchro Material."
+    pub const SYNCHRO_MATERIAL: u32 = 0x2000;
+    /// "Destroyed in Battle."
+    pub const BY_BATTLE: u32 = 0x4000;
+}
+
 /// What one player may do now (fork extension, the player query: [`Duel::query_player`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlayerQuery {
@@ -171,6 +192,10 @@ pub struct PlayerQuery {
     pub can_special_summon: bool,
     /// Normal Summons / Sets left this turn: the summon count limit less the turn's count.
     pub summons_left: u32,
+    /// The additional Normal Summon an `EFFECT_EXTRA_SUMMON_COUNT` grants (fork extension, md): 1 while the player
+    /// has not used this turn's additional summon (`extra_summon`) and a card in their hand or Monster Zone is
+    /// affected by such an effect, else 0. Not counted in [`Self::summons_left`].
+    pub extra_summons: u32,
 }
 
 /// Creates a [`Duel`].
@@ -6736,8 +6761,8 @@ impl Duel {
 
     /// Fork extension, the player query: what `team` may do now, as the player-level checks the scripts make
     /// (`Duel.IsPlayerCanSummon(p)`, `Duel.CanPlayerSetMonster(p)`, `Duel.IsPlayerCanSpecialSummon(p)`) and the
-    /// Normal Summons / Sets left this turn (`field::get_summon_count_limit` less the turn's count; an additional
-    /// summon granted to some cards, `EFFECT_EXTRA_SUMMON_COUNT`, is not counted). `None` for a team that is not a
+    /// Normal Summons / Sets left this turn (`field::get_summon_count_limit` less the turn's count; the additional
+    /// summon granted to some cards, `EFFECT_EXTRA_SUMMON_COUNT`, is `extra_summons`). `None` for a team that is not a
     /// player. Read-only: it runs the checks the scripts run (effect values and conditions), changes no duel
     /// state, draws nothing from the RNG and writes no message.
     pub fn query_player(&mut self, team: u8) -> Option<PlayerQuery> {
@@ -6745,11 +6770,26 @@ impl Duel {
         let player = Player::from_id(team)?.id();
         let limit = self.summon_count_limit(player);
         let used = self.core.summoning.summon_count[usize::from(player)];
+        let extra_summons = u32::from(!self.core.summoning.extra_summon[usize::from(player)] && {
+            let pf = &self.field.players[usize::from(player)];
+            let cards: Vec<CardId> = pf
+                .list(field::HAND)
+                .map(|l| l.to_vec())
+                .unwrap_or_default()
+                .into_iter()
+                .chain(pf.mzone.iter().flatten().copied())
+                .collect();
+            cards.into_iter().any(|id| {
+                self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_SUMMON_COUNT as u32)
+                    .is_some()
+            })
+        });
         Some(PlayerQuery {
             can_summon: self.player_can_action(player, c::EFFECT_CANNOT_SUMMON),
             can_set: self.player_can_action(player, c::EFFECT_CANNOT_MSET),
             can_special_summon: self.player_can_spsummon_any(player),
             summons_left: limit.saturating_sub(used),
+            extra_summons,
         })
     }
 
@@ -6897,6 +6937,71 @@ impl Duel {
                     .is_none())
     }
 
+    /// Fork extension, `QUERY_EFFECT_FLAGS` (md A9): the card's status flags in the md client's numbering
+    /// ([`card_flags`], the bits of its card info status icons, texts `IDS_DUEL` 141..148). Each flag is the
+    /// engine's own state for the icon's text:
+    /// - [`card_flags::NEGATED`] "the effect is negated, or cannot be activated": `STATUS_DISABLED`, or an
+    ///   `EFFECT_CANNOT_TRIGGER` on the card;
+    /// - [`card_flags::CANNOT_REVIVE`] "not Special Summoned correctly": an `EFFECT_REVIVE_LIMIT` monster without
+    ///   `STATUS_PROC_COMPLETE` where that limit forbids every Special Summon (GY, banished, Spell & Trap Zone:
+    ///   the test of `is_can_be_special_summoned`);
+    /// - [`card_flags::FUSION_MATERIAL`] / [`card_flags::SYNCHRO_MATERIAL`]: its last move was as that material
+    ///   (`REASON_MATERIAL` with `REASON_FUSION` / `REASON_SYNCHRO`);
+    /// - [`card_flags::CANNOT_ATTACK`]: as `QUERY_CANNOT_ATTACK`;
+    /// - [`card_flags::TEMPORARY_BANISH`] "temporarily banished": banished with `REASON_TEMPORARY` (it returns, as
+    ///   `Duel.ReturnToField`);
+    /// - [`card_flags::HAND_OPEN`] "hand is disclosed": in the hand and public (face up or `EFFECT_PUBLIC`);
+    /// - [`card_flags::BY_BATTLE`] "destroyed in battle": its last move was a destruction by battle
+    ///   (`REASON_DESTROY` with `REASON_BATTLE`).
+    ///
+    /// Read-only.
+    fn query_effect_flags(&mut self, id: CardId) -> u32 {
+        use crate::types::constants as c;
+        let (status, reason, loc) = {
+            let k = &self.cards[id.0 as usize];
+            (u64::from(k.status), u64::from(k.reason), k.location)
+        };
+        let both = |a: u64, b: u64| reason & a != 0 && reason & b != 0;
+        let mut f = 0;
+        if status & c::STATUS_DISABLED != 0
+            || self
+                .card_is_affected_by_effect(id, c::EFFECT_CANNOT_TRIGGER as u32)
+                .is_some()
+        {
+            f |= card_flags::NEGATED;
+        }
+        if loc & (field::GRAVE | field::REMOVED | field::SZONE) != 0
+            && status & c::STATUS_PROC_COMPLETE == 0
+            && self
+                .card_is_affected_by_effect(id, c::EFFECT_REVIVE_LIMIT as u32)
+                .is_some()
+        {
+            f |= card_flags::CANNOT_REVIVE;
+        }
+        if both(c::REASON_MATERIAL, c::REASON_FUSION) {
+            f |= card_flags::FUSION_MATERIAL;
+        }
+        if both(c::REASON_MATERIAL, c::REASON_SYNCHRO) {
+            f |= card_flags::SYNCHRO_MATERIAL;
+        }
+        if self.query_cannot_attack(id) {
+            f |= card_flags::CANNOT_ATTACK;
+        }
+        if loc == field::REMOVED && reason & c::REASON_TEMPORARY != 0 {
+            f |= card_flags::TEMPORARY_BANISH;
+        }
+        if loc == field::HAND
+            && (u64::from(self.cards[id.0 as usize].position) & c::POS_FACEUP != 0
+                || self.query_is_public_effect(id))
+        {
+            f |= card_flags::HAND_OPEN;
+        }
+        if both(c::REASON_DESTROY, c::REASON_BATTLE) {
+            f |= card_flags::BY_BATTLE;
+        }
+        f
+    }
+
     /// The stats a query reports for a card with stat or level effects; `None` for the printed values.
     fn query_stats(&mut self, id: CardId) -> Option<[i32; 6]> {
         use crate::types::constants as c;
@@ -6985,6 +7090,11 @@ impl Duel {
         let stats = self.query_stats(id);
         let cannot_attack =
             flags & crate::card::QUERY_CANNOT_ATTACK != 0 && self.query_cannot_attack(id);
+        let effect_flags = if flags & crate::card::QUERY_EFFECT_FLAGS != 0 {
+            self.query_effect_flags(id)
+        } else {
+            0
+        };
         let props = self.query_props(id, flags);
         let qtype = self.query_type(id);
         self.cards[id.0 as usize].write_infos(
@@ -7000,6 +7110,7 @@ impl Duel {
             props,
             stats,
             cannot_attack,
+            effect_flags,
             &self.cards[id.0 as usize]
                 .target_cards
                 .iter()
@@ -7116,6 +7227,14 @@ impl Duel {
                     flags & crate::card::QUERY_CANNOT_ATTACK != 0 && self.query_cannot_attack(id)
                 })
                 .collect();
+            let effect_flags: std::collections::HashMap<CardId, u32> =
+                if flags & crate::card::QUERY_EFFECT_FLAGS != 0 {
+                    ids.iter()
+                        .map(|&id| (id, self.query_effect_flags(id)))
+                        .collect()
+                } else {
+                    std::collections::HashMap::new()
+                };
             let stats: std::collections::HashMap<CardId, [i32; 6]> = ids
                 .into_iter()
                 .filter_map(|id| self.query_stats(id).map(|s| (id, s)))
@@ -7135,6 +7254,7 @@ impl Duel {
                     props[&id],
                     stats.get(&id).copied(),
                     cannot.contains(&id),
+                    effect_flags.get(&id).copied().unwrap_or(0),
                     &self.cards[id.0 as usize]
                         .target_cards
                         .iter()
@@ -8577,6 +8697,86 @@ mod tests {
 
     /// The player query reads the player effects the scripts check: a field effect with the player-target flag
     /// (`0x800`) on player 0 forbids its Special Summons only; a summon count limit of 2 leaves 2 Normal Summons.
+    /// `QUERY_EFFECT_FLAGS` (md A9): each status icon flag follows the engine state its text names: the last move's
+    /// reason (destroyed by battle, Fusion / Synchro Material, a temporary banishment), a revive limit not met in the
+    /// GY, a face-up hand card, and an `EFFECT_CANNOT_TRIGGER` on the card. Unasked, nothing is written.
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn the_effect_flags_query_follows_the_card_state() {
+        use crate::card::QUERY_EFFECT_FLAGS;
+        let at = |location, sequence| NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code: 1,
+            location,
+            sequence,
+            position: Position::FACEUP_ATTACK,
+        };
+        let mut d = Duel::builder(NoHost)
+            .seed([1, 2, 3, 4])
+            .card(at(Location::GRAVE, 0))
+            .card(at(Location::GRAVE, 1))
+            .card(at(Location::GRAVE, 2))
+            .card(at(Location::REMOVED, 0))
+            .card(at(Location::REMOVED, 1))
+            .card(at(Location::HAND, 0))
+            .card(at(Location::GRAVE, 3))
+            .card(at(Location::GRAVE, 4))
+            .build()
+            .unwrap();
+        let reason = |d: &mut Duel, i: usize, r: u64| d.cards[i].reason = r as u32;
+        reason(&mut d, 0, c::REASON_DESTROY | c::REASON_BATTLE);
+        reason(&mut d, 1, c::REASON_MATERIAL | c::REASON_FUSION);
+        reason(&mut d, 2, c::REASON_MATERIAL | c::REASON_SYNCHRO);
+        reason(&mut d, 3, c::REASON_EFFECT | c::REASON_TEMPORARY);
+        reason(&mut d, 4, c::REASON_EFFECT);
+        reason(&mut d, 6, c::REASON_DESTROY | c::REASON_EFFECT);
+        // a revive limit (`Card.EnableReviveLimit`'s marker) on GY card 7 and a trigger lock on GY card 6
+        for (i, code) in [(7, c::EFFECT_REVIVE_LIMIT), (6, c::EFFECT_CANNOT_TRIGGER)] {
+            let h = d.cards[i].lua.clone();
+            d.lua_mut().set_global_object("c", &h);
+            let src = format!("local e = Effect.CreateEffect(c); e:SetType(1); e:SetCode({code}); c:RegisterEffect(e)");
+            assert!(d.load_script("=lock", src.as_bytes()));
+        }
+        let flags_of = |d: &mut Duel, loc: u32, seq: u32| -> Option<u32> {
+            let b = d.query_card(0, loc, seq, QUERY_EFFECT_FLAGS)?;
+            let mut at = 0;
+            while at + 6 <= b.len() {
+                let size = usize::from(u16::from_le_bytes([b[at], b[at + 1]]));
+                let flag = u32::from_le_bytes(b[at + 2..at + 6].try_into().unwrap());
+                if flag == QUERY_EFFECT_FLAGS {
+                    return Some(u32::from_le_bytes(b[at + 6..at + 10].try_into().unwrap()));
+                }
+                at += 2 + size;
+            }
+            None
+        };
+        let (grave, removed, hand) = (field::GRAVE.into(), field::REMOVED.into(), field::HAND.into());
+        assert_eq!(flags_of(&mut d, grave, 0), Some(card_flags::BY_BATTLE));
+        assert_eq!(flags_of(&mut d, grave, 1), Some(card_flags::FUSION_MATERIAL));
+        assert_eq!(flags_of(&mut d, grave, 2), Some(card_flags::SYNCHRO_MATERIAL));
+        assert_eq!(flags_of(&mut d, removed, 0), Some(card_flags::TEMPORARY_BANISH));
+        assert_eq!(flags_of(&mut d, removed, 1), Some(0));
+        assert_eq!(flags_of(&mut d, hand, 0), Some(card_flags::HAND_OPEN));
+        assert_eq!(flags_of(&mut d, grave, 3), Some(card_flags::NEGATED), "destroyed by an effect: not by battle");
+        assert_eq!(flags_of(&mut d, grave, 4), Some(card_flags::CANNOT_REVIVE));
+        // summoned by its procedure once: the limit is met
+        d.cards[7].status |= c::STATUS_PROC_COMPLETE as u32;
+        assert_eq!(flags_of(&mut d, grave, 4), Some(0));
+        // a face-down hand card is not disclosed
+        d.cards[5].position = c::POS_FACEDOWN_DEFENSE as u32;
+        assert_eq!(flags_of(&mut d, hand, 0), Some(0));
+        // not asked: not written
+        let plain = d.query_card(0, grave, 0, 0).unwrap();
+        assert_eq!(plain.len(), 7 + 6);
+        let all = d.query_location(0, grave, QUERY_EFFECT_FLAGS);
+        assert!(all.len() > 5 * 10, "every GY card carries the field");
+    }
+
     #[test]
     #[cfg_attr(
         miri,
@@ -8589,6 +8789,7 @@ mod tests {
             can_set: true,
             can_special_summon: true,
             summons_left: 1,
+            extra_summons: 0,
         };
         assert_eq!(d.query_player(0), Some(free));
         assert_eq!(d.query_player(2), None);

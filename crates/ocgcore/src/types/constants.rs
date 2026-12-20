@@ -302,6 +302,19 @@ pub const MSG_PLAYER_HINT: u64 = 165;
 pub const MSG_MATCH_KILL: u64 = 170;
 pub const MSG_CUSTOM_MSG: u64 = 180;
 pub const MSG_REMOVE_CARDS: u64 = 190;
+/// Fork extension (md): a step of the Battle Phase the upstream messages do not mark, `u8` [`BATTLE_STEP_BEFORE_CALC`] ..
+/// [`BATTLE_STEP_END_STEP`]. Upstream: none.
+pub const MSG_BATTLE_STEP: u64 = 200;
+/// `MSG_BATTLE_STEP`: the Damage Step's "before damage calculation" (`EVENT_BATTLE_CONFIRM` is raised next).
+pub const BATTLE_STEP_BEFORE_CALC: u8 = 2;
+/// `MSG_BATTLE_STEP`: the Damage Step's damage calculation (`PHASE_DAMAGE_CAL` begins).
+pub const BATTLE_STEP_CALC: u8 = 3;
+/// `MSG_BATTLE_STEP`: the Damage Step's "after damage calculation" (`PHASE_DAMAGE_CAL` ends).
+pub const BATTLE_STEP_AFTER_CALC: u8 = 4;
+/// `MSG_BATTLE_STEP`: the end of the Damage Step (`EVENT_DAMAGE_STEP_END` is raised next).
+pub const BATTLE_STEP_DAMAGE_END: u8 = 5;
+/// `MSG_BATTLE_STEP`: the End Step of the Battle Phase (`PHASE_BATTLE` begins).
+pub const BATTLE_STEP_END_STEP: u8 = 6;
 
 // Duel Hints
 pub const HINT_EVENT: u64 = 1;
