@@ -54,6 +54,7 @@ mod battle;
 mod cards;
 mod control;
 mod destroy;
+mod hand_place;
 pub(crate) mod restrict;
 pub(crate) use cards::{sum_selection_ok, ReturnCards, SendToParam};
 mod ops;

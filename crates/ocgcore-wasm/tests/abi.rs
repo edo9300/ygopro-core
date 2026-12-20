@@ -94,6 +94,12 @@ fn a_duel_runs_through_the_c_abi() {
     assert_eq!(ex, [1, 1, 1, 1, 0, 9], "no additional summon; the sixth word untouched");
     assert_eq!(unsafe { OCG_DuelQueryPlayerEx(duel, 0, ex.as_mut_ptr(), 2) }, 2);
     assert_eq!(unsafe { OCG_DuelQueryPlayerEx(duel, 2, ex.as_mut_ptr(), 6) }, 0);
+    // the first prompt is player 0's idle prompt: Normal Summoning the first hand card offers the five Main Monster Zones
+    let mut place = [9u32; 3];
+    assert_eq!(unsafe { OCG_DuelQueryHandPlace(duel, 0, 0, place.as_mut_ptr()) }, 1);
+    assert_eq!(place, [0xffff_ffe0, 0, 9], "the five Main Monster Zones, exact; the third word untouched");
+    assert_eq!(unsafe { OCG_DuelQueryHandPlace(duel, 1, 0, place.as_mut_ptr()) }, 0, "player 1 is not asked");
+    assert_eq!(unsafe { OCG_DuelQueryHandPlace(duel, 0, 9 << 16, place.as_mut_ptr()) }, 0, "no tenth summonable card");
     unsafe { OCG_DestroyDuel(duel) };
 }
 
