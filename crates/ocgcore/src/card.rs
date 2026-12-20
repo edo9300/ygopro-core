@@ -598,6 +598,13 @@ impl Card {
         w.u32(self.summon_type);
     }
 
+    /// Fork extension (md): the player who summoned the card, the last byte of `MSG_SUMMONING`, `MSG_SPSUMMONING` and
+    /// `MSG_FLIPSUMMONING` (2 when none is recorded). It differs from the controller for a summon to the opponent's
+    /// field; the md host uses it as the summoner of the success cut-in.
+    pub(crate) fn write_summoner(&self, w: &mut Writer) {
+        w.u8(self.summon_player.map_or(2, Player::id));
+    }
+
     /// Upstream: `card::get_info_location`; an overlay material reports its target's place and its own index.
     pub(crate) fn write_info_location(&self, w: &mut Writer) {
         if let (Some(_), Some((ctl, loc, seq))) = (self.overlay_target, self.ov_loc) {

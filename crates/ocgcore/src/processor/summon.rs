@@ -1112,6 +1112,7 @@ impl Duel {
                 emit!(self, |w| {
                     w.u8(c::MSG_SUMMONING as u8).u32(card.data.code);
                     card.write_info_location_summon(w);
+                    card.write_summoner(w);
                 });
                 let materials = self.cards[target.0 as usize].material_cards.clone();
                 if !materials.is_empty() {
@@ -1743,6 +1744,7 @@ impl Duel {
                 emit!(self, |w| {
                     w.u8(c::MSG_FLIPSUMMONING as u8).u32(card.data.code);
                     card.write_info_location_summon(w);
+                    card.write_summoner(w);
                 });
                 if self
                     .card_is_affected_by_effect(target, c::EFFECT_CANNOT_DISABLE_FLIP_SUMMON as u32)

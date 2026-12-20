@@ -671,6 +671,7 @@ impl Duel {
                     w.u8(c::MSG_SPSUMMONING as u8).u32(code);
                     k.write_info_location_summon(w);
                     w.u32(0);
+                    k.write_summoner(w);
                 });
                 Flow::Next
             }
@@ -1318,6 +1319,7 @@ impl Duel {
                     w.u8(c::MSG_SPSUMMONING as u8).u32(code);
                     k.write_info_location_summon(w);
                     w.u32(procedure);
+                    k.write_summoner(w);
                 });
                 Flow::Next
             }
@@ -1637,6 +1639,7 @@ impl Duel {
                     w.u8(c::MSG_SPSUMMONING as u8).u32(code);
                     k.write_info_location_summon(w);
                     w.u32(0);
+                    k.write_summoner(w);
                 });
                 let controller = self.cards[pcard.0 as usize]
                     .controller
