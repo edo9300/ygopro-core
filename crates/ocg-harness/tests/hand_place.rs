@@ -1,5 +1,5 @@
 //! Fork extension md A17: `Duel::query_hand_place` against the duel itself. Runs `duelbench golden check` with
-//! `PLACEQ=1`: every idle prompt of the golden duels queries every hand command, and the golden transcripts must stay
+//! `PLACEQ=1`: every idle and battle prompt of the golden duels queries every hand command, and the golden transcripts must stay
 //! identical (the query changes nothing the host can see); then each chosen command's place prompt is compared.
 //! Needs `corpus/` (`tools/fetch_corpus.sh`); slow in a debug build, so ignored by default:
 //! `cargo test --release -p ocg-harness --test hand_place -- --ignored --nocapture`.
@@ -42,7 +42,8 @@ fn the_hand_place_query_matches_the_place_prompts() {
         );
     }
     // every kind the md client drags from the hand was compared against a real place prompt
-    for kind in [0u32, 3, 4, 5] {
+    // (100: a Battle Phase activation)
+    for kind in [0u32, 3, 4, 5, 100] {
         let compared: usize = counts
             .iter()
             .filter(|((k, o), _)| *k == kind && (o.ends_with("equal") || o.ends_with("contains")))

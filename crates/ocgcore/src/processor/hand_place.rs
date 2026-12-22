@@ -22,6 +22,8 @@ const CMD_SPSUMMON: u32 = 1;
 const CMD_MSET: u32 = 3;
 const CMD_SSET: u32 = 4;
 const CMD_ACTIVATE: u32 = 5;
+/// The activation's kind in a `MSG_SELECT_BATTLECMD` response.
+const BATTLE_CMD_ACTIVATE: u32 = 0;
 
 /// One way the command can reach the place step.
 struct PathPlace {
@@ -33,14 +35,20 @@ impl Duel {
     /// See [`Duel::query_hand_place`].
     pub(crate) fn hand_place(&mut self, team: u8, response: i32) -> Option<HandPlace> {
         let player = Player::from_id(team)?;
-        let idle = matches!(
-            self.proc.units.front().map(|f| &f.unit),
-            Some(Unit::SelectIdleCmd { player: p }) if *p == player
-        );
-        if !idle || self.error.is_some() {
+        if self.error.is_some() {
             return None;
         }
         let (t, sel) = ((response & 0xffff) as u32, (response >> 16) as u32 as usize);
+        let t = match self.proc.units.front().map(|f| &f.unit) {
+            Some(Unit::SelectIdleCmd { player: p }) if *p == player => t,
+            // the battle command's activation: the same list, the same `AddChain`
+            Some(Unit::SelectBattleCmd { player: p })
+                if *p == player && t == BATTLE_CMD_ACTIVATE =>
+            {
+                CMD_ACTIVATE
+            }
+            _ => return None,
+        };
         let saved: Vec<u32> = self.cards.iter().map(|k| k.release_param).collect();
         let out = match t {
             CMD_SUMMON | CMD_MSET => {

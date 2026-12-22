@@ -883,8 +883,8 @@ mod place_check {
 
     #[derive(Default)]
     struct State {
-        /// Answers of the current idle prompt: response -> (card code, answer).
-        asked: HashMap<i32, (u32, Option<HandPlace>)>,
+        /// Answers of the current idle or battle prompt: response -> (outcome key, card code, answer).
+        asked: HashMap<i32, (u32, u32, Option<HandPlace>)>,
         /// The chosen command waiting for its place prompt.
         pending: Option<(u32, u32, Option<HandPlace>)>,
         /// The card of the last `HINT_SELECTMSG` (the place step names its card with one).
@@ -927,6 +927,19 @@ mod place_check {
             }
         }
         out
+    }
+
+    /// The outcome key of a Battle Phase activation (its response kind, 0, is the idle Normal Summon's).
+    const BATTLE_ACTIVATE: u32 = 100;
+
+    /// The (index, code, location) of every activation of an `MSG_SELECT_BATTLECMD` frame.
+    fn battle_activations(f: &[u8]) -> Vec<(u32, u32, u8)> {
+        (0..u32_at(f, 2))
+            .map(|i| {
+                let at = 6 + 19 * i as usize;
+                (i, u32_at(f, at), f[at + 5])
+            })
+            .collect()
     }
 
     fn settle(s: &mut State, seen: Option<u32>) {
@@ -978,7 +991,19 @@ mod place_check {
                     }
                     let resp = (kind | i << 16) as i32;
                     let ans = d.query_hand_place(player, resp);
-                    s.asked.insert(resp, (code, ans));
+                    s.asked.insert(resp, (kind, code, ans));
+                }
+            }
+            if frame[0] == 10 {
+                settle(&mut s, None);
+                s.asked.clear();
+                for (i, code, loc) in battle_activations(frame) {
+                    if loc != 2 {
+                        continue;
+                    }
+                    let resp = (i << 16) as i32;
+                    let ans = d.query_hand_place(frame[1], resp);
+                    s.asked.insert(resp, (BATTLE_ACTIVATE, code, ans));
                 }
             }
             if frame[0] == 18 && s.pending.is_some() {
@@ -992,14 +1017,14 @@ mod place_check {
     }
 
     pub fn after(frame: &[u8], resp: &[u8]) {
-        if frame[0] != 11 || resp.len() < 4 {
+        if !matches!(frame[0], 10 | 11) || resp.len() < 4 {
             return;
         }
         let r = i32::from_le_bytes([resp[0], resp[1], resp[2], resp[3]]);
         ST.with(|s| {
             let mut s = s.borrow_mut();
-            if let Some(&(code, ans)) = s.asked.get(&r) {
-                s.pending = Some(((r & 0xffff) as u32, code, ans));
+            if let Some(&(kind, code, ans)) = s.asked.get(&r) {
+                s.pending = Some((kind, code, ans));
             }
         });
     }

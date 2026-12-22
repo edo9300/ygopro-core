@@ -574,7 +574,8 @@ pub unsafe extern "C" fn OCG_DuelQueryPlayerEx(duel: *mut c_void, team: u8, out:
 }
 
 /// `OCG_DuelQueryHandPlace` (fork extension, md A17, `Duel::query_hand_place`): the place mask of a hand card's idle
-/// command `response` (the `MSG_SELECT_IDLECMD` answer value, `kind | index << 16`) while `team` answers that prompt.
+/// command `response` (the `MSG_SELECT_IDLECMD` answer value, `kind | index << 16`) while `team` answers that prompt, or
+/// of a `MSG_SELECT_BATTLECMD` activation (kind 0).
 /// Writes two words to `out`: the `MSG_SELECT_PLACE`-encoded flag (set bits cannot be chosen) and the kind
 /// (0 exact, 1 fixed zone without a prompt, 2 superset, 3 from the current field); returns 1, or 0 (nothing written)
 /// when there is no answer.

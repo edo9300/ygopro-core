@@ -6822,9 +6822,10 @@ impl Duel {
     /// Fork extension, the hand place query (md A17, the md client's `Engine.GetPosMaskOfThisHand`): while `team`
     /// answers `MSG_SELECT_IDLECMD`, the zones the hand card's command `response` (the value that would answer the
     /// prompt: `kind | index << 16`, kind 0 Normal Summon, 1 Special Summon by procedure, 3 monster Set, 4 Spell / Trap
-    /// Set, 5 activation of an `EFFECT_TYPE_ACTIVATE` effect) would offer at `move_to_field`'s place step.
+    /// Set, 5 activation of an `EFFECT_TYPE_ACTIVATE` effect) would offer at `move_to_field`'s place step. While `team`
+    /// answers `MSG_SELECT_BATTLECMD`, the same for that prompt's activations (kind 0).
     ///
-    /// `None` when the duel does not wait for that idle prompt, the command is not a hand card's (or not one of
+    /// `None` when the duel does not wait for such a prompt, the command is not a hand card's (or not one of
     /// these kinds), the place step would make no prompt now (no usable zone, a Pendulum card with no usable
     /// Pendulum Zone), an `EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE` may hand the pick to the other player, a procedure is an
     /// `EFFECT_SPSUMMON_PROC_G`, or one of the command's ways makes no prompt. See [`HandPlaceKind`] for the rest.
