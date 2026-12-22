@@ -123,37 +123,12 @@ impl Duel {
         if destination == u16::from(card.location) && Some(player) == card.controller {
             return Ok(());
         }
-        // the C++ `zone` parameter is a `uint8_t`
-        let mut zone = zone & 0xff;
-        let mut pzone = false;
-        let mut dest = dest;
-        if dest == c::LOCATION_PZONE {
-            dest = c::LOCATION_SZONE;
-            pzone = true;
-        }
-        if dest == c::LOCATION_FZONE {
-            dest = c::LOCATION_SZONE;
-            zone = 1 << 5;
-        }
-        if dest == c::LOCATION_MMZONE {
-            dest = c::LOCATION_MZONE;
-            zone = 0x1f;
-        }
-        if dest == c::LOCATION_STZONE {
-            dest = c::LOCATION_SZONE;
-            zone = 0x1f;
-        }
-        if dest == c::LOCATION_EMZONE {
-            dest = c::LOCATION_MZONE;
-            zone = (1 << 5) | (1 << 6);
-        }
-        let location = (dest & 0xff) as u8;
-        if location != MZONE && location != SZONE {
+        let Some((location, zone, pzone)) = symbolic_destination(dest, zone) else {
             // upstream carries the odd location byte into the processor, which only knows the two zones
             return Err(
                 "Duel.MoveToField to a location that is not a zone is not reproducible".into(),
             );
-        }
+        };
         self.proc.emplace(Unit::MoveToField {
             target,
             move_player,
@@ -2382,6 +2357,81 @@ impl Duel {
         }
     }
 
+    /// The Pendulum Zones `move_to_field`'s place step offers (`pzone`): the encoded `MSG_SELECT_PLACE` flag (set bits
+    /// cannot be chosen), `None` when neither zone is usable. Shared by the move step and the hand place query.
+    pub(crate) fn pzone_place_flag(&self, player: Player, move_player: Player, zone: u32) -> Option<u32> {
+        let mut flag = 0u32;
+        for side in 0..2u32 {
+            let slot = self.field.pzone_index(side);
+            if self.field.pzone_useable(player, side) && zone & (1 << side) != 0 {
+                flag |= 1 << (slot + 8);
+            }
+        }
+        if flag == 0 {
+            return None;
+        }
+        if move_player != player {
+            flag <<= 16;
+        }
+        Some(!flag)
+    }
+
+    /// The zone count and the raw taken-zone flag (bits 0..7 of `location`) of `move_to_field`'s place step: upstream
+    /// `get_useable_count` with the step's location reason, the Extra Monster Zones a non-rule `zone` names, and the
+    /// zones outside `zone` for the Spell & Trap Zone. Shared by the move step and the hand place query.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn place_zone_count(
+        &mut self,
+        target: CardId,
+        move_player: Player,
+        player: Player,
+        location: u8,
+        zone: u32,
+        location_reason: u32,
+        rule: bool,
+    ) -> (i32, u32) {
+        use crate::zones::{
+            LOCATION_REASON_SET, LOCATION_REASON_SPSUMMON, LOCATION_REASON_SUMMON,
+        };
+        let real_reason = if location_reason != 0 {
+            if location_reason != LOCATION_REASON_SUMMON
+                && location_reason != LOCATION_REASON_SPSUMMON
+                && location_reason != LOCATION_REASON_SET
+            {
+                location_reason
+            } else {
+                crate::zones::LOCATION_REASON_TOFIELD
+            }
+        } else if self.cards[target.0 as usize].location == MZONE {
+            crate::zones::LOCATION_REASON_CONTROL
+        } else {
+            crate::zones::LOCATION_REASON_TOFIELD
+        };
+        let (mut count, mut flag) = self.useable_count_card(
+            Some(target),
+            player.id(),
+            location,
+            move_player.id(),
+            real_reason,
+            zone,
+        );
+        if location == MZONE && zone & 0x60 != 0 && zone != 0xff && !rule {
+            let pl = player;
+            if zone & 0x20 != 0 && self.field.is_location_useable(pl, MZONE, 5) {
+                flag &= !(1 << 5);
+                count += 1;
+            }
+            if zone & 0x40 != 0 && self.field.is_location_useable(pl, MZONE, 6) {
+                flag &= !(1 << 6);
+                count += 1;
+            }
+        }
+        if location == SZONE {
+            flag |= !zone;
+        }
+        (count, flag)
+    }
+
     /// Upstream: `field::process(Processors::MoveToField&)`, effect-free, a fresh card (`ret == 0`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn move_to_field_unit(
@@ -2449,20 +2499,9 @@ impl Duel {
                     && self.cards[target.0 as usize].is_pendulum()
                     && self.field.is_flag(c::DUEL_PZONE)
                 {
-                    let mut flag = 0u32;
-                    for side in 0..2u32 {
-                        let slot = self.field.pzone_index(side);
-                        if self.field.pzone_useable(player, side) && zone & (1 << side) != 0 {
-                            flag |= 1 << (slot + 8);
-                        }
-                    }
-                    if flag == 0 {
+                    let Some(flag) = self.pzone_place_flag(player, move_player, zone) else {
                         return Flow::Done;
-                    }
-                    if move_player != player {
-                        flag <<= 16;
-                    }
-                    let flag = !flag;
+                    };
                     let code = self.cards[target.0 as usize].data.code;
                     emit!(self, |w| {
                         w.u8(c::MSG_HINT as u8)
@@ -2478,45 +2517,15 @@ impl Duel {
                     });
                     return Flow::Next;
                 }
-                use crate::zones::{
-                    LOCATION_REASON_SET, LOCATION_REASON_SPSUMMON, LOCATION_REASON_SUMMON,
-                };
-                let real_reason = if location_reason != 0 {
-                    if location_reason != LOCATION_REASON_SUMMON
-                        && location_reason != LOCATION_REASON_SPSUMMON
-                        && location_reason != LOCATION_REASON_SET
-                    {
-                        location_reason
-                    } else {
-                        crate::zones::LOCATION_REASON_TOFIELD
-                    }
-                } else if self.cards[target.0 as usize].location == MZONE {
-                    crate::zones::LOCATION_REASON_CONTROL
-                } else {
-                    crate::zones::LOCATION_REASON_TOFIELD
-                };
-                let (mut count, mut flag) = self.useable_count_card(
-                    Some(target),
-                    player.id(),
+                let (count, flag) = self.place_zone_count(
+                    target,
+                    move_player,
+                    player,
                     location,
-                    move_player.id(),
-                    real_reason,
                     zone,
+                    location_reason,
+                    rule,
                 );
-                if location == MZONE && zone & 0x60 != 0 && zone != 0xff && !rule {
-                    let pl = player;
-                    if zone & 0x20 != 0 && self.field.is_location_useable(pl, MZONE, 5) {
-                        flag &= !(1 << 5);
-                        count += 1;
-                    }
-                    if zone & 0x40 != 0 && self.field.is_location_useable(pl, MZONE, 6) {
-                        flag &= !(1 << 6);
-                        count += 1;
-                    }
-                }
-                if location == SZONE {
-                    flag |= !zone;
-                }
                 if ret == 1
                     && (count <= 0
                         || self.cards[target.0 as usize].status & c::STATUS_FORBIDDEN as u32 != 0
@@ -2581,17 +2590,7 @@ impl Duel {
                         move_player = Player::from_id(1 - move_player.id()).expect("a player id");
                     }
                 }
-                let flag = if move_player == player {
-                    if location == SZONE {
-                        ((flag & 0xff) << 8) | 0xffff_00ff
-                    } else {
-                        (flag & 0xff) | 0xffff_ff00
-                    }
-                } else if location == SZONE {
-                    ((flag & 0xff) << 24) | 0xff_ffff
-                } else {
-                    ((flag & 0xff) << 16) | 0xff00_ffff
-                } | 0xe080_e080;
+                let flag = encode_place_flag(flag, location, move_player == player);
                 let code = self.cards[target.0 as usize].data.code;
                 emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8)
@@ -3085,4 +3084,51 @@ pub(crate) fn is_declarable(cd: &crate::api::CardData, opcodes: &[u64]) -> bool 
     cd.code == MARINE_DOLPHIN
         || cd.code == TWINKLE_MOSS
         || ((alias || cd.alias == 0) && (token || cd.card_type & both != both))
+}
+
+/// `move_to_field`'s `MSG_SELECT_PLACE` flag from the raw taken-zone flag of [`Duel::place_zone_count`]: the zones of
+/// `location` on the chooser's side (`same_player`) or the other's, every other zone and the unused bits set.
+pub(crate) fn encode_place_flag(flag: u32, location: u8, same_player: bool) -> u32 {
+    (if same_player {
+        if location == SZONE {
+            ((flag & 0xff) << 8) | 0xffff_00ff
+        } else {
+            (flag & 0xff) | 0xffff_ff00
+        }
+    } else if location == SZONE {
+        ((flag & 0xff) << 24) | 0xff_ffff
+    } else {
+        ((flag & 0xff) << 16) | 0xff00_ffff
+    }) | 0xe080_e080
+}
+
+/// `field::move_to_field`'s reading of a symbolic destination (`LOCATION_PZONE`, `FZONE`, `MMZONE`, `STZONE`, `EMZONE`):
+/// the zone (Monster or Spell & Trap), its zone mask (the C++ `zone` is a `uint8_t`) and whether it is a Pendulum Zone.
+/// `None` for a location that is not a zone. Shared by `Duel.MoveToField`, the activation move and the hand place query.
+pub(crate) fn symbolic_destination(dest: u64, zone: u32) -> Option<(u8, u32, bool)> {
+    let mut zone = zone & 0xff;
+    let mut pzone = false;
+    let mut dest = dest;
+    if dest == c::LOCATION_PZONE {
+        dest = c::LOCATION_SZONE;
+        pzone = true;
+    }
+    if dest == c::LOCATION_FZONE {
+        dest = c::LOCATION_SZONE;
+        zone = 1 << 5;
+    }
+    if dest == c::LOCATION_MMZONE {
+        dest = c::LOCATION_MZONE;
+        zone = 0x1f;
+    }
+    if dest == c::LOCATION_STZONE {
+        dest = c::LOCATION_SZONE;
+        zone = 0x1f;
+    }
+    if dest == c::LOCATION_EMZONE {
+        dest = c::LOCATION_MZONE;
+        zone = (1 << 5) | (1 << 6);
+    }
+    let location = (dest & 0xff) as u8;
+    (location == MZONE || location == SZONE).then_some((location, zone, pzone))
 }

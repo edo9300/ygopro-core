@@ -157,6 +157,74 @@ impl Duel {
         }
     }
 
+    /// The count options of a Normal Summon / Set once its procedure (`proc_effect`) is known (step 1 of `SummonRule` /
+    /// `MonsterSet`): the ordinary count (`None`) while summons are left, then each `extras` effect
+    /// (`EFFECT_EXTRA_SUMMON_COUNT` / `EFFECT_EXTRA_SET_COUNT`) whose zone and Tributes allow it. Shared with the hand
+    /// place query.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn summon_count_choices(
+        &mut self,
+        target: CardId,
+        player: Player,
+        ignore_count: bool,
+        proc_effect: Option<EffectId>,
+        extras: Vec<EffectId>,
+        zone: u32,
+        min_tribute: u32,
+        set: bool,
+    ) -> Vec<Option<EffectId>> {
+        let p = usize::from(player.id());
+        let mut choices = Vec::new();
+        if ignore_count || self.core.summoning.summon_count[p] < self.summon_count_limit(p as u8) {
+            choices.push(None);
+        }
+        if ignore_count || self.core.summoning.extra_summon[p] {
+            return choices;
+        }
+        for peff in extras {
+            let (mut new_min, mut new_zone, releasable) =
+                self.extra_summon_params(peff, target, 0x1f_001f);
+            if let Some(pe) = proc_effect {
+                let d = &self.effects[pe.0 as usize];
+                if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0 && d.o_range != 0 {
+                    new_zone = (new_zone >> 16) | (new_zone & 0xffff_0000);
+                }
+            }
+            new_zone &= zone;
+            if let Some(pe) = proc_effect {
+                new_min = new_min.max(min_tribute);
+                if !self.card_is_summonable(target, pe, new_min, new_zone, releasable, Some(peff)) {
+                    continue;
+                }
+            } else {
+                let (mut min, mut max) = if set {
+                    self.set_tribute_count(target)
+                } else {
+                    self.tribute_count(target)
+                };
+                if !self.player_can_summon_card(0x0100_0000, player.id(), target, player.id(), set)
+                {
+                    max = 0;
+                }
+                min = min.max(min_tribute);
+                if max < min {
+                    continue;
+                }
+                min = min.max(new_min);
+                let pos = if set {
+                    c::POS_FACEDOWN_DEFENSE
+                } else {
+                    c::POS_FACEUP
+                } as u32;
+                if !self.check_tribute(target, player, min, max, new_zone, releasable, pos) {
+                    continue;
+                }
+            }
+            choices.push(Some(peff));
+        }
+        choices
+    }
+
     /// Upstream: `card::is_summonable`: the procedure's condition, called as `(e, c, min_tribute, zone, releasable, exeffect)`.
     pub(crate) fn card_is_summonable(
         &mut self,
@@ -189,7 +257,7 @@ impl Duel {
 
     /// The `(min_tribute, zone, releasable)` an `EFFECT_EXTRA_SUMMON_COUNT` / `EFFECT_EXTRA_SET_COUNT` effect's value returns
     /// (`default_zone` when it omits one; a negative third value is subtracted from the default release mask).
-    fn extra_summon_params(
+    pub(crate) fn extra_summon_params(
         &mut self,
         peff: EffectId,
         card: CardId,
@@ -713,74 +781,21 @@ impl Duel {
                         .get(choice)
                         .expect("the selected option names an ordinary Summon or a procedure");
                 }
-                self.core.summoning.summon_choices.clear();
-                self.core.selection.select_options.clear();
-                if ignore_count
-                    || self.core.summoning.summon_count[p] < self.summon_count_limit(p as u8)
-                {
-                    self.core.summoning.summon_choices.push(None);
-                    self.core.selection.select_options.push(1);
-                }
-                if !ignore_count && !self.core.summoning.extra_summon[p] {
-                    for peff in extras {
-                        let (mut new_min, mut new_zone, releasable) =
-                            self.extra_summon_params(peff, target, 0x1f_001f);
-                        if let Some(pe) = *proc_effect {
-                            let d = &self.effects[pe.0 as usize];
-                            if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0
-                                && d.o_range != 0
-                            {
-                                new_zone = (new_zone >> 16) | (new_zone & 0xffff_0000);
-                            }
-                        }
-                        new_zone &= zone;
-                        if let Some(pe) = *proc_effect {
-                            new_min = new_min.max(min_tribute);
-                            if !self.card_is_summonable(
-                                target,
-                                pe,
-                                new_min,
-                                new_zone,
-                                releasable,
-                                Some(peff),
-                            ) {
-                                continue;
-                            }
-                        } else {
-                            let (mut min, mut max) = self.tribute_count(target);
-                            if !self.player_can_summon_card(
-                                0x0100_0000,
-                                player.id(),
-                                target,
-                                player.id(),
-                                false,
-                            ) {
-                                max = 0;
-                            }
-                            min = min.max(min_tribute);
-                            if max < min {
-                                continue;
-                            }
-                            min = min.max(new_min);
-                            if !self.check_tribute(
-                                target,
-                                player,
-                                min,
-                                max,
-                                new_zone,
-                                releasable,
-                                c::POS_FACEUP as u32,
-                            ) {
-                                continue;
-                            }
-                        }
-                        self.core.summoning.summon_choices.push(Some(peff));
-                        self.core
-                            .selection
-                            .select_options
-                            .push(self.effects[peff.0 as usize].description);
-                    }
-                }
+                let choices = self.summon_count_choices(
+                    target,
+                    player,
+                    ignore_count,
+                    *proc_effect,
+                    extras,
+                    zone,
+                    min_tribute,
+                    false,
+                );
+                self.core.selection.select_options = choices
+                    .iter()
+                    .map(|ch| ch.map_or(1, |e| self.effects[e.0 as usize].description))
+                    .collect();
+                self.core.summoning.summon_choices = choices;
                 if self.core.selection.select_options.len() == 1 {
                     self.set_returns_i32(0);
                 } else {
@@ -1372,74 +1387,21 @@ impl Duel {
                         .get(choice)
                         .expect("the selected option names an ordinary Set or a procedure");
                 }
-                self.core.summoning.summon_choices.clear();
-                self.core.selection.select_options.clear();
-                if ignore_count
-                    || self.core.summoning.summon_count[p] < self.summon_count_limit(p as u8)
-                {
-                    self.core.summoning.summon_choices.push(None);
-                    self.core.selection.select_options.push(1);
-                }
-                if !ignore_count && !self.core.summoning.extra_summon[p] {
-                    for peff in extras {
-                        let (mut new_min, mut new_zone, releasable) =
-                            self.extra_summon_params(peff, target, 0x1f_001f);
-                        if let Some(pe) = *proc_effect {
-                            let d = &self.effects[pe.0 as usize];
-                            if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0
-                                && d.o_range != 0
-                            {
-                                new_zone = (new_zone >> 16) | (new_zone & 0xffff_0000);
-                            }
-                        }
-                        new_zone &= zone;
-                        if let Some(pe) = *proc_effect {
-                            new_min = new_min.max(min_tribute);
-                            if !self.card_is_summonable(
-                                target,
-                                pe,
-                                new_min,
-                                new_zone,
-                                releasable,
-                                Some(peff),
-                            ) {
-                                continue;
-                            }
-                        } else {
-                            let (mut min, mut max) = self.set_tribute_count(target);
-                            if !self.player_can_summon_card(
-                                0x0100_0000,
-                                player.id(),
-                                target,
-                                player.id(),
-                                true,
-                            ) {
-                                max = 0;
-                            }
-                            min = min.max(min_tribute);
-                            if max < min {
-                                continue;
-                            }
-                            min = min.max(new_min);
-                            if !self.check_tribute(
-                                target,
-                                player,
-                                min,
-                                max,
-                                new_zone,
-                                releasable,
-                                c::POS_FACEDOWN_DEFENSE as u32,
-                            ) {
-                                continue;
-                            }
-                        }
-                        self.core.summoning.summon_choices.push(Some(peff));
-                        self.core
-                            .selection
-                            .select_options
-                            .push(self.effects[peff.0 as usize].description);
-                    }
-                }
+                let choices = self.summon_count_choices(
+                    target,
+                    player,
+                    ignore_count,
+                    *proc_effect,
+                    extras,
+                    zone,
+                    min_tribute,
+                    true,
+                );
+                self.core.selection.select_options = choices
+                    .iter()
+                    .map(|ch| ch.map_or(1, |e| self.effects[e.0 as usize].description))
+                    .collect();
+                self.core.summoning.summon_choices = choices;
                 if self.core.selection.select_options.len() == 1 {
                     self.set_returns_i32(0);
                 } else {

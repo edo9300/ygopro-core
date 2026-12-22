@@ -180,6 +180,32 @@ pub mod card_flags {
     pub const BY_BATTLE: u32 = 0x4000;
 }
 
+/// How the flag of a [`HandPlace`] relates to the `MSG_SELECT_PLACE` the command leads to (fork extension, md A17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum HandPlaceKind {
+    /// The flag of the `MSG_SELECT_PLACE` the command leads to: no choice and no script runs before its place step.
+    Exact = 0,
+    /// No prompt: the card goes to the one zone left clear (a Field Spell to the Field Zone).
+    Fixed = 1,
+    /// Every zone the prompt can offer is clear, and more may be: the zones a Tribute candidate stands in (cleared
+    /// whether or not it is chosen), or several ways (procedures, additional summons) offering different zones.
+    Superset = 2,
+    /// The flag from the field as it is now; a script (a summon procedure's target or operation, a cost effect, an
+    /// additional summon's operation, an activation allowance) runs before the place step and may change it.
+    Current = 3,
+}
+
+/// The place mask of a hand card's idle command (fork extension, md A17: [`Duel::query_hand_place`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HandPlace {
+    /// Encoded as `MSG_SELECT_PLACE`'s flag: set bits cannot be chosen; the chooser's Monster Zones in bits 0..6,
+    /// Spell & Trap Zones in 8..15 (Field Zone 13), the other player's from bit 16.
+    pub flag: u32,
+    /// How [`Self::flag`] relates to the prompt.
+    pub kind: HandPlaceKind,
+}
+
 /// What one player may do now (fork extension, the player query: [`Duel::query_player`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlayerQuery {
@@ -6791,6 +6817,22 @@ impl Duel {
             summons_left: limit.saturating_sub(used),
             extra_summons,
         })
+    }
+
+    /// Fork extension, the hand place query (md A17, the md client's `Engine.GetPosMaskOfThisHand`): while `team`
+    /// answers `MSG_SELECT_IDLECMD`, the zones the hand card's command `response` (the value that would answer the
+    /// prompt: `kind | index << 16`, kind 0 Normal Summon, 1 Special Summon by procedure, 3 monster Set, 4 Spell / Trap
+    /// Set, 5 activation of an `EFFECT_TYPE_ACTIVATE` effect) would offer at `move_to_field`'s place step. While `team`
+    /// answers `MSG_SELECT_BATTLECMD`, the same for that prompt's activations (kind 0).
+    ///
+    /// `None` when the duel does not wait for such a prompt, the command is not a hand card's (or not one of
+    /// these kinds), the place step would make no prompt now (no usable zone, a Pendulum card with no usable
+    /// Pendulum Zone), an `EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE` may hand the pick to the other player, a procedure is an
+    /// `EFFECT_SPSUMMON_PROC_G`, or one of the command's ways makes no prompt. See [`HandPlaceKind`] for the rest.
+    /// Read-only: it runs the checks the command's path runs (procedure conditions, zone values), changes no duel
+    /// state, draws nothing from the RNG and writes no message.
+    pub fn query_hand_place(&mut self, team: u8, response: i32) -> Option<HandPlace> {
+        self.hand_place(team, response)
     }
 
     /// Number of cards in a location. Upstream: `OCG_DuelQueryCount`.

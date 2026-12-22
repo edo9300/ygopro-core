@@ -416,6 +416,7 @@ fn run_duel(
         draw_per_turn: 1,
     };
     TRANSCRIPT.with(|h| h.set(0xcbf2_9ce4_8422_2325));
+    place_check::reset();
     let t0 = Cpu::now();
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(bool, usize, usize, usize, Duration, Duration, Duration, usize), String> {
         let host = MemHost { corpus: corpus.clone(), scripts: scripts.clone(), hide_cards: hide, logs: 0, lastlog: String::new() };
@@ -491,6 +492,7 @@ fn run_duel(
             bytes += out.len();
             let frames = ocgcore::wire::frames(&out).map_err(|_| "frames".to_string())?;
             turns += frames.iter().filter(|f| f[0] == 40).count();
+            if std::env::var_os("PLACEQ").is_some() { place_check::see(&frames); }
             if frames.iter().any(|f| f[0] == 0x01) { return Err("MSG_RETRY".into()); }
             if frames.iter().any(|f| f[0] == 0x05) { break true; }
             match status {
@@ -499,7 +501,10 @@ fn run_duel(
                 Status::Awaiting => {
                     if responses >= cap { break false; }
                     let frame = frames.iter().rev().find(|f| prompt::is_select(f[0])).ok_or("awaiting without prompt")?;
+                    let placeq = std::env::var_os("PLACEQ").is_some();
+                    if placeq { place_check::before(&mut d, frame); }
                     let resp = answer(&mut r, &mut pick, frame, !hide)?;
+                    if placeq { place_check::after(frame, &resp); }
                     mix(&resp);
                     d.respond(&resp);
                     responses += 1;
@@ -798,6 +803,9 @@ fn main() {
                 ));
             }
             let text = lines.join("\n") + "\n";
+            if std::env::var_os("PLACEQ").is_some() {
+                place_check::report();
+            }
             if write {
                 std::fs::write(&file, &text).unwrap();
                 println!("wrote {} transcripts to {}", lines.len(), file.display());
@@ -862,5 +870,172 @@ fn main() {
             );
         }
         _ => panic!("mode"),
+    }
+}
+
+/// `PLACEQ=1`: the hand place query (`Duel::query_hand_place`, md A17) checked against the duel. At every idle prompt
+/// every hand command of the idle lists is queried; after the chosen command, the next `MSG_SELECT_PLACE` whose
+/// `HINT_SELECTMSG` names the command's card (before the next idle prompt) is compared with the query's answer.
+mod place_check {
+    use ocgcore::api::{Duel, HandPlace, HandPlaceKind};
+    use std::cell::RefCell;
+    use std::collections::{BTreeMap, HashMap};
+
+    #[derive(Default)]
+    struct State {
+        /// Answers of the current idle or battle prompt: response -> (outcome key, card code, answer).
+        asked: HashMap<i32, (u32, u32, Option<HandPlace>)>,
+        /// The chosen command waiting for its place prompt.
+        pending: Option<(u32, u32, Option<HandPlace>)>,
+        /// The card of the last `HINT_SELECTMSG` (the place step names its card with one).
+        hint: Option<u32>,
+        /// (command kind, outcome) -> count over the whole run.
+        counts: BTreeMap<(u32, &'static str), usize>,
+    }
+    thread_local! { static ST: RefCell<State> = RefCell::new(State::default()); }
+
+    pub fn reset() {
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            s.asked.clear();
+            s.pending = None;
+        });
+    }
+
+    fn u32_at(f: &[u8], at: usize) -> u32 {
+        u32::from_le_bytes([f[at], f[at + 1], f[at + 2], f[at + 3]])
+    }
+
+    /// The (kind, index, code, location) of every command of an `MSG_SELECT_IDLECMD` frame (kinds 0, 1, 3, 4, 5).
+    fn idle_commands(f: &[u8]) -> Vec<(u32, u32, u32, u8)> {
+        let mut out = Vec::new();
+        let mut at = 2;
+        for kind in [0u32, 1, 2, 3, 4, 5] {
+            let n = u32_at(f, at);
+            at += 4;
+            for i in 0..n {
+                let code = u32_at(f, at);
+                let loc = f[at + 5];
+                at += match kind {
+                    2 => 7,
+                    5 => 19,
+                    _ => 10,
+                };
+                if kind != 2 {
+                    out.push((kind, i, code, loc));
+                }
+            }
+        }
+        out
+    }
+
+    /// The outcome key of a Battle Phase activation (its response kind, 0, is the idle Normal Summon's).
+    const BATTLE_ACTIVATE: u32 = 100;
+
+    /// The (index, code, location) of every activation of an `MSG_SELECT_BATTLECMD` frame.
+    fn battle_activations(f: &[u8]) -> Vec<(u32, u32, u8)> {
+        (0..u32_at(f, 2))
+            .map(|i| {
+                let at = 6 + 19 * i as usize;
+                (i, u32_at(f, at), f[at + 5])
+            })
+            .collect()
+    }
+
+    fn settle(s: &mut State, seen: Option<u32>) {
+        let Some((kind, _code, ans)) = s.pending.take() else { return };
+        let outcome = match (ans, seen) {
+            (None, None) => "none, no prompt",
+            (None, Some(_)) => "none, prompted",
+            (Some(a), None) => match a.kind {
+                HandPlaceKind::Fixed => "fixed, no prompt",
+                _ => "answered, no prompt",
+            },
+            (Some(a), Some(f)) => match a.kind {
+                HandPlaceKind::Exact if a.flag == f => "exact, equal",
+                HandPlaceKind::Exact => "exact, DIFFERENT",
+                HandPlaceKind::Fixed => "fixed, PROMPTED",
+                HandPlaceKind::Superset if a.flag & !f == 0 => "superset, contains",
+                HandPlaceKind::Superset => "superset, MISSING A ZONE",
+                HandPlaceKind::Current if a.flag == f => "current, equal",
+                HandPlaceKind::Current => "current, different",
+            },
+        };
+        *s.counts.entry((kind, outcome)).or_default() += 1;
+    }
+
+    /// Every message batch: remembers the card of the last `HINT_SELECTMSG`.
+    pub fn see(frames: &[&[u8]]) {
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            for h in frames {
+                if h[0] == 2 && h.len() >= 11 && h[1] == 3 {
+                    s.hint = Some(u32_at(h, 3));
+                } else if h[0] != 18 && h[0] != 2 {
+                    s.hint = None;
+                }
+            }
+        });
+    }
+
+    pub fn before(d: &mut Duel, frame: &[u8]) {
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            if frame[0] == 11 {
+                settle(&mut s, None);
+                s.asked.clear();
+                let player = frame[1];
+                for (kind, i, code, loc) in idle_commands(frame) {
+                    if loc != 2 {
+                        continue; // hand cards only (LOCATION_HAND)
+                    }
+                    let resp = (kind | i << 16) as i32;
+                    let ans = d.query_hand_place(player, resp);
+                    s.asked.insert(resp, (kind, code, ans));
+                }
+            }
+            if frame[0] == 10 {
+                settle(&mut s, None);
+                s.asked.clear();
+                for (i, code, loc) in battle_activations(frame) {
+                    if loc != 2 {
+                        continue;
+                    }
+                    let resp = (i << 16) as i32;
+                    let ans = d.query_hand_place(frame[1], resp);
+                    s.asked.insert(resp, (BATTLE_ACTIVATE, code, ans));
+                }
+            }
+            if frame[0] == 18 && s.pending.is_some() {
+                // the place prompt of the pending command: the hint right before it names the card
+                let code = s.pending.as_ref().map(|p| p.1).unwrap_or(0);
+                if s.hint == Some(code) {
+                    settle(&mut s, Some(u32_at(frame, 3)));
+                }
+            }
+        });
+    }
+
+    pub fn after(frame: &[u8], resp: &[u8]) {
+        if !matches!(frame[0], 10 | 11) || resp.len() < 4 {
+            return;
+        }
+        let r = i32::from_le_bytes([resp[0], resp[1], resp[2], resp[3]]);
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            if let Some(&(kind, code, ans)) = s.asked.get(&r) {
+                s.pending = Some((kind, code, ans));
+            }
+        });
+    }
+
+    pub fn report() {
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            settle(&mut s, None);
+            for ((kind, outcome), n) in &s.counts {
+                println!("placeq kind {kind}: {outcome}: {n}");
+            }
+        });
     }
 }

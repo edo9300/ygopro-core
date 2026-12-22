@@ -22,6 +22,7 @@ fn main() {
         "_OCG_DuelQueryField",
         "_OCG_DuelQueryPlayer",
         "_OCG_DuelQueryPlayerEx",
+        "_OCG_DuelQueryHandPlace",
         "_OCGX_Next",
         "_OCGX_Answer",
         "_OCGX_LastError",

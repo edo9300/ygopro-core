@@ -573,6 +573,30 @@ pub unsafe extern "C" fn OCG_DuelQueryPlayerEx(duel: *mut c_void, team: u8, out:
     c_int::try_from(k).unwrap_or(0)
 }
 
+/// `OCG_DuelQueryHandPlace` (fork extension, md A17, `Duel::query_hand_place`): the place mask of a hand card's idle
+/// command `response` (the `MSG_SELECT_IDLECMD` answer value, `kind | index << 16`) while `team` answers that prompt, or
+/// of a `MSG_SELECT_BATTLECMD` activation (kind 0).
+/// Writes two words to `out`: the `MSG_SELECT_PLACE`-encoded flag (set bits cannot be chosen) and the kind
+/// (0 exact, 1 fixed zone without a prompt, 2 superset, 3 from the current field); returns 1, or 0 (nothing written)
+/// when there is no answer.
+#[no_mangle]
+pub unsafe extern "C" fn OCG_DuelQueryHandPlace(duel: *mut c_void, team: u8, response: i32, out: *mut u32) -> c_int {
+    // SAFETY: the C API's contract.
+    let Some(s) = (unsafe { state(duel) }) else {
+        return 0;
+    };
+    if out.is_null() {
+        return 0;
+    }
+    let Some(q) = s.guarded("query_hand_place", |d| d.query_hand_place(team, response)).flatten() else {
+        return 0;
+    };
+    let words = [q.flag, q.kind as u32];
+    // SAFETY: `out` points to two `u32`s (the caller's contract).
+    unsafe { std::ptr::copy_nonoverlapping(words.as_ptr(), out, 2) };
+    1
+}
+
 /// `OCG_DuelQuery`: one card; null when there is none.
 #[no_mangle]
 pub unsafe extern "C" fn OCG_DuelQuery(

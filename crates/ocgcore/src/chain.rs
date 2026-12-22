@@ -920,7 +920,7 @@ impl Duel {
 
     /// Upstream: `effect::get_value(7)` called with `(player, eg, ep, ev, re, r, rp)` for an `EFFECT_FLAG_LIMIT_ZONE` effect:
     /// the zones (a bit mask) the activated card may go to.
-    fn effect_limit_zone(&mut self, e: EffectId, player: u8, evt: &TEvent) -> u32 {
+    pub(crate) fn effect_limit_zone(&mut self, e: EffectId, player: u8, evt: &TEvent) -> u32 {
         if self.effects[e.0 as usize].flag[0] & 0x0002 == 0 {
             return self.effects[e.0 as usize].value as u32;
         }
