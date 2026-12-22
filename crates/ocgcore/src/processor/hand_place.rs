@@ -112,7 +112,8 @@ impl Duel {
         if location == SZONE && zone == 1 << 5 && is_field_spell {
             // the Field Zone is fixed: no prompt (an old Field Spell is sent away first)
             return Some(PathPlace {
-                flag: super::ops::encode_place_flag(!(1u32 << 5) & 0xff, SZONE, true),
+                // not `encode_place_flag`: a prompt never offers the Field Zone, its encoding always closes bit 13
+                flag: !(1u32 << (8 + 5)),
                 kind: HandPlaceKind::Fixed,
             });
         }
