@@ -2359,7 +2359,12 @@ impl Duel {
 
     /// The Pendulum Zones `move_to_field`'s place step offers (`pzone`): the encoded `MSG_SELECT_PLACE` flag (set bits
     /// cannot be chosen), `None` when neither zone is usable. Shared by the move step and the hand place query.
-    pub(crate) fn pzone_place_flag(&self, player: Player, move_player: Player, zone: u32) -> Option<u32> {
+    pub(crate) fn pzone_place_flag(
+        &self,
+        player: Player,
+        move_player: Player,
+        zone: u32,
+    ) -> Option<u32> {
         let mut flag = 0u32;
         for side in 0..2u32 {
             let slot = self.field.pzone_index(side);
@@ -2390,9 +2395,7 @@ impl Duel {
         location_reason: u32,
         rule: bool,
     ) -> (i32, u32) {
-        use crate::zones::{
-            LOCATION_REASON_SET, LOCATION_REASON_SPSUMMON, LOCATION_REASON_SUMMON,
-        };
+        use crate::zones::{LOCATION_REASON_SET, LOCATION_REASON_SPSUMMON, LOCATION_REASON_SUMMON};
         let real_reason = if location_reason != 0 {
             if location_reason != LOCATION_REASON_SUMMON
                 && location_reason != LOCATION_REASON_SPSUMMON

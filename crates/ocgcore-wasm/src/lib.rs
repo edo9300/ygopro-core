@@ -531,7 +531,10 @@ pub unsafe extern "C" fn OCG_DuelQueryPlayer(duel: *mut c_void, team: u8, out: *
     if out.is_null() {
         return 0;
     }
-    let Some(q) = s.guarded("query_player", |d| d.query_player(team)).flatten() else {
+    let Some(q) = s
+        .guarded("query_player", |d| d.query_player(team))
+        .flatten()
+    else {
         return 0;
     };
     let words = [
@@ -549,7 +552,12 @@ pub unsafe extern "C" fn OCG_DuelQueryPlayer(duel: *mut c_void, team: u8, out: *
 /// additional Normal Summons an `EFFECT_EXTRA_SUMMON_COUNT` grants (0 / 1), the first `n` of these five written to
 /// `out`; returns the number written, or 0 (nothing written) for a team that is not a player.
 #[no_mangle]
-pub unsafe extern "C" fn OCG_DuelQueryPlayerEx(duel: *mut c_void, team: u8, out: *mut u32, n: u32) -> c_int {
+pub unsafe extern "C" fn OCG_DuelQueryPlayerEx(
+    duel: *mut c_void,
+    team: u8,
+    out: *mut u32,
+    n: u32,
+) -> c_int {
     // SAFETY: the C API's contract.
     let Some(s) = (unsafe { state(duel) }) else {
         return 0;
@@ -557,7 +565,10 @@ pub unsafe extern "C" fn OCG_DuelQueryPlayerEx(duel: *mut c_void, team: u8, out:
     if out.is_null() {
         return 0;
     }
-    let Some(q) = s.guarded("query_player", |d| d.query_player(team)).flatten() else {
+    let Some(q) = s
+        .guarded("query_player", |d| d.query_player(team))
+        .flatten()
+    else {
         return 0;
     };
     let words = [
@@ -580,7 +591,12 @@ pub unsafe extern "C" fn OCG_DuelQueryPlayerEx(duel: *mut c_void, team: u8, out:
 /// (0 exact, 1 fixed zone without a prompt, 2 superset, 3 from the current field); returns 1, or 0 (nothing written)
 /// when there is no answer.
 #[no_mangle]
-pub unsafe extern "C" fn OCG_DuelQueryHandPlace(duel: *mut c_void, team: u8, response: i32, out: *mut u32) -> c_int {
+pub unsafe extern "C" fn OCG_DuelQueryHandPlace(
+    duel: *mut c_void,
+    team: u8,
+    response: i32,
+    out: *mut u32,
+) -> c_int {
     // SAFETY: the C API's contract.
     let Some(s) = (unsafe { state(duel) }) else {
         return 0;
@@ -588,7 +604,10 @@ pub unsafe extern "C" fn OCG_DuelQueryHandPlace(duel: *mut c_void, team: u8, res
     if out.is_null() {
         return 0;
     }
-    let Some(q) = s.guarded("query_hand_place", |d| d.query_hand_place(team, response)).flatten() else {
+    let Some(q) = s
+        .guarded("query_hand_place", |d| d.query_hand_place(team, response))
+        .flatten()
+    else {
         return 0;
     };
     let words = [q.flag, q.kind as u32];

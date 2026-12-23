@@ -2326,7 +2326,8 @@ impl Duel {
             }
             BattleStep::RaiseDamage => {
                 emit!(self, |w| {
-                    w.u8(c::MSG_BATTLE_STEP as u8).u8(c::BATTLE_STEP_BEFORE_CALC);
+                    w.u8(c::MSG_BATTLE_STEP as u8)
+                        .u8(c::BATTLE_STEP_BEFORE_CALC);
                 });
                 if let Some(a) = self.core.battle.attacker {
                     self.raise_single_event(

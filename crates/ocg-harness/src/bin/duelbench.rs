@@ -943,7 +943,9 @@ mod place_check {
     }
 
     fn settle(s: &mut State, seen: Option<u32>) {
-        let Some((kind, _code, ans)) = s.pending.take() else { return };
+        let Some((kind, _code, ans)) = s.pending.take() else {
+            return;
+        };
         let outcome = match (ans, seen) {
             (None, None) => "none, no prompt",
             (None, Some(_)) => "none, prompted",

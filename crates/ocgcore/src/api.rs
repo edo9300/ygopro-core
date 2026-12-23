@@ -6796,20 +6796,22 @@ impl Duel {
         let player = Player::from_id(team)?.id();
         let limit = self.summon_count_limit(player);
         let used = self.core.summoning.summon_count[usize::from(player)];
-        let extra_summons = u32::from(!self.core.summoning.extra_summon[usize::from(player)] && {
-            let pf = &self.field.players[usize::from(player)];
-            let cards: Vec<CardId> = pf
-                .list(field::HAND)
-                .map(|l| l.to_vec())
-                .unwrap_or_default()
-                .into_iter()
-                .chain(pf.mzone.iter().flatten().copied())
-                .collect();
-            cards.into_iter().any(|id| {
-                self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_SUMMON_COUNT as u32)
-                    .is_some()
-            })
-        });
+        let extra_summons = u32::from(
+            !self.core.summoning.extra_summon[usize::from(player)] && {
+                let pf = &self.field.players[usize::from(player)];
+                let cards: Vec<CardId> = pf
+                    .list(field::HAND)
+                    .map(|l| l.to_vec())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .chain(pf.mzone.iter().flatten().copied())
+                    .collect();
+                cards.into_iter().any(|id| {
+                    self.card_is_affected_by_effect(id, c::EFFECT_EXTRA_SUMMON_COUNT as u32)
+                        .is_some()
+                })
+            },
+        );
         Some(PlayerQuery {
             can_summon: self.player_can_action(player, c::EFFECT_CANNOT_SUMMON),
             can_set: self.player_can_action(player, c::EFFECT_CANNOT_MSET),
@@ -8797,14 +8799,31 @@ mod tests {
             }
             None
         };
-        let (grave, removed, hand) = (field::GRAVE.into(), field::REMOVED.into(), field::HAND.into());
+        let (grave, removed, hand) = (
+            field::GRAVE.into(),
+            field::REMOVED.into(),
+            field::HAND.into(),
+        );
         assert_eq!(flags_of(&mut d, grave, 0), Some(card_flags::BY_BATTLE));
-        assert_eq!(flags_of(&mut d, grave, 1), Some(card_flags::FUSION_MATERIAL));
-        assert_eq!(flags_of(&mut d, grave, 2), Some(card_flags::SYNCHRO_MATERIAL));
-        assert_eq!(flags_of(&mut d, removed, 0), Some(card_flags::TEMPORARY_BANISH));
+        assert_eq!(
+            flags_of(&mut d, grave, 1),
+            Some(card_flags::FUSION_MATERIAL)
+        );
+        assert_eq!(
+            flags_of(&mut d, grave, 2),
+            Some(card_flags::SYNCHRO_MATERIAL)
+        );
+        assert_eq!(
+            flags_of(&mut d, removed, 0),
+            Some(card_flags::TEMPORARY_BANISH)
+        );
         assert_eq!(flags_of(&mut d, removed, 1), Some(0));
         assert_eq!(flags_of(&mut d, hand, 0), Some(card_flags::HAND_OPEN));
-        assert_eq!(flags_of(&mut d, grave, 3), Some(card_flags::NEGATED), "destroyed by an effect: not by battle");
+        assert_eq!(
+            flags_of(&mut d, grave, 3),
+            Some(card_flags::NEGATED),
+            "destroyed by an effect: not by battle"
+        );
         assert_eq!(flags_of(&mut d, grave, 4), Some(card_flags::CANNOT_REVIVE));
         // summoned by its procedure once: the limit is met
         d.cards[7].status |= c::STATUS_PROC_COMPLETE as u32;

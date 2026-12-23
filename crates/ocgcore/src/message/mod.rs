@@ -487,7 +487,12 @@ mod tests {
         assert_eq!(n, 85, "typed ids: {n}");
         // the fork's Battle Phase step (md): one byte after the id
         let step = Message::decode(&[id(c::MSG_BATTLE_STEP), c::BATTLE_STEP_CALC]).unwrap();
-        assert_eq!(step, Message::BattleStep { step: c::BATTLE_STEP_CALC });
+        assert_eq!(
+            step,
+            Message::BattleStep {
+                step: c::BATTLE_STEP_CALC
+            }
+        );
         assert_eq!(step.encode(), [id(c::MSG_BATTLE_STEP), c::BATTLE_STEP_CALC]);
     }
 

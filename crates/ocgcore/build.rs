@@ -11,7 +11,12 @@ fn main() {
         "lua/src is empty: run `git submodule update --init lua/src`"
     );
     let mut build = cc::Build::new();
-    build.include(&src).flag("-include").flag(custom.to_str().unwrap()).warnings(false).opt_level(2);
+    build
+        .include(&src)
+        .flag("-include")
+        .flag(custom.to_str().unwrap())
+        .warnings(false)
+        .opt_level(2);
     let freestanding_wasm = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32")
         && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("unknown");
     if std::env::var_os("CARGO_FEATURE_LUA_APICHECK").is_some() {
