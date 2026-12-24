@@ -46,6 +46,12 @@ impl EffectContainer {
         self.range_slow(code)
     }
 
+    /// Whether effects may be stored under `code` (no false negatives).
+    #[inline(always)]
+    pub(crate) fn may_have(&self, code: u32) -> bool {
+        self.1 >> (code & 127) & 1 != 0
+    }
+
     #[inline(never)]
     fn range_slow(&self, code: u32) -> Vec<EffectId> {
         self.slice(code).iter().map(|&(_, e)| e).collect()
@@ -455,6 +461,9 @@ impl Duel {
         card: CardId,
         code: u32,
     ) -> Option<EffectId> {
+        if !self.card_may_have_effect(card, code) {
+            return None;
+        }
         for e in self.cards[card.0 as usize].effects.single.range(code) {
             if self.effect_is_available(e)
                 && (!self.eflag(e, flag::SINGLE_RANGE) || self.card_is_affected_by(card, Some(e)))
@@ -656,14 +665,35 @@ impl Duel {
         out
     }
 
+    /// Whether any place `card_filter_effect` and `card_is_affected_by_effect` look at may hold an effect with `code`. Most
+    /// queries end here.
+    #[inline]
+    fn card_may_have_effect(&self, card: CardId, code: u32) -> bool {
+        let k = &self.cards[card.0 as usize];
+        k.effects.single.may_have(code)
+            || self.field.effects.aura.may_have(code)
+            || !k.equiping_cards.is_empty()
+            || !k.target_owner.is_empty()
+            || !k.xyz_materials.is_empty()
+    }
+
     /// Upstream: `card::filter_effect(code, eset, sort)` over the single effects and the field's
     /// aura effects.
+    #[inline]
     pub(crate) fn card_filter_effect(
         &mut self,
         card: CardId,
         code: u32,
         sort: bool,
     ) -> Vec<EffectId> {
+        if !self.card_may_have_effect(card, code) {
+            return Vec::new();
+        }
+        self.card_filter_effect_slow(card, code, sort)
+    }
+
+    #[inline(never)]
+    fn card_filter_effect_slow(&mut self, card: CardId, code: u32, sort: bool) -> Vec<EffectId> {
         let mut out = Vec::new();
         for e in self.cards[card.0 as usize].effects.single.range(code) {
             if self.effect_is_available(e)

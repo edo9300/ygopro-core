@@ -149,7 +149,7 @@ impl LuaRef {
         depth.set(depth.get() - 1);
     }
 
-    /// Pushes the call's function and arguments (`interpreter::push_param`). Returns false (stack restored, logged) if the
+    /// Pushes the message handler, then the call's function and arguments (`interpreter::push_param`). Returns false (stack restored, logged) if the
     /// function is missing.
     ///
     /// # Safety
@@ -162,6 +162,7 @@ impl LuaRef {
         log: &mut dyn FnMut(&str),
     ) -> bool {
         let top = ffi::lua_gettop(l);
+        push_traceback_handler(l);
         ffi::lua_rawgeti(l, ffi::LUA_REGISTRYINDEX, i64::from(function));
         if ffi::lua_type(l, -1) != ffi::LUA_TFUNCTION {
             ffi::lua_settop(l, top);
@@ -226,7 +227,8 @@ impl LuaRef {
                 return None;
             }
             self.enter();
-            let ok = pcall_traced(l, i32::try_from(params.len()).unwrap_or(0), LUA_MULTRET);
+            let nargs = i32::try_from(params.len()).unwrap_or(0);
+            let ok = ffi::lua_pcallk(l, nargs, LUA_MULTRET, top + 1, 0, None) == ffi::LUA_OK;
             self.leave();
             if !ok {
                 for t in data_traces(l) {
@@ -237,7 +239,7 @@ impl LuaRef {
                 return None;
             }
             let mut out = Vec::new();
-            for idx in top + 1..=ffi::lua_gettop(l) {
+            for idx in top + 2..=ffi::lua_gettop(l) {
                 out.push(match ffi::lua_type(l, idx) {
                     ffi::LUA_TBOOLEAN => i64::from(ffi::lua_toboolean(l, idx) != 0),
                     ffi::LUA_TNUMBER if ffi::lua_isinteger(l, idx) != 0 => {
@@ -321,7 +323,8 @@ impl LuaRef {
                 return false;
             }
             self.enter();
-            let ok = pcall_traced(l, i32::try_from(params.len()).unwrap_or(0), 1);
+            let nargs = i32::try_from(params.len()).unwrap_or(0);
+            let ok = ffi::lua_pcallk(l, nargs, 1, top + 1, 0, None) == ffi::LUA_OK;
             self.leave();
             let result = if ok {
                 ffi::lua_toboolean(l, -1) != 0
@@ -525,6 +528,15 @@ unsafe extern "C-unwind" fn traceback_handler(l: *mut ffi::lua_State) -> std::ff
         state_data(l).traces.borrow_mut().push(trace);
     }
     1
+}
+
+/// Pushes the message handler for a protected call. Pushing it below the function saves [`pcall_traced`]'s two rotations.
+///
+/// # Safety
+/// `l` must be a valid Lua thread of a state created by this module with one free slot.
+#[inline]
+pub(super) unsafe fn push_traceback_handler(l: *mut ffi::lua_State) {
+    ffi::lua_pushcclosure(l, traceback_handler, 0);
 }
 
 /// `lua_pcall` with upstream's message handler (`interpreter::call_lua`): the traceback of a

@@ -35,7 +35,7 @@ fn create_group_lua(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Group:GetCount()`.
 fn get_count(cx: &mut Cx<'_>, g: GroupId) -> Result<u32, ScriptError> {
-    Ok(u32::try_from(duel(cx)?.group_cards(g).len()).unwrap_or(u32::MAX))
+    Ok(u32::try_from(duel(cx)?.group_slice(g).len()).unwrap_or(u32::MAX))
 }
 lua_fn!(get_count_lua = get_count(g: GroupId));
 
@@ -97,12 +97,19 @@ fn cards_of(cx: &mut Cx<'_>, arg: &CardOrGroup) -> Result<Vec<CardId>, ScriptErr
 
 /// The cards of `g` without the exception (a card or group, or nothing) at argument `idx`.
 fn without_exception(cx: &mut Cx<'_>, g: GroupId, idx: i32) -> Result<Vec<CardId>, ScriptError> {
-    let mut cards = duel(cx)?.group_cards(g);
-    if !cx.is_nil(idx) {
-        let ex = cards_of_arg(cx, idx)?;
-        cards.retain(|c| !ex.contains(c));
+    if cx.is_nil(idx) {
+        return Ok(duel(cx)?.group_cards(g));
     }
-    Ok(cards)
+    let ex = card_or_group(cx, idx)?;
+    let duel = duel(cx)?;
+    let cards = duel.group_slice(g).iter().copied();
+    Ok(match ex {
+        CardOrGroup::Card(ex) => cards.filter(|&c| c != ex).collect(),
+        CardOrGroup::Group(ex) => {
+            let ex = duel.group_slice(ex);
+            cards.filter(|c| !ex.contains(c)).collect()
+        }
+    })
 }
 
 fn cards_of_arg(cx: &mut Cx<'_>, idx: i32) -> Result<Vec<CardId>, ScriptError> {
@@ -909,9 +916,10 @@ fn includes(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let g = GroupId::from_lua(cx, 1)?;
     cx.check_count(2)?;
     let other = GroupId::from_lua(cx, 2)?;
-    let mine = duel(cx)?.group_cards(g);
-    let theirs = duel(cx)?.group_cards(other);
-    cx.push_boolean(theirs.iter().all(|c| mine.contains(c)));
+    let duel = duel(cx)?;
+    let (mine, theirs) = (duel.group_slice(g), duel.group_slice(other));
+    let all = theirs.iter().all(|c| mine.contains(c));
+    cx.push_boolean(all);
     Ok(Flow::Return)
 }
 

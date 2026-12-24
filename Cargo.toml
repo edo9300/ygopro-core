@@ -13,3 +13,8 @@ missing_docs = "warn"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
+
+# One optimized unit: 1.5 to 4% fewer cycles per duel than the defaults. Panics must keep unwinding (`catch_unwind` around natives).
+[profile.release]
+lto = "fat"
+codegen-units = 1

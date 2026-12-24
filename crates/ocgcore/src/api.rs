@@ -367,7 +367,7 @@ impl DuelBuilder {
             effects: crate::effects::EffectStore::default(),
             gate_sig: Vec::new(),
             gate_gen: u64::MAX,
-            overlay_used: false,
+            overlay_holders: Vec::new(),
             ran_since_input: false,
         };
         for card in self.cards {
@@ -452,7 +452,7 @@ pub struct Duel {
     /// The `EffectStore` generation `gate_sig` was last brought up to date at; `process` skips the gate scan while it is unchanged.
     pub(crate) gate_gen: u64,
     /// Set once any card has held an overlay material (`card_xyz_add`); until then `sync_overlay_locs` has nothing to do.
-    pub(crate) overlay_used: bool,
+    pub(crate) overlay_holders: Vec<CardId>,
     /// The processor ran after the last recorded call.
     pub(crate) ran_since_input: bool,
 }
@@ -500,6 +500,13 @@ impl Duel {
             .get(group.0 as usize)
             .map(|g| g.container.clone())
             .unwrap_or_default()
+    }
+
+    /// The cards of a group to read in place; empty when the group does not exist.
+    pub(crate) fn group_slice(&self, group: crate::ids::GroupId) -> &[CardId] {
+        self.groups
+            .get(group.0 as usize)
+            .map_or(&[], |g| &g.container[..])
     }
 
     pub(crate) fn group_mut(
@@ -5350,7 +5357,7 @@ impl Duel {
         self.events = crate::chain::EventQueues::default();
         self.returns = Vec::new();
         self.return_cards = crate::processor::ReturnCards::default();
-        self.overlay_used = false;
+        self.overlay_holders = Vec::new();
         let mut flag = flag;
         if rule != 0 && !build {
             flag |= match rule {

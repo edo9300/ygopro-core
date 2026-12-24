@@ -19,6 +19,8 @@ macro_rules! emit {
 pub mod api;
 #[cfg(any(test, feature = "byte-api"))]
 mod byte_api;
+#[cfg(test)]
+mod callback_error_tests;
 pub mod card;
 #[cfg(test)]
 mod card_gap_tests;

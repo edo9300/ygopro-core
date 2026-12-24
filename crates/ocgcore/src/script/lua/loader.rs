@@ -24,11 +24,22 @@ thread_local! {
     static CHUNKS: RefCell<ChunkCache> = RefCell::new(ChunkCache::default());
 }
 
-/// FNV-1a: a cache key for the source text, not a security boundary (a collision needs equal name and length too).
+/// A cache key for the source text, not a security boundary (a collision needs equal name and length too). Every script of
+/// every duel is hashed, so it takes eight bytes at a time; each step is a bijection of the state, so two texts that differ in
+/// one word never collide.
 fn source_hash(source: &[u8]) -> u64 {
-    source.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
-    })
+    let step = |h: u64, w: u64| {
+        let h = (h ^ w).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        h ^ (h >> 32)
+    };
+    let mut words = source.chunks_exact(8);
+    let h = words.by_ref().fold(0xcbf2_9ce4_8422_2325, |h, w| {
+        step(h, u64::from_le_bytes(w.try_into().expect("8 bytes")))
+    });
+    words
+        .remainder()
+        .iter()
+        .fold(h, |h, b| step(h, u64::from(*b)))
 }
 
 /// `lua_Writer` collecting the dumped chunk into a `Vec<u8>`.

@@ -21,10 +21,11 @@ use std::ffi::c_void;
 /// The heap Lua's blocks come from: mimalloc with the `mimalloc` feature (not on wasm), the C library's otherwise. Both
 /// follow `realloc` / `free` semantics (a NULL `ptr` allocates, `free(NULL)` is a no-op), which is all `l_alloc` needs.
 #[cfg(all(feature = "mimalloc", not(target_arch = "wasm32")))]
-use libmimalloc_sys::{mi_free as free, mi_realloc as realloc};
+use libmimalloc_sys::{mi_free as free, mi_malloc as malloc, mi_realloc as realloc};
 
 #[cfg(not(all(feature = "mimalloc", not(target_arch = "wasm32"))))]
 unsafe extern "C" {
+    fn malloc(size: usize) -> *mut c_void;
     fn realloc(ptr: *mut c_void, size: usize) -> *mut c_void;
     fn free(ptr: *mut c_void);
 }
@@ -141,7 +142,11 @@ pub unsafe extern "C-unwind" fn alloc(
             .is_some_and(|total| total <= st.limit);
     // SAFETY: as above.
     let block = if within {
-        unsafe { realloc(ptr, nsize) }
+        if ptr.is_null() {
+            unsafe { malloc(nsize) }
+        } else {
+            unsafe { realloc(ptr, nsize) }
+        }
     } else {
         std::ptr::null_mut()
     };

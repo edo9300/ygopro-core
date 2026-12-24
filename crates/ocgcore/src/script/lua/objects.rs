@@ -23,6 +23,15 @@ pub enum ObjKind {
 }
 
 impl ObjKind {
+    /// [`Self::table_name`] as a C string.
+    const fn table_cname(self) -> &'static std::ffi::CStr {
+        match self {
+            Self::Card => c"Card",
+            Self::Effect => c"Effect",
+            Self::Group => c"Group",
+        }
+    }
+
     /// Name of the global table used as the object's metatable (as in the C++).
     #[must_use]
     pub const fn table_name(self) -> &'static str {
@@ -134,10 +143,9 @@ pub struct StateData {
 ///
 /// # Safety
 /// `l` must be a valid state and `idx` a valid index.
+#[inline]
 pub(super) unsafe fn object_at(l: *mut ffi::lua_State, idx: i32) -> Option<ObjRef> {
-    if ffi::lua_type(l, idx) != ffi::LUA_TUSERDATA {
-        return None;
-    }
+    // null for anything but userdata; a light userdata has length 0
     let p = ffi::lua_touserdata(l, idx);
     if p.is_null() || ffi::lua_rawlen(l, idx) != PAYLOAD as u64 {
         return None;
@@ -171,18 +179,7 @@ impl Cx<'_> {
     pub fn object(&self, idx: i32) -> Option<ObjRef> {
         // SAFETY: valid state. We only read the payload if the userdata is exactly our size and
         // carries our magic, so foreign userdata is never misinterpreted.
-        unsafe {
-            if ffi::lua_type(self.l, idx) != ffi::LUA_TUSERDATA {
-                return None;
-            }
-            let p = ffi::lua_touserdata(self.l, idx);
-            if p.is_null() || ffi::lua_rawlen(self.l, idx) != PAYLOAD as u64 {
-                return None;
-            }
-            let mut b = [0u8; PAYLOAD];
-            std::ptr::copy_nonoverlapping(p.cast::<u8>(), b.as_mut_ptr(), PAYLOAD);
-            decode(b)
-        }
+        unsafe { object_at(self.l, idx) }
     }
 }
 
@@ -215,14 +212,13 @@ unsafe fn register_raw(
     id: u32,
     weak: bool,
 ) -> ObjHandle {
-    let name = CString::new(kind.table_name()).unwrap();
     let ud = ffi::lua_newuserdatauv(l, PAYLOAD, 0);
     std::ptr::copy_nonoverlapping(
         encode(ObjRef::Live(kind, id)).as_ptr(),
         ud.cast::<u8>(),
         PAYLOAD,
     );
-    ffi::getglobal_p(l, name.as_ptr());
+    ffi::getglobal_p(l, kind.table_cname().as_ptr());
     ffi::set_metatable_checked(l, -2);
     if weak {
         ffi::lua_rawgeti(l, ffi::LUA_REGISTRYINDEX, i64::from(weak_table));
@@ -379,11 +375,15 @@ impl Cx<'_> {
         }
         // SAFETY: valid state; the guard only reads the height.
         let _balanced = unsafe { super::balance::Balanced::new(self.l, "Cx::call_matching") };
-        // SAFETY: valid state; slots reserved for the function, the card and the extras; the
-        // protected call leaves one result or one error value, which is popped before returning.
-        unsafe {
+        // SAFETY: valid state; slots reserved for the message handler, the function, the card and the extras; the
+        // protected call leaves the handler and one result or one error value, which are popped before returning.
+        // (`findex` and `extra_from` are argument positions, so pushing does not move them.)
+        let top = unsafe {
+            let top = ffi::lua_gettop(self.l);
+            super::handle::push_traceback_handler(self.l);
             ffi::lua_pushvalue(self.l, findex);
-        }
+            top
+        };
         self.push_object(card);
         // the pcall below consumes the card again, so it does not count as a result
         self.pushed -= 1;
@@ -394,13 +394,13 @@ impl Cx<'_> {
             for i in 0..extra {
                 ffi::lua_pushvalue(self.l, extra_from + i);
             }
-            let ok = super::handle::pcall_traced(self.l, 1 + extra, 1);
+            let ok = ffi::lua_pcallk(self.l, 1 + extra, 1, top + 1, 0, None) == ffi::LUA_OK;
             let result = if ok { Some(read(self.l)) } else { None };
             let mut text = self.data().traces.take();
             if !ok {
                 text.push(super::handle::top_string(self.l));
             }
-            ffi::lua_settop(self.l, -2);
+            ffi::lua_settop(self.l, top);
             match result {
                 Some(v) => Ok(v),
                 None => Err(text),

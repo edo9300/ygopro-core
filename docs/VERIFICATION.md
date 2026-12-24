@@ -322,3 +322,25 @@ that owns a value; added checks; ran everything with the new `lua-apicheck` feat
   per-element closure modifies the table being traversed (the closures in the ported natives do not); `Cx::pin` of a weak object that Lua already collected stores `LUA_REFNIL` (-1) as the strong reference (harmless).
 - Debug-profile `effects_vs_oracle` has one failing test, `turning_trap_monsters_face_down_with_too_few_zones_asks_which_go_to_the_graveyard` (`debug_assert!(moved, "the chosen zone was validated by SelectPlace")`
   in `processor/ops.rs`, no Lua frame involved; it passes in release). Not touched by this slice.
+
+### 8. Third profiling pass: build settings, the effect gate, and the Lua boundary
+
+Method: callgrind and `perf` on `duelbench deck` with the golden decks; user instructions are the accept/reject metric (the machine was shared, so times are noisy). Behaviour check: the transcript hashes of
+480 duels (`SEEDS=80 duelbench golden write`, five decks plus vanilla) are identical before and after.
+
+| Deck (8 duels, setup included) | Instructions before | after | |
+|---|---|---|---|
+| branded | 3508 M | 2888 M | -18% |
+| dracotail | 2808 M | 2344 M | -17% |
+| goat | 785 M | 655 M | -17% |
+| phantom-knights | 6076 M | 4968 M | -18% |
+| sky-striker | 2620 M | 2105 M | -20% |
+
+- Build: fat LTO with one codegen unit, and Lua compiled as one translation unit (`crates/ocgcore/lua_unity.c`) at `-O3` (`-O2` on wasm). About 3 to 4%. A clean release build takes longer.
+- `EffectStore` records which effects were written, so `gate_scan` re-judges those instead of every effect. A write that does not say which effect it touches still causes a full scan.
+- `Duel::overlay_holders` lists the cards with materials, so `sync_overlay_locs` (run at every step) no longer walks every card.
+- `card_filter_effect` and `card_is_affected_by_effect` return at once when no place they look at can hold the code.
+- Calls into Lua push the message handler first instead of rotating it below the arguments; reading an object argument takes two API calls instead of three; new Lua blocks use `malloc` directly; the script cache
+  hashes eight bytes at a time; `Group:GetCount`, `Includes` and the exception filters no longer copy groups.
+- Debug builds check the effect gate and `overlay_holders` against a full recount; `duelbench golden check` in a debug build runs those checks on real decks.
+- What is left is flat: mostly the Lua interpreter running the card scripts.

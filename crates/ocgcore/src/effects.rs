@@ -16,17 +16,65 @@ use crate::types::constants as c;
 /// (`DerefMut`: indexing for write, `push`, `iter_mut`, ...). `process` uses it to skip the support-gate scan while no effect
 /// could have changed; reads never bump it. Anything the gate reads that does not live in the store (the handler's card type)
 /// calls [`EffectStore::touch`].
+///
+/// Writes through `store[i]` and [`EffectStore::push`] also record *which* effect may have changed, so the gate re-judges only
+/// those; every other mutable access counts as a change of the whole store.
 #[derive(Debug, Default)]
 pub struct EffectStore {
     v: Vec<crate::script::effect::EffectData>,
     generation: u64,
+    dirty: Vec<usize>,
+    all_dirty: bool,
 }
+
+/// Past this many recorded writes a full scan is as cheap as visiting them one by one.
+const DIRTY_LIMIT: usize = 256;
 
 impl EffectStore {
     /// Marks the store as possibly changed.
     #[inline]
     pub(crate) fn touch(&mut self) {
         self.generation = self.generation.wrapping_add(1);
+        self.all_dirty = true;
+    }
+
+    #[inline]
+    fn mark(&mut self, i: usize) {
+        self.generation = self.generation.wrapping_add(1);
+        if self.all_dirty || self.dirty.last() == Some(&i) {
+            return;
+        }
+        if self.dirty.len() == DIRTY_LIMIT {
+            self.all_dirty = true;
+        } else {
+            self.dirty.push(i);
+        }
+    }
+
+    /// An effect for writing, if it exists.
+    #[inline]
+    pub(crate) fn get_mut(&mut self, i: usize) -> Option<&mut crate::script::effect::EffectData> {
+        if i < self.v.len() {
+            self.mark(i);
+        }
+        self.v.get_mut(i)
+    }
+
+    /// Adds an effect.
+    pub(crate) fn push(&mut self, e: crate::script::effect::EffectData) {
+        self.mark(self.v.len());
+        self.v.push(e);
+    }
+
+    /// The effects that may have changed since the last call, in ascending order without repeats, or `None` for all of them.
+    pub(crate) fn take_dirty(&mut self) -> Option<Vec<usize>> {
+        let mut dirty = std::mem::take(&mut self.dirty);
+        if std::mem::take(&mut self.all_dirty) {
+            return None;
+        }
+        dirty.sort_unstable();
+        dirty.dedup();
+        Some(dirty)
     }
 
     /// The current generation.
@@ -47,8 +95,24 @@ impl std::ops::Deref for EffectStore {
 impl std::ops::DerefMut for EffectStore {
     #[inline]
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.generation = self.generation.wrapping_add(1);
+        self.touch();
         &mut self.v
+    }
+}
+
+impl std::ops::Index<usize> for EffectStore {
+    type Output = crate::script::effect::EffectData;
+    #[inline]
+    fn index(&self, i: usize) -> &Self::Output {
+        &self.v[i]
+    }
+}
+
+impl std::ops::IndexMut<usize> for EffectStore {
+    #[inline]
+    fn index_mut(&mut self, i: usize) -> &mut Self::Output {
+        self.mark(i);
+        &mut self.v[i]
     }
 }
 
@@ -364,14 +428,11 @@ impl Duel {
 
     /// Refreshes every overlay material's copy of its target's place.
     pub(crate) fn sync_overlay_locs(&mut self) {
-        if !self.overlay_used {
-            return;
-        }
+        #[cfg(debug_assertions)]
+        self.check_overlay_holders();
         // Materials are never holders of their own materials in a way that matters here, so a holder's list is stable while it is walked.
-        for h in 0..self.cards.len() {
-            if self.cards[h].xyz_materials.is_empty() {
-                continue;
-            }
+        for at in 0..self.overlay_holders.len() {
+            let h = self.overlay_holders[at].0 as usize;
             let k = &self.cards[h];
             let info = (k.controller, k.location, k.sequence);
             for j in 0..self.cards[h].xyz_materials.len() {
@@ -381,13 +442,33 @@ impl Duel {
         }
     }
 
+    /// Debug check: `overlay_holders` is exactly the cards with materials, in card order.
+    #[cfg(debug_assertions)]
+    fn check_overlay_holders(&self) {
+        let with = self
+            .cards
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| !k.xyz_materials.is_empty())
+            .map(|(i, _)| i);
+        assert!(
+            with.eq(self.overlay_holders.iter().map(|h| h.0 as usize)),
+            "overlay_holders is out of step with the cards' materials"
+        );
+    }
+
     /// Upstream: `card::xyz_add`.
     pub(crate) fn card_xyz_add(&mut self, target: CardId, mat: CardId) {
         if self.cards[mat.0 as usize].location != 0 {
             return;
         }
-        self.overlay_used = true;
         self.cards[target.0 as usize].xyz_materials.push(mat);
+        if let Err(at) = self
+            .overlay_holders
+            .binary_search_by_key(&target.0, |h| h.0)
+        {
+            self.overlay_holders.insert(at, target);
+        }
         let n = self.cards[target.0 as usize].xyz_materials.len() as u32 - 1;
         let k = &mut self.cards[mat.0 as usize];
         k.overlay_target = Some(target);
@@ -418,6 +499,9 @@ impl Duel {
         }
         let seq = self.cards[mat.0 as usize].sequence as usize;
         self.cards[target.0 as usize].xyz_materials.remove(seq);
+        if self.cards[target.0 as usize].xyz_materials.is_empty() {
+            self.overlay_holders.retain(|&h| h != target);
+        }
         if !self.core.chains.current_chain.is_empty()
             && !self.core.chains.just_sent_cards.contains(&mat)
         {
@@ -1891,4 +1975,35 @@ pub(crate) enum CArg {
     Group(Option<crate::ids::GroupId>),
     /// A boolean.
     Bool(bool),
+}
+
+#[cfg(test)]
+mod store_tests {
+    use super::*;
+
+    #[test]
+    fn the_store_reports_which_effects_were_written() {
+        let mut s = EffectStore::default();
+        for _ in 0..DIRTY_LIMIT + 2 {
+            s.push(EffectData::new(None, 0));
+        }
+        assert_eq!(s.take_dirty(), None, "past the limit: all of them");
+        assert_eq!(s.take_dirty(), Some(vec![]));
+        let before = s.generation();
+        let _ = (s[3].code, s.len(), s.iter().count(), s.get(1).is_some());
+        assert_eq!(s.generation(), before, "reads are not writes");
+        s[5].code = 1;
+        s[2].code = 1;
+        s[5].code = 2;
+        s.get_mut(4).unwrap().code = 1;
+        assert!(s.get_mut(9999).is_none());
+        assert_ne!(s.generation(), before);
+        assert_eq!(s.take_dirty(), Some(vec![2, 4, 5]));
+        s[1].code = 1;
+        s.touch();
+        assert_eq!(s.take_dirty(), None);
+        s.iter_mut().for_each(|e| e.code = 0);
+        assert_eq!(s.take_dirty(), None);
+        assert_eq!(s.take_dirty(), Some(vec![]));
+    }
 }

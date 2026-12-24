@@ -1550,9 +1550,10 @@ impl Duel {
         if self.gate_gen != self.effects.generation() {
             self.gate_scan();
             self.gate_gen = self.effects.generation();
-        } else {
-            // (debug builds cross-check the skip against the full gate)
-            #[cfg(debug_assertions)]
+        }
+        // (debug builds cross-check the skipped effects against the full gate)
+        #[cfg(debug_assertions)]
+        if self.error.is_none() {
             self.gate_cross_check();
         }
         // `PointEvent` step 8 / `QuickEffect` step 2: the obsolete-ignition rulings need ignition
@@ -1593,27 +1594,34 @@ impl Duel {
                 u64::from(cards[h.0 as usize].data.card_type),
             ])
         };
-        let mut i = 0;
-        loop {
-            // fast scan: the first effect from `i` on whose signature differs from the verified one
-            let cards = &self.cards[..];
-            let mismatch = self.effects[i..].iter().zip(&self.gate_sig[i..]).position(
-                |(e, old)| match sig_of(e, cards) {
-                    None => false,
-                    Some(sig) => {
-                        (old[0] ^ sig[0])
-                            | (old[1] ^ sig[1])
-                            | (old[2] ^ sig[2])
-                            | (old[3] ^ sig[3])
-                            | (old[4] ^ sig[4])
-                            != 0
-                    }
-                },
-            );
-            let Some(off) = mismatch else { break };
-            i += off;
-            let e = &self.effects[i];
-            let sig = sig_of(e, &self.cards).expect("a mismatch has a handler");
+        let differs = |e: &crate::script::effect::EffectData, old: &GateSig, cards: &[_]| {
+            sig_of(e, cards).is_some_and(|sig| {
+                (old[0] ^ sig[0])
+                    | (old[1] ^ sig[1])
+                    | (old[2] ^ sig[2])
+                    | (old[3] ^ sig[3])
+                    | (old[4] ^ sig[4])
+                    != 0
+            })
+        };
+        // the effects written since the last scan, or all of them after a write that did not say which
+        let changed: Vec<usize> = match self.effects.take_dirty() {
+            Some(dirty) => dirty
+                .into_iter()
+                .filter(|&i| differs(&self.effects[i], &self.gate_sig[i], &self.cards))
+                .collect(),
+            None => self
+                .effects
+                .iter()
+                .zip(&self.gate_sig)
+                .enumerate()
+                .filter(|(_, (e, old))| differs(e, old, &self.cards))
+                .map(|(i, _)| i)
+                .collect(),
+        };
+        for i in changed {
+            let sig =
+                sig_of(&self.effects[i], &self.cards).expect("a changed effect has a handler");
             if !self.effect_is_supported(crate::ids::EffectId(
                 u32::try_from(i).expect("effect count fits u32"),
             )) {
@@ -1626,7 +1634,6 @@ impl Duel {
                 return;
             }
             self.gate_sig[i] = sig;
-            i += 1;
         }
         // (debug builds re-judge every cached verdict)
         #[cfg(debug_assertions)]

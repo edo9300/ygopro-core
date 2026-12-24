@@ -10,32 +10,25 @@ fn main() {
         src.join("lua.h").exists(),
         "lua/src is empty: run `git submodule update --init lua/src`"
     );
+    let wasm = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32");
     let mut build = cc::Build::new();
     build
         .include(&src)
         .flag("-include")
         .flag(custom.to_str().unwrap())
         .warnings(false)
-        .opt_level(2);
-    let freestanding_wasm = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32")
-        && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("unknown");
+        .opt_level(if wasm { 2 } else { 3 }); // a wasm module is downloaded: keep it small
+    let freestanding_wasm =
+        wasm && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("unknown");
     if std::env::var_os("CARGO_FEATURE_LUA_APICHECK").is_some() {
         // `luaconf.h` maps `luai_apicheck` to `assert`; keep asserts enabled even in release builds
         build.define("LUA_USE_APICHECK", None).flag("-UNDEBUG");
     }
-    for entry in std::fs::read_dir(&src).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        // the `os` library (and `luaL_openlibs`, which opens it) is never used, and wasi-libc lacks what `loslib.c` needs
-        let unused_on_wasm = freestanding_wasm && matches!(name.as_str(), "loslib.c" | "linit.c");
-        if path.extension().is_some_and(|e| e == "c")
-            && !matches!(name.as_str(), "lua.c" | "luac.c" | "onelua.c" | "ltests.c")
-            && !unused_on_wasm
-        {
-            build.file(&path);
-            println!("cargo:rerun-if-changed={}", path.display());
-        }
-    }
+    // one translation unit (see the file): the interpreter loop inlines the table and call helpers
+    let unity = root.join("crates/ocgcore/lua_unity.c");
+    build.file(&unity);
+    println!("cargo:rerun-if-changed={}", unity.display());
+    println!("cargo:rerun-if-changed={}", src.display());
     println!("cargo:rerun-if-changed={}", custom.display());
     if freestanding_wasm {
         // wasm32-unknown-unknown (scripts/build-wasm-freestanding.sh): Lua is compiled against wasi-libc, whose WASI
