@@ -1885,8 +1885,6 @@ impl Duel {
                     let (npos, opos) = (param & 0xff, card.position);
                     let faceup_to_down =
                         opos & c::POS_FACEUP as u32 != 0 && npos & c::POS_FACEDOWN as u32 != 0;
-                    let turn_set_ok = t & c::TYPE_TOKEN != 0
-                        || (t & c::TYPE_LINK == 0 && opos & c::POS_FACEDOWN as u32 == 0);
                     let affected =
                         reason_effect.is_none() || self.card_is_affected_by(id, reason_effect);
                     let card = &self.cards[id.0 as usize];
@@ -1896,7 +1894,9 @@ impl Duel {
                             != 0
                         || !affected
                         || npos == opos
-                        || (faceup_to_down && !turn_set_ok)
+                        || (t & c::TYPE_TOKEN == 0
+                            && faceup_to_down
+                            && !self.card_can_turn_set(id, reason_player))
                     {
                         continue;
                     }

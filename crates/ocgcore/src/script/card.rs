@@ -2853,14 +2853,10 @@ fn get_overlay_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `Card:IsCanTurnSet()`.
 fn is_can_turn_set(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = CardId::from_lua(cx, 1)?;
-    match duel_of(cx)?.card_can_turn_set(id) {
-        Some(b) => cx.push_boolean(b),
-        None => {
-            return Err(ScriptError::new(
-                "EFFECT_CANNOT_TURN_SET effects are not ported yet",
-            ))
-        }
-    }
+    let d = duel_of(cx)?;
+    let player = d.core.reason_player;
+    let r = d.card_can_turn_set(id, player);
+    cx.push_boolean(r);
     Ok(Flow::Return)
 }
 

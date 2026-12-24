@@ -649,7 +649,7 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 
 ## IsCanTurnSet / IsCanChangePosition / IsDiscardable
 
-- `Card.IsCanTurnSet`, `IsCanChangePosition`, `IsDiscardable`; oracle scenario `turn_set_position_and_discardable_checks` matches. `EFFECT_CANNOT_TURN_SET` / `EFFECT_CANNOT_DISCARD_HAND` effects raise a "not ported yet" error (their condition callbacks are not run).
+- `Card.IsCanTurnSet`, `IsCanChangePosition`, `IsDiscardable`; oracle scenario `turn_set_position_and_discardable_checks` matches. `EFFECT_CANNOT_TURN_SET` is read by `IsCanTurnSet` and by `ChangePos` (card and player forms, as `card::is_capable_turn_set`). `EFFECT_CANNOT_DISCARD_HAND` effects raise a "not ported yet" error (their condition callbacks are not run).
 - Card is now 119/265; the port is still unfinished.
 
 ## Duel.IsEnvironment

@@ -4215,34 +4215,22 @@ impl Duel {
         Some(false)
     }
 
-    /// Upstream: `card::is_capable_turn_set`.
-    pub(crate) fn card_can_turn_set(&mut self, card: CardId) -> Option<bool> {
+    /// Upstream: `card::is_capable_turn_set(playerid)`: `player` is the one who would turn the card face-down.
+    pub(crate) fn card_can_turn_set(&mut self, card: CardId, player: u8) -> bool {
         use crate::types::constants as c;
         let k = &self.cards[card.0 as usize];
         let t = k.data.card_type;
         if t & c::TYPE_TOKEN as u32 != 0
             || (t & c::TYPE_LINK as u32 != 0 && t & c::TYPE_MONSTER as u32 != 0)
+            || u64::from(k.position) & c::POS_FACEDOWN != 0
         {
-            return Some(false);
+            return false;
         }
-        if u64::from(k.position) & c::POS_FACEDOWN != 0 {
-            return Some(false);
-        }
-        if self
-            .card_is_affected_by_effect(card, c::EFFECT_CANNOT_TURN_SET as u32)
-            .is_some()
-        {
-            return Some(false);
-        }
-        let rp = self.core.reason_player;
-        if rp < 2
-            && !self
-                .filter_player_effect(rp, c::EFFECT_CANNOT_TURN_SET)
-                .is_empty()
-        {
-            return Some(false);
-        }
-        Some(true)
+        self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_TURN_SET as u32)
+            .is_none()
+            && self
+                .is_player_affected_by_effect(player, c::EFFECT_CANNOT_TURN_SET)
+                .is_none()
     }
 
     /// Upstream: `card::is_capable_change_position_by_effect`.
@@ -8897,6 +8885,101 @@ mod tests {
         assert!(checks < 20, "the self-destruction nested: {checks} checks");
         assert_eq!(d.cards[1].location, field::GRAVE, "the substitute");
         assert_eq!(d.cards[0].location, field::GRAVE, "then the monster");
+    }
+
+    /// At the start of the duel `setup` runs, then an effect of player 1 changes the face-up monster `c0` of player 1 to `to`.
+    /// `guard(...)` makes an `EFFECT_CANNOT_TURN_SET` effect of `c0`, of the given type and target range. Returns the position of `c0` and
+    /// what `Card.IsCanTurnSet` said just before.
+    fn turn_set_by_effect(setup: &str, to: u64) -> (u64, bool) {
+        struct Data;
+        impl Host for Data {
+            fn card_data(&mut self, code: u32) -> Option<CardData> {
+                Some(CardData {
+                    code,
+                    card_type: (c::TYPE_MONSTER | c::TYPE_NORMAL) as u32,
+                    ..CardData::default()
+                })
+            }
+            fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+                None
+            }
+        }
+        let mut d = Duel::builder(Data)
+            .seed([1, 2, 3, 4])
+            .card(NewCard {
+                team: Player::One,
+                duelist: 0,
+                controller: Player::One,
+                code: 1,
+                location: Location::MZONE,
+                sequence: 0,
+                position: Position::FACEUP_ATTACK,
+            })
+            .build()
+            .unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        let src = format!(
+            "FIELD, PLAYER_TARGET = {field}, {player_target}
+             function guard(kind, s, o)
+                 local e = Effect.CreateEffect(c0); e:SetType(kind); e:SetCode({code})
+                 if s then e:SetRange(4); e:SetTargetRange(s, o) end
+                 return e
+             end
+             local e = Effect.GlobalEffect(); e:SetType({continuous}); e:SetCode({startup})
+             e:SetOperation(function()
+                 {setup}
+                 can = c0:IsCanTurnSet() and 1 or 0
+                 Duel.ChangePosition(c0, {to})
+             end)
+             Duel.RegisterEffect(e, 0)",
+            field = c::EFFECT_TYPE_FIELD,
+            player_target = 0x800,
+            code = c::EFFECT_CANNOT_TURN_SET,
+            continuous = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+            startup = c::EVENT_STARTUP,
+        );
+        assert!(d.load_script("=t", src.as_bytes()));
+        d.start();
+        for _ in 0..100 {
+            if d.process() != crate::Status::Continue {
+                break;
+            }
+        }
+        assert_eq!(d.error(), None);
+        let can = d.script_global_integer("can") == Some(1);
+        (u64::from(d.cards[0].position), can)
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn an_effect_cannot_turn_a_monster_face_down_when_that_is_forbidden() {
+        let set = c::POS_FACEDOWN_DEFENSE;
+        assert_eq!(turn_set_by_effect("", set), (set, true));
+        let kept = (c::POS_FACEUP_ATTACK, false);
+        // on the monsters (Light of Intervention)
+        let field = "c0:RegisterEffect(guard(FIELD, 4, 4))";
+        assert_eq!(turn_set_by_effect(field, set), kept);
+        // on the player whose effect it is
+        let player = |s, o| {
+            format!("local g = guard(FIELD, {s}, {o}); g:SetProperty(PLAYER_TARGET); Duel.RegisterEffect(g, 0)")
+        };
+        assert_eq!(turn_set_by_effect(&player(1, 0), set), kept);
+        assert_eq!(turn_set_by_effect(&player(0, 1), set), (set, true));
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_forbidden_turn_set_leaves_the_other_position_changes_alone() {
+        let field = "c0:RegisterEffect(guard(FIELD, 4, 4))";
+        let defense = c::POS_FACEUP_DEFENSE;
+        assert_eq!(turn_set_by_effect(field, defense), (defense, false));
     }
 
     #[test]
