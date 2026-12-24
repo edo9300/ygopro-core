@@ -6865,8 +6865,12 @@ impl Duel {
     /// Set, 5 activation of an `EFFECT_TYPE_ACTIVATE` effect) would offer at `move_to_field`'s place step. While `team`
     /// answers `MSG_SELECT_BATTLECMD`, the same for that prompt's activations (kind 0).
     ///
-    /// `None` when the duel does not wait for such a prompt, the command is not a hand card's (or not one of
-    /// these kinds), the place step would make no prompt now (no usable zone, a Pendulum card with no usable
+    /// Kind 1 also answers for a card in `team`'s Extra Deck (md A18, `Engine.GetPosMaskOfThisSummon`): the zones open
+    /// to it on the field as it stands.
+    ///
+    /// `None` when the duel does not wait for such a prompt, the command is not a hand card's (nor an Extra Deck
+    /// card's Special Summon, or not one of these kinds), an Extra Deck card has no open zone before its materials
+    /// leave, the place step would make no prompt now (no usable zone, a Pendulum card with no usable
     /// Pendulum Zone), an `EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE` may hand the pick to the other player, a procedure is an
     /// `EFFECT_SPSUMMON_PROC_G`, or one of the command's ways makes no prompt. See [`HandPlaceKind`] for the rest.
     /// Read-only: it runs the checks the command's path runs (procedure conditions, zone values), changes no duel
