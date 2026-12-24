@@ -3585,7 +3585,7 @@ impl Duel {
         );
         self.process_single_event();
         self.process_instant_event();
-        // xyz materials are not modelled: every trailing entry is the empty location
+        // only an Xyz monster with materials reveals its new place; every other trailing entry is the empty location
         emit!(self, |w| {
             w.u8(c::MSG_SHUFFLE_SET_CARD as u8)
                 .u8(loc)
@@ -3593,8 +3593,13 @@ impl Duel {
             for k in &before {
                 k.write_info_location(w);
             }
-            for _ in &before {
-                w.u8(0).u8(0).u32(0).u32(0);
+            for id in &cards {
+                let k = &self.cards[id.0 as usize];
+                if k.xyz_materials.is_empty() {
+                    w.u8(0).u8(0).u32(0).u32(0);
+                } else {
+                    k.write_info_location(w);
+                }
             }
         });
     }
@@ -9049,6 +9054,93 @@ mod tests {
         assert!(d.load_script("=mset", lock(23, 0).as_bytes()));
         let q = d.query_player(0).unwrap();
         assert!(!q.can_summon && !q.can_set);
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn shuffling_set_cards_reports_where_an_xyz_monster_with_materials_went() {
+        use crate::message::Loc;
+        struct Data;
+        impl Host for Data {
+            fn card_data(&mut self, code: u32) -> Option<CardData> {
+                Some(CardData {
+                    code,
+                    card_type: (c::TYPE_MONSTER | c::TYPE_XYZ) as u32,
+                    ..CardData::default()
+                })
+            }
+            fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+                Some(Cow::Borrowed(b"function c1.initial_effect() end"))
+            }
+        }
+        let place = |location, sequence| NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code: 1,
+            location,
+            sequence,
+            position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut d = Duel::builder(Data)
+            .seed([1, 2, 3, 4])
+            .card(place(Location::MZONE, 0))
+            .card(place(Location::MZONE, 1))
+            .card(place(Location::GRAVE, 0))
+            .build()
+            .unwrap();
+        for (i, name) in ["plain", "holder", "material"].into_iter().enumerate() {
+            let h = d.cards[i].lua.clone();
+            d.lua_mut().set_global_object(name, &h);
+        }
+        // at the start of the duel, `holder` gets a material and the two monsters are shuffled
+        let src = format!(
+            "local e = Effect.GlobalEffect(); e:SetType({}); e:SetCode({})
+             e:SetOperation(function()
+                 Duel.Overlay(holder, material)
+                 Duel.ShuffleSetCard(Group.FromCards(plain, holder))
+             end)
+             Duel.RegisterEffect(e, 0)",
+            c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+            c::EVENT_STARTUP
+        );
+        assert!(d.load_script("=t", src.as_bytes()));
+        d.start();
+        let mut moves = None;
+        for _ in 0..100 {
+            let Step::Messages(messages) = d.advance() else {
+                break;
+            };
+            moves = messages.into_iter().find_map(|m| match m {
+                Message::ShuffleSetCard { moves, .. } => Some(moves),
+                _ => None,
+            });
+            if moves.is_some() {
+                break;
+            }
+        }
+        let moves = moves.expect("the set cards were shuffled");
+        assert_eq!(d.cards[1].xyz_materials, [CardId(2)]);
+        assert!(d.cards[0].xyz_materials.is_empty());
+        let at = |sequence| Loc {
+            controller: 0,
+            location: c::LOCATION_MZONE as u8,
+            sequence,
+            position: c::POS_FACEDOWN_DEFENSE as u32,
+        };
+        assert_eq!(moves.from, [at(0), at(1)]);
+        let now = d.cards[1].sequence;
+        assert_ne!(now, 1, "this seed swaps the two monsters");
+        let hidden = Loc {
+            controller: 0,
+            location: 0,
+            sequence: 0,
+            position: 0,
+        };
+        assert_eq!(moves.to, [hidden, at(now)]);
     }
 }
 
