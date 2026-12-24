@@ -1846,6 +1846,26 @@ impl Duel {
         });
     }
 
+    /// The positions `EFFECT_CANNOT_CHANGE_POS_E` keeps `reason_effect` from changing the card to. An effect with no value (or
+    /// whose function returns 0) bars all of them; a value with no position bit, such as 0x100, bars none.
+    fn positions_barred_to_effect(
+        &mut self,
+        card: CardId,
+        reason_effect: Option<crate::ids::EffectId>,
+    ) -> u32 {
+        let mut barred = 0;
+        for e in self.card_filter_effect(card, c::EFFECT_CANNOT_CHANGE_POS_E as u32, true) {
+            let value =
+                self.effect_get_value_args(e, &[crate::effects::CArg::Effect(reason_effect)]);
+            // the test for 0 comes before the cut to a position
+            barred |= match value {
+                0 => (c::POS_FACEUP | c::POS_FACEDOWN) as u32,
+                v => u32::from(v as u8),
+            };
+        }
+        barred
+    }
+
     /// Upstream: `field::process(Processors::ChangePos&)`.
     pub(super) fn change_pos(
         &mut self,
@@ -1880,11 +1900,11 @@ impl Duel {
                     {
                         continue;
                     }
-                    let plain = reason_effect.is_none()
-                        || self
-                            .card_is_affected_by_effect(id, c::EFFECT_CANNOT_CHANGE_POS_E as u32)
-                            .is_none();
-                    self.require(plain, "EFFECT_CANNOT_CHANGE_POS_E is not ported yet");
+                    if reason_effect.is_some()
+                        && npos & self.positions_barred_to_effect(id, reason_effect) != 0
+                    {
+                        continue;
+                    }
                     kept.push((id, param));
                 }
                 *targets = kept;
@@ -2158,5 +2178,204 @@ impl Duel {
                 Flow::Done
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod change_pos_tests {
+    use crate::api::{CardData, Duel, DuelError, Host, NewCard, PlayerConfig};
+    use crate::types::constants as c;
+    use crate::types::{Location, Player, Position};
+    use std::borrow::Cow;
+
+    struct Monsters;
+    impl Host for Monsters {
+        fn card_data(&mut self, code: u32) -> Option<CardData> {
+            Some(CardData {
+                code,
+                card_type: (c::TYPE_MONSTER | c::TYPE_NORMAL) as u32,
+                ..CardData::default()
+            })
+        }
+        fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+            None
+        }
+    }
+
+    const ATTACK: u32 = c::POS_FACEUP_ATTACK as u32;
+    const DEFENSE: u32 = c::POS_FACEUP_DEFENSE as u32;
+    const SET: u32 = c::POS_FACEDOWN_DEFENSE as u32;
+
+    /// Two face-up attack monsters of player 1, `c0` and `c1`. `setup` registers effects, then a global effect of player 1 runs
+    /// `body` at the start of the duel. `guard(kind)` makes an `EFFECT_CANNOT_CHANGE_POS_E` effect of `c0`. Returns the duel at
+    /// its first prompt.
+    fn duel(setup: &str, body: &str) -> Duel {
+        let place = |sequence| NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code: 1,
+            location: Location::MZONE,
+            sequence,
+            position: Position::FACEUP_ATTACK,
+        };
+        let config = PlayerConfig {
+            life_points: 8000,
+            starting_draw: 0,
+            draw_per_turn: 0,
+        };
+        let mut d = Duel::builder(Monsters)
+            .seed([1, 2, 3, 4])
+            .player(Player::One, config)
+            .player(Player::Two, config)
+            .card(place(0))
+            .card(place(1))
+            .build()
+            .unwrap();
+        for i in 0..2 {
+            let h = d.cards[i].lua.clone();
+            d.lua_mut().set_global_object(&format!("c{i}"), &h);
+        }
+        let src = format!(
+            "SINGLE, FIELD = {}, {}
+             function guard(kind)
+                 local e = Effect.CreateEffect(c0); e:SetType(kind); e:SetCode({})
+                 return e
+             end
+             {setup}
+             local e = Effect.GlobalEffect(); e:SetType({}); e:SetCode({})
+             e:SetOperation(function(e) running = e; {body} end)
+             Duel.RegisterEffect(e, 0)",
+            c::EFFECT_TYPE_SINGLE,
+            c::EFFECT_TYPE_FIELD,
+            c::EFFECT_CANNOT_CHANGE_POS_E,
+            c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+            c::EVENT_STARTUP,
+        );
+        assert!(d.load_script("=t", src.as_bytes()));
+        d.start();
+        run(&mut d);
+        d
+    }
+
+    fn run(d: &mut Duel) {
+        for _ in 0..100 {
+            if d.process() != crate::Status::Continue {
+                break;
+            }
+        }
+        assert_eq!(d.error(), None::<&DuelError>);
+    }
+
+    fn positions(d: &Duel) -> [u32; 2] {
+        [d.cards[0].position, d.cards[1].position]
+    }
+
+    /// Both monsters are to be changed to `to`, with `value` (Lua, or nothing) as the value of `c0`'s effect.
+    fn change_both(value: &str, to: u32) -> [u32; 2] {
+        let d = duel(
+            &format!("local g = guard(SINGLE); {value} c0:RegisterEffect(g)"),
+            &format!("Duel.ChangePosition(Group.FromCards(c0, c1), {to})"),
+        );
+        positions(&d)
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn without_a_value_an_effect_cannot_change_the_position_at_all() {
+        assert_eq!(change_both("", DEFENSE), [ATTACK, DEFENSE]);
+        assert_eq!(change_both("", SET), [ATTACK, SET]);
+        // Raging Cloudian (c23639291) gives the effect with a client hint and the standard resets
+        let hint = "g:SetProperty(0x4000000); g:SetReset(0x1000 | 0x1fe0000);";
+        assert_eq!(change_both(hint, DEFENSE), [ATTACK, DEFENSE]);
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_value_forbids_only_its_positions() {
+        let no_set = format!("g:SetValue({});", c::POS_FACEDOWN);
+        assert_eq!(change_both(&no_set, SET), [ATTACK, SET]);
+        assert_eq!(change_both(&no_set, DEFENSE), [DEFENSE, DEFENSE]);
+        // Dino Brain Immunity (c300308007) returns 0x100, no position, for an effect it does not stop
+        let none = "g:SetValue(function() return 0x100 end);";
+        assert_eq!(change_both(none, DEFENSE), [DEFENSE, DEFENSE]);
+        assert_eq!(change_both(none, SET), [SET, SET]);
+        // as upstream: `true` is 1, `POS_FACEUP_ATTACK`, and `false` is 0, every position
+        let yes = "g:SetValue(function() return true end);";
+        assert_eq!(change_both(yes, DEFENSE), [DEFENSE, DEFENSE]);
+        let no = "g:SetValue(function() return false end);";
+        assert_eq!(change_both(no, DEFENSE), [ATTACK, DEFENSE]);
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn several_values_add_up() {
+        let two = format!(
+            "local h = guard(SINGLE); h:SetValue({SET}); c0:RegisterEffect(h); g:SetValue({DEFENSE});"
+        );
+        assert_eq!(change_both(&two, SET), [ATTACK, SET]);
+        assert_eq!(change_both(&two, DEFENSE), [ATTACK, DEFENSE]);
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn the_value_function_gets_the_effect_that_changes_the_position() {
+        let mut d = duel(
+            "local g = guard(SINGLE)
+             g:SetValue(function(e, te) same = e == g and te == running and 1 or 0; return 0 end)
+             c0:RegisterEffect(g)",
+            &format!("changed = Duel.ChangePosition(c0, {DEFENSE})"),
+        );
+        assert_eq!(d.script_global_integer("same"), Some(1));
+        assert_eq!(d.script_global_integer("changed"), Some(0));
+        assert_eq!(positions(&d), [ATTACK, ATTACK]);
+    }
+
+    /// The effect may come from a field effect of a card or from `Duel.RegisterEffect`.
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn field_and_global_effects_forbid_it_too() {
+        let field = |register: &str| {
+            format!(
+                "local g = guard(FIELD); g:SetTargetRange(4, 4)
+                 g:SetTarget(function(e, tc) return tc == c1 end); {register}"
+            )
+        };
+        let both = format!("Duel.ChangePosition(Group.FromCards(c0, c1), {DEFENSE})");
+        let on_card = field("g:SetRange(4); c0:RegisterEffect(g)");
+        assert_eq!(positions(&duel(&on_card, &both)), [DEFENSE, ATTACK]);
+        let global = field("Duel.RegisterEffect(g, 0)");
+        assert_eq!(positions(&duel(&global, &both)), [DEFENSE, ATTACK]);
+    }
+
+    /// The turn player's own change of position is not one by an effect.
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn the_player_can_still_change_the_position() {
+        let mut d = duel("c0:RegisterEffect(guard(SINGLE))", "");
+        let frames = d.take_messages();
+        let last = crate::wire::frames(&frames).unwrap().last().unwrap()[0];
+        assert_eq!(last, c::MSG_SELECT_IDLECMD as u8);
+        d.respond(&2u32.to_le_bytes()); // the first monster that can change its position
+        run(&mut d);
+        assert_eq!(positions(&d), [DEFENSE, ATTACK]);
     }
 }

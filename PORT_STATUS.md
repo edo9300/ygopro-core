@@ -510,7 +510,9 @@ consumed in `SolveChain` step 10) and `Duel.ChangePosition` is registered. The r
 command, battle flip, Set Spell activation) use the same unit. Oracle scenarios: face-up attack, face-down
 defense and face-up defense targets, with the four-position argument selection.
 Not ported: turning trap monsters face-down (needs `SELECT` of Spell/Trap zones and `move_to_field`),
-unequipping, `EFFECT_CANNOT_CHANGE_POS_E`, `EFFECT_CANNOT_TURN_SET` (the gate keeps them out).
+unequipping, `EFFECT_CANNOT_TURN_SET` (the gate keeps them out).
+`EFFECT_CANNOT_CHANGE_POS_E` is ported (unit tests `change_pos_tests` in `processor/summon.rs`; written after the oracle was
+removed, so not oracle-checked).
 
 ### DiscardDeck and shuffles
 `Processors::DiscardDeck` (Graveyard destination; redirect effects and the deck-reverse check are refused by the
