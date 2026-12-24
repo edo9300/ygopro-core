@@ -129,6 +129,7 @@ impl Duel {
             if self
                 .card_is_affected_by_effect(id, c::EFFECT_SELF_DESTROY as u32)
                 .is_some()
+                && !self.substitute_pending(id)
             {
                 self.core.adjust.self_destroy_set.insert(id);
             }
@@ -149,6 +150,20 @@ impl Duel {
         if !self.core.adjust.self_tograve_set.is_empty() {
             self.proc.emplace(Unit::SelfToGrave);
         }
+    }
+
+    /// Whether a card equipped to `card` is being destroyed in its place. Until that card has left the field it would
+    /// protect `card` again, so queueing the self-destruction now would nest without end.
+    fn substitute_pending(&self, card: CardId) -> bool {
+        self.cards[card.0 as usize].equiping_cards.iter().any(|&q| {
+            let k = &self.cards[q.0 as usize];
+            k.replace_destroy_fieldid == Some(k.fieldid)
+                && !k
+                    .effects
+                    .equip
+                    .range(c::EFFECT_DESTROY_SUBSTITUTE as u32)
+                    .is_empty()
+        })
     }
 
     /// Upstream: `card::get_unique_target`.

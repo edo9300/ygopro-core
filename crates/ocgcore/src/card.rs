@@ -174,6 +174,9 @@ pub struct Card {
     pub(crate) sendto: crate::processor::SendToParam,
     /// Upstream: `temp.reason`, `temp.reason_effect`, `temp.reason_player`: saved by `send_to`.
     pub(crate) temp_reason: (u32, Option<crate::ids::EffectId>, u8),
+    /// Not upstream: the `fieldid` with which the card is being destroyed as a replacement. `reason` alone does not tell,
+    /// because it outlives the destruction: `Duel.Equip` from the Graveyard leaves it as it was.
+    pub(crate) replace_destroy_fieldid: Option<u32>,
     /// Upstream: `temp.code`: the value being computed while an effect function runs (so a
     /// re-entrant read sees the base value), `u32::MAX` when nothing is being computed.
     pub(crate) temp_code: u32,
@@ -338,6 +341,7 @@ impl Card {
             material_cards: Vec::new(),
             sendto: crate::processor::SendToParam::default(),
             temp_reason: (0, None, 0),
+            replace_destroy_fieldid: None,
             temp_code: u32::MAX,
             temp_type: u32::MAX,
             temp_attribute: u64::MAX,

@@ -36,6 +36,7 @@ impl Duel {
     fn restore_temp_reason(&mut self, card: CardId) {
         let k = &mut self.cards[card.0 as usize];
         (k.reason, k.reason_effect, k.reason_player) = k.temp_reason;
+        k.replace_destroy_fieldid = None;
     }
 
     pub(super) fn hint_card_of_effect(&mut self, e: EffectId) {
@@ -672,6 +673,7 @@ impl Duel {
                     let k = &mut self.cards[rep.0 as usize];
                     k.temp_reason = (k.reason, k.reason_effect, k.reason_player);
                     k.reason = (c::REASON_EFFECT | c::REASON_DESTROY | c::REASON_REPLACE) as u32;
+                    k.replace_destroy_fieldid = Some(k.fieldid);
                     k.reason_effect = None;
                     k.reason_player = k.controller.map_or(PLAYER_NONE, Player::id);
                     k.sendto = super::cards::SendToParam {
@@ -729,6 +731,10 @@ impl Duel {
                         continue;
                     }
                     card.reason |= c::REASON_DESTROY as u32;
+                    if card.reason & c::REASON_REPLACE as u32 != 0 {
+                        // also the substitutes of a battle destruction, which come here with their reason set
+                        card.replace_destroy_fieldid = Some(card.fieldid);
+                    }
                     let control = card.controller.expect("on the field or in hand");
                     let (e, r, p) = (card.reason_effect, card.reason, card.reason_player);
                     self.core.hint_timing[usize::from(control.id())] |= timing::DESTROY;

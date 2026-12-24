@@ -8636,6 +8636,179 @@ mod tests {
         assert_eq!(got, [2, 1, 0, 2].map(Some));
     }
 
+    /// `c0`, a monster that destroys itself once `gone` is set, is equipped with `c1`, a union-like card that is destroyed
+    /// in its place. `setup` runs at the start of the duel. Returns the duel at the first idle prompt and the
+    /// number of times `c0`'s self-destroy condition held (the script stops it at 200, so a loop ends).
+    fn self_destroy_with_a_substitute(setup: &str) -> (Duel, i64) {
+        struct Data;
+        impl Host for Data {
+            fn card_data(&mut self, code: u32) -> Option<CardData> {
+                Some(CardData {
+                    code,
+                    card_type: (c::TYPE_MONSTER | c::TYPE_NORMAL) as u32,
+                    ..CardData::default()
+                })
+            }
+            fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+                None
+            }
+        }
+        let place = |location, sequence| NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code: 1,
+            location,
+            sequence,
+            position: Position::FACEUP_ATTACK,
+        };
+        let config = PlayerConfig {
+            life_points: 8000,
+            starting_draw: 0,
+            draw_per_turn: 0,
+        };
+        let mut d = Duel::builder(Data)
+            .seed([1, 2, 3, 4])
+            .player(Player::One, config)
+            .player(Player::Two, config)
+            .card(place(Location::MZONE, 0))
+            .card(place(Location::MZONE, 1))
+            .build()
+            .unwrap();
+        for i in 0..2 {
+            let h = d.cards[i].lua.clone();
+            d.lua_mut().set_global_object(&format!("c{i}"), &h);
+        }
+        let src = format!(
+            "gone, checks = false, 0
+             local e = Effect.CreateEffect(c0); e:SetType({single}); e:SetCode({self_destroy})
+             e:SetCondition(function()
+                 if not gone or checks >= 200 then return false end
+                 checks = checks + 1
+                 return true
+             end)
+             c0:RegisterEffect(e)
+             e = Effect.CreateEffect(c1); e:SetType({single}); e:SetCode({limit}); e:SetValue(1)
+             c1:RegisterEffect(e)
+             e = Effect.CreateEffect(c1); e:SetType({equip}); e:SetCode({substitute}); e:SetValue(1)
+             c1:RegisterEffect(e)
+             e = Effect.GlobalEffect(); e:SetType({continuous}); e:SetCode({startup})
+             e:SetOperation(function() {setup} end)
+             Duel.RegisterEffect(e, 0)",
+            single = c::EFFECT_TYPE_SINGLE,
+            self_destroy = c::EFFECT_SELF_DESTROY,
+            limit = c::EFFECT_EQUIP_LIMIT,
+            equip = c::EFFECT_TYPE_EQUIP,
+            substitute = c::EFFECT_DESTROY_SUBSTITUTE,
+            continuous = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+            startup = c::EVENT_STARTUP,
+        );
+        assert!(d.load_script("=t", src.as_bytes()));
+        d.start();
+        for _ in 0..1000 {
+            let status = d.process();
+            let messages = d.take_messages();
+            let asked = crate::wire::frames(&messages).unwrap().last().map(|m| m[0]);
+            match status {
+                crate::Status::Continue => {}
+                // `Duel.Equip` asks for a Spell & Trap Zone
+                crate::Status::Awaiting if asked == Some(c::MSG_SELECT_PLACE as u8) => {
+                    d.respond(&[0, c::LOCATION_SZONE as u8, 0]);
+                }
+                _ => break,
+            }
+        }
+        let checks = d.script_global_integer("checks").unwrap();
+        (d, checks)
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_self_destroying_monster_waits_for_its_substitute_to_leave() {
+        let (d, checks) = self_destroy_with_a_substitute("Duel.Equip(0, c1, c0); gone = true");
+        assert!(checks < 20, "the self-destruction nested: {checks} checks");
+        assert_eq!(d.cards[1].location, field::GRAVE, "the substitute");
+        assert_eq!(d.cards[0].location, field::GRAVE, "then the monster");
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_substitute_equipped_again_from_the_grave_does_not_stop_a_self_destruction() {
+        // the second `Duel.Equip` leaves the reason of the first destruction on `c1`
+        let (mut d, checks) = self_destroy_with_a_substitute(
+            "Duel.Equip(0, c1, c0)
+             Duel.Destroy(c0, 0x40)
+             replaced = c0:IsLocation(4) and c1:IsLocation(0x10) and 1 or 0
+             Duel.Equip(0, c1, c0)
+             stale = c1:GetReason()
+             gone = true",
+        );
+        assert_eq!(d.script_global_integer("replaced"), Some(1));
+        let replaced = (c::REASON_DESTROY | c::REASON_REPLACE) as i64;
+        assert_eq!(
+            d.script_global_integer("stale").unwrap() & replaced,
+            replaced
+        );
+        assert!(checks < 20, "the self-destruction nested: {checks} checks");
+        assert_eq!(d.cards[1].location, field::GRAVE, "the substitute");
+        assert_eq!(d.cards[0].location, field::GRAVE, "then the monster");
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_self_destroying_monster_without_a_substitute_is_destroyed() {
+        let (d, checks) = self_destroy_with_a_substitute("gone = true");
+        assert!(checks < 20, "the self-destruction nested: {checks} checks");
+        assert_eq!(d.cards[1].location, field::MZONE, "not equipped");
+        assert_eq!(d.cards[0].location, field::GRAVE);
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_substitute_whose_destruction_was_replaced_does_not_stop_a_self_destruction() {
+        // `c1` is destroyed for `c0` twice; the second time its own effect replaces that, which gives it back the
+        // reason it had, the one of the first destruction
+        let (mut d, checks) = self_destroy_with_a_substitute(&format!(
+            "Duel.Equip(0, c1, c0)
+             Duel.Destroy(c0, 0x40)
+             Duel.Equip(0, c1, c0)
+             kept = 0
+             local r = Effect.CreateEffect(c1); r:SetType({}); r:SetCode({})
+             r:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+                 if chk == 0 then return kept == 0 end
+                 kept = kept + 1
+                 return true
+             end)
+             c1:RegisterEffect(r)
+             Duel.Destroy(c0, 0x40)
+             stale = c1:IsLocation(8) and c1:GetReason() or 0
+             gone = true",
+            c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_CONTINUOUS,
+            c::EFFECT_DESTROY_REPLACE,
+        ));
+        assert_eq!(d.script_global_integer("kept"), Some(1));
+        let replaced = (c::REASON_DESTROY | c::REASON_REPLACE) as i64;
+        assert_eq!(
+            d.script_global_integer("stale").unwrap() & replaced,
+            replaced
+        );
+        assert!(checks < 20, "the self-destruction nested: {checks} checks");
+        assert_eq!(d.cards[1].location, field::GRAVE, "the substitute");
+        assert_eq!(d.cards[0].location, field::GRAVE, "then the monster");
+    }
+
     #[test]
     #[cfg_attr(
         miri,
