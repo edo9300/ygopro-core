@@ -20,6 +20,8 @@ pub mod api;
 #[cfg(any(test, feature = "byte-api"))]
 mod byte_api;
 pub mod card;
+#[cfg(test)]
+mod card_gap_tests;
 mod card_link;
 mod card_props;
 mod chain;

@@ -133,6 +133,8 @@ pub(crate) enum Unit {
     },
     IdleCommand {
         phase_to_change_to: u32,
+        /// Upstream: `card_to_reposition`, the face-down attack monster whose new position is being asked.
+        card_to_reposition: Option<CardId>,
     },
     SelectIdleCmd {
         player: Player,
@@ -982,7 +984,7 @@ steps! {
 
 steps! {
     /// `IdleCommand`.
-    IdleStep { Begin, Choose, Chain, FreeChain, EndAnnounce = 10, Leave, ChangePhase, Invalid }
+    IdleStep { Begin, Choose, Chain, FreeChain, EndAnnounce = 10, Leave, ChangePhase, Reposition, Invalid }
 }
 
 steps! {
@@ -1803,9 +1805,10 @@ impl Duel {
                 drawn_set,
                 Stage::at(step),
             ),
-            Unit::IdleCommand { phase_to_change_to } => {
-                self.idle_command(phase_to_change_to, IdleStep::at(step))
-            }
+            Unit::IdleCommand {
+                phase_to_change_to,
+                card_to_reposition,
+            } => self.idle_command(phase_to_change_to, card_to_reposition, IdleStep::at(step)),
             Unit::SelectIdleCmd { player } => self.select_idle_cmd(*player, PromptState::at(step)),
             Unit::PhaseEvent {
                 phase,
@@ -2780,6 +2783,7 @@ impl Duel {
                 });
                 self.proc.emplace(Unit::IdleCommand {
                     phase_to_change_to: 0,
+                    card_to_reposition: None,
                 });
                 Flow::Next
             }
@@ -2922,6 +2926,7 @@ impl Duel {
                 self.infos.can_shuffle = true;
                 self.proc.emplace(Unit::IdleCommand {
                     phase_to_change_to: 0,
+                    card_to_reposition: None,
                 });
                 Flow::Next
             }
@@ -3898,7 +3903,12 @@ impl Duel {
     }
 
     /// Upstream: `field::process(Processors::IdleCommand&)` step 0, effect-free.
-    fn idle_command(&mut self, phase_to_change_to: &mut u32, state: IdleStep) -> Flow {
+    fn idle_command(
+        &mut self,
+        phase_to_change_to: &mut u32,
+        card_to_reposition: &mut Option<CardId>,
+        state: IdleStep,
+    ) -> Flow {
         match state {
             IdleStep::Begin => {
                 let tp = self.infos.turn_player;
@@ -4214,11 +4224,23 @@ impl Duel {
                             skip_freechain: false,
                             skip_new: false,
                         });
+                    } else if pos == c::POS_FACEDOWN_ATTACK as u32 {
+                        // turned to face-down Defense Position or Flip Summoned: the player chooses
+                        *card_to_reposition = Some(target);
+                        let mut positions = 0;
+                        if self.is_capable_change_position(target) {
+                            positions |= c::POS_FACEDOWN_DEFENSE as u32;
+                        }
+                        if self.is_can_be_flip_summoned(target) {
+                            positions |= c::POS_FACEUP_ATTACK as u32;
+                        }
+                        self.proc.emplace(Unit::SelectPosition {
+                            player: tp,
+                            code: self.cards[target.0 as usize].data.code,
+                            positions,
+                        });
+                        return Flow::goto(IdleStep::Reposition);
                     } else {
-                        self.require(
-                            pos != c::POS_FACEDOWN_ATTACK as u32,
-                            "repositioning a face-down attack monster is not ported yet",
-                        );
                         let controller = self.cards[target.0 as usize].controller.unwrap_or(tp);
                         self.proc.emplace(Unit::FlipSummon {
                             player: controller,
@@ -4315,6 +4337,28 @@ impl Duel {
                 self.reset_phase(self.infos.phase);
                 self.adjust_all();
                 Flow::goto(IdleStep::Leave)
+            }
+            IdleStep::Reposition => {
+                let target = card_to_reposition
+                    .take()
+                    .expect("set by the step that asked for the position");
+                let tp = self.infos.turn_player;
+                if self.returns_i32() == c::POS_FACEUP_ATTACK as i32 {
+                    let player = self.cards[target.0 as usize].controller.unwrap_or(tp);
+                    self.proc.emplace(Unit::FlipSummon { player, target });
+                } else {
+                    self.core.phase_action = true;
+                    let position = c::POS_FACEDOWN_DEFENSE as u32;
+                    self.change_position_one(target, position, tp.id(), false);
+                    self.adjust_all();
+                    self.proc.emplace(Unit::PointEvent {
+                        skip_trigger: false,
+                        skip_freechain: false,
+                        skip_new: false,
+                    });
+                }
+                self.cards[target.0 as usize].status |= c::STATUS_FORM_CHANGED as u32;
+                Flow::Restart
             }
             IdleStep::Invalid => {
                 unreachable!("IdleCommand step {} needs effects or summons", state as u16)

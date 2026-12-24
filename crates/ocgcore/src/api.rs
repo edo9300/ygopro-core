@@ -4839,30 +4839,58 @@ impl Duel {
         let Some(controller) = Player::from_id(player) else {
             return Ok(None);
         };
-        let loc = u8::try_from(location).map_err(|_| "Passed invalid location".to_owned())?;
-        if ![
-            field::DECK,
-            field::HAND,
-            field::EXTRA,
-            field::GRAVE,
-            field::REMOVED,
-            field::MZONE,
-            field::SZONE,
-        ]
-        .contains(&loc)
-        {
-            return Err("Debug.AddCard: this location is not ported yet".to_owned());
-        }
         let sequence = u32::from(sequence);
-        if !self.field.is_field_location_valid(u32::from(loc), sequence) || sequence > 31 {
+        if !self
+            .field
+            .is_field_location_valid(u32::from(location), sequence)
+            || sequence > 31
+        {
             return Err("Passed invalid location".to_owned());
         }
-        if !self.field.is_location_useable(controller, loc, sequence) {
-            assert!(
-                loc & field::ONFIELD == 0,
-                "Debug.AddCard: overlaying onto an occupied zone is not ported yet"
-            );
-            return Ok(None);
+        // the zone a named one (`LOCATION_EMZONE`...) stands for
+        let columns = u32::from(self.field.is_flag(c::DUEL_3_COLUMNS_FIELD));
+        let (loc, slot, pzone) = match u64::from(location) {
+            c::LOCATION_PZONE => {
+                let slot = self.field.pzone_index(sequence) as u32;
+                (field::SZONE, slot, true)
+            }
+            c::LOCATION_FZONE => (field::SZONE, 5, false),
+            c::LOCATION_STZONE => (field::SZONE, sequence + columns, false),
+            c::LOCATION_MMZONE => (field::MZONE, sequence + columns, false),
+            c::LOCATION_EMZONE => (field::MZONE, sequence + 5, false),
+            _ => {
+                let loc = u8::try_from(location)
+                    .ok()
+                    .filter(|loc| {
+                        [
+                            field::DECK,
+                            field::HAND,
+                            field::EXTRA,
+                            field::GRAVE,
+                            field::REMOVED,
+                            field::MZONE,
+                            field::SZONE,
+                        ]
+                        .contains(loc)
+                    })
+                    .ok_or("Passed invalid location")?;
+                (loc, sequence, false)
+            }
+        };
+        // the card of an occupied zone, which gets the new one as a material; upstream does this for the plain zones only
+        let mut holder = None;
+        if !self
+            .field
+            .is_location_useable_wide(controller, u32::from(location), sequence)
+        {
+            if u64::from(location) & c::LOCATION_ONFIELD == 0 {
+                return Ok(None);
+            }
+            holder = self.field_card_at(player, location, sequence);
+            if holder.is_none() {
+                // a disabled zone, or an Extra Monster Zone the opponent uses
+                return Ok(None);
+            }
         }
         let mut data = self.host.card_data(code).unwrap_or_default();
         // `duel::new_card` stamps the code even when the reader knows no such card
@@ -4880,7 +4908,16 @@ impl Duel {
         if code != 0 {
             self.run_card_script(id, script);
         }
-        let placed = self.place_card(controller, id, loc, sequence);
+        if let Some(holder) = holder {
+            self.card_xyz_add(holder, id);
+            if proc {
+                self.cards[id.0 as usize].status |= c::STATUS_PROC_COMPLETE as u32;
+            }
+            return Ok(Some(id));
+        }
+        // read by `add_card`: a face-up Pendulum Monster stays in the Extra Deck
+        self.cards[id.0 as usize].sendto.position = u32::from(position);
+        let placed = self.place_card_z(controller, id, loc, slot, pzone);
         self.cards[id.0 as usize].position = u32::from(position);
         if placed {
             let faceup = u32::from(position) & (c::POS_FACEUP as u32) != 0;

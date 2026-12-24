@@ -604,10 +604,6 @@ impl Duel {
         position: u32,
         ignore: bool,
     ) {
-        if destination == 0 {
-            self.unsupported("sending to no location is not ported");
-            return;
-        }
         if u64::from(destination) & c::LOCATION_ONFIELD != 0 {
             return;
         }

@@ -1067,7 +1067,7 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
 
 ## Slice: Debug.AddCard
 
-- `Debug.AddCard(code, owner, player, location, sequence, position[, proc])` for deck, hand, extra, grave, banished, monster and spell zones (extra-deck position rule, `STATUS_PROC_COMPLETE` when `proc`, field effects enabled and `adjust_instant` for face-up cards). Invalid owner/player return nothing; other locations (pendulum/field/EMZ aliases) are a script error, and overlaying onto an occupied zone asserts (not ported).
+- `Debug.AddCard(code, owner, player, location, sequence, position[, proc])` for deck, hand, extra, grave, banished, monster and spell zones (extra-deck position rule, `STATUS_PROC_COMPLETE` when `proc`, field effects enabled and `adjust_instant` for face-up cards). Invalid owner/player return nothing; the pendulum/field/main/extra zone aliases and overlaying onto an occupied zone came later, see "Slice: the remaining card gaps".
 - Oracle scenario `debug_add_card_places_cards_in_zones`. Workspace: 329 passed, 0 failed.
 - Registration audit against upstream (`LUA_FUNCTION`/`LUA_STATIC_FUNCTION` names) — natives still missing: Duel: Activate, CalculateDamage, ForceAttack, GetCard, GetChainMaterial, GetFusionMaterial, GetRitualMaterial, IsPlayerCanPendulumSummon, IsPlayerCanProcedureSummonGroup, LinkSummon, MajesticCopy, PendulumSummon, ProcedureSummon, ProcedureSummonGroup, RDComplete, ReleaseRitualMaterial, SelectFusionMaterial, SendtoExtraP, SetFusionMaterial, SpecialSummonRule, SynchroSummon, TagSwap, XyzSummon. Card: AddMonsterAttribute(+Complete), CheckActivateEffect, CheckFusionMaterial, CheckFusionSubstitute, CopyEffect, IsFusionSummonableCard, IsLinkSummonable, IsProcedureSummonable, IsSpecialSummonable, IsSynchroSummonable, IsXyzSummonable, Recreate, ReplaceEffect, ReverseInDeck. Debug: CardToStringWrapper, PreEquip, PreSetTarget, PrintStacktrace, ReloadFieldBegin/End.
 
@@ -2372,3 +2372,16 @@ ocg-diff sweeps against the Rust backend (`--games 1` per deck pair; selfcheck =
 | pool 80 seed 2000 `--flags 0` | 80 | 79 | 0 | 0 | 1 |
 
 The one divergence (seed 900, pool150 vs pool151, Steel-Stringed Sacrifice) is C-vs-C noise: replayed with `OCG_DIFF_ONLY` it came out selfcheck every time (the C core itself differed from the C core, once at the same token); a real-card scenario with the card agrees with the oracle. No real divergence in the six sweeps.
+
+## Slice: the remaining card gaps
+
+Every official, pre-release, pre-errata and Skill script of the corpus now loads, and none of the Skill cards or the cards below stops a duel in random play. No oracle: read from the upstream source. Tests: `card_gap_tests.rs`.
+
+- `Duel.SendtoDeck(c, p, -2, r)` takes the card out of the game (`send_to` with destination 0). It used to put the card in the Deck.
+- Skill cards: `EVENT_STARTUP` listened to from the Deck, activation of a card with the Skill type bit, script markers whose code is a 300,000,000+ id, global ignition effects, global `EFFECT_DEFENSE_ATTACK`.
+- Command Duel 11, 12, 13, JP2: activation of a Spell with the Token type bit.
+- `EVENT_DESTROYED` listened to from the Deck (Dark Paladin - Wave-Motion); single `EFFECT_CANNOT_TURN_SET` (Ghostrick Master Alucard) and `EFFECT_TO_DECK_REDIRECT` (Madolche Chateau); a single continuous effect given to a player (Basiltrice).
+- Single continuous effects of a card on `EVENT_MSET` and `EVENT_SPSUMMON_NEGATED` (Soul Crossing, Turbo-Tainted Hot Rod GT19, Speedroid Maliciousmagnet) are accepted and never run: upstream raises both events for the group only.
+- The idle command on a face-down Attack Position monster asks for the new position.
+- `Debug.AddCard`: the zone aliases, a material for the card of an occupied zone, and a face-up Pendulum Monster stays in the Extra Deck.
+- Still refused: a start on `LOCATION_OVERLAY` or 0 in `Duel::new_card`. Upstream accepts it and leaves the card in no zone.

@@ -427,6 +427,8 @@ impl Field {
                 }
                 self.reset_sequence(cards, player, EXTRA);
             }
+            // out of the game (`Duel.SendtoDeck` with the sequence -2): in no list
+            0 => {}
             _ => unreachable!("callers only pass supported locations"),
         }
         let pf = &mut self.players[idx(player)];

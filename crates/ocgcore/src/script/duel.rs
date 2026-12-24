@@ -3774,9 +3774,15 @@ fn sendto_deck(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let reason = u32::from_lua(cx, 4)?;
     let reason_player = Option::<u8>::from_lua(cx, 5)?;
     let cards = card_or_group(cx, 1)?;
+    // a sequence of -2 takes the cards out of the game
+    let destination = if sequence == -2 {
+        0
+    } else {
+        crate::field::DECK
+    };
     duel(cx)?.send_to(
         cards,
-        crate::field::DECK,
+        destination,
         reason,
         player,
         sequence.cast_unsigned(),

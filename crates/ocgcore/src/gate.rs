@@ -137,7 +137,22 @@ const CONTINUOUS_EVENTS: [u64; 65] = [
 
 /// Continuous events whose listeners may have a Deck or Extra Deck range: the Special Summon raise reaches a continuous effect
 /// whatever the location of its handler (`process_instant_event` -> `effect::is_activateable` -> `in_range`), verified against the oracle.
-const DECK_RANGE_CONTINUOUS_EVENTS: [u64; 1] = [c::EVENT_SPSUMMON_SUCCESS];
+/// The start of the duel (Skill cards) and a destruction (Dark Paladin - Wave-Motion) are raised the same way.
+const DECK_RANGE_CONTINUOUS_EVENTS: [u64; 3] = [
+    c::EVENT_SPSUMMON_SUCCESS,
+    c::EVENT_STARTUP,
+    c::EVENT_DESTROYED,
+];
+
+/// Codes that are a card id (a script's own marker): the core reads none of them. The ids of the Skill cards start at 300,000,000.
+const CARD_ID_CODES: std::ops::Range<u64> = 0x10_0000..0x2000_0000;
+
+/// `TYPE_SKILL` of the card scripts (`constant.lua`); upstream has no name for it.
+const TYPE_SKILL: u64 = 0x0800_0000;
+
+/// Events upstream raises with `raise_event` alone, never `raise_single_event`: a single continuous effect of a card may be
+/// registered for them (Soul Crossing, Turbo-Tainted Hot Rod GT19) and is inert.
+const GROUP_ONLY_EVENTS: [u64; 2] = [c::EVENT_MSET, c::EVENT_SPSUMMON_NEGATED];
 
 /// `EVENT_PHASE_START + phase` and `EVENT_PHASE + phase` for any phase bit: upstream raises the start events of the six main
 /// phases (`Turn`) and `EVENT_PHASE` from `PhaseEvent` of Draw, Standby, Battle Start, Battle and End only; the other codes
@@ -453,7 +468,7 @@ impl<'a> Gate<'a> {
     /// slice Z1: a card-id-sized code (`Duel.RaiseEvent(c, id, ...)`) is as inert as a custom event: only the script raises it.
     fn script_event(&self) -> bool {
         let d = self.d;
-        self.custom_event() || (0x10_0000..0x1000_0000).contains(&u64::from(d.code))
+        self.custom_event() || CARD_ID_CODES.contains(&u64::from(d.code))
     }
 
     /// A trigger on the card itself (`process_single_event`) for an event whose single-event raise sites are all ported.
@@ -490,6 +505,8 @@ impl<'a> Gate<'a> {
                 == 0
             && kind & c::EFFECT_TYPE_SINGLE != 0
             && (SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code))
+                || (kind & c::EFFECT_TYPE_CONTINUOUS != 0
+                    && GROUP_ONLY_EVENTS.contains(&u64::from(d.code)))
                 || self.custom_event()
                 || self.counter_event())
             && d.handler.is_some()
@@ -878,7 +895,7 @@ impl<'a> Gate<'a> {
             && d.handler.is_some()
             && (V3_EQUIP_CODES.contains(&u64::from(d.code))
                 || SCRIPT_ONLY_CODES.contains(&u64::from(d.code))
-                || (0x10_0000..0x1000_0000).contains(&u64::from(d.code)))
+                || CARD_ID_CODES.contains(&u64::from(d.code)))
             && d.operation == 0
     }
 
@@ -1037,7 +1054,7 @@ impl<'a> Gate<'a> {
         let kind = self.kind;
         self.script_only()
             || ((kind == c::EFFECT_TYPE_SINGLE || kind == c::EFFECT_TYPE_FIELD)
-                && (0x10_0000..0x1000_0000).contains(&u64::from(d.code))
+                && CARD_ID_CODES.contains(&u64::from(d.code))
                 && d.handler.is_some())
     }
 
@@ -1142,6 +1159,8 @@ impl<'a> Gate<'a> {
                 c::EFFECT_CHANGE_TYPE,
                 c::EFFECT_CANNOT_TRIGGER,
                 c::EFFECT_TO_GRAVE_REDIRECT,
+                c::EFFECT_TO_DECK_REDIRECT,
+                c::EFFECT_CANNOT_TURN_SET,
                 c::EFFECT_SYNCHRO_MATERIAL,
                 c::EFFECT_NONTUNER,
                 c::EFFECT_GEMINI_SUMMONABLE,
@@ -1278,6 +1297,9 @@ impl<'a> Gate<'a> {
             // `is_chainable` refuses it and the free-chain, phase and event windows never list it;
             // that is what lets those windows ignore the `activate` registry.
             let ok_card = d.handler.is_some_and(|h| {
+                // a Token (Command Duel) or a Skill is activated as the Spell/Trap it also is
+                let card_type = u64::from(self.duel.cards[h.0 as usize].data.card_type)
+                    & !(c::TYPE_TOKEN | TYPE_SKILL);
                 [
                     c::TYPE_SPELL,
                     c::TYPE_TRAP,
@@ -1289,9 +1311,8 @@ impl<'a> Gate<'a> {
                     c::TYPE_SPELL | c::TYPE_RITUAL,
                     c::TYPE_TRAP | c::TYPE_COUNTER,
                 ]
-                .contains(&u64::from(self.duel.cards[h.0 as usize].data.card_type))
-                    || u64::from(self.duel.cards[h.0 as usize].data.card_type) & c::TYPE_MONSTER
-                        != 0
+                .contains(&card_type)
+                    || card_type & c::TYPE_MONSTER != 0
             });
             ok_card
                 && kind & !(c::EFFECT_TYPE_ACTIVATE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_FIELD)
@@ -1368,6 +1389,24 @@ impl<'a> Gate<'a> {
                 || self.rcounter_replace()
                 || self.custom_event()
                 || phase_event_code(u64::from(d.code)));
+        // the same registered as a single effect (Basiltrice): `field::add_effect` files it by `EFFECT_TYPE_CONTINUOUS` alone
+        let global_single_continuous = global
+            && kind == c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS
+            && CONTINUOUS_EVENTS.contains(&u64::from(d.code));
+        // a restriction registered as a continuous effect by mistake (two Skill cards): the restrictions are read from the auras, and
+        // no event has these codes, so it is inert
+        let global_inert_continuous = global
+            && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_CONTINUOUS
+            && [
+                c::EFFECT_CANNOT_SUMMON,
+                c::EFFECT_CANNOT_FLIP_SUMMON,
+                c::EFFECT_CANNOT_SPECIAL_SUMMON,
+                c::EFFECT_CANNOT_MSET,
+            ]
+            .contains(&u64::from(d.code));
+        // an ignition effect of the player (Victory of the Shadow Riders): listed by the idle command like a card's own
+        let global_ignition = global
+            && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_ACTIONS | c::EFFECT_TYPE_IGNITION;
         // a global trigger (`Duel.RegisterEffect` of a field trigger effect): its handler is the owner card; `queue_trigger` treats `FIELD_ONLY`
         let global_trigger = global
             && kind & (c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O) != 0
@@ -1389,14 +1428,16 @@ impl<'a> Gate<'a> {
         let global_aura = global
             && kind == c::EFFECT_TYPE_FIELD
             && ((AURA_CODES.contains(&u64::from(d.code)) || T3_AURA_CODES.contains(&u64::from(d.code))) || (GLOBAL_CARD_CODES.contains(&u64::from(d.code)) && d.operation == 0) || u64::from(d.code) == c::EFFECT_REMOVE_BRAINWASHING || u64::from(d.code) == c::EFFECT_REVERSE_DECK || u64::from(d.code) == c::EFFECT_MATERIAL_CHECK || SCRIPT_ONLY_CODES.contains(&u64::from(d.code)) || d.code & 0x1000_0000 != 0
-            || V3_FIELD_CODES.contains(&u64::from(d.code)) || (0x10_0000..0x1000_0000).contains(&u64::from(d.code))
+            || V3_FIELD_CODES.contains(&u64::from(d.code)) || CARD_ID_CODES.contains(&u64::from(d.code))
             // slice Z1: the activation-timing markers (`is_can_be_activated`), the Xyz / Synchro / Ritual level overrides and the material restrictions, read through `card_filter_effect`
             || [c::EFFECT_TRAP_ACT_IN_HAND, c::EFFECT_QP_ACT_IN_NTPHAND, c::EFFECT_TRAP_ACT_IN_SET_TURN, c::EFFECT_QP_ACT_IN_SET_TURN, c::EFFECT_BECOME_QUICK].contains(&u64::from(d.code))
-            || [c::EFFECT_SYNCHRO_LEVEL, c::EFFECT_RITUAL_LEVEL, c::EFFECT_XYZ_LEVEL, c::EFFECT_CANNOT_BE_FUSION_MATERIAL, c::EFFECT_CANNOT_BE_SYNCHRO_MATERIAL, c::EFFECT_CANNOT_BE_XYZ_MATERIAL, c::EFFECT_CANNOT_BE_LINK_MATERIAL, c::EFFECT_CANNOT_BE_MATERIAL].contains(&u64::from(d.code)));
+            || [c::EFFECT_SYNCHRO_LEVEL, c::EFFECT_RITUAL_LEVEL, c::EFFECT_XYZ_LEVEL, c::EFFECT_CANNOT_BE_FUSION_MATERIAL, c::EFFECT_CANNOT_BE_SYNCHRO_MATERIAL, c::EFFECT_CANNOT_BE_XYZ_MATERIAL, c::EFFECT_CANNOT_BE_LINK_MATERIAL, c::EFFECT_CANNOT_BE_MATERIAL].contains(&u64::from(d.code))
+            // read for the attacker and the position changes, through `card_is_affected_by_effect`
+            || (u64::from(d.code) == c::EFFECT_DEFENSE_ATTACK && d.operation == 0));
         // `aux.RegisterClientHint`: a typeless global effect that only carries a player hint (`MSG_PLAYER_HINT` on add and reset).
         let global_hint = global
             && kind == 0
-            && d.code == 0
+            && (d.code == 0 || CARD_ID_CODES.contains(&u64::from(d.code)))
             && d.flag[0] & 0x800 != 0
             && d.flag[0] & 0x0400_0000 != 0;
         // a typeless, codeless global effect with no hint flags: a label carrier (`SetLabelObject` target); an inert aura effect (`field::add_effect`)
@@ -1414,6 +1455,9 @@ impl<'a> Gate<'a> {
         let global_grant = global && kind == c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_GRANT;
         let shape = if global {
             global_continuous
+                || global_single_continuous
+                || global_inert_continuous
+                || global_ignition
                 || global_trigger
                 || global_aura
                 || global_hint
