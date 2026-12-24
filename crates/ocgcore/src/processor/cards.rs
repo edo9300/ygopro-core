@@ -138,6 +138,10 @@ impl Duel {
                 self.returns_byte(6),
                 self.returns_byte(7),
             ]);
+            // More picks than cards must repeat one, an error anyway: refuse before listing up to 2^32 of them.
+            if size as usize > self.core.selection.select_cards.len() {
+                return false;
+            }
             for i in 0..size as usize {
                 let idx = match ty {
                     0 => u32::from_le_bytes([0, 1, 2, 3].map(|k| self.returns_byte(8 + i * 4 + k)))
@@ -357,6 +361,10 @@ impl Duel {
                 self.returns_byte(6),
                 self.returns_byte(7),
             ]);
+            // Refused below anyway: refuse before listing up to 2^32 of them.
+            if size > u32::from(*max) {
+                return retry(self);
+            }
             for i in 0..size as usize {
                 let idx = match ty {
                     0 => u32::from_le_bytes([0, 1, 2, 3].map(|k| self.returns_byte(8 + i * 4 + k)))
