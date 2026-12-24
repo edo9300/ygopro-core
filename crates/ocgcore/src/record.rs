@@ -35,6 +35,9 @@ pub enum Input {
         /// Upper bound.
         hi: i32,
     },
+    /// The duel ran to its next prompt (or its end) before the input that follows. Recorded only before an input other
+    /// than `Respond`, which implies it.
+    Advance,
 }
 
 /// Everything needed to rebuild a duel: see the [module](self) docs.
@@ -108,6 +111,7 @@ impl DuelRecord {
                     v.extend_from_slice(&lo.to_le_bytes());
                     v.extend_from_slice(&hi.to_le_bytes());
                 }
+                Input::Advance => v.push(5),
             }
         }
         v
@@ -165,6 +169,7 @@ impl DuelRecord {
                     lo: r.u32()? as i32,
                     hi: r.u32()? as i32,
                 },
+                5 => Input::Advance,
                 _ => return Err(RestoreError::Malformed("unknown input")),
             });
         }
@@ -224,9 +229,21 @@ impl Duel {
         &self.record
     }
 
+    /// Adds a call other than a response to the record, and before it the fact that the duel ran since the last one.
+    pub(crate) fn record_input(&mut self, input: Input) {
+        if std::mem::take(&mut self.ran_since_input) {
+            self.record.inputs.push(Input::Advance);
+        }
+        self.record.inputs.push(input);
+    }
+
     /// Rebuilds a duel from a record by feeding its inputs again. The `host` must answer card-data and script requests as
     /// the original host did. The duel ends up where the original was when its last input was made: call
-    /// [`next`](Self::next) (or `process`) to get on to the prompt it was waiting at.
+    /// [`next`](Self::next) (or `process`) to get on to the prompt it was waiting at. If that last input was made at a
+    /// prompt (a script loaded there, say), the duel is already at it: [`pending_request`](Self::pending_request) is set,
+    /// the events before it are not reported again, and `process` must not be called before the answer.
+    ///
+    /// An input made between two `process` calls that did not reach a prompt is replayed at the next prompt.
     ///
     /// # Errors
     /// [`RestoreError::Build`] or [`RestoreError::Replay`] if the inputs cannot be applied.
@@ -245,14 +262,22 @@ impl Duel {
                 Input::NewCard(c) => duel.new_card(*c)?,
                 Input::Start => duel.start(),
                 Input::Respond(bytes) => {
-                    // the duel must be waiting for it: run it up to its prompt, keeping the typed request for a `Retry`
-                    duel.next()
-                        .map_err(|e| RestoreError::Replay(e.to_string()))?;
+                    // the duel must be waiting for it: run it up to its prompt (unless an `Advance` did), keeping the
+                    // typed request for a `Retry`
+                    if duel.pending_request.is_none() {
+                        duel.next()
+                            .map_err(|e| RestoreError::Replay(e.to_string()))?;
+                    }
                     duel.pending_request = None;
                     duel.push_response(bytes);
                 }
                 Input::Random { lo, hi } => {
                     duel.next_random(*lo, *hi);
+                }
+                Input::Advance => {
+                    // not recorded here: the input that follows records it again
+                    duel.next()
+                        .map_err(|e| RestoreError::Replay(e.to_string()))?;
                 }
             }
         }
@@ -263,6 +288,7 @@ impl Duel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::Response;
 
     fn sample() -> DuelRecord {
         DuelRecord {
@@ -290,6 +316,8 @@ mod tests {
                 Input::Start,
                 Input::Respond(vec![1, 0, 0, 0]),
                 Input::Random { lo: -3, hi: 9 },
+                Input::Advance,
+                Input::Random { lo: 0, hi: 1 },
             ],
         }
     }
@@ -313,5 +341,97 @@ mod tests {
         let mut extra = bytes;
         extra.push(0);
         assert!(DuelRecord::decode(&extra).is_err(), "trailing bytes");
+    }
+
+    struct Vanilla;
+    impl Host for Vanilla {
+        fn card_data(&mut self, code: u32) -> Option<crate::api::CardData> {
+            Some(crate::api::CardData {
+                code,
+                card_type: 0x11,
+                level: 4,
+                ..Default::default()
+            })
+        }
+        fn load_script(&mut self, _: &str) -> Option<std::borrow::Cow<'_, [u8]>> {
+            None
+        }
+    }
+
+    /// A duel whose player just asked for a hand shuffle, which `next` will draw from the RNG. The hand holds different
+    /// cards, so its order shows in the next request.
+    fn duel_about_to_shuffle() -> Duel {
+        let config = PlayerConfig {
+            life_points: 8000,
+            starting_draw: 5,
+            draw_per_turn: 1,
+        };
+        let mut b = Duel::builder(Vanilla)
+            .seed([1, 2, 3, 4])
+            .player(Player::One, config)
+            .player(Player::Two, config);
+        for player in [Player::One, Player::Two] {
+            for code in 1..=20 {
+                b = b.card(NewCard {
+                    team: player,
+                    duelist: 0,
+                    controller: player,
+                    code,
+                    location: Location::DECK,
+                    sequence: 0,
+                    position: Position::FACEDOWN_DEFENSE,
+                });
+            }
+        }
+        let mut duel = b.build().unwrap();
+        duel.start();
+        duel.next().unwrap();
+        duel.answer(&Response::Shuffle).unwrap();
+        duel
+    }
+
+    /// Restores `duel` and checks that both duels go on the same way from there.
+    fn assert_restores_in_step(mut duel: Duel) {
+        let record = DuelRecord::decode(&duel.record().encode()).unwrap();
+        let mut twin = Duel::restore(&record, Vanilla).unwrap();
+        assert_eq!(twin.record(), duel.record());
+        for d in [&mut duel, &mut twin] {
+            if d.pending_request().is_none() {
+                d.next().unwrap();
+            }
+        }
+        assert_eq!(twin.pending_request(), duel.pending_request());
+        for d in [&mut duel, &mut twin] {
+            d.answer(&Response::ToEnd).unwrap();
+        }
+        assert_eq!(twin.next().unwrap(), duel.next().unwrap());
+        assert_eq!(twin.next_random(0, 1 << 30), duel.next_random(0, 1 << 30));
+        assert_eq!(twin.record(), duel.record());
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn an_input_made_at_a_prompt_is_replayed_at_that_prompt() {
+        let mut duel = duel_about_to_shuffle();
+        duel.next().unwrap();
+        duel.next_random(1, 6);
+        duel.next_random(1, 6);
+        assert_restores_in_step(duel);
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn an_input_made_before_the_duel_runs_on_is_replayed_before_it() {
+        let mut duel = duel_about_to_shuffle();
+        duel.next_random(1, 6);
+        // such a record is what older versions wrote for either order
+        assert!(!duel.record().inputs.contains(&Input::Advance));
+        assert_restores_in_step(duel);
     }
 }

@@ -863,7 +863,8 @@ pub unsafe extern "C" fn OCGX_Record(duel: *mut c_void, length: *mut u32) -> *mu
 
 /// `OCGX_Restore`: rebuilds a duel from an `OCGX_Record` buffer by replaying it, then hands it out like `OCG_CreateDuel`.
 /// `options` supplies only the callbacks (readers and log handler): the seed, rules and players come from the record, and
-/// the host must give the same card data and scripts as the original. 0 on success, else an `OCG_DuelCreationStatus`
+/// the host must give the same card data and scripts as the original. Go on with `OCGX_Next`: the duel may already be at its
+/// prompt, which `OCG_DuelProcess` would run past. 0 on success, else an `OCG_DuelCreationStatus`
 /// (1 bad argument, 2 the record cannot be replayed, 3 no card reader, 4 no script reader, 7 not a record).
 #[no_mangle]
 pub unsafe extern "C" fn OCGX_Restore(

@@ -332,6 +332,7 @@ impl DuelBuilder {
             gate_sig: Vec::new(),
             gate_gen: u64::MAX,
             overlay_used: false,
+            ran_since_input: false,
         };
         for card in self.cards {
             duel.new_card(card)?;
@@ -414,6 +415,8 @@ pub struct Duel {
     pub(crate) gate_gen: u64,
     /// Set once any card has held an overlay material (`card_xyz_add`); until then `sync_overlay_locs` has nothing to do.
     pub(crate) overlay_used: bool,
+    /// The processor ran after the last recorded call.
+    pub(crate) ran_since_input: bool,
 }
 
 impl Duel {
@@ -6467,16 +6470,14 @@ impl Duel {
 
     /// Draws from the duel's RNG; exposed so the generator can be checked against the oracle.
     pub fn next_random(&mut self, lo: i32, hi: i32) -> i32 {
-        self.record
-            .inputs
-            .push(crate::record::Input::Random { lo, hi });
+        self.record_input(crate::record::Input::Random { lo, hi });
         self.rng.next_in_range(lo, hi)
     }
 
     /// Runs a script in the duel's interpreter; errors go to the host log. Upstream:
     /// `OCG_LoadScript`.
     pub fn load_script(&mut self, name: &str, source: &[u8]) -> bool {
-        self.record.inputs.push(crate::record::Input::LoadScript {
+        self.record_input(crate::record::Input::LoadScript {
             name: name.to_owned(),
             source: source.into(),
         });
@@ -6677,7 +6678,7 @@ impl Duel {
     /// [`BuildError::Unsupported`] for locations or duelist indices not ported yet.
     /// Upstream: `duel::new_card` (allocation, `read_card`, registration with the interpreter).
     pub fn new_card(&mut self, info: NewCard) -> Result<(), BuildError> {
-        self.record.inputs.push(crate::record::Input::NewCard(info));
+        self.record_input(crate::record::Input::NewCard(info));
         if info.location.bits().count_ones() > 1 {
             return Ok(());
         }

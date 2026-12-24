@@ -1489,7 +1489,7 @@ pub(crate) type GateSig = [u64; 5];
 impl Duel {
     /// Queues the startup sequence. Upstream: `OCG_StartDuel`.
     pub fn start(&mut self) {
-        self.record.inputs.push(crate::record::Input::Start);
+        self.record_input(crate::record::Input::Start);
         self.started = true;
         self.proc.emplace(Unit::Startup);
     }
@@ -1527,6 +1527,7 @@ impl Duel {
         // running on leaves the prompt `next` returned, answered or not
         self.pending_request = None;
         let status = self.process_checked();
+        self.ran_since_input = true;
         match &self.error {
             Some(e) => Err(e.clone()),
             None => Ok(status),
@@ -1730,6 +1731,7 @@ impl Duel {
             .push(crate::record::Input::Respond(bytes.to_vec()));
         self.pending_request = None;
         self.returns = bytes.to_vec();
+        self.ran_since_input = false;
     }
 
     /// `returns.at<int32_t>(0)`: zero when the buffer is shorter than four bytes (`progressivebuffer::at`).
