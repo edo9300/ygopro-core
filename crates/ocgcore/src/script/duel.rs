@@ -3320,6 +3320,7 @@ fn matching_query(
         0
     };
     let extra = (cx.arg_count() - exception).max(0);
+    let effects = effect_args(cx, exception + 1, extra);
     let candidates = duel(cx)?.script_matching_candidates(player, l1, l2);
     let mut found = Vec::new();
     let mut hit = false;
@@ -3358,6 +3359,14 @@ fn matching_query(
             }
             _ => found.push(c),
         }
+    }
+    if has_filter {
+        let wanted = if let MatchMode::Exists = mode {
+            fcount.max(1) as usize
+        } else {
+            1
+        };
+        duel(cx)?.script_note_hand_search(player, l1, l2, found.len(), wanted, &effects);
     }
     match mode {
         MatchMode::Group => push_new_group(cx, found)?,
@@ -3404,6 +3413,17 @@ fn is_existing_target(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     matching_query(cx, &MatchMode::Exists, 6, true)
 }
 
+/// The effects among the `count` arguments from `first` on.
+fn effect_args(cx: &Cx<'_>, first: i32, count: i32) -> Vec<crate::ids::EffectId> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    (first..first + count)
+        .filter_map(|i| match cx.object(i) {
+            Some(ObjRef::Live(ObjKind::Effect, id)) => Some(crate::ids::EffectId(id)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The arguments and candidates shared by `Duel.SelectMatchingCard` and `Duel.SelectTarget`:
 /// `(player, cancelable, min, max, cards)`, or `None` for a player other than 0 or 1.
 #[allow(clippy::type_complexity)]
@@ -3447,6 +3467,7 @@ fn select_candidates(
     if is_target && duel(cx)?.current_chain_count(false) == 0 {
         return Ok(None);
     }
+    let effects = effect_args(cx, lastarg + 1, extra);
     let mut found = Vec::new();
     for c in duel(cx)?.script_matching_candidates(me, l1, l2) {
         if Some(c) == ex_card || ex_group.contains(&c) {
@@ -3469,6 +3490,10 @@ fn select_candidates(
             continue;
         }
         found.push(c);
+    }
+    if has_filter && !is_target {
+        let wanted = usize::from(min).max(1);
+        duel(cx)?.script_note_hand_search(me, l1, l2, found.len(), wanted, &effects);
     }
     Ok(Some((player, cancelable, min, max, found)))
 }

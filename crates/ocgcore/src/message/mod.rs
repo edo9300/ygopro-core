@@ -277,6 +277,9 @@ messages! {
     /// `MSG_BATTLE_STEP` (fork extension, md): a Battle Phase step the upstream messages do not mark
     /// (`c::BATTLE_STEP_BEFORE_CALC` .. `c::BATTLE_STEP_END_STEP`).
     BattleStep = MSG_BATTLE_STEP { step: u8 },
+    /// `MSG_NO_CANDIDATE` (fork extension, md): chain link `link` found no card in hand to
+    /// Special Summon.
+    NoCandidate = MSG_NO_CANDIDATE { link: u8 },
 }
 
 /// The messages that were typed first; a payload cut short is an error for these (every later one
@@ -347,6 +350,7 @@ mod tests {
     #[test]
     fn ids_fit_in_a_byte() {
         assert!(c::MSG_REMOVE_CARDS < 256 && c::MSG_CUSTOM_MSG < 256 && c::MSG_BATTLE_STEP < 256);
+        assert!(c::MSG_NO_CANDIDATE < 256);
     }
 
     /// A deterministic xorshift stream stands in for a fuzzer: arbitrary payloads never panic and,
@@ -484,7 +488,7 @@ mod tests {
         let n = ids.len();
         ids.dedup();
         assert_eq!(ids.len(), n);
-        assert_eq!(n, 85, "typed ids: {n}");
+        assert_eq!(n, 86, "typed ids: {n}");
         // the fork's Battle Phase step (md): one byte after the id
         let step = Message::decode(&[id(c::MSG_BATTLE_STEP), c::BATTLE_STEP_CALC]).unwrap();
         assert_eq!(
@@ -494,6 +498,13 @@ mod tests {
             }
         );
         assert_eq!(step.encode(), [id(c::MSG_BATTLE_STEP), c::BATTLE_STEP_CALC]);
+    }
+
+    #[test]
+    fn no_candidate_round_trips() {
+        let m = Message::decode(&[id(c::MSG_NO_CANDIDATE), 2]).unwrap();
+        assert_eq!(m, Message::NoCandidate { link: 2 });
+        assert_eq!(m.encode(), [id(c::MSG_NO_CANDIDATE), 2]);
     }
 
     #[test]

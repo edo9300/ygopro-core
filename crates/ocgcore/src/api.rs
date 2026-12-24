@@ -2797,6 +2797,55 @@ impl Duel {
         Duel::matching_candidates(self, player, location1, location2)
     }
 
+    /// Fork extension (md, `MSG_NO_CANDIDATE`): a matching query over `player`'s hand alone
+    /// found `found` of the `wanted` cards, its filter being given `args`. A Special Summon
+    /// search passes the summoning effect to its filter (`IsCanBeSpecialSummoned(e, ..)`); a
+    /// cost, Set or Normal Summon search does not. Reports the resolving link once, when that
+    /// search came up short and `player` could otherwise have Special Summoned.
+    pub(crate) fn script_note_hand_search(
+        &mut self,
+        player: u8,
+        location1: u16,
+        location2: u16,
+        found: usize,
+        wanted: usize,
+        args: &[crate::ids::EffectId],
+    ) {
+        use crate::types::constants as c;
+        if found >= wanted
+            || u64::from(location1) != c::LOCATION_HAND
+            || location2 != 0
+            || player > 1
+            || !self.core.chains.chain_solving
+        {
+            return;
+        }
+        let Some(link) = self.core.chains.current_chain.last() else {
+            return;
+        };
+        let (effect, chain_id, count) = (link.triggering_effect, link.chain_id, link.chain_count);
+        if !args.contains(&effect)
+            || self.core.no_candidate_sent == Some(chain_id)
+            || !self.player_can_spsummon_any(player)
+            || self
+                .script_useable_count(
+                    player,
+                    c::LOCATION_MZONE as u8,
+                    player,
+                    crate::zones::LOCATION_REASON_TOFIELD,
+                    0xff,
+                )
+                .0
+                <= 0
+        {
+            return;
+        }
+        self.core.no_candidate_sent = Some(chain_id);
+        emit!(self, |w| {
+            w.u8(c::MSG_NO_CANDIDATE as u8).u8(count);
+        });
+    }
+
     pub(crate) fn script_field_card_at(
         &self,
         player: u8,

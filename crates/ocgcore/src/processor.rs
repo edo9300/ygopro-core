@@ -1467,6 +1467,9 @@ pub(crate) struct Core {
     pub(crate) reserved_step: u16,
     pub(crate) phase_action: bool,
     pub(crate) current_player: Option<Player>,
+    /// Fork extension (md): the `chain_id` of the solving link `MSG_NO_CANDIDATE` has reported,
+    /// cleared when the link finishes.
+    pub(crate) no_candidate_sent: Option<u16>,
     /// Upstream: `core.reason_effect`, `core.reason_player` (`PLAYER_NONE` when none).
     pub(crate) reason_effect: Option<crate::ids::EffectId>,
     pub(crate) reason_player: u8,
