@@ -7512,7 +7512,13 @@ impl Duel {
     /// locations it ranges over. Duel effects without a reset (scripts' global checks) are not listed.
     pub fn query_player_effects(&mut self) -> Vec<PlayerEffect> {
         let fe = &self.field.effects;
-        let mut ids: Vec<crate::ids::EffectId> = fe.aura.0.iter().chain(&fe.continuous.0).map(|x| x.1).collect();
+        let mut ids: Vec<crate::ids::EffectId> = fe
+            .aura
+            .0
+            .iter()
+            .chain(&fe.continuous.0)
+            .map(|x| x.1)
+            .collect();
         ids.sort_by_key(|e| self.effects[e.0 as usize].id);
         let mut out: Vec<PlayerEffect> = Vec::new();
         for e in ids {
