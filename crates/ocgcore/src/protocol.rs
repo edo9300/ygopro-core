@@ -846,11 +846,18 @@ impl Response {
 }
 
 impl Duel {
-    /// Runs the duel until a player must answer or the duel ends, returning the events and the question.
+    /// Runs the duel until a player must answer or the duel ends, returning the events and the question. While that
+    /// question is unanswered, calling this again returns it again, with no events, and does not run the duel.
     ///
     /// # Errors
     /// [`EngineError::Protocol`] if the processor's output cannot be represented.
     pub fn next(&mut self) -> Result<Progress, EngineError> {
+        if let (None, Some(request)) = (&self.error, &self.pending_request) {
+            return Ok(Progress::Prompt {
+                events: Vec::new(),
+                request: request.clone(),
+            });
+        }
         let mut events = Vec::new();
         loop {
             match self.advance_inner().map_err(EngineError::Unsupported)? {
@@ -891,7 +898,6 @@ impl Duel {
             .as_ref()
             .ok_or(InvalidResponse::NoRequest)?
             .encode(response)?;
-        self.pending_request = None;
         self.push_response(&bytes);
         Ok(())
     }
@@ -1050,5 +1056,114 @@ mod tests {
         }
         let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).build().unwrap();
         assert_eq!(d.answer(&Response::Pass), Err(InvalidResponse::NoRequest));
+    }
+
+    /// A duel stopped at an optional chain prompt: player 0 has a Set Trap that can be activated at any time.
+    fn duel_at_a_chain_prompt() -> (Duel, Request) {
+        use crate::api::{CardData, Host, NewCard};
+        use crate::types::{Location, Player, Position};
+        struct OneTrap;
+        impl Host for OneTrap {
+            fn card_data(&mut self, code: u32) -> Option<CardData> {
+                Some(CardData {
+                    code,
+                    card_type: if code == 2 { 0x4 } else { 0x11 },
+                    ..CardData::default()
+                })
+            }
+            fn load_script(&mut self, name: &str) -> Option<std::borrow::Cow<'_, [u8]>> {
+                (name == "c2.lua").then_some(std::borrow::Cow::Borrowed(
+                    b"function c2.initial_effect(c)
+                        local e = Effect.CreateEffect(c)
+                        e:SetType(0x10)
+                        e:SetCode(1002)
+                        c:RegisterEffect(e)
+                    end",
+                ))
+            }
+        }
+        let card = |player, code, location| NewCard {
+            team: player,
+            duelist: 0,
+            controller: player,
+            code,
+            location,
+            sequence: 0,
+            position: Position::FACEDOWN_DEFENSE,
+        };
+        let mut b =
+            Duel::builder(OneTrap)
+                .seed([1, 2, 3, 4])
+                .card(card(Player::One, 2, Location::SZONE));
+        for player in [Player::One, Player::Two] {
+            for _ in 0..10 {
+                b = b.card(card(player, 1, Location::DECK));
+            }
+        }
+        let mut d = b.build().unwrap();
+        d.start();
+        let Progress::Prompt { request, .. } = d.next().unwrap() else {
+            panic!("the duel ended")
+        };
+        let Shape::Chain { .. } = request.shape else {
+            panic!("not a chain prompt: {request:?}")
+        };
+        (d, request)
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn next_repeats_an_unanswered_request_without_running_the_duel() {
+        let (mut d, request) = duel_at_a_chain_prompt();
+        for _ in 0..2 {
+            let again = d.next().unwrap();
+            assert_eq!(
+                again,
+                Progress::Prompt {
+                    events: vec![],
+                    request: request.clone()
+                }
+            );
+        }
+        d.answer(&Response::Pass).unwrap();
+        let Progress::Prompt {
+            request: after_pass,
+            ..
+        } = d.next().unwrap()
+        else {
+            panic!("the duel ended")
+        };
+        assert_ne!(after_pass, request, "an answered duel goes on");
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn next_goes_on_after_a_raw_response_or_a_raw_process() {
+        let (mut d, request) = duel_at_a_chain_prompt();
+        // an index out of range: the processor refuses it and asks again
+        d.respond(&9i32.to_le_bytes());
+        assert_eq!(d.pending_request(), None);
+        assert_eq!(
+            d.next().unwrap(),
+            Progress::Prompt {
+                events: vec![Message::Retry],
+                request: request.clone()
+            }
+        );
+        d.respond(&(-1i32).to_le_bytes());
+        let Progress::Prompt { request: raw, .. } = d.next().unwrap() else {
+            panic!("the duel ended")
+        };
+        assert_ne!(raw, request);
+
+        let (mut d, _) = duel_at_a_chain_prompt();
+        d.process();
+        assert_eq!(d.pending_request(), None, "the duel has left that prompt");
     }
 }

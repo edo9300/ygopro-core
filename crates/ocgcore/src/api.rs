@@ -374,7 +374,7 @@ pub struct Duel {
     pub(crate) error: Option<DuelError>,
     /// The calls that made this duel (see [`crate::record`]).
     pub(crate) record: crate::record::DuelRecord,
-    /// The typed request `next` returned and `answer` has not consumed.
+    /// The typed request `next` returned, until a response (typed or raw) is given or the processor runs on.
     pub(crate) pending_request: Option<crate::protocol::Request>,
     /// The last request `next` returned, kept after it is answered: a `Retry` repeats it.
     pub(crate) last_request: Option<crate::protocol::Request>,

@@ -1524,6 +1524,8 @@ impl Duel {
         if let Some(e) = &self.error {
             return Err(e.clone());
         }
+        // running on leaves the prompt `next` returned, answered or not
+        self.pending_request = None;
         let status = self.process_checked();
         match &self.error {
             Some(e) => Err(e.clone()),
@@ -1726,6 +1728,7 @@ impl Duel {
         self.record
             .inputs
             .push(crate::record::Input::Respond(bytes.to_vec()));
+        self.pending_request = None;
         self.returns = bytes.to_vec();
     }
 
