@@ -159,6 +159,29 @@ pub struct StatChange {
 /// Receives [`StatChange`]s. See [`Duel::set_stat_change_handler`].
 pub type StatChangeHandler = Box<dyn FnMut(&StatChange)>;
 
+/// The Monster or Spell & Trap Zones of a team as they are at a message boundary (fork extension, md A11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardState {
+    /// As [`StatChange::msg_serial`]: the state held before this message.
+    pub msg_serial: u32,
+    /// The team (0 or 1).
+    pub team: u8,
+    /// `LOCATION_MZONE` or `LOCATION_SZONE`.
+    pub location: u32,
+    /// The [`Duel::query_location`] bytes of the location with the handler's flags.
+    pub data: Vec<u8>,
+}
+
+/// Receives [`CardState`]s. See [`Duel::set_card_state_handler`].
+pub type CardStateHandler = Box<dyn FnMut(&CardState)>;
+
+/// The host's card state subscription: the query flags, the handler and the bytes last reported per team and zone kind.
+pub(crate) struct CardStateHook {
+    flags: u32,
+    handler: CardStateHandler,
+    seen: [[Vec<u8>; 2]; 2],
+}
+
 /// The bits of `QUERY_EFFECT_FLAGS` (fork extension, md A9): the md client's card info status icons
 /// (`CardInfoBase.InitStatueIconTable`), each named after its text. See `Duel::query_effect_flags`.
 pub mod card_flags {
@@ -322,6 +345,7 @@ impl DuelBuilder {
             out_generated: 0,
             msg_serial: 0,
             stat_handler: None,
+            state_hook: None,
             in_stat_report: false,
             returns: Vec::new(),
             return_cards: crate::processor::ReturnCards::default(),
@@ -394,6 +418,8 @@ pub struct Duel {
     pub(crate) msg_serial: u32,
     /// Upstream (fork): `duel::stat_change_callback`.
     pub(crate) stat_handler: Option<StatChangeHandler>,
+    /// Fork extension, md A11: the card state subscription.
+    pub(crate) state_hook: Option<CardStateHook>,
     /// Upstream (fork): `duel::in_stat_report`.
     pub(crate) in_stat_report: bool,
     /// The latest response. Upstream: `field::returns`.
@@ -7425,14 +7451,56 @@ impl Duel {
         self.stat_handler = handler;
     }
 
+    /// Installs (or removes) the card state handler (fork extension, md A11: the md client's `CardUpdate` refresh, which
+    /// reads the engine's state at the point the record is pushed).
+    ///
+    /// At the same points as the stat-change handler, each team's Monster and Spell & Trap Zones are queried with `flags` and
+    /// reported when the bytes differ from the last report (the first report of each is unconditional). No duel state changes.
+    pub fn set_card_state_handler(&mut self, flags: u32, handler: Option<CardStateHandler>) {
+        self.state_hook = handler.map(|handler| CardStateHook {
+            flags,
+            handler,
+            seen: Default::default(),
+        });
+    }
+
+    /// The card state half of [`Self::report_stat_changes`].
+    fn report_card_states(&mut self) {
+        let Some(mut hook) = self.state_hook.take() else {
+            return;
+        };
+        for team in 0..2u8 {
+            for (i, location) in [c::LOCATION_MZONE, c::LOCATION_SZONE]
+                .into_iter()
+                .enumerate()
+            {
+                #[allow(clippy::cast_possible_truncation)]
+                let location = location as u32;
+                let data = self.query_location(team, location, hook.flags);
+                let seen = &mut hook.seen[usize::from(team)][i];
+                if *seen != data {
+                    seen.clone_from(&data);
+                    (hook.handler)(&CardState {
+                        msg_serial: self.msg_serial,
+                        team,
+                        location,
+                        data,
+                    });
+                }
+            }
+        }
+        self.state_hook = Some(hook);
+    }
+
     /// Upstream (fork): `duel::report_stat_changes`.
     pub(crate) fn report_stat_changes(&mut self) {
-        if self.stat_handler.is_none() || self.in_stat_report {
+        if (self.stat_handler.is_none() && self.state_hook.is_none()) || self.in_stat_report {
             return;
         }
         self.in_stat_report = true; // get_attack() may run Lua that creates messages
         let mut changes = Vec::new();
-        for p in 0..2usize {
+        let players = if self.stat_handler.is_some() { 2 } else { 0 };
+        for p in 0..players {
             for seq in 0..self.field.players[p].mzone.len() {
                 let Some(id) = self.field.players[p].mzone[seq] else {
                     continue;
@@ -7467,6 +7535,7 @@ impl Duel {
                 handler(change);
             }
         }
+        self.report_card_states();
         self.in_stat_report = false;
     }
 
