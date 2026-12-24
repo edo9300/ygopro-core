@@ -333,20 +333,50 @@ impl Duel {
                 };
             let retval = self.effect_get_values(proc, Some(target), &[]);
             let zone = retval.get(1).map_or(0xff, |&v| v as u32);
-            let mut place = self.place_now(
-                target,
-                player,
-                targetplayer,
-                MZONE,
-                zone,
-                LOCATION_REASON_SPSUMMON,
-                false,
-                true,
-                0,
-            )?;
-            if runs_code {
-                place.kind = HandPlaceKind::Current;
-            }
+            let mut at = |freed| {
+                self.place_now(
+                    target,
+                    player,
+                    targetplayer,
+                    MZONE,
+                    zone,
+                    LOCATION_REASON_SPSUMMON,
+                    false,
+                    true,
+                    freed,
+                )
+            };
+            let place = match at(0) {
+                Some(mut place) => {
+                    if runs_code {
+                        place.kind = HandPlaceKind::Current;
+                    }
+                    place
+                }
+                // No zone is usable now, yet the command is offered: the procedure's script makes a monster leave
+                // first (it Tributes, as Lava Golem). Which ones is decided inside it, so every occupied Main Monster
+                // Zone of that player is offered.
+                None => {
+                    let freed = self.field.players[usize::from(targetplayer.id())]
+                        .mzone
+                        .iter()
+                        .take(5)
+                        .enumerate()
+                        .filter(|(_, id)| id.is_some())
+                        .fold(0u32, |m, (seq, _)| m | 1 << seq);
+                    self.place_now(
+                        target,
+                        player,
+                        targetplayer,
+                        MZONE,
+                        zone,
+                        LOCATION_REASON_SPSUMMON,
+                        false,
+                        true,
+                        freed,
+                    )?
+                }
+            };
             paths.push(place);
         }
         combine(paths)
