@@ -289,6 +289,14 @@ const V3_EQUIP_CODES: [u64; 12] = [
     c::EFFECT_MUST_ATTACK,
 ];
 
+/// Continuous field effects that decide a coin toss or a dice roll: read by the `TossCoin` and `TossDice` units.
+const TOSS_CODES: [u64; 4] = [
+    c::EFFECT_TOSS_COIN_REPLACE,
+    c::EFFECT_TOSS_DICE_REPLACE,
+    c::EFFECT_TOSS_COIN_CHOOSE,
+    c::EFFECT_TOSS_DICE_CHOOSE,
+];
+
 /// Continuous field effects that replace a cost: `EFFECT_OVERLAY_REMOVE_REPLACE` (`RemoveOverlay`) and `EFFECT_LPCOST_REPLACE` (`PayLPCost`, `check_lp_cost`).
 const REPLACE_COST_CODES: [u64; 2] = [c::EFFECT_OVERLAY_REMOVE_REPLACE, c::EFFECT_LPCOST_REPLACE];
 
@@ -1326,6 +1334,7 @@ impl<'a> Gate<'a> {
                     && (CONTINUOUS_EVENTS.contains(&u64::from(d.code))
                         || u64::from(d.code) == c::EVENT_FREE_CHAIN
                         || REPLACE_COST_CODES.contains(&u64::from(d.code))
+                        || TOSS_CODES.contains(&u64::from(d.code))
                         || self.counter_event()
                         || self.rcounter_replace()
                         || self.custom_event()
@@ -1352,6 +1361,7 @@ impl<'a> Gate<'a> {
                 || u64::from(d.code) == c::EFFECT_SEND_REPLACE
                 || u64::from(d.code) == c::EFFECT_RELEASE_REPLACE
                 || REPLACE_COST_CODES.contains(&u64::from(d.code))
+                || TOSS_CODES.contains(&u64::from(d.code))
                 || self.counter_event()
                 || self.rcounter_replace()
                 || self.custom_event()

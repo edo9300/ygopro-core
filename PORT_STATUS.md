@@ -664,7 +664,7 @@ Oracle scenario `card_counters_are_permitted_limited_and_added` (limit, singly, 
 ## Duel.TossCoin / TossDice / GetCoinResult / GetDiceResult
 
 - New units `TossCoin` and `TossDice` (MSG_TOSS_COIN/DICE, `EVENT_TOSS_*_NEGATE` then `EVENT_TOSS_*`), `Core.coin_results` / `dice_results`. Oracle scenario `toss_coin_and_dice_roll_and_report` matches frames, logs and the random sequence, including the count clamp (coins > 5) and the invalid-player/zero-count early returns.
-- `EFFECT_TOSS_COIN/DICE_REPLACE/CHOOSE` effects assert (not ported); `SetCoinResult` / `SetDiceResult` are still unported.
+- `EFFECT_TOSS_COIN/DICE_REPLACE` and `_CHOOSE` effects are ported from `field::process(Processors::TossCoin&)` / `TossDice&` (unit tests `toss_tests` in `processor/ops.rs`; written after the oracle was removed, so not oracle-checked). A replaced toss sends no message, raises no event and draws no random number; a chosen one is reported like a toss.
 - Duel is now 113/242; the port is still unfinished.
 
 ## Duel.RaiseEvent / RaiseSingleEvent / CheckEvent; custom events

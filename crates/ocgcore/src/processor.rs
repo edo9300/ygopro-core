@@ -951,6 +951,11 @@ steps! {
 }
 
 steps! {
+    /// `TossCoin` and `TossDice`. `Chosen` follows `Toss` when an effect chose the results; it then goes to `Settle`.
+    TossStep { Toss, Settle, Chosen }
+}
+
+steps! {
     /// `ChangePosition`.
     ChangePosStep { Filter, Ask, Collect, Repeat, Apply, Finish }
 }
@@ -1986,7 +1991,7 @@ impl Duel {
                 *reason_player,
                 *player,
                 *count,
-                Stage::at(step),
+                TossStep::at(step),
             ),
             Unit::TossDice {
                 reason_effect,
@@ -2000,7 +2005,7 @@ impl Duel {
                 *player,
                 *count1,
                 *count2,
-                Stage::at(step),
+                TossStep::at(step),
             ),
             Unit::SortDeck {
                 sort_player,

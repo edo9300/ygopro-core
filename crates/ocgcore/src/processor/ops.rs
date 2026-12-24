@@ -5,8 +5,8 @@
 
 use super::{
     emit, timing, EquipStep, Flow, FusionState, MoveToFieldStep, PromptState, RemoveOverlayStep,
-    RpsState, SelectReleaseStep, SortChainState, SpellSetGroupStep, SpellSetStep, Stage, Unit,
-    XyzOverlayStep,
+    RpsState, SelectReleaseStep, SortChainState, SpellSetGroupStep, SpellSetStep, Stage, TossStep,
+    Unit, XyzOverlayStep,
 };
 use crate::api::Duel;
 use crate::card::CardId;
@@ -503,46 +503,125 @@ impl Duel {
         self.place_card_z(player, id, location, sequence, pzone)
     }
 
-    /// Upstream: `field::process(Processors::TossCoin&)` without replace/choose effects (those assert).
+    /// The first `code` effect (`EFFECT_TOSS_*_REPLACE` / `_CHOOSE`) that can apply to the toss `evt`, with its player.
+    /// The effects after it are not asked.
+    fn toss_effect(
+        &mut self,
+        code: u64,
+        evt: &crate::chain::TEvent,
+    ) -> Option<(crate::ids::EffectId, u8)> {
+        for e in self.field.effects.continuous.range(code as u32) {
+            let player = self.effect_handler_player(e);
+            if self.effect_is_activateable(e, player, evt, [false; 5]) {
+                return Some((e, player));
+            }
+        }
+        None
+    }
+
+    /// `MSG_TOSS_COIN` for the stored results, then the window in which the toss can be negated or redone.
+    fn report_coins(&mut self, re: Option<crate::ids::EffectId>, rp: u8, player: u8, count: u8) {
+        // (a toss made by the choosing effect's own operation can leave another number of results)
+        let mut results = self.core.selection.coin_results.clone();
+        results.resize(usize::from(count), false);
+        emit!(self, |w| {
+            w.u8(c::MSG_TOSS_COIN as u8).u8(player).u8(count);
+            for r in &results {
+                w.u8(u8::from(*r));
+            }
+        });
+        self.raise_event(
+            None,
+            c::EVENT_TOSS_COIN_NEGATE as u32,
+            re,
+            0,
+            rp,
+            player,
+            u32::from(count),
+        );
+        self.process_instant_event();
+    }
+
+    /// `MSG_TOSS_DICE` for the stored results (one per player who rolls), then the window in which the roll can be
+    /// negated or redone.
+    fn report_dice(
+        &mut self,
+        re: Option<crate::ids::EffectId>,
+        rp: u8,
+        player: u8,
+        count1: u8,
+        value: u32,
+    ) {
+        // (a roll made by the choosing effect's own operation can leave another number of results)
+        let mut results = self.core.selection.dice_results.clone();
+        results.resize(usize::from(count1) + (value >> 16) as usize, 0);
+        let (first, second) = results.split_at(usize::from(count1));
+        emit!(self, |w| {
+            w.u8(c::MSG_TOSS_DICE as u8).u8(player).u8(count1);
+            for r in first {
+                w.u8(*r);
+            }
+        });
+        if !second.is_empty() {
+            emit!(self, |w| {
+                w.u8(c::MSG_TOSS_DICE as u8)
+                    .u8(1 - player)
+                    .u8(second.len() as u8);
+                for r in second {
+                    w.u8(*r);
+                }
+            });
+        }
+        self.raise_event(
+            None,
+            c::EVENT_TOSS_DICE_NEGATE as u32,
+            re,
+            0,
+            rp,
+            player,
+            value,
+        );
+        self.process_instant_event();
+    }
+
+    /// Upstream: `field::process(Processors::TossCoin&)`.
     pub(super) fn toss_coin(
         &mut self,
         re: Option<crate::ids::EffectId>,
         rp: u8,
         player: u8,
         count: u8,
-        stage: Stage,
+        step: TossStep,
     ) -> Flow {
-        match stage {
-            Stage::Run => {
+        match step {
+            TossStep::Toss => {
+                let evt = crate::chain::TEvent {
+                    event_player: player,
+                    event_value: u32::from(count),
+                    reason_effect: re,
+                    reason_player: rp,
+                    ..Default::default()
+                };
                 self.core.selection.coin_results.clear();
-                let ce = &self.field.effects.continuous;
-                let plain = ce.range(c::EFFECT_TOSS_COIN_REPLACE as u32).is_empty()
-                    && ce.range(c::EFFECT_TOSS_COIN_CHOOSE as u32).is_empty();
-                self.require(plain, "coin toss replace/choose effects are not ported yet");
-                let mut results = Vec::with_capacity(usize::from(count));
-                for _ in 0..count {
-                    results.push(self.rng.next_in_range(0, 1) != 0);
+                // the effect's operation sets the results (`Duel.SetCoinResult`), which must be there to be set
+                if let Some((e, p)) = self.toss_effect(c::EFFECT_TOSS_COIN_REPLACE, &evt) {
+                    self.core.selection.coin_results = vec![false; usize::from(count)];
+                    self.solve_continuous_effect(p, e, evt);
+                    return Flow::Done;
                 }
-                emit!(self, |w| {
-                    w.u8(c::MSG_TOSS_COIN as u8).u8(player).u8(count);
-                    for r in &results {
-                        w.u8(u8::from(*r));
-                    }
-                });
-                self.core.selection.coin_results = results;
-                self.raise_event(
-                    None,
-                    c::EVENT_TOSS_COIN_NEGATE as u32,
-                    re,
-                    0,
-                    rp,
-                    player,
-                    u32::from(count),
-                );
-                self.process_instant_event();
+                if let Some((e, p)) = self.toss_effect(c::EFFECT_TOSS_COIN_CHOOSE, &evt) {
+                    self.core.selection.coin_results = vec![false; usize::from(count)];
+                    self.solve_continuous_effect(p, e, evt);
+                    return Flow::goto(TossStep::Chosen);
+                }
+                for _ in 0..count {
+                    let heads = self.rng.next_in_range(0, 1) != 0;
+                    self.core.selection.coin_results.push(heads);
+                }
+                self.report_coins(re, rp, player, count);
                 Flow::Next
             }
-            Stage::Settle => {
+            TossStep::Settle => {
                 let heads = self
                     .core
                     .selection
@@ -563,10 +642,14 @@ impl Duel {
                 self.process_instant_event();
                 Flow::Done
             }
+            TossStep::Chosen => {
+                self.report_coins(re, rp, player, count);
+                Flow::goto(TossStep::Settle)
+            }
         }
     }
 
-    /// Upstream: `field::process(Processors::TossDice&)` without replace/choose effects (those assert).
+    /// Upstream: `field::process(Processors::TossDice&)`.
     pub(super) fn toss_dice(
         &mut self,
         re: Option<crate::ids::EffectId>,
@@ -574,56 +657,45 @@ impl Duel {
         player: u8,
         count1: u8,
         count2: u8,
-        stage: Stage,
+        step: TossStep,
     ) -> Flow {
         let value = u32::from(count1) + (u32::from(count2) << 16);
-        match stage {
-            Stage::Run => {
+        let count = usize::from(count1) + usize::from(count2);
+        match step {
+            TossStep::Toss => {
+                let evt = crate::chain::TEvent {
+                    event_player: player,
+                    event_value: value,
+                    reason_effect: re,
+                    reason_player: rp,
+                    ..Default::default()
+                };
                 self.core.selection.dice_results.clear();
-                let ce = &self.field.effects.continuous;
-                let plain = ce.range(c::EFFECT_TOSS_DICE_REPLACE as u32).is_empty()
-                    && ce.range(c::EFFECT_TOSS_DICE_CHOOSE as u32).is_empty();
-                self.require(plain, "dice toss replace/choose effects are not ported yet");
-                let mut first = Vec::new();
-                for _ in 0..count1 {
-                    first.push(self.rng.next_in_range(1, 6) as u8);
+                if let Some((e, p)) = self.toss_effect(c::EFFECT_TOSS_DICE_REPLACE, &evt) {
+                    self.core.selection.dice_results = vec![0; count];
+                    self.solve_continuous_effect(p, e, evt);
+                    return Flow::Done;
                 }
-                emit!(self, |w| {
-                    w.u8(c::MSG_TOSS_DICE as u8).u8(player).u8(count1);
-                    for r in &first {
-                        w.u8(*r);
-                    }
-                });
-                self.core.selection.dice_results = first;
-                if count2 > 0 {
-                    let mut second = Vec::new();
-                    for _ in 0..count2 {
-                        second.push(self.rng.next_in_range(1, 6) as u8);
-                    }
-                    emit!(self, |w| {
-                        w.u8(c::MSG_TOSS_DICE as u8).u8(1 - player).u8(count2);
-                        for r in &second {
-                            w.u8(*r);
-                        }
-                    });
-                    self.core.selection.dice_results.extend(second);
+                if let Some((e, p)) = self.toss_effect(c::EFFECT_TOSS_DICE_CHOOSE, &evt) {
+                    self.core.selection.dice_results = vec![0; count];
+                    self.solve_continuous_effect(p, e, evt);
+                    return Flow::goto(TossStep::Chosen);
                 }
-                self.raise_event(
-                    None,
-                    c::EVENT_TOSS_DICE_NEGATE as u32,
-                    re,
-                    0,
-                    rp,
-                    player,
-                    value,
-                );
-                self.process_instant_event();
+                for _ in 0..count {
+                    let pips = self.rng.next_in_range(1, 6) as u8;
+                    self.core.selection.dice_results.push(pips);
+                }
+                self.report_dice(re, rp, player, count1, value);
                 Flow::Next
             }
-            Stage::Settle => {
+            TossStep::Settle => {
                 self.raise_event(None, c::EVENT_TOSS_DICE as u32, re, 0, rp, player, value);
                 self.process_instant_event();
                 Flow::Done
+            }
+            TossStep::Chosen => {
+                self.report_dice(re, rp, player, count1, value);
+                Flow::goto(TossStep::Settle)
             }
         }
     }
@@ -3134,4 +3206,243 @@ pub(crate) fn symbolic_destination(dest: u64, zone: u32) -> Option<(u8, u32, boo
     }
     let location = (dest & 0xff) as u8;
     (location == MZONE || location == SZONE).then_some((location, zone, pzone))
+}
+
+#[cfg(test)]
+mod toss_tests {
+    use crate::api::{CardData, Duel, DuelError, Host, PlayerConfig};
+    use crate::types::constants as c;
+    use crate::types::Player;
+    use std::borrow::Cow;
+
+    struct NoHost;
+    impl Host for NoHost {
+        fn card_data(&mut self, _: u32) -> Option<CardData> {
+            None
+        }
+        fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+            None
+        }
+    }
+
+    /// Runs `body` as the operation of a global effect at the start of a duel, after `setup`. `on(code, condition, operation)`
+    /// registers a global continuous effect; every coin and dice event adds its digit to `order` (1 the coin
+    /// negate window, 2 the coin event, 3 and 4 the same for dice). Returns the duel and its `MSG_TOSS_*` frames.
+    fn toss(setup: &str, body: &str) -> (Duel, Vec<Vec<u8>>) {
+        let config = PlayerConfig {
+            life_points: 8000,
+            starting_draw: 0,
+            draw_per_turn: 0,
+        };
+        let mut d = Duel::builder(NoHost)
+            .seed([1, 2, 3, 4])
+            .player(Player::One, config)
+            .player(Player::Two, config)
+            .build()
+            .unwrap();
+        let mut src = format!(
+            "order, value = 0, 0
+             function on(code, condition, operation)
+                 local e = Effect.GlobalEffect(); e:SetType({}); e:SetCode(code)
+                 if condition then e:SetCondition(condition) end
+                 e:SetOperation(operation)
+                 Duel.RegisterEffect(e, 0)
+             end\n",
+            c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+        );
+        for (digit, code) in [
+            (1, c::EVENT_TOSS_COIN_NEGATE),
+            (2, c::EVENT_TOSS_COIN),
+            (3, c::EVENT_TOSS_DICE_NEGATE),
+            (4, c::EVENT_TOSS_DICE),
+        ] {
+            src += &format!(
+                "on({code}, nil, function(e, tp, eg, ep, ev) order, value = order * 10 + {digit}, ev end)\n"
+            );
+        }
+        src += &format!(
+            "{setup}\non({}, nil, function() {body} end)",
+            c::EVENT_STARTUP
+        );
+        assert!(d.load_script("=t", src.as_bytes()));
+        d.start();
+        let mut tosses = Vec::new();
+        for _ in 0..100 {
+            let status = d.process();
+            for f in crate::wire::frames(&d.take_messages()).unwrap() {
+                if [c::MSG_TOSS_COIN as u8, c::MSG_TOSS_DICE as u8].contains(&f[0]) {
+                    tosses.push(f.to_vec());
+                }
+            }
+            if status != crate::Status::Continue {
+                break;
+            }
+        }
+        assert_eq!(d.error(), None::<&DuelError>);
+        (d, tosses)
+    }
+
+    const COIN: u8 = c::MSG_TOSS_COIN as u8;
+    const DICE: u8 = c::MSG_TOSS_DICE as u8;
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_chosen_coin_toss_is_reported_like_a_toss() {
+        let (mut d, tosses) = toss(
+            &format!(
+                "on({}, function(e, tp, eg, ep, ev) seen = ep * 10 + ev; return true end,
+                    function() Duel.SetCoinResult(1, 0, 1) end)",
+                c::EFFECT_TOSS_COIN_CHOOSE
+            ),
+            "local a, b, c = Duel.TossCoin(1, 3); got = a * 100 + b * 10 + c",
+        );
+        assert_eq!(tosses, [[COIN, 1, 3, 1, 0, 1]]);
+        assert_eq!(d.script_global_integer("got"), Some(101));
+        assert_eq!(
+            d.script_global_integer("seen"),
+            Some(13),
+            "player 1, 3 coins"
+        );
+        assert_eq!(d.script_global_integer("order"), Some(12));
+        let value = (1 << 16) | (2 << 8) | 3;
+        assert_eq!(
+            d.script_global_integer("value"),
+            Some(value),
+            "tails, heads, count"
+        );
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_chosen_dice_roll_is_reported_for_both_players() {
+        let (mut d, tosses) = toss(
+            &format!(
+                "on({}, function(e, tp, eg, ep, ev) seen = ev; return true end,
+                    function() Duel.SetDiceResult(6, 5, 1) end)",
+                c::EFFECT_TOSS_DICE_CHOOSE
+            ),
+            "local a, b, c = Duel.TossDice(1, 2, 1); got = a * 100 + b * 10 + c",
+        );
+        assert_eq!(tosses, [vec![DICE, 1, 2, 6, 5], vec![DICE, 0, 1, 1]]);
+        assert_eq!(d.script_global_integer("got"), Some(651));
+        assert_eq!(d.script_global_integer("seen"), Some(2 + (1 << 16)));
+        assert_eq!(d.script_global_integer("order"), Some(34));
+        assert_eq!(d.script_global_integer("value"), Some(2 + (1 << 16)));
+    }
+
+    /// A replaced toss reports nothing, raises nothing and leaves the random sequence alone: the next toss is the one a
+    /// duel without the effect makes first.
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_replaced_toss_is_silent_and_draws_no_random_number() {
+        let (_, plain_coins) = toss("", "Duel.TossCoin(0, 5)");
+        let (mut d, tosses) = toss(
+            &format!(
+                "on({}, function() return not done end, function() done = true; Duel.SetCoinResult(0, 1) end)",
+                c::EFFECT_TOSS_COIN_REPLACE
+            ),
+            "local a, b = Duel.TossCoin(0, 2); got, silent = a * 10 + b, order; Duel.TossCoin(0, 5)",
+        );
+        assert_eq!(d.script_global_integer("got"), Some(1));
+        assert_eq!(d.script_global_integer("silent"), Some(0));
+        assert_eq!(d.script_global_integer("order"), Some(12));
+        assert_eq!(tosses, plain_coins);
+
+        let (_, plain_dice) = toss("", "Duel.TossDice(0, 3, 2)");
+        let (mut d, tosses) = toss(
+            &format!(
+                "on({}, function() return not done end, function() done = true; Duel.SetDiceResult(3, 4) end)",
+                c::EFFECT_TOSS_DICE_REPLACE
+            ),
+            "local a, b = Duel.TossDice(0, 1, 1); got, silent = a * 10 + b, order; Duel.TossDice(0, 3, 2)",
+        );
+        assert_eq!(d.script_global_integer("got"), Some(34));
+        assert_eq!(d.script_global_integer("silent"), Some(0));
+        assert_eq!(d.script_global_integer("order"), Some(34));
+        assert_eq!(tosses, plain_dice);
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn an_effect_whose_condition_fails_leaves_the_toss_random() {
+        let body = "Duel.TossCoin(0, 5); Duel.TossDice(0, 3, 2)";
+        let (_, plain) = toss("", body);
+        assert_eq!(plain.len(), 3);
+        let off = [
+            c::EFFECT_TOSS_COIN_REPLACE,
+            c::EFFECT_TOSS_COIN_CHOOSE,
+            c::EFFECT_TOSS_DICE_REPLACE,
+            c::EFFECT_TOSS_DICE_CHOOSE,
+        ]
+        .map(|code| format!("on({code}, function() return false end, function() ran = 1 end)"))
+        .join("\n");
+        let (mut d, tosses) = toss(&off, body);
+        assert_eq!(tosses, plain);
+        assert_eq!(d.script_global_integer("order"), Some(1234));
+        assert_ne!(d.script_global_integer("ran"), Some(1));
+    }
+
+    /// A replacement goes before a choice, and only the first effect that can apply does.
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn one_effect_applies_and_a_replacement_goes_first() {
+        let (mut d, tosses) = toss(
+            &format!(
+                "ran = 0
+                 on({choose}, nil, function() ran = ran * 10 + 1 end)
+                 on({replace}, nil, function() ran = ran * 10 + 2; Duel.SetCoinResult(1) end)
+                 on({replace}, nil, function() ran = ran * 10 + 3 end)",
+                choose = c::EFFECT_TOSS_COIN_CHOOSE,
+                replace = c::EFFECT_TOSS_COIN_REPLACE,
+            ),
+            "got = Duel.TossCoin(0, 1)",
+        );
+        assert!(tosses.is_empty());
+        assert_eq!(d.script_global_integer("ran"), Some(2));
+        assert_eq!(d.script_global_integer("got"), Some(1));
+    }
+
+    /// The operation of a choosing effect may toss again, which leaves fewer results than the outer toss reports.
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_toss_inside_the_choice_does_not_break_the_report() {
+        let on = [
+            (c::EFFECT_TOSS_COIN_CHOOSE, "Duel.TossCoin(0, 1)"),
+            (c::EFFECT_TOSS_DICE_CHOOSE, "Duel.TossDice(0, 1)"),
+        ]
+        .map(|(code, again)| {
+            format!("on({code}, function() return not busy end, function() busy = true; {again}; busy = false end)")
+        })
+        .join("\n");
+        let (_, tosses) = toss(&on, "Duel.TossCoin(0, 3); Duel.TossDice(0, 2, 1)");
+        let shape: Vec<_> = tosses.iter().map(|f| (f[0], f[1], f[2], f.len())).collect();
+        assert_eq!(
+            shape,
+            [
+                (COIN, 0, 1, 4),
+                (COIN, 0, 3, 6),
+                (DICE, 0, 1, 4),
+                (DICE, 0, 2, 5),
+                (DICE, 1, 1, 4)
+            ]
+        );
+    }
 }
