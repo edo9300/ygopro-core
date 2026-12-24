@@ -931,6 +931,8 @@ mod place_check {
 
     /// The outcome key of a Battle Phase activation (its response kind, 0, is the idle Normal Summon's).
     const BATTLE_ACTIVATE: u32 = 100;
+    /// The outcome key of an Extra Deck card's Special Summon.
+    const EXTRA_SPSUMMON: u32 = 101;
 
     /// The (index, code, location) of every activation of an `MSG_SELECT_BATTLECMD` frame.
     fn battle_activations(f: &[u8]) -> Vec<(u32, u32, u8)> {
@@ -988,12 +990,15 @@ mod place_check {
                 s.asked.clear();
                 let player = frame[1];
                 for (kind, i, code, loc) in idle_commands(frame) {
-                    if loc != 2 {
-                        continue; // hand cards only (LOCATION_HAND)
+                    // hand cards (LOCATION_HAND), and the Extra Deck's Special Summons
+                    let extra = kind == 1 && loc == 0x40;
+                    if loc != 2 && !extra {
+                        continue;
                     }
                     let resp = (kind | i << 16) as i32;
                     let ans = d.query_hand_place(player, resp);
-                    s.asked.insert(resp, (kind, code, ans));
+                    let key = if extra { EXTRA_SPSUMMON } else { kind };
+                    s.asked.insert(resp, (key, code, ans));
                 }
             }
             if frame[0] == 10 {

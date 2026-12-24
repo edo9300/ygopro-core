@@ -1,4 +1,5 @@
-//! Fork extension (md A17): the place mask of a hand card's idle command before the command is chosen.
+//! Fork extension (md A17, A18): the place mask of a card's idle command before the command is chosen: a hand card's,
+//! and an Extra Deck card's Special Summon by procedure.
 //!
 //! The md client lights, while a hand card is dragged, the zones its command can use
 //! (`CommandZoneIconController.ActivateCommandAvailableZone`, `Engine.GetPosMaskOfThisHand`). The engine knows them only
@@ -70,7 +71,7 @@ impl Duel {
             }
             CMD_SPSUMMON => {
                 let target = *self.core.summoning.spsummonable.get(sel)?;
-                self.in_hand(target, player)
+                (self.in_hand(target, player) || self.in_extra(target, player))
                     .then(|| self.spsummon_place(target, player))
                     .flatten()
             }
@@ -89,6 +90,11 @@ impl Duel {
     fn in_hand(&self, target: CardId, player: Player) -> bool {
         let k = &self.cards[target.0 as usize];
         k.location == HAND && k.controller == Some(player)
+    }
+
+    fn in_extra(&self, target: CardId, player: Player) -> bool {
+        let k = &self.cards[target.0 as usize];
+        u64::from(k.location) == c::LOCATION_EXTRA && k.controller == Some(player)
     }
 
     /// The place step's flag for `target` as `move_to_field` would compute it now, or `None` where the step makes no
@@ -298,7 +304,9 @@ impl Duel {
         combine(vec![place])
     }
 
-    /// Special Summon by a procedure (`SpSummonRule`) of a hand card: the procedure's zone value, a rule summon.
+    /// Special Summon by a procedure (`SpSummonRule`) of a hand or Extra Deck card: the procedure's zone value, a rule
+    /// summon. From the Extra Deck the zones are those open to it now (the Extra Monster Zone rule is
+    /// `useable_count_fromex`'s); its materials' zones are not counted, so with none open there is no answer.
     fn spsummon_place(&mut self, target: CardId, player: Player) -> Option<HandPlace> {
         let saved = (
             self.core.selection.must_use_mats,
@@ -318,6 +326,7 @@ impl Duel {
             return None;
         }
         let costs = self.cost_operations(target, c::EFFECT_SPSUMMON_COST);
+        let from_extra = self.in_extra(target, player);
         let mut paths = Vec::new();
         for proc in eset {
             let d = &self.effects[proc.0 as usize];
@@ -333,20 +342,52 @@ impl Duel {
                 };
             let retval = self.effect_get_values(proc, Some(target), &[]);
             let zone = retval.get(1).map_or(0xff, |&v| v as u32);
-            let mut place = self.place_now(
-                target,
-                player,
-                targetplayer,
-                MZONE,
-                zone,
-                LOCATION_REASON_SPSUMMON,
-                false,
-                true,
-                0,
-            )?;
-            if runs_code {
-                place.kind = HandPlaceKind::Current;
-            }
+            let mut at = |freed| {
+                self.place_now(
+                    target,
+                    player,
+                    targetplayer,
+                    MZONE,
+                    zone,
+                    LOCATION_REASON_SPSUMMON,
+                    false,
+                    true,
+                    freed,
+                )
+            };
+            let place = match at(0) {
+                Some(mut place) => {
+                    if runs_code {
+                        place.kind = HandPlaceKind::Current;
+                    }
+                    place
+                }
+                // Materials leave first; which ones is the procedure's choice.
+                None if from_extra => return None,
+                // No zone is usable now, yet the command is offered: the procedure's script makes a monster leave
+                // first (it Tributes, as Lava Golem). Which ones is decided inside it, so every occupied Main Monster
+                // Zone of that player is offered.
+                None => {
+                    let freed = self.field.players[usize::from(targetplayer.id())]
+                        .mzone
+                        .iter()
+                        .take(5)
+                        .enumerate()
+                        .filter(|(_, id)| id.is_some())
+                        .fold(0u32, |m, (seq, _)| m | 1 << seq);
+                    self.place_now(
+                        target,
+                        player,
+                        targetplayer,
+                        MZONE,
+                        zone,
+                        LOCATION_REASON_SPSUMMON,
+                        false,
+                        true,
+                        freed,
+                    )?
+                }
+            };
             paths.push(place);
         }
         combine(paths)

@@ -159,6 +159,41 @@ pub struct StatChange {
 /// Receives [`StatChange`]s. See [`Duel::set_stat_change_handler`].
 pub type StatChangeHandler = Box<dyn FnMut(&StatChange)>;
 
+/// The Monster or Spell & Trap Zones of a team as they are at a message boundary (fork extension, md A11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardState {
+    /// As [`StatChange::msg_serial`]: the state held before this message.
+    pub msg_serial: u32,
+    /// The team (0 or 1).
+    pub team: u8,
+    /// `LOCATION_MZONE` or `LOCATION_SZONE`.
+    pub location: u32,
+    /// The [`Duel::query_location`] bytes of the location with the handler's flags.
+    pub data: Vec<u8>,
+}
+
+/// Receives [`CardState`]s. See [`Duel::set_card_state_handler`].
+pub type CardStateHandler = Box<dyn FnMut(&CardState)>;
+
+/// The host's card state subscription: the query flags, the handler and the bytes last reported per team and zone kind.
+pub(crate) struct CardStateHook {
+    flags: u32,
+    handler: CardStateHandler,
+    seen: [[Vec<u8>; 2]; 2],
+}
+
+/// A card's effect on a player that is active now (fork extension, md client's attached effect list:
+/// [`Duel::query_player_effects`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerEffect {
+    /// The code of the card the effect belongs to.
+    pub code: u32,
+    /// The player whose effect it is: who registered it, or the controller of the card that has it.
+    pub owner: u8,
+    /// The player it applies to (one entry per affected player).
+    pub affects: u8,
+}
+
 /// The bits of `QUERY_EFFECT_FLAGS` (fork extension, md A9): the md client's card info status icons
 /// (`CardInfoBase.InitStatueIconTable`), each named after its text. See `Duel::query_effect_flags`.
 pub mod card_flags {
@@ -322,6 +357,7 @@ impl DuelBuilder {
             out_generated: 0,
             msg_serial: 0,
             stat_handler: None,
+            state_hook: None,
             in_stat_report: false,
             returns: Vec::new(),
             return_cards: crate::processor::ReturnCards::default(),
@@ -395,6 +431,8 @@ pub struct Duel {
     pub(crate) msg_serial: u32,
     /// Upstream (fork): `duel::stat_change_callback`.
     pub(crate) stat_handler: Option<StatChangeHandler>,
+    /// Fork extension, md A11: the card state subscription.
+    pub(crate) state_hook: Option<CardStateHook>,
     /// Upstream (fork): `duel::in_stat_report`.
     pub(crate) in_stat_report: bool,
     /// The latest response. Upstream: `field::returns`.
@@ -2775,6 +2813,55 @@ impl Duel {
         location2: u16,
     ) -> Vec<CardId> {
         Duel::matching_candidates(self, player, location1, location2)
+    }
+
+    /// Fork extension (md, `MSG_NO_CANDIDATE`): a matching query over `player`'s hand alone
+    /// found `found` of the `wanted` cards, its filter being given `args`. A Special Summon
+    /// search passes the summoning effect to its filter (`IsCanBeSpecialSummoned(e, ..)`); a
+    /// cost, Set or Normal Summon search does not. Reports the resolving link once, when that
+    /// search came up short and `player` could otherwise have Special Summoned.
+    pub(crate) fn script_note_hand_search(
+        &mut self,
+        player: u8,
+        location1: u16,
+        location2: u16,
+        found: usize,
+        wanted: usize,
+        args: &[crate::ids::EffectId],
+    ) {
+        use crate::types::constants as c;
+        if found >= wanted
+            || u64::from(location1) != c::LOCATION_HAND
+            || location2 != 0
+            || player > 1
+            || !self.core.chains.chain_solving
+        {
+            return;
+        }
+        let Some(link) = self.core.chains.current_chain.last() else {
+            return;
+        };
+        let (effect, chain_id, count) = (link.triggering_effect, link.chain_id, link.chain_count);
+        if !args.contains(&effect)
+            || self.core.no_candidate_sent == Some(chain_id)
+            || !self.player_can_spsummon_any(player)
+            || self
+                .script_useable_count(
+                    player,
+                    c::LOCATION_MZONE as u8,
+                    player,
+                    crate::zones::LOCATION_REASON_TOFIELD,
+                    0xff,
+                )
+                .0
+                <= 0
+        {
+            return;
+        }
+        self.core.no_candidate_sent = Some(chain_id);
+        emit!(self, |w| {
+            w.u8(c::MSG_NO_CANDIDATE as u8).u8(count);
+        });
     }
 
     pub(crate) fn script_field_card_at(
@@ -6874,8 +6961,12 @@ impl Duel {
     /// Set, 5 activation of an `EFFECT_TYPE_ACTIVATE` effect) would offer at `move_to_field`'s place step. While `team`
     /// answers `MSG_SELECT_BATTLECMD`, the same for that prompt's activations (kind 0).
     ///
-    /// `None` when the duel does not wait for such a prompt, the command is not a hand card's (or not one of
-    /// these kinds), the place step would make no prompt now (no usable zone, a Pendulum card with no usable
+    /// Kind 1 also answers for a card in `team`'s Extra Deck (md A18, `Engine.GetPosMaskOfThisSummon`): the zones open
+    /// to it on the field as it stands.
+    ///
+    /// `None` when the duel does not wait for such a prompt, the command is not a hand card's (nor an Extra Deck
+    /// card's Special Summon, or not one of these kinds), an Extra Deck card has no open zone before its materials
+    /// leave, the place step would make no prompt now (no usable zone, a Pendulum card with no usable
     /// Pendulum Zone), an `EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE` may hand the pick to the other player, a procedure is an
     /// `EFFECT_SPSUMMON_PROC_G`, or one of the command's ways makes no prompt. See [`HandPlaceKind`] for the rest.
     /// Read-only: it runs the checks the command's path runs (procedure conditions, zone values), changes no duel
@@ -7472,14 +7563,112 @@ impl Duel {
         self.stat_handler = handler;
     }
 
+    /// Installs (or removes) the card state handler (fork extension, md A11: the md client's `CardUpdate` refresh, which
+    /// reads the engine's state at the point the record is pushed).
+    ///
+    /// At the same points as the stat-change handler, each team's Monster and Spell & Trap Zones are queried with `flags` and
+    /// reported when the bytes differ from the last report (the first report of each is unconditional). No duel state changes.
+    pub fn set_card_state_handler(&mut self, flags: u32, handler: Option<CardStateHandler>) {
+        self.state_hook = handler.map(|handler| CardStateHook {
+            flags,
+            handler,
+            seen: Default::default(),
+        });
+    }
+
+    /// The card state half of [`Self::report_stat_changes`].
+    fn report_card_states(&mut self) {
+        let Some(mut hook) = self.state_hook.take() else {
+            return;
+        };
+        for team in 0..2u8 {
+            for (i, location) in [c::LOCATION_MZONE, c::LOCATION_SZONE]
+                .into_iter()
+                .enumerate()
+            {
+                #[allow(clippy::cast_possible_truncation)]
+                let location = location as u32;
+                let data = self.query_location(team, location, hook.flags);
+                let seen = &mut hook.seen[usize::from(team)][i];
+                if *seen != data {
+                    seen.clone_from(&data);
+                    (hook.handler)(&CardState {
+                        msg_serial: self.msg_serial,
+                        team,
+                        location,
+                        data,
+                    });
+                }
+            }
+        }
+        self.state_hook = Some(hook);
+    }
+
+    /// The effects on the players (fork extension), in the order they were registered, one entry per card, owner and
+    /// affected player: those registered on the duel that are still to reset (`Duel.RegisterEffect`, lingering
+    /// effects) and the cards' own player-targeted effects. It only reads.
+    ///
+    /// An effect affects the players its target ranges name; one with no player target reaches the sides whose
+    /// locations it ranges over. Duel effects without a reset (scripts' global checks) are not listed.
+    pub fn query_player_effects(&mut self) -> Vec<PlayerEffect> {
+        let fe = &self.field.effects;
+        let mut ids: Vec<crate::ids::EffectId> = fe
+            .aura
+            .0
+            .iter()
+            .chain(&fe.continuous.0)
+            .map(|x| x.1)
+            .collect();
+        ids.sort_by_key(|e| self.effects[e.0 as usize].id);
+        let mut out: Vec<PlayerEffect> = Vec::new();
+        for e in ids {
+            let d = &self.effects[e.0 as usize];
+            let lingering = d.flag[0] & crate::effects::FLAG_FIELD_ONLY != 0;
+            let targeted = d.flag[0] & crate::effects::FLAG_PLAYER_TARGET != 0;
+            if !(lingering && d.reset_flag != 0 || targeted) {
+                continue;
+            }
+            let (Some(card), s, o) = (d.handler, d.s_range, d.o_range) else {
+                continue;
+            };
+            if !self.effect_is_available(e) {
+                continue;
+            }
+            let owner = self.effect_handler_player(e) & 1;
+            let code = self.cards[card.0 as usize].data.code;
+            if code == 0 {
+                continue; // an effect of the scripts' own, on no card
+            }
+            for player in 0..2u8 {
+                let hit = if targeted {
+                    self.effect_is_target_player(e, player)
+                } else if player == owner {
+                    s != 0
+                } else {
+                    o != 0
+                };
+                let entry = PlayerEffect {
+                    code,
+                    owner,
+                    affects: player,
+                };
+                if hit && !out.contains(&entry) {
+                    out.push(entry);
+                }
+            }
+        }
+        out
+    }
+
     /// Upstream (fork): `duel::report_stat_changes`.
     pub(crate) fn report_stat_changes(&mut self) {
-        if self.stat_handler.is_none() || self.in_stat_report {
+        if (self.stat_handler.is_none() && self.state_hook.is_none()) || self.in_stat_report {
             return;
         }
         self.in_stat_report = true; // get_attack() may run Lua that creates messages
         let mut changes = Vec::new();
-        for p in 0..2usize {
+        let players = if self.stat_handler.is_some() { 2 } else { 0 };
+        for p in 0..players {
             for seq in 0..self.field.players[p].mzone.len() {
                 let Some(id) = self.field.players[p].mzone[seq] else {
                     continue;
@@ -7514,6 +7703,7 @@ impl Duel {
                 handler(change);
             }
         }
+        self.report_card_states();
         self.in_stat_report = false;
     }
 

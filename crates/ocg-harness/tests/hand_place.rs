@@ -42,8 +42,8 @@ fn the_hand_place_query_matches_the_place_prompts() {
         );
     }
     // every kind the md client drags from the hand was compared against a real place prompt
-    // (100: a Battle Phase activation)
-    for kind in [0u32, 3, 4, 5, 100] {
+    // (100: a Battle Phase activation, 101: an Extra Deck card's Special Summon)
+    for kind in [0u32, 3, 4, 5, 100, 101] {
         let compared: usize = counts
             .iter()
             .filter(|((k, o), _)| *k == kind && (o.ends_with("equal") || o.ends_with("contains")))

@@ -144,8 +144,8 @@ const FLAG_SINGLE_RANGE: u32 = 0x20000;
 const FLAG_OATH: u32 = 0x0008_0000;
 const FLAG_CLIENT_HINT: u32 = 0x0400_0000;
 const FLAG_INITIAL: u32 = 0x0001;
-const FLAG_FIELD_ONLY: u32 = 0x0008;
-const FLAG_PLAYER_TARGET: u32 = 0x0800;
+pub(crate) const FLAG_FIELD_ONLY: u32 = 0x0008;
+pub(crate) const FLAG_PLAYER_TARGET: u32 = 0x0800;
 const FLAG_NO_TURN_RESET: u32 = 0x40_0000;
 
 fn ty(x: u64) -> u16 {

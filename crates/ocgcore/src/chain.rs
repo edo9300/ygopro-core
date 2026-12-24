@@ -3204,6 +3204,7 @@ impl Duel {
             }
             SolveChainStep::Finish => {
                 self.core.chains.chain_solving = false;
+                self.core.no_candidate_sent = None;
                 // continuous effects with `EFFECT_FLAG_DELAY` that were queued while the chain link was resolving run now
                 let tp = self.infos.turn_player.id();
                 if !self.core.chains.delayed_continuous_tp.is_empty() {

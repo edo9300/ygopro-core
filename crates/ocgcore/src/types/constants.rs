@@ -305,6 +305,10 @@ pub const MSG_REMOVE_CARDS: u64 = 190;
 /// Fork extension (md): a step of the Battle Phase the upstream messages do not mark, `u8` [`BATTLE_STEP_BEFORE_CALC`] ..
 /// [`BATTLE_STEP_END_STEP`]. Upstream: none.
 pub const MSG_BATTLE_STEP: u64 = 200;
+/// Fork extension (md): the resolving effect searched a hand for a card to Special Summon and found
+/// fewer than it asked for, while a summon was otherwise possible. `u8` chain link. Sent at most
+/// once per link. Upstream: none.
+pub const MSG_NO_CANDIDATE: u64 = 201;
 /// `MSG_BATTLE_STEP`: the Damage Step's "before damage calculation" (`EVENT_BATTLE_CONFIRM` is raised next).
 pub const BATTLE_STEP_BEFORE_CALC: u8 = 2;
 /// `MSG_BATTLE_STEP`: the Damage Step's damage calculation (`PHASE_DAMAGE_CAL` begins).
