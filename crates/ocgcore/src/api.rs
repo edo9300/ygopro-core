@@ -182,6 +182,18 @@ pub(crate) struct CardStateHook {
     seen: [[Vec<u8>; 2]; 2],
 }
 
+/// A card's effect on a player that is active now (fork extension, md client's attached effect list:
+/// [`Duel::query_player_effects`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerEffect {
+    /// The code of the card the effect belongs to.
+    pub code: u32,
+    /// The player whose effect it is: who registered it, or the controller of the card that has it.
+    pub owner: u8,
+    /// The player it applies to (one entry per affected player).
+    pub affects: u8,
+}
+
 /// The bits of `QUERY_EFFECT_FLAGS` (fork extension, md A9): the md client's card info status icons
 /// (`CardInfoBase.InitStatueIconTable`), each named after its text. See `Duel::query_effect_flags`.
 pub mod card_flags {
@@ -7490,6 +7502,56 @@ impl Duel {
             }
         }
         self.state_hook = Some(hook);
+    }
+
+    /// The effects on the players (fork extension), in the order they were registered, one entry per card, owner and
+    /// affected player: those registered on the duel that are still to reset (`Duel.RegisterEffect`, lingering
+    /// effects) and the cards' own player-targeted effects. It only reads.
+    ///
+    /// An effect affects the players its target ranges name; one with no player target reaches the sides whose
+    /// locations it ranges over. Duel effects without a reset (scripts' global checks) are not listed.
+    pub fn query_player_effects(&mut self) -> Vec<PlayerEffect> {
+        let fe = &self.field.effects;
+        let mut ids: Vec<crate::ids::EffectId> = fe.aura.0.iter().chain(&fe.continuous.0).map(|x| x.1).collect();
+        ids.sort_by_key(|e| self.effects[e.0 as usize].id);
+        let mut out: Vec<PlayerEffect> = Vec::new();
+        for e in ids {
+            let d = &self.effects[e.0 as usize];
+            let lingering = d.flag[0] & crate::effects::FLAG_FIELD_ONLY != 0;
+            let targeted = d.flag[0] & crate::effects::FLAG_PLAYER_TARGET != 0;
+            if !(lingering && d.reset_flag != 0 || targeted) {
+                continue;
+            }
+            let (Some(card), s, o) = (d.handler, d.s_range, d.o_range) else {
+                continue;
+            };
+            if !self.effect_is_available(e) {
+                continue;
+            }
+            let owner = self.effect_handler_player(e) & 1;
+            let code = self.cards[card.0 as usize].data.code;
+            if code == 0 {
+                continue; // an effect of the scripts' own, on no card
+            }
+            for player in 0..2u8 {
+                let hit = if targeted {
+                    self.effect_is_target_player(e, player)
+                } else if player == owner {
+                    s != 0
+                } else {
+                    o != 0
+                };
+                let entry = PlayerEffect {
+                    code,
+                    owner,
+                    affects: player,
+                };
+                if hit && !out.contains(&entry) {
+                    out.push(entry);
+                }
+            }
+        }
+        out
     }
 
     /// Upstream (fork): `duel::report_stat_changes`.
