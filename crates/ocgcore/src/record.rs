@@ -259,7 +259,10 @@ impl Duel {
                     // a script that failed the first time fails again: the record keeps the call, not the result
                     duel.load_script(name, source);
                 }
-                Input::NewCard(c) => duel.new_card(*c)?,
+                Input::NewCard(c) => {
+                    // likewise a refused card: `new_card` refuses it again, before it changes anything
+                    let _ = duel.new_card(*c);
+                }
                 Input::Start => duel.start(),
                 Input::Respond(bytes) => {
                     // the duel must be waiting for it: run it up to its prompt (unless an `Advance` did), keeping the
@@ -319,6 +322,41 @@ mod tests {
                 Input::Advance,
                 Input::Random { lo: 0, hi: 1 },
             ],
+        }
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_duel_that_refused_a_card_is_restored() {
+        struct NoHost;
+        impl Host for NoHost {
+            fn card_data(&mut self, _: u32) -> Option<crate::api::CardData> {
+                None
+            }
+            fn load_script(&mut self, _: &str) -> Option<std::borrow::Cow<'_, [u8]>> {
+                None
+            }
+        }
+        let card = |location, sequence| NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code: 0,
+            location,
+            sequence,
+            position: Position::FACEUP_ATTACK,
+        };
+        for refused in [card(Location::MZONE, 7), card(Location::OVERLAY, 0)] {
+            let mut duel = Duel::builder(NoHost).seed([1, 2, 3, 4]).build().unwrap();
+            assert!(duel.new_card(refused).is_err());
+            duel.new_card(card(Location::MZONE, 2)).unwrap();
+            let twin = Duel::restore(duel.record(), NoHost)
+                .unwrap_or_else(|e| panic!("restoring after {refused:?}: {e}"));
+            assert_eq!(twin.query_count(0, 0x04), 1, "only the accepted card");
+            assert_eq!(twin.record(), duel.record());
         }
     }
 
