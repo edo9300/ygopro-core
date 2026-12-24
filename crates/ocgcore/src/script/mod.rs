@@ -21,6 +21,75 @@ pub struct GroupData {
     pub read_only: bool,
 }
 
+/// Hashes the consecutive ids of a [`GroupStore`]: the default hasher is measurably slower in script-heavy duels.
+#[derive(Debug, Default)]
+struct IdHasher(u64);
+
+impl std::hash::Hasher for IdHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_usize(usize::from(b));
+        }
+    }
+    fn write_usize(&mut self, id: usize) {
+        self.0 = (self.0 ^ id as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
+
+/// The live groups by id. Ids count up and are never reused, so the id of a freed group finds nothing.
+#[derive(Debug, Default)]
+pub(crate) struct GroupStore {
+    live: std::collections::HashMap<usize, GroupData, std::hash::BuildHasherDefault<IdHasher>>,
+    next: u32,
+}
+
+impl GroupStore {
+    pub(crate) fn push(&mut self, group: GroupData) -> crate::ids::GroupId {
+        let id = self.next;
+        self.next = id.checked_add(1).expect("group count fits u32");
+        self.live.insert(id as usize, group);
+        crate::ids::GroupId(id)
+    }
+
+    pub(crate) fn remove(&mut self, id: crate::ids::GroupId) {
+        self.live.remove(&(id.0 as usize));
+    }
+
+    pub(crate) fn get(&self, id: usize) -> Option<&GroupData> {
+        self.live.get(&id)
+    }
+
+    pub(crate) fn get_mut(&mut self, id: usize) -> Option<&mut GroupData> {
+        self.live.get_mut(&id)
+    }
+
+    /// The live groups, in no particular order.
+    pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut GroupData> {
+        self.live.values_mut()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.live.len()
+    }
+}
+
+impl std::ops::Index<usize> for GroupStore {
+    type Output = GroupData;
+    fn index(&self, id: usize) -> &GroupData {
+        self.get(id).expect("the group is live")
+    }
+}
+
+impl std::ops::IndexMut<usize> for GroupStore {
+    fn index_mut(&mut self, id: usize) -> &mut GroupData {
+        self.get_mut(id).expect("the group is live")
+    }
+}
+
 impl GroupData {
     /// A group of these cards (sorted and without duplicates, like the C++ `card_set`).
     #[must_use]

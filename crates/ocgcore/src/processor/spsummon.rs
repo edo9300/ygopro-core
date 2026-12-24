@@ -1824,8 +1824,7 @@ impl Duel {
 
     /// A writable group a procedure's operation fills (`pduel->new_group()`).
     fn new_proc_group(&mut self) -> GroupId {
-        self.groups.push(crate::script::GroupData::new(Vec::new()));
-        let id = GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
+        let id = self.groups.push(crate::script::GroupData::new(Vec::new()));
         let handle =
             self.lua_mut()
                 .register_object(crate::script::lua::ObjKind::Group, id.0, false);

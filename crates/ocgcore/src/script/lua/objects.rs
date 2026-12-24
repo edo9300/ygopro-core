@@ -411,6 +411,20 @@ impl Cx<'_> {
         outcome
     }
 
+    /// Replaces argument `idx` with an object, which keeps it from being collected while the native runs, also across a
+    /// `Flow::YieldThen`. Call it before pushing results.
+    pub fn replace_argument(&mut self, idx: i32, h: &ObjHandle) {
+        if !self.reserve_slots(2) {
+            return;
+        }
+        // SAFETY: valid state; two slots were reserved, and the one value pushed is popped into the argument's slot.
+        unsafe {
+            push_object_raw(self.l, self.data().weak_table, h);
+            ffi::lua_copy(self.l, -1, idx);
+            ffi::lua_settop(self.l, -2);
+        }
+    }
+
     /// Pushes an object's userdata (or nil if it has no reference) as a result.
     /// Upstream: `interpreter::pushobject` from a native function.
     pub fn push_object(&mut self, h: &ObjHandle) {
@@ -464,11 +478,6 @@ impl State {
             }
         }
         self.add_native_to_table("Group", "__gc", group_gc);
-    }
-
-    /// Takes the ids of groups Lua's GC has collected since the last call. Drain at safe points.
-    pub fn take_collected_groups(&mut self) -> Vec<u32> {
-        std::mem::take(&mut *self.data.collected_groups.borrow_mut())
     }
 
     /// Creates the userdata for an object. Strong objects are anchored in the registry; weak ones
@@ -685,7 +694,7 @@ mod tests {
         assert_eq!((g.strong, g.pins), (0, 0));
         s.collect(true);
         assert_eq!(
-            s.take_collected_groups(),
+            s.handle().take_collected_groups(),
             vec![99],
             "weak group with no owner must be collected"
         );
@@ -707,14 +716,17 @@ mod tests {
         s.pin(&mut g);
         assert_eq!(g.pins, 2);
         s.collect(true);
-        assert!(s.take_collected_groups().is_empty());
+        assert!(s.handle().take_collected_groups().is_empty());
         s.unpin(&mut g);
         s.collect(true);
-        assert!(s.take_collected_groups().is_empty(), "still pinned once");
+        assert!(
+            s.handle().take_collected_groups().is_empty(),
+            "still pinned once"
+        );
         s.unpin(&mut g);
         assert_eq!(g.strong, 0);
         s.collect(true);
-        assert_eq!(s.take_collected_groups(), vec![5]);
+        assert_eq!(s.handle().take_collected_groups(), vec![5]);
     }
 
     #[test]
@@ -728,12 +740,12 @@ mod tests {
         set_global_object(&mut s, "held", &g);
         s.collect(true);
         assert!(
-            s.take_collected_groups().is_empty(),
+            s.handle().take_collected_groups().is_empty(),
             "a global keeps the group alive"
         );
         s.exec(b"held = nil", "=t").unwrap();
         s.collect(true);
-        assert_eq!(s.take_collected_groups(), vec![3]);
+        assert_eq!(s.handle().take_collected_groups(), vec![3]);
     }
 
     thread_local! {

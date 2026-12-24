@@ -102,6 +102,12 @@ impl LuaRef {
         }
     }
 
+    /// Takes the ids of groups Lua's GC has collected since the last call. Drain at safe points.
+    #[must_use]
+    pub fn take_collected_groups(&self) -> Vec<u32> {
+        std::mem::take(&mut *self.data().collected_groups.borrow_mut())
+    }
+
     /// Upstream: `interpreter::call_depth` (open coroutines).
     #[must_use]
     pub fn call_depth(&self) -> u32 {

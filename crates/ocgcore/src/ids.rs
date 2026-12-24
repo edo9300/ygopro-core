@@ -7,6 +7,7 @@ pub use crate::card::CardId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct EffectId(pub(crate) u32);
 
-/// Id of a group. Groups are freed when Lua collects them.
+/// Id of a group. Groups scripts create are freed when Lua collects them (`Duel::free_collected_groups`); ids are never
+/// reused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct GroupId(pub(crate) u32);

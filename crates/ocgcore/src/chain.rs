@@ -1659,9 +1659,7 @@ impl Duel {
         let group = match self.chain_at(slot).target_cards {
             Some(g) => g,
             None => {
-                self.groups.push(crate::script::GroupData::new(Vec::new()));
-                let g =
-                    GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
+                let g = self.groups.push(crate::script::GroupData::new(Vec::new()));
                 self.groups[g.0 as usize].read_only = true;
                 self.chain_at_mut(slot).target_cards = Some(g);
                 g
@@ -1739,8 +1737,7 @@ impl Duel {
     /// A read-only group for an event, visible to scripts (`eg`). Upstream: `pduel->new_group`
     /// followed by `is_readonly = true`; the event keeps it alive, so it is registered strongly.
     pub(crate) fn new_event_group(&mut self, cards: Vec<CardId>) -> GroupId {
-        self.groups.push(crate::script::GroupData::new(cards));
-        let id = GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"));
+        let id = self.groups.push(crate::script::GroupData::new(cards));
         self.groups[id.0 as usize].read_only = true;
         let handle =
             self.lua_mut()

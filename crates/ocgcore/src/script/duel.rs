@@ -2854,7 +2854,8 @@ fn procedure_summon_group_native(cx: &mut Cx<'_>, summon_type: u32) -> Result<Fl
     Ok(Flow::Yield)
 }
 
-/// A card or group argument as a group (a card becomes a one-card group), or `None` for nil/none.
+/// A card or group argument as a group (a card becomes a one-card group, which takes its place among the arguments so
+/// that Lua keeps it while the native runs), or `None` for nil/none.
 pub(super) fn optional_group_id(
     cx: &mut Cx<'_>,
     idx: i32,
@@ -2866,6 +2867,7 @@ pub(super) fn optional_group_id(
         Some(ObjRef::Live(ObjKind::Card, id)) => {
             let g = duel(cx)?.new_group(vec![crate::ids::CardId(id)]);
             let handle = cx.register_object(ObjKind::Group, g.0, true);
+            cx.replace_argument(idx, &handle);
             duel(cx)?.set_group_handle(g, handle);
             Ok(Some(g))
         }

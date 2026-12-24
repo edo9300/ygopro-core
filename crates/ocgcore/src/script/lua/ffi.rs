@@ -106,6 +106,7 @@ extern "C-unwind" {
     pub fn lua_pushboolean(l: *mut lua_State, b: c_int);
     pub fn lua_rawgeti(l: *mut lua_State, idx: c_int, n: i64) -> c_int;
     pub fn lua_rotate(l: *mut lua_State, idx: c_int, n: c_int);
+    pub fn lua_copy(l: *mut lua_State, fromidx: c_int, toidx: c_int);
     pub fn lua_gc(l: *mut lua_State, what: c_int, ...) -> c_int;
     pub fn lua_getfield(l: *mut lua_State, idx: c_int, k: *const c_char) -> c_int;
     pub fn lua_next(l: *mut lua_State, idx: c_int) -> c_int;

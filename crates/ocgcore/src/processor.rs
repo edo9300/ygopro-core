@@ -1557,6 +1557,8 @@ impl Duel {
         let generated = self.out_generated.min(self.out.len());
         self.out.drain(..generated);
         self.out_generated = 0;
+        // no native function is running here, so no id read from a script argument is in use
+        self.free_collected_groups();
         let status = self.process_loop();
         self.out_generated = self.out.len();
         // fork: `OCG_DuelProcess` ends with `report_stat_changes()`

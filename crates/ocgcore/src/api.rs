@@ -327,7 +327,7 @@ impl DuelBuilder {
             return_cards: crate::processor::ReturnCards::default(),
             lua: Some(lua),
             lua_ref,
-            groups: Vec::new(),
+            groups: crate::script::GroupStore::default(),
             effects: crate::effects::EffectStore::default(),
             gate_sig: Vec::new(),
             gate_gen: u64::MAX,
@@ -406,7 +406,7 @@ pub struct Duel {
     /// Valid for the duel's whole life; usable while `lua` is taken out.
     pub(crate) lua_ref: crate::script::lua::LuaRef,
     /// Script groups by id. Upstream: `duel::groups`.
-    pub(crate) groups: Vec<crate::script::GroupData>,
+    pub(crate) groups: crate::script::GroupStore,
     /// Script effects by id. Upstream: `duel::effects`.
     pub(crate) effects: crate::effects::EffectStore,
     /// Per effect, the `GateSig` last verified by `process`.
@@ -438,8 +438,23 @@ impl Duel {
 
     pub(crate) fn new_group(&mut self, cards: Vec<CardId>) -> crate::ids::GroupId {
         // The C++ container is a set: ordered, without duplicates.
-        self.groups.push(crate::script::GroupData::new(cards));
-        crate::ids::GroupId(u32::try_from(self.groups.len() - 1).expect("group count fits u32"))
+        self.groups.push(crate::script::GroupData::new(cards))
+    }
+
+    /// Frees the groups Lua collected. Upstream: `Group.__gc`, which calls `duel::delete_group`; here the finalizer only
+    /// queues the id, because it can run inside any allocation. A group with a strong reference belongs to the core
+    /// and stays (a script can call the finalizer by hand).
+    pub(crate) fn free_collected_groups(&mut self) {
+        for id in self.lua_ref.take_collected_groups() {
+            let id = crate::ids::GroupId(id);
+            if self
+                .groups
+                .get(id.0 as usize)
+                .is_some_and(|g| g.lua.strong == 0)
+            {
+                self.groups.remove(id);
+            }
+        }
     }
 
     pub(crate) fn group_cards(&self, group: crate::ids::GroupId) -> Vec<CardId> {
@@ -5196,7 +5211,7 @@ impl Duel {
         self.effects.clear();
         self.gate_sig.clear();
         // groups that are still around lose their cards (`pgroup->container.clear()`)
-        for g in &mut self.groups {
+        for g in self.groups.values_mut() {
             g.container.clear();
             g.iterator_dirty = true;
         }
@@ -6489,6 +6504,7 @@ impl Duel {
         let mut errors = Vec::new();
         let ok = self
             .run_script(|lua| lua.load_script(source, name, &mut |m| errors.push(m.to_owned())));
+        self.free_collected_groups();
         for e in errors {
             self.host.log(LogKind::Error, &e);
         }
@@ -7615,6 +7631,74 @@ mod tests {
             [Some(2), Some(2), Some(1)]
         );
         assert!(!d.load_script("=e", b"Group.CreateGroup(5)"));
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn groups_collected_by_lua_are_freed() {
+        let mut d = Duel::builder(NoHost).seed([1, 2, 3, 4]).build().unwrap();
+        assert!(d.load_script("=keep", b"kept = Group.CreateGroup()"));
+        for _ in 0..10 {
+            assert!(d.load_script("=t", b"for _ = 1, 1000 do Group.CreateGroup() end"));
+            d.lua_mut().collect(true);
+            assert!(d.load_script("=t", b""));
+        }
+        assert!(
+            d.groups.len() < 100,
+            "{} groups are stored, 1 is reachable",
+            d.groups.len()
+        );
+        assert!(d.load_script("=t", b"n = kept:GetCount()"));
+        assert_eq!(d.script_global_integer("n"), Some(0));
+        // `process` frees them too
+        assert!(d.load_script("=t", b"for _ = 1, 1000 do Group.CreateGroup() end"));
+        d.lua_mut().collect(true);
+        d.start();
+        d.process();
+        assert!(d.groups.len() < 100, "{} groups are stored", d.groups.len());
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_card_given_as_fusion_material_reaches_the_condition_as_a_group() {
+        let card = |code| NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code,
+            location: Location::HAND,
+            sequence: 0,
+            position: Position::FACEUP_ATTACK,
+        };
+        let mut d = Duel::builder(NoHost)
+            .seed([1, 2, 3, 4])
+            .card(card(1))
+            .build()
+            .unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        // enough calls that some collection cycles end between the creation of the two groups
+        assert!(d.load_script(
+            "=t",
+            b"e = Effect.CreateEffect(c0); e:SetType(1); e:SetCode(230)
+            e:SetCondition(function(e, g, forced) total = total + 1; if g and forced then both = both + 1 end return true end)
+            c0:RegisterEffect(e)
+            total, both = 0, 0
+            for _ = 1, 50000 do c0:CheckFusionMaterial(c0, c0) end"
+        ));
+        assert_eq!(
+            (
+                d.script_global_integer("total"),
+                d.script_global_integer("both")
+            ),
+            (Some(50000), Some(50000))
+        );
     }
 
     #[test]
