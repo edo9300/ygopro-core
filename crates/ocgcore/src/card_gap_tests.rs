@@ -458,7 +458,7 @@ fn the_single_chain_damage_step_flag_runs_the_battle_either_way() {
                             1i32.to_le_bytes().to_vec()
                         }
                         c::MSG_SELECT_BATTLECMD => 3i32.to_le_bytes().to_vec(), // to the End Phase
-                        c::MSG_SELECT_CHAIN => (-1i32).to_le_bytes().to_vec(), // pass the window
+                        c::MSG_SELECT_CHAIN => (-1i32).to_le_bytes().to_vec(),  // pass the window
                         c::MSG_SELECT_EFFECTYN | c::MSG_SELECT_YESNO => {
                             1i32.to_le_bytes().to_vec() // yes
                         }
@@ -479,6 +479,115 @@ fn the_single_chain_damage_step_flag_runs_the_battle_either_way() {
         assert!(attacked, "flag {flag:#x}: the battle never started");
         assert_eq!(d.error(), None, "flag {flag:#x}");
         assert_eq!(ran(&mut d), 1, "flag {flag:#x}: the trigger did not fire");
+    }
+}
+
+/// An ignition effect offered as a free-chain candidate by the obsolete-ignition ruling:
+/// `DUEL_TCG_FAST_EFFECT_IGNITION` offers it after any point event with an empty chain,
+/// `DUEL_OCG_OBSOLETE_IGNITION` after a summon the turn player caused (and after every chain
+/// end). The effect used to be refused up front; it must now be activatable from that window.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_ignition_effect_is_a_free_chain_candidate_under_its_flags() {
+    struct Logging(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+    impl Host for Logging {
+        fn card_data(&mut self, code: u32) -> Option<CardData> {
+            Data.card_data(code)
+        }
+        fn load_script(&mut self, _: &str) -> Option<std::borrow::Cow<'_, [u8]>> {
+            None
+        }
+        fn log(&mut self, kind: crate::api::LogKind, m: &str) {
+            self.0.borrow_mut().push(format!("{kind:?}: {m}"));
+        }
+    }
+    for flag in [
+        c::DUEL_OCG_OBSOLETE_IGNITION,
+        c::DUEL_TCG_FAST_EFFECT_IGNITION,
+    ] {
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let card = |team, controller, code, location, sequence| NewCard {
+            team,
+            duelist: 0,
+            controller,
+            code,
+            location,
+            sequence,
+            position: Position::FACEUP_ATTACK,
+        };
+        let mut d = Duel::builder(Logging(log.clone()))
+            .seed([1, 2, 3, 4])
+            .flags(flag)
+            // the monster starts in the hand so the OCG ruling has a summon to react to
+            .card(card(Player::One, Player::One, 1, Location::HAND, 0))
+            .card(card(Player::Two, Player::Two, 2, Location::MZONE, 0))
+            .build()
+            .unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        let script = format!(
+            "ran = 0
+             local e = Effect.CreateEffect(c0); e:SetType({t}); e:SetCode({ev})
+             e:SetRange({r})
+             e:SetOperation(function() ran = ran + 1 end)
+             c0:RegisterEffect(e)",
+            t = c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_ACTIONS,
+            ev = c::EVENT_BATTLE_START,
+            r = c::LOCATION_MZONE
+        );
+        assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());
+        d.start();
+        let mut summoned = false;
+        for _ in 0..500 {
+            let status = d.process();
+            let messages = d.take_messages();
+            match status {
+                crate::Status::Continue => {}
+                crate::Status::Awaiting => {
+                    let frame = crate::wire::frames(&messages).unwrap().pop().unwrap();
+                    let answer: Vec<u8> = match u64::from(frame[0]) {
+                        c::MSG_SELECT_IDLECMD => {
+                            let cmd: i32 = if summoned {
+                                7 // to the End Phase
+                            } else {
+                                summoned = true;
+                                0 // summon the first monster
+                            };
+                            cmd.to_le_bytes().to_vec()
+                        }
+                        c::MSG_SELECT_CHAIN => {
+                            // byte 12 is the option count: activate the first, else pass
+                            let count =
+                                u32::from_le_bytes([frame[12], frame[13], frame[14], frame[15]]);
+                            if count > 0 { 0i32 } else { -1i32 }.to_le_bytes().to_vec()
+                        }
+                        c::MSG_SELECT_PLACE => {
+                            // [who, location, sequence]: the first player, Monster Zone, sequence 0
+                            vec![0u8, u8::try_from(c::LOCATION_MZONE).expect("small"), 0, 0]
+                        }
+                        c::MSG_SELECT_BATTLECMD => 3i32.to_le_bytes().to_vec(),
+                        c::MSG_SELECT_EFFECTYN | c::MSG_SELECT_YESNO => {
+                            1i32.to_le_bytes().to_vec() // yes
+                        }
+                        other => panic!("flag {flag:#x}: unexpected prompt {other}"),
+                    };
+                    d.respond(&answer);
+                }
+                _ => break,
+            }
+        }
+        assert!(summoned, "flag {flag:#x}: the monster was never summoned");
+        assert_eq!(d.error(), None, "flag {flag:#x}");
+        let logged = log.borrow().clone();
+        assert!(logged.is_empty(), "flag {flag:#x}: {logged:?}");
+        // the ruling re-offers the effect after every chain end, so it may run more than once
+        assert!(
+            ran(&mut d) >= 1,
+            "flag {flag:#x}: the ignition effect never ran"
+        );
     }
 }
 

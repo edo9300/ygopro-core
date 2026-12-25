@@ -523,7 +523,59 @@ impl Duel {
                 self.core.chains.select_chains.clear();
                 Flow::Next
             }
-            // step 8, the obsolete-ignition ruling, is refused up front by `process`
+            PointStep::Ignition => {
+                // Upstream step 8: the obsolete-ignition ruling. With `DUEL_OCG_OBSOLETE_IGNITION`
+                // an ignition effect becomes a free-chain candidate after the chain that just
+                // ended (or after a summon the turn player caused); with
+                // `DUEL_TCG_FAST_EFFECT_IGNITION` after any point event with an empty chain,
+                // wherever the handler is.
+                let obsolete = self.field.is_flag(c::DUEL_OCG_OBSOLETE_IGNITION);
+                let fast = self.field.is_flag(c::DUEL_TCG_FAST_EFFECT_IGNITION);
+                let in_main = self.infos.phase == c::PHASE_MAIN1 as u32
+                    || self.infos.phase == c::PHASE_MAIN2 as u32;
+                if !skip_freechain && (obsolete || fast) && in_main {
+                    let chain_end = self.check_event(c::EVENT_CHAIN_END as u32).is_some();
+                    let tp = self.infos.turn_player.id();
+                    // upstream keeps the first summon event found and checks its reason player
+                    let summoned = [
+                        c::EVENT_SUMMON_SUCCESS,
+                        c::EVENT_SPSUMMON_SUCCESS,
+                        c::EVENT_FLIP_SUMMON_SUCCESS,
+                    ]
+                    .iter()
+                    .find_map(|&code| self.check_event(code as u32))
+                    .is_some_and(|e| e.reason_player == tp);
+                    if self.core.chains.current_chain.is_empty() && (fast || chain_end || summoned)
+                    {
+                        let mut base = Chain::new(EffectId(0));
+                        base.triggering_player = tp;
+                        base.evt.event_player = c::PLAYER_NONE as u8;
+                        base.evt.reason_player = c::PLAYER_NONE as u8;
+                        let ignition: Vec<(u32, EffectId)> = self.field.effects.ignition.0.clone();
+                        for (code, e) in ignition {
+                            base.evt.event_code = code;
+                            let handler = self.handler_of(e);
+                            let eligible = fast
+                                || u64::from(self.cards[handler.0 as usize].location)
+                                    == c::LOCATION_MZONE;
+                            if eligible
+                                && self.effect_is_chainable(e, tp)
+                                && self.effect_is_activateable(e, tp, &base.evt, [false; 5])
+                            {
+                                base.chain_id = u16::try_from(self.field.next_field_id() & 0xffff)
+                                    .expect("masked");
+                                base.triggering_effect = e;
+                                self.chain_set_triggering_state(&mut base, handler);
+                                self.core
+                                    .triggers
+                                    .ignition_priority_chains
+                                    .push(base.clone());
+                            }
+                        }
+                    }
+                }
+                Flow::Next
+            }
             PointStep::Chain => {
                 self.core.triggers.priorities = [false; 2];
                 if self.core.chains.current_chain.is_empty() {
@@ -739,10 +791,13 @@ impl Duel {
                 Flow::Restart
             }
             QuickStep::Gate => {
-                self.require(
-                    self.core.triggers.ignition_priority_chains.is_empty(),
-                    "the obsolete ignition priority is not ported",
-                );
+                // Upstream: the ignition-priority chains of `PointEvent` step 8 head the window.
+                if !self.core.triggers.ignition_priority_chains.is_empty() {
+                    let mut taken =
+                        std::mem::take(&mut self.core.triggers.ignition_priority_chains);
+                    std::mem::swap(&mut taken, &mut self.core.chains.select_chains);
+                    self.core.triggers.ignition_priority_chains = taken;
+                }
                 // activate and quick effects keyed by a raised event
                 let raised: Vec<crate::chain::TEvent> = self
                     .events

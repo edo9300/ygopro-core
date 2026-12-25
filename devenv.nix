@@ -15,6 +15,7 @@
     pkgs.git
     pkgs.emscripten
     pkgs.clippy # linting: the nix rust toolchain does not ship `cargo clippy`
+    pkgs.rustfmt # formatting: same gap as clippy
     pkgs.valgrind # memory checking the C Lua FFI and the oracle harness
   ];
 

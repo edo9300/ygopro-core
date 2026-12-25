@@ -994,7 +994,7 @@ steps! {
 
 steps! {
     /// `PointEvent`.
-    PointStep { Begin, Gate, Forced, ForcedAnswer, Optional, OptionalCount, OptionalAnswer, Clear, Chain = 9, Cleanup, FreeChainA = 30, FreeChainAnswerA, FreeChainB, FreeChainAnswerB, Finish }
+    PointStep { Begin, Gate, Forced, ForcedAnswer, Optional, OptionalCount, OptionalAnswer, Clear, Ignition = 8, Chain = 9, Cleanup, FreeChainA = 30, FreeChainAnswerA, FreeChainB, FreeChainAnswerB, Finish }
 }
 
 steps! {
@@ -1555,15 +1555,6 @@ impl Duel {
         #[cfg(debug_assertions)]
         if self.error.is_none() {
             self.gate_cross_check();
-        }
-        // `PointEvent` step 8 / `QuickEffect` step 2: the obsolete-ignition rulings need ignition
-        // effects and are not ported.
-        let plain = self.field.effects.ignition.is_empty()
-            || !(self.field.is_flag(c::DUEL_OCG_OBSOLETE_IGNITION)
-                || self.field.is_flag(c::DUEL_TCG_FAST_EFFECT_IGNITION));
-        self.require(plain, "ignition effects with DUEL_OCG_OBSOLETE_IGNITION or DUEL_TCG_FAST_EFFECT_IGNITION are not ported yet");
-        if self.error.is_some() {
-            return Status::End;
         }
         let generated = self.out_generated.min(self.out.len());
         self.out.drain(..generated);
