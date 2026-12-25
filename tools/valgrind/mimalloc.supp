@@ -1,0 +1,22 @@
+# Valgrind suppressions for the duelbench / ocgcore binaries.
+#
+# mimalloc's own process init (`_mi_auto_process_init`, before main) reads
+# uninitialised env/proc data and trips one Memcheck:Cond inside
+# `_mi_strnlen`. It is not our code and it happens on every run; the stack
+# below (valgrind --gen-suppressions=all) suppresses exactly that error.
+#
+# Usage:
+#   valgrind --suppressions=tools/valgrind/mimalloc.supp \
+#     --leak-check=full --errors-for-leak-kinds=definite,indirect \
+#     --error-exitcode=42 target/release/duelbench deck <deck>
+{
+   mimalloc startup reads uninitialised env/proc data
+   Memcheck:Cond
+   fun:_mi_strnlen
+   fun:_mi_strnstr
+   fun:_mi_prim_mem_init
+   fun:mi_process_init
+   fun:_mi_auto_process_init
+   fun:__libc_start_main@@GLIBC_2.34
+   fun:(below main)
+}
