@@ -6814,8 +6814,11 @@ impl Duel {
     /// Like the C++, a request naming more than one location, or a zone that is already in use,
     /// is ignored (no card is created) and reported as success.
     ///
+    /// A location without a list (`LOCATION_OVERLAY`, the field zones, 0) is accepted like
+    /// upstream: the card is created and controlled but joins no zone list.
+    ///
     /// # Errors
-    /// [`BuildError::Unsupported`] for locations or duelist indices not ported yet.
+    /// [`BuildError::Unsupported`] when the zone sequence is out of range.
     /// Upstream: `duel::new_card` (allocation, `read_card`, registration with the interpreter).
     pub fn new_card(&mut self, info: NewCard) -> Result<(), BuildError> {
         self.record_input(crate::record::Input::NewCard(info));
@@ -6861,19 +6864,9 @@ impl Duel {
             return Ok(());
         }
         let loc = info.location.bits();
-        if ![
-            field::DECK,
-            field::HAND,
-            field::EXTRA,
-            field::GRAVE,
-            field::REMOVED,
-            field::MZONE,
-            field::SZONE,
-        ]
-        .contains(&loc)
-        {
-            return Err(BuildError::Unsupported("starting location (only deck, hand, extra, grave, banished, monster and spell zones)"));
-        }
+        // Upstream has no location whitelist: `OCG_DuelNewCard` creates the card whenever
+        // `is_location_useable` accepts the slot, and `field::add_card` leaves it in no list
+        // for locations without one (`LOCATION_OVERLAY`, the field zones, 0).
         if info.sequence > 31
             || (loc == field::MZONE && info.sequence > 6)
             || (loc == field::SZONE && info.sequence > 7)
@@ -7881,6 +7874,48 @@ mod tests {
         d.start();
         d.process();
         assert!(d.groups.len() < 100, "{} groups are stored", d.groups.len());
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_card_can_start_in_a_location_without_a_list() {
+        // Upstream `OCG_DuelNewCard` has no location whitelist: `is_location_useable` accepts
+        // `LOCATION_OVERLAY` and 0, and `field::add_card` leaves the card in no zone list.
+        let card = |location| NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code: 4001,
+            location,
+            sequence: 0,
+            position: Position::FACEUP_ATTACK,
+        };
+        let d = Duel::builder(NoHost)
+            .seed([1, 2, 3, 4])
+            .card(card(Location::OVERLAY))
+            .card(card(Location::empty()))
+            .build()
+            .unwrap();
+        assert_eq!(d.cards.len(), 2);
+        for (i, loc) in [(0usize, 0x80u8), (1, 0)] {
+            let c = &d.cards[i];
+            assert_eq!(c.location, loc);
+            assert_eq!(c.controller, Some(Player::One));
+            assert_eq!(c.position, u32::from(Position::FACEUP_ATTACK.bits()));
+        }
+        let pf = &d.field.players[0];
+        assert!(
+            pf.main.is_empty()
+                && pf.hand.is_empty()
+                && pf.grave.is_empty()
+                && pf.removed.is_empty()
+                && pf.extra.is_empty()
+                && pf.mzone.iter().all(Option::is_none)
+                && pf.szone.iter().all(Option::is_none)
+        );
     }
 
     #[test]

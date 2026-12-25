@@ -11,7 +11,12 @@
   env.GREET = "devenv";
 
   # https://devenv.sh/packages/
-  packages = [ pkgs.git pkgs.emscripten ];
+  packages = [
+    pkgs.git
+    pkgs.emscripten
+    pkgs.clippy # linting: the nix rust toolchain does not ship `cargo clippy`
+    pkgs.valgrind # memory checking the C Lua FFI and the oracle harness
+  ];
 
   # emscripten needs a writable cache dir
   env.EM_CACHE = "${config.devenv.state}/emscripten-cache";

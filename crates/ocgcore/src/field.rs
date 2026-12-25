@@ -427,9 +427,11 @@ impl Field {
                 }
                 self.reset_sequence(cards, player, EXTRA);
             }
-            // out of the game (`Duel.SendtoDeck` with the sequence -2): in no list
-            0 => {}
-            _ => unreachable!("callers only pass supported locations"),
+            // Locations without a list: out of the game (`Duel.SendtoDeck` with the
+            // sequence -2) and anything `is_location_useable` accepts but no list holds
+            // (`LOCATION_OVERLAY`, the field zones, 0). Upstream's `switch (location)`
+            // simply has no case for them: the card is placed, joins no list.
+            _ => {}
         }
         let pf = &mut self.players[idx(player)];
         if location == MZONE {

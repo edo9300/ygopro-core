@@ -2384,4 +2384,11 @@ Every official, pre-release, pre-errata and Skill script of the corpus now loads
 - Single continuous effects of a card on `EVENT_MSET` and `EVENT_SPSUMMON_NEGATED` (Soul Crossing, Turbo-Tainted Hot Rod GT19, Speedroid Maliciousmagnet) are accepted and never run: upstream raises both events for the group only.
 - The idle command on a face-down Attack Position monster asks for the new position.
 - `Debug.AddCard`: the zone aliases, a material for the card of an occupied zone, and a face-up Pendulum Monster stays in the Extra Deck.
-- Still refused: a start on `LOCATION_OVERLAY` or 0 in `Duel::new_card`. Upstream accepts it and leaves the card in no zone.
+- Still refused: a start on `LOCATION_OVERLAY` or 0 in `Duel::new_card`. Upstream accepts it and leaves the card in no zone. *(Resolved below.)*
+
+## Slice: closing the remaining gaps
+
+Work following the audit of what is still missing (unported behaviour, verification gaps, plan phases 9/10). One entry per change; the standing gate for all of it is `cargo test --release --workspace`, `duelbench golden check` (re-recorded only for intended behaviour changes) and a `duelbench deck` performance comparison.
+
+- `Duel::new_card` accepts a start on `LOCATION_OVERLAY` or 0 (and any other single location `is_location_useable` allows) like upstream `OCG_DuelNewCard`: the card is created and controlled but joins no zone list. The location whitelist error is gone; `field::add_card`'s unreachable arm became the upstream no-case. Test: `a_card_can_start_in_a_location_without_a_list`. Golden transcripts unchanged.
+- `devenv.nix` gains `clippy` and `valgrind` (tooling for the verification gaps below).
