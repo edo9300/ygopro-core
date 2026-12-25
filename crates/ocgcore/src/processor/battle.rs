@@ -2,7 +2,8 @@
 //!
 //! Upstream: `Processors::BattleCommand`, `SelectBattleCmd`, `Damage`, `Destroy` (battle part)
 //! and `Adjust`'s win check, effect-free. The six-step Battle Step and the single-chain Damage
-//! Step flags are not ported.
+//! Step (`DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP`, the `skip_new` flag of the damage substep
+//! windows) are ported.
 
 use super::{
     timing, AdjustStep, BattleStep, DamageStepStep, Flow, ForcedBattleStep, Frame, PromptState,
@@ -1505,10 +1506,10 @@ impl Duel {
     ) -> Flow {
         let tp = self.infos.turn_player;
         let ti = usize::from(tp.id());
-        self.require(
-            !self.field.is_flag(c::DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP),
-            "the single-chain Damage Step is not ported",
-        );
+        // Upstream passes `is_flag(DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP)` as the `skip_new` of
+        // every PointEvent inside the Damage Step: with the flag, no new activation window
+        // opens after a chain resolves in a damage substep (Goat Format).
+        let single_chain = self.field.is_flag(c::DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP);
         match state {
             BattleStep::Begin => {
                 if !self.core.battle.chain_attack {
@@ -2313,7 +2314,7 @@ impl Duel {
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,
                         skip_freechain: false,
-                        skip_new: false,
+                        skip_new: single_chain,
                     });
                 }
                 Flow::Next
@@ -2384,7 +2385,7 @@ impl Duel {
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,
                         skip_freechain: false,
-                        skip_new: false,
+                        skip_new: single_chain,
                     });
                 }
                 Flow::Next
@@ -2444,7 +2445,7 @@ impl Duel {
                 self.proc.emplace(Unit::PointEvent {
                     skip_trigger: false,
                     skip_freechain: false,
-                    skip_new: false,
+                    skip_new: single_chain,
                 });
                 Flow::Next
             }
@@ -2677,7 +2678,7 @@ impl Duel {
                         self.proc.emplace(Unit::PointEvent {
                             skip_trigger: false,
                             skip_freechain: false,
-                            skip_new: false,
+                            skip_new: single_chain,
                         });
                     } else {
                         self.break_effect(true);
@@ -2734,7 +2735,7 @@ impl Duel {
                 self.proc.emplace(Unit::PointEvent {
                     skip_trigger: false,
                     skip_freechain: false,
-                    skip_new: false,
+                    skip_new: single_chain,
                 });
                 Flow::goto(BattleStep::Cleanup)
             }
@@ -2745,7 +2746,7 @@ impl Duel {
                 self.proc.emplace(Unit::PointEvent {
                     skip_trigger: false,
                     skip_freechain: false,
-                    skip_new: false,
+                    skip_new: single_chain,
                 });
                 Flow::Next
             }

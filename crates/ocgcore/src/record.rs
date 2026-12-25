@@ -349,7 +349,9 @@ mod tests {
             sequence,
             position: Position::FACEUP_ATTACK,
         };
-        for refused in [card(Location::MZONE, 7), card(Location::OVERLAY, 0)] {
+        // `LOCATION_OVERLAY` used to be refused too; it is accepted now (the card is created,
+        // in no zone), so the refused cases are the sequence-range errors.
+        for refused in [card(Location::MZONE, 7), card(Location::SZONE, 8)] {
             let mut duel = Duel::builder(NoHost).seed([1, 2, 3, 4]).build().unwrap();
             assert!(duel.new_card(refused).is_err());
             duel.new_card(card(Location::MZONE, 2)).unwrap();

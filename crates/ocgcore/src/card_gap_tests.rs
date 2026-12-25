@@ -392,6 +392,96 @@ fn a_restriction_registered_as_a_continuous_effect_restricts_nothing() {
     assert_eq!(ran(&mut d), 1);
 }
 
+/// A battle with `DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP` on or off: player 1's monster attacks
+/// player 2's, which hears `EVENT_BATTLE_START` in the first damage substep window. The flag
+/// must not stop the battle (it used to be asserted) and must not change what the trigger does;
+/// it only suppresses activation windows that follow a chain inside a damage substep.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn the_single_chain_damage_step_flag_runs_the_battle_either_way() {
+    for flag in [0u64, c::DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP] {
+        let card = |team, controller, code, sequence| NewCard {
+            team,
+            duelist: 0,
+            controller,
+            code,
+            location: Location::MZONE,
+            sequence,
+            position: Position::FACEUP_ATTACK,
+        };
+        let mut d = Duel::builder(Data)
+            .seed([1, 2, 3, 4])
+            // attack on the first turn so the battle phase is reachable
+            .flags(flag | c::DUEL_ATTACK_FIRST_TURN)
+            .card(card(Player::One, Player::One, 1, 0))
+            .card(card(Player::Two, Player::Two, 2, 0))
+            .build()
+            .unwrap();
+        let h = d.cards[1].lua.clone();
+        d.lua_mut().set_global_object("c1", &h);
+        let script = format!(
+            "ran = 0
+             local e = Effect.CreateEffect(c1); e:SetType({t}); e:SetCode({ev})
+             e:SetOperation(function() ran = ran + 1 end)
+             c1:RegisterEffect(e)",
+            t = c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_SINGLE,
+            ev = c::EVENT_BATTLE_START
+        );
+        assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());
+        d.start();
+        let mut attacked = false;
+        let mut went_to_bp = false;
+        for _ in 0..500 {
+            let status = d.process();
+            let messages = d.take_messages();
+            match status {
+                crate::Status::Continue => {}
+                crate::Status::Awaiting => {
+                    let frame = crate::wire::frames(&messages).unwrap().pop().unwrap();
+                    let prompt = frame[0];
+                    let answer: Vec<u8> = match u64::from(prompt) {
+                        c::MSG_SELECT_IDLECMD => {
+                            let cmd: i32 = if went_to_bp {
+                                7 // to the End Phase
+                            } else {
+                                went_to_bp = true;
+                                6 // to the Battle Phase
+                            };
+                            cmd.to_le_bytes().to_vec()
+                        }
+                        c::MSG_SELECT_BATTLECMD if !attacked => {
+                            attacked = true;
+                            // command 1 (attack), attacker index 0
+                            1i32.to_le_bytes().to_vec()
+                        }
+                        c::MSG_SELECT_BATTLECMD => 3i32.to_le_bytes().to_vec(), // to the End Phase
+                        c::MSG_SELECT_CHAIN => (-1i32).to_le_bytes().to_vec(), // pass the window
+                        c::MSG_SELECT_EFFECTYN | c::MSG_SELECT_YESNO => {
+                            1i32.to_le_bytes().to_vec() // yes
+                        }
+                        c::MSG_SELECT_CARD | c::MSG_SELECT_TRIBUTE => {
+                            // type 2, one card, the first candidate
+                            let mut v = 2i32.to_le_bytes().to_vec();
+                            v.extend_from_slice(&1u32.to_le_bytes());
+                            v.push(0);
+                            v
+                        }
+                        other => panic!("flag {flag:#x}: unexpected prompt {other}"),
+                    };
+                    d.respond(&answer);
+                }
+                _ => break,
+            }
+        }
+        assert!(attacked, "flag {flag:#x}: the battle never started");
+        assert_eq!(d.error(), None, "flag {flag:#x}");
+        assert_eq!(ran(&mut d), 1, "flag {flag:#x}: the trigger did not fire");
+    }
+}
+
 #[test]
 #[cfg_attr(
     miri,

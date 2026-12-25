@@ -15,6 +15,9 @@ ocgcore = { path = "../ocgcore", features = ["byte-api"] }
 
 [lib]
 name = "ocgcore_wasm"
+# The crate has no doctestable examples, and rustdoc under `-Zbuild-std`
+# cannot resolve the `ocgcore` extern for the doctest runner (E0463).
+doctest = false
 
 [[bin]]
 # Emscripten turns this binary into `ocgcore-wasm.js` + `ocgcore-wasm.wasm` (see build.rs for the exports).
