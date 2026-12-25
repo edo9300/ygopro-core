@@ -14,3 +14,27 @@ jobs:
         env:
           RUSTFLAGS: -D warnings
         run: cargo build --workspace --all-targets
+
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: wasm32-unknown-emscripten
+          components: rust-src
+      # The embedded Lua is C: cc-rs compiles it with emcc and rustc links the
+      # module through it, so emcc must be on PATH (same version as the devenv).
+      - uses: emscripten-core/setup-emsdk@v15
+        with:
+          version: 6.0.9
+          actions-cache-folder: emsdk-cache
+      # `scripts/build-wasm.sh` builds and tests the core and the wasm shim for
+      # wasm32-unknown-emscripten (std from source). It takes the rust source
+      # from `RUST_LIB_SRC` when set, so no nix is needed.
+      - name: Build and test wasm
+        run: |
+          RUST_LIB_SRC="$(rustc --print sysroot)/lib/rustlib/src/rust/library" \
+            scripts/build-wasm.sh test

@@ -8,7 +8,7 @@ This is the core logic and lua script processor of YGOPro. It maintains a state 
 
 This repository is a Rust port of the core. The original C++ sources have been removed (they remain in git history). **It is not finished and is not a drop-in replacement**: effect shapes it does not port yet make the core stop with a loud panic (the effect-support gate) or a script error instead of guessing, and a few unported script functions are silent stubs that only record the call. `RUST_PORT_PLAN.md` is the plan and `PORT_STATUS.md` the slice-by-slice record; both describe the differential testing against the C++ core that was done before it was removed.
 
-Workspace layout, tests and the gate are described in [`docs/RUST_PORT.md`](docs/RUST_PORT.md); memory-safety and benchmark runs are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
+Workspace layout, tests and the gate are described in [`docs/RUST_PORT.md`](docs/RUST_PORT.md); moving a client from the C API to the Rust core is [`docs/MIGRATION.md`](docs/MIGRATION.md); memory-safety and benchmark runs are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
 - `crates/ocgcore`: the Rust core (processor, effects, chains, Lua bridge over the bundled Lua).
 - `crates/ocg-harness`: card corpus, prompt decoding, a seeded random player and benchmarks (`duelbench`).
