@@ -14,8 +14,12 @@
   packages = [
     pkgs.git
     pkgs.emscripten
-    pkgs.clippy # linting: the nix rust toolchain does not ship `cargo clippy`
-    pkgs.rustfmt # formatting: same gap as clippy
+    # `cargo clippy` / `cargo fmt` / `cargo miri`: nixpkgs ships none of these
+    # against the profile's rustc, so the devenv shell uses fenix's nightly
+    # toolchain (cargo, rustc, clippy, rustfmt and miri all from one build).
+    # Note: inside `devenv shell` this toolchain shadows the profile's cargo,
+    # so builds made here recompile under a different rustc.
+    inputs.fenix.packages.${pkgs.system}.latest.toolchain
     pkgs.valgrind # memory checking the C Lua FFI and the oracle harness
   ];
 

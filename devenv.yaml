@@ -2,6 +2,12 @@
 inputs:
   nixpkgs:
     url: github:cachix/devenv-nixpkgs/rolling
+  # A self-consistent Rust toolchain for the linting and Miri work below: the
+  # nixpkgs clippy/rustfmt are built against a different rustc than the one in
+  # the user profile (cargo fails with E0460 "found possibly newer version of
+  # crate std" when they are mixed). Pinned to the flake-registry revision.
+  fenix:
+    url: github:nix-community/fenix/757b2ac18143970ba45009f8d809ea76bcc59f10
 
 # If you're using non-OSS software, you can set allow_unfree to true.
 # allow_unfree: true

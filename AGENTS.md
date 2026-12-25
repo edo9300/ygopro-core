@@ -29,7 +29,7 @@ Authoritative documents, in order of precedence:
 
 ## Build and test
 
-The repo uses devenv/direnv (`.envrc` → `use devenv`); it provides git and emscripten. Rust comes from the system/rustup. This is a NixOS machine: get any missing tool with `nix-shell -p <pkg> --run "<cmd>"` (never pacman/sudo installs).
+The repo uses devenv/direnv (`.envrc` → `use devenv`); it provides git, emscripten, valgrind and a self-consistent fenix nightly Rust toolchain (cargo, clippy, rustfmt, miri — the nixpkgs `clippy`/`rustfmt` are built against a different rustc and fail with E0460 when mixed with the profile toolchain). Inside `devenv shell` that toolchain shadows the profile's cargo. This is a NixOS machine: get any missing tool with `nix-shell -p <pkg> --run "<cmd>"` (never pacman/sudo installs).
 
 ```
 git submodule update --init lua/src      # Lua 5.4.8 (pinned); required to build
