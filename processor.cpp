@@ -861,7 +861,7 @@ bool field::process(Processors::PointEvent& arg) {
 				ch.triggering_effect->get_handler()->set_status(STATUS_CHAINING, FALSE);
 			emplace_process<Processors::SolveChain>(skip_trigger, skip_freechain, skip_new);
 		} else {
-			core.used_event.splice(core.used_event.end(), core.point_event);
+			core.point_event.clear();
 			reset_chain();
 			returns.set<int32_t>(0, FALSE);
 		}
@@ -3259,7 +3259,6 @@ bool field::process(Processors::Turn& arg) {
 	switch(arg.step) {
 	case 0: {
 		//Pre Draw
-		core.used_event.clear();
 		for(auto& peffect : core.reseted_effects) {
 			pduel->delete_effect(peffect);
 		}
@@ -4335,7 +4334,7 @@ bool field::process(Processors::SolveChain& arg) {
 		return FALSE;
 	}
 	case 12: {
-		core.used_event.splice(core.used_event.end(), core.point_event);
+		core.point_event.clear();
 		pduel->new_message(MSG_CHAIN_END);
 		reset_chain();
 		if((core.summoning_card || core.summoning_proc_group_type || core.effect_damage_step == 1) && core.reserved)
@@ -4378,7 +4377,7 @@ int32_t field::break_effect(bool clear_sent) {
 			core.new_ochain.erase(rm);
 		}
 	}
-	core.used_event.splice(core.used_event.end(), core.instant_event);
+	core.instant_event.clear();
 	adjust_instant();
 	if(!is_flag(DUEL_RELAY) && !core.force_turn_end) {
 		uint32_t winp = 5, rea = 1;

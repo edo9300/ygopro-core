@@ -232,7 +232,6 @@ struct processor {
 	event_list queue_event;
 	event_list delayed_activate_event;
 	event_list full_event;
-	event_list used_event;
 	event_list single_event;
 	event_list solving_event;
 	event_list sub_solving_event;
