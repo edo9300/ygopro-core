@@ -7,6 +7,7 @@
 #ifndef DUEL_H_
 #define DUEL_H_
 
+#include <algorithm> //std::max
 #include <deque>
 #include <set>
 #include <unordered_map>
@@ -67,6 +68,7 @@ public:
 	std::unordered_set<card*> cards;
 	std::unordered_set<card*> assumes;
 	std::unordered_set<group*> groups;
+	size_t groups_collect_threshold{ 2048 };
 	std::unordered_set<effect*> effects;
 	std::unordered_set<effect*> uncopy;
 
@@ -86,8 +88,11 @@ public:
 			lua->register_group(pgroup);
 			return owned_lua<group>{pgroup};
 		}();
-		if(groups.size() > 2048) {
-			lua->collect();
+		//a full collection each time the groups double keeps the total cost linear,
+		//a step at every creation costs more the more groups are still referenced
+		if(groups.size() > groups_collect_threshold) {
+			lua->collect(true);
+			groups_collect_threshold = std::max<size_t>(2048, groups.size() * 2);
 		}
 		return pgroup;
 	}
